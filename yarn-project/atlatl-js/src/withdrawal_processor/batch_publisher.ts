@@ -101,9 +101,10 @@ export class BatchPublisher {
     } finally {
       // Reconcile the batch against Outbox consumption.
       const toDelete: CandidateWithdrawalJob[] = [];
-      const toRebuild: WithdrawalJob[] = [];
+      const toUpdate: WithdrawalJob[] = [];
       for (const job of batch) {
-        // Withdrawals that actually consumed are done and deleted.
+        // Withdrawals that actually consumed are done: hard-deleted, since the Outbox record is now the source of
+        // truth and the job can never be resubmitted.
         if (await this.options.outbox.hasMessageBeenConsumedAtEpoch(job.tx.epochNumber, job.message.leafId)) {
           toDelete.push(job);
           continue;
@@ -112,16 +113,17 @@ export class BatchPublisher {
         // exhausted their retry budget.
         const retries = job.retries + 1;
         if (retries > this.options.maxRetries) {
-          const error = new Error(`Dropping job ${job.id} after ${job.retries} submission retries`);
+          const failureReason = `after ${job.retries} submission retries`;
+          const error = new Error(`Failing job ${job.id}: ${failureReason}`);
           this.log.error(error.message);
           await this.options.onError?.(error);
-          toDelete.push(job);
+          toUpdate.push({ ...job, status: 'failed', failureReason });
         } else {
-          toRebuild.push({ ...job, status: 'retrying', retries });
+          toUpdate.push({ ...job, status: 'retrying', retries });
         }
       }
       await this.options.store.deleteJobs(toDelete);
-      await this.options.store.updateJobs(toRebuild);
+      await this.options.store.updateJobs(toUpdate);
     }
   }
 

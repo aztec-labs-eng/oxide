@@ -13,10 +13,10 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Coverage for the optional first-prover capture pathway: the `prepareFirstProver`
-///         / `recordFirstProver` pair that lets a prover claim sole entitlement to the prover
-///         rewards for messages made consumable by a specific checkpoint, plus the gating it
-///         introduces on subsequent prover-claim batches.
+/// @notice Coverage for the first-prover capture pathway: the `prepareFirstProver` /
+///         `recordFirstProver` pair that binds the prover entitled to the prover rewards for
+///         messages made consumable by a specific checkpoint, plus the eligibility gate it enforces
+///         on subsequent prover-claim batches.
 contract PoolFirstProverTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant OTHER_PROVER = address(0xC0DE);
@@ -276,13 +276,13 @@ contract PoolFirstProverTest is OxidePortalBase {
 
   // ─── eligibility gate on processProverClaims ───
 
-  function test_GivenNoFirstProver_WhenProcessProverClaims_ThenAnyProverCanClaim()
+  function test_GivenNoFirstProver_WhenProcessProverClaims_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-first-prover-unset")
   {
-    // No first prover recorded for the message's checkpoint → the existing first-come-first-
-    // served behaviour through `$claimed` still applies. The claim succeeds.
+    // No capture covers the message's checkpoint. Rewards are claimable only via the first-prover
+    // capture path, so the claim reverts.
     uint256 proverTip = 2 ether;
     ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x1, PROVER);
     underlying.mint(address(portal), proverTip);
@@ -290,9 +290,11 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+    );
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-    assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
   function test_GivenFirstProverSet_WhenSameProverClaims_ThenSucceeds()
@@ -325,9 +327,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-first-prover-locked-out")
   {
-    // PROVER captured the checkpoint; OTHER_PROVER also submitted a proof of the same length and
-    // would otherwise win the race for the prover tip on a first-claim-wins basis, but the
-    // captured slot locks them out.
+    // PROVER captured the checkpoint; OTHER_PROVER also submitted a proof of the same length but is
+    // not the captured prover, so the captured slot locks them out.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
     pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
@@ -346,7 +347,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
-  function test_GivenFirstProverSet_BeyondClaimantProofLength_ThenShortClaimReverts()
+  function test_GivenCaptureBeyondClaimantProofLength_WhenClaims_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-first-prover-beyond-claimant-length")
@@ -354,10 +355,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     // The message lives at `CHECKPOINT_NUMBER` (position 3 in the epoch). PROVER captures at a
     // *later* in-epoch checkpoint than the message — checkpoint `CHECKPOINT_NUMBER + 2`,
     // i.e. position 5, captured with proofLength 5. OTHER_PROVER, who submitted at the message's
-    // own position 3, tries to claim with `proofLength = PROOF_LENGTH = 3`. The first-loop scan
-    // [messageCheckpoint, proofCheckpoint] sees no captures, but the rest-of-epoch scan finds
-    // PROVER's capture in the same epoch and rejects the short claim — non-capturers cannot
-    // bypass a longer capture by submitting at a shorter `proofLength`.
+    // own position 3, tries to claim with `proofLength = PROOF_LENGTH = 3`. The scan over
+    // [messageCheckpoint, proofCheckpoint] sees no capture, so the claim reverts.
     uint256 captureCheckpoint = CHECKPOINT_NUMBER + 2;
     uint256 capturedProofLength = PROOF_LENGTH + 2; // = position of captureCheckpoint in epoch
 
@@ -384,7 +383,9 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+    );
     vm.prank(OTHER_PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
@@ -395,12 +396,10 @@ contract PoolFirstProverTest is OxidePortalBase {
     givenTeeIsRegistered("tee-first-prover-self-blocked")
   {
     // PROVER captures at `CHECKPOINT_NUMBER + 2` (position 5) but tries to claim the message at
-    // `CHECKPOINT_NUMBER` (position 3) with `proofLength = PROOF_LENGTH = 3`. The first-loop scan
-    // sees no captures in [position 3, position 3] — PROVER's capture is at position 5, beyond
-    // it. The rest-loop scan finds PROVER's own capture in the same epoch and reverts, even
-    // though the claimant matches the registered prover: the rest-loop intentionally treats any
-    // longer same-epoch capture as a block on the shorter-`proofLength` claim. PROVER would have
-    // to claim with `proofLength = 5` to anchor the claim against their captured proof.
+    // `CHECKPOINT_NUMBER` (position 3) with `proofLength = PROOF_LENGTH = 3`. The scan over
+    // [position 3, position 3] finds no capture — PROVER's capture is at position 5, beyond it —
+    // so the claim reverts even though the claimant matches the registered prover. PROVER would
+    // have to claim with `proofLength = 5` to bring the capture into range.
     uint256 captureCheckpoint = CHECKPOINT_NUMBER + 2;
     uint256 capturedProofLength = PROOF_LENGTH + 2;
 
@@ -422,21 +421,22 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+    );
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
-  function test_GivenFirstProverInNextEpoch_ThenClaimNotBlocked()
+  function test_GivenFirstProverInNextEpoch_ThenClaimReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-first-prover-cross-epoch")
   {
-    // A capture exists at a checkpoint number the scan would numerically reach, but the
-    // captured checkpoint sits in a *different* epoch (CLAIM_EPOCH + 1). The lazy epoch check
-    // inside the scan refuses to honour cross-epoch captures and breaks, falling through to
-    // the per-leaf first-claim-wins path. PROVER (the message's epoch submitter) claims
-    // successfully.
+    // A capture exists at a checkpoint number the scan would numerically reach, but the captured
+    // checkpoint sits in a *different* epoch (CLAIM_EPOCH + 1) and the message's proof range stays
+    // within CLAIM_EPOCH. The next-epoch capture is not honoured, and with no capture in range the
+    // claim reverts.
     uint256 nextEpochCheckpoint = CHECKPOINT_NUMBER + 1;
 
     // Wire only what the capture needs: nextEpochCheckpoint maps to CLAIM_EPOCH + 1; its
@@ -452,9 +452,9 @@ contract PoolFirstProverTest is OxidePortalBase {
     pool.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
     assertEq(pool.$firstProver(nextEpochCheckpoint), OTHER_PROVER);
 
-    // PROVER claims the message in CLAIM_EPOCH normally. The scan finds OTHER_PROVER's capture at
-    // `nextEpochCheckpoint`, queries its epoch, sees CLAIM_EPOCH + 1, breaks, and falls through
-    // to the standard `getHasSubmitted` check, which PROVER satisfies.
+    // PROVER claims the message in CLAIM_EPOCH. The scan over [CHECKPOINT_NUMBER, CHECKPOINT_NUMBER]
+    // finds no capture (OTHER_PROVER's capture is at the next-epoch checkpoint, out of range), so
+    // the claim reverts.
     uint256 proverTip = 2 ether;
     ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x77, PROVER);
     underlying.mint(address(portal), proverTip);
@@ -462,9 +462,11 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+    );
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-    assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
   function test_GivenProofLengthReachesNextEpochCapture_ThenClaimRevertsBeforeHonouringCapture()
@@ -496,35 +498,5 @@ contract PoolFirstProverTest is OxidePortalBase {
     );
     vm.prank(OTHER_PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-  }
-
-  function test_GivenFirstProverSet_WhenAllowSkipBatch_ThenIneligibleEntriesAreSkipped()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-first-prover-skip")
-  {
-    // The range scan lives inside `ProverClaimLib.verify`, so the eligibility revert is one of
-    // the per-claim verification failures the allow-skip path catches. The locked-out claim is
-    // silently skipped; the batch settles whatever else succeeded.
-    rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
-    rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
-    _wireRollupForRecord(PROVER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
-
-    uint256 proverTip = 1 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x4, OTHER_PROVER);
-    underlying.mint(address(portal), proverTip);
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    uint256 before = underlying.balanceOf(OTHER_PROVER);
-    vm.prank(OTHER_PROVER);
-    Pool.ProcessResult[] memory results =
-      pool.processProverClaimsAllowingSkip(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-    assertEq(results.length, 1);
-    assertFalse(results[0].success);
-    assertEq(underlying.balanceOf(OTHER_PROVER), before);
   }
 }

@@ -1,95 +1,67 @@
-# Oxide v4→v5 migration e2e
+# Oxide v4→v5 migration e2e (Sepolia)
 
-One reproducible run of the full oxide upgrade story on a local L1, against real AWS Nitro enclaves:
+One reproducible run of the full oxide upgrade story against the real Aztec Sepolia testnet, real AWS Nitro enclaves, and the standing `dev` env:
 
-> deploy v4 oxide → use it → deploy v5 oxide → make v5 canonical → freeze v4 oxide (permissionlessly) → exit all v4 funds via the four refund flows → use v5 oxide.
+> deploy v4 oxide → use it through stealth (SIPA) deposits → freeze v4 permissionlessly → deploy v5 oxide (its resolver cutover is the migration pivot) → move the accounts to v5 → recover all v4 funds straight into freshly resolved v5 stealth deposits → spend them on v5.
 
-The entrypoint is [`run.sh`](./run.sh). It drives three trees in order and is fail-fast and resumable.
+The entrypoint is [`run.sh`](./run.sh). Steps run in order, fail-fast, and are independently resumable.
 
-## What it spans
+## Substrate
 
-| Tree     | Path (override via env)                      | Role                                                                                                                                                                                                                                     |
-| -------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Harness  | `migration/harness` (in-tree, `HARNESS_DIR`) | anvil (chain 31337) + Aztec **4.3.0** shared L1 / v4 rollup + **5.0.0** v5 rollup in one shared registry + node-v4 (:8080) + node-v5 (:8081) + chain driver (proves both rollups and populates the L1 Outbox per epoch) |
-| v4 oxide | `~/apps/oxide` (Aztec 4.3.0 deps)            | deploys + uses v4 oxide; drains the v4 refunds                                                                                                                                                                                           |
-| v5 oxide | `~/apps/oxide-v5` (Aztec 5.0.0 deps)         | deploys + uses v5 oxide                                                                                                                                                                                                                  |
+- **Real rollups.** Two Aztec rollups live on Sepolia in one registry: v4 (non-canonical) and v5 (canonical), both producing and proving blocks, served by the hosted nodes `https://v4.testnet.rpc.aztec-labs.com` and `https://v5.testnet.rpc.aztec-labs.com`. Real sequencers and provers advance the chain and settle the Outbox, so there is no local chain, harness, or driver anywhere in the flow. L2 waits (enclave registration, the freeze-witness block, L1→L2 message ripening) self-drive sponsored filler txs — the dev profile's `selfDrivesL2Blocks` — so progress never depends on third-party traffic. Proof cadence is real: steps that need a proven checkpoint (the sweeps' L2 absorption, the freeze-witness block) can wait tens of minutes.
+- **The `dev` env** (account 694559095512, profile `oxide-tee`, us-east-1). A run **takes ownership of it**: it redeploys the `v4` and `v5` version labels from scratch and moves the env's single resolver record between them (the deploy's `07-resolver-cutover`). Nothing else can rely on dev name resolution while a run is active, and two runs cannot execute concurrently.
+- **The shared env layer is assumed standing**: the name Registry, ENS domain, resolver-service, account-service, paymaster, and entry point (deployed once by `deploy/deploy-env`); the shared L1 handles — ERC20 token, price feed, cert manager, nitro validator (`infra/scripts/shared-l1.sh`) — one set per env, so both portals escrow the same underlying token; the per-label seed inputs (node URL, pinned SponsoredFPC, funded relayer key); and the env secrets (L1 RPC URL, funded deployer key). Preflight verifies all of it.
+- **Three trees.** This checkout is the driver — only the orchestrator runs here. v4 = a git worktree of the `v4` branch (Aztec 4.3.0 deps); v5 = a git worktree of `ch/v5` (Aztec 5.0.0 deps). The two dependency sets cannot share one `node_modules`, so each version tree has its own install and the orchestrator changes directory between them per step. See [SETUP.md](./SETUP.md).
 
-v4 and v5 Aztec dependencies cannot coexist in one `node_modules`, so each oxide tree is a separate git worktree with its own install. The orchestrator changes directory between them per step. The AWS deploy env (`mitch`) and the harness are shared across both.
+## Design
 
-## Prerequisites
-
-- **AWS SSO**: `aws sso login --profile oxide` (account `694559095512`, region `us-east-1`, `AdministratorAccess`). The deploy code and the SSM env-dumper resolve credentials via `aws configure export-credentials` automatically; the orchestrator exports `AWS_PROFILE=oxide`. An expired session aborts the run with a clear message.
-- **Aztec toolchains** installed under `~/.aztec/versions/`: `4.3.0` (v4 build needs its `aztec-nargo` + bundled `bb`) and `5.0.0` (v5 build, and the chain driver). The orchestrator pins the v4 build toolchain explicitly.
-- **Anvil / foundry**: the Aztec-bundled forge/cast at `~/.aztec/current/internal-bin` (the orchestrator prepends it to `PATH`).
-- **Docker**: the harness runs the two Aztec node images (`aztecprotocol/aztec:4.3.0`, `:5.0.0`).
-- **`jq`**, **`node`**, **`yarn`**.
-- The env-`mitch` AWS scaffolding must already exist (ECR, launch templates, KMS, env-registry, `/oxide/mitch/*` SSM, including the terraform-seeded `/oxide/mitch/l1/chain-id=31337` and the `oxide/mitch/bridge-deployer-key` secret). This is a one-time Terraform step, not part of this run. The shared-L1 contracts themselves are (re)deployed on the anvil by the `shared-l1` step on every run.
+- **Everything is SIPA.** A deposit resolves a registered name via CCIP-Read to a fresh stealth deposit address and transfers ERC20 to it; a relayer sweeps it into the portal, and the recipient lazily claims on L2. Direct `portal.deposit` appears nowhere in the flow.
+- **Relayers run with `--allow-unprofitable`.** The deploy also funds both subsidy managers (`08-fund-subsidies`), so sweeps and finalizations land regardless of pricing.
+- **No withdrawals.** Post-freeze, recovery is v4's only exit — and each recovery pays its `l1Recipient` as a freshly resolved SIPA of the same name. After the v5 resolver cutover those are v5 deposits, so draining v4 and funding v5 are the same act.
+- **Four residuals.** The freeze anchors at the rollup's last proven checkpoint, which erases the unproven window (~one epoch) from frozen history — so the recoverable categories split on that boundary. Staged before it: unspent L2 notes (op and bob), recovered by `ops:withdraw-frozen-notes`, and a swept-never-claimed deposit (carol), recovered by `ops:refund-swept-deposit`, which re-derives the deposit facts from chain state (SIPABroadcaster notes + the portal's `Deposit` events) since a stealth deposit leaves no residual file. Staged inside it, right before the freeze: dave's claim of his pre-boundary deposit (erased ⇒ unclaimed in frozen history, recovered by `ops:refund-swept-deposit --assume-unclaimed` — the pending-state claimed-filter must be bypassed) and erin's whole deposit (its L2 absorption erased ⇒ an unprocessed inbox leaf, recovered by `ops:refund-unprocessed-swept-deposit`). If an epoch proof lands mid-staging the run records the lost race and the drain falls back to the ordinary paths (frozen notes for dave, swept-deposit for erin). The in-flight-withdrawal residual needs a burn proven mid-epoch with the epoch outbox unsettled; whether the testnet's prover ever exposes that state is unverified, so it stays out.
+- **Per-run aliases** (`op-<runid>`, `bob-<runid>`, `carol-<runid>`, `dave-<runid>`, `erin-<runid>`): the shared Registry outlives runs, and a reused name would still carry the previous run's record (possibly already pointed at an older v5).
 
 ## Run it
 
 ```bash
-# Full sequence (steps 1..9; teardown is opt-in):
-migration/run.sh
-
-# Include teardown (terminate BOTH EC2 hosts) at the end:
-migration/run.sh --teardown
-
-# Resume after an interruption — steps before --from must already be green:
-migration/run.sh --from deploy-v5
-
-# Run a single step, or up to a step:
-migration/run.sh --only freeze-v4
-migration/run.sh --to use-v4
-
-# Inspect the plan without running anything:
-migration/run.sh --dry-run
-migration/run.sh --steps
+migration/run.sh                    # steps 1..8 (teardown is opt-in)
+migration/run.sh --teardown         # include terminating both labels' EC2 hosts at the end
+migration/run.sh --from drain-v4    # resume at a step (earlier steps must already be green)
+migration/run.sh --only freeze-v4   # run a single step
+migration/run.sh --to use-v4        # run up to and including a step
+migration/run.sh --dry-run          # print the selected step plan
+migration/run.sh --steps            # list step names
 ```
 
-Each step is fail-fast: a non-zero exit aborts the run. The harness `up` is idempotent and `deploy/deploy` supports `--from <step>`, so re-running after a transient failure is safe.
-
-### Running isolated in a shared env
-
-`VERSION_LABEL_V4` / `VERSION_LABEL_V5` (default `v4` / `v5`) rename the per-version deploy state so two developers can run the migration concurrently against the same AWS env without colliding. The label is what each version's `deploy/deploy --version` scopes by: the `/oxide/<env>/versions/<label>/*` SSM tree, the `operator-<label>` L2 operator account, and the `oxide-tee-<env>-<label>-host` EC2 instance.
-
-```bash
-VERSION_LABEL_V4=mitch-v4 VERSION_LABEL_V5=mitch-v5 migration/run.sh --teardown
-```
-
-The harness is a local single anvil and is unaffected: its `state/addresses.json` keys and node ports stay `v4` / `v5` (the orchestrator reads them by that fixed "slot", independent of the deploy label). The shared `/oxide/<env>/l1/*` handles are deterministic and idempotent, so they are also not namespaced per developer.
+Deposit/transfer amounts are env-overridable (`DEPOSIT_OP`, `TRANSFER_OP_BOB`, `DEPOSIT_CAROL`, `DEPOSIT_DAVE`, `TRANSFER_DAVE_SELF`, `DEPOSIT_ERIN`, `TRANSFER_V5`; 18-dec token units).
 
 ## Step sequence
 
-| #   | Step         | What runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `harness-up` | `make up` in the harness: anvil + v4 rollup (canonical) + v5 rollup (deployed, not yet canonical) + node-v4 + node-v5 + chain driver. **No cutover yet.**                                                                                                                                                                                                                                                                                                                                                                                              |
-| 2   | `shared-l1`  | Deploys the version-independent oxide L1 trio on the fresh anvil — CertManager + NitroValidator (the AWS-Nitro attestation root, on the uint384At-corrected fork) + the bridge ERC20 — and publishes their addresses to `/oxide/mitch/l1/{cert-manager,nitro-validator,test-token-address}`. Every version's portal binds these, so they must exist before `deploy-v4`. `make up` brings a fresh anvil that has only the rollups, so this runs on every clean run. Idempotent: a no-op when the seeded addresses already carry code on the live anvil. |
-| 3   | `deploy-v4`  | From the v4 worktree: `deploy/deploy seed` + the full `01→07` deploy (real Nitro EC2). `04-register` renounces portal ownership, arming the permissionless-freeze path.                                                                                                                                                                                                                                                                                                                                                                                |
-| 4   | `use-v4`     | Regenerates `scripts/.env` from SSM, then deposit→claim→transfer→withdraw→L1 finalize. Leaves the 4 refund residuals: frozen-notes (unspent L2 notes), frozen-deposit, unprocessed-deposit (created last, no filler running, so its inbox leaf stays unabsorbed), in-flight-withdrawal (a burn whose L1 finalize is deliberately not run; the burn tx is recorded to JSON).                                                                                                                                                                            |
-| 5   | `deploy-v5`  | From the v5 worktree: `deploy/deploy seed` + `01→07` against node-v5, on its own Nitro EC2 host.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| 6   | `upgrade`    | `make upgrade` in the harness: governance cutover makes v5 canonical ⇒ v4 rollup non-canonical.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 7   | `freeze-v4`  | Permissionless `ops:freeze` from a **non-owner** anvil EOA (acct[5]). Succeeds _because_ the v4 rollup is now non-canonical and the portal is ownerless.                                                                                                                                                                                                                                                                                                                                                                                               |
-| 8   | `drain-v4`   | Drains all 4 refund categories: frozen-notes (per holder, against the frozen archive), in-flight-withdrawal (refund the published burn), frozen-deposit + unprocessed-deposit (real Noir refund proofs + enclave second-factor signature). Reconciles L1 ERC20 to "all funds back on L1".                                                                                                                                                                                                                                                              |
-| 9   | `use-v5`     | Regenerates `scripts/.env` from SSM, then deposit→transfer→withdraw→L1 finalize on v5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 10  | `teardown`   | (opt-in, `--teardown`) `deploy/deploy teardown` for v4 and v5 — terminates **both** EC2 hosts.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| #   | Step               | What runs                                                                                                                                                                                                                                                                                                                                                                                       |
+| --- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `preflight`        | AWS session, both node URLs (Sepolia, live rollup versions), shared env + L1 handles, v5 worktree present + installed, deployer/relayer balances                                                                                                                                                                                                                                                |
+| 2   | `deploy-v4`        | `teardown --complete` of the `v4` label, re-seed (node URL, pinned FPC, live rollup-version pin), deploy `01→08` — real Nitro EC2, ownership renounced, resolver cut over to v4, subsidy managers funded. `09-smoke` is excluded: its direct operator deposit would sit in the portal escrow forever and break the drain's escrow-0 reconciliation. Starts a fresh run (wipes `state/run.json`) |
+| 3   | `use-v4`           | Create the five per-run accounts, `ops:register-name` each; SIPA-deposit to op → wait for the sweep → transfer op→bob (lazy-claims); SIPA-deposits to carol and dave left unclaimed. Records observed amounts                                                                                                                                                                                   |
+| 4   | `freeze-v4`        | Wait until the v4 proven tip covers step 3 (the freeze anchors at the last proven checkpoint), then stage the erased-history residuals in the freshly opened unproven window — dave's claim (a self-transfer) and erin's deposit — record whether an epoch proof raced the staging, and `ops:freeze` — permissionless because the portal is ownerless and the v4 rollup non-canonical           |
+| 5   | `deploy-v5`        | Same rebuild for the `v5` label from the v5 tree; its resolver cutover moves the env's deposits to v5 — the migration pivot                                                                                                                                                                                                                                                                     |
+| 6   | `upgrade-accounts` | Copy the account files to the v5 tree, then `ops:upgrade-account` per alias: re-derive the v5 address, deploy the account on v5, `updateUserL2Address` in the Registry                                                                                                                                                                                                                          |
+| 7   | `drain-v4`         | Per alias: resolve a fresh (now v5) SIPA and recover into it — frozen notes for op and bob, the swept-unclaimed deposit for carol, dave's claim-erased deposit (`--assume-unclaimed`), erin's unprocessed leaf (or the lost-race fallbacks); wait for the v5 sweeps; assert the v4 portal escrow is 0                                                                                           |
+| 8   | `use-v5`           | Wait until each recovered balance is spendable on v5 (lazy claim), transfer op→bob, print final balances                                                                                                                                                                                                                                                                                        |
+| 9   | `teardown`         | (opt-in `--teardown`) terminate both labels' Nitro + relayer hosts                                                                                                                                                                                                                                                                                                                              |
 
-## How `.env` is built
+## State & reconciliation
 
-The `ops:*` runners read a pure-dotenv `yarn-project/scripts/.env` (not SSM). After each deploy and before each usage phase the orchestrator regenerates that file from the `/oxide/mitch/versions/<version>/*` and `/oxide/mitch/l1/*` SSM handles via [`dump_env.mjs`](./dump_env.mjs), which reuses the deploy code's own `VersionState`. So a from-clean run never depends on a hand-edited file.
+Run state lives in `migration/state/run.json` (gitignored): the run id, per-run aliases, and every observed amount (sweeps on v4, recovery sweeps on v5). The hard invariants: the v4 portal ERC20 escrow reconciles to **0** after the drain, and each alias's v5 balance reaches what its recovery sweep delivered. `use-v5` prints the final balances.
 
-## Driving L2 blocks during waits
-
-The local sequencer builds one L2 block per transaction, and L1→L2 messages (fee-juice claims, TEE registration, deposit/withdraw bridging) only ripen a couple of blocks past ingestion. With no L2 traffic, waits spin forever. The orchestrator runs a background **filler loop** ([`_drive_l2.mjs`](../yarn-project/scripts/helpers/_drive_l2.mjs)) during deposit/withdraw waits and stops it before leaving the unprocessed-deposit residual (whose inbox leaf must stay unabsorbed).
+Each step regenerates the acting tree's `yarn-project/scripts/.env` from the `/oxide/dev/*` SSM handles via [`dump_env.mjs`](./dump_env.mjs) and rebuilds the scripts workspace, so a resumed run never depends on a hand-edited file.
 
 ## Teardown discipline
 
-The two EC2 Nitro hosts cost ~$0.17/hr each. After a completed run, tear them down:
+Each label runs two EC2 hosts (Nitro enclave + relayer). After a completed run:
 
 ```bash
 migration/run.sh --only teardown --teardown
 # or directly:
-(cd ~/apps/oxide    && deploy/deploy teardown --env mitch --version v4 --yes)
-(cd ~/apps/oxide-v5 && deploy/deploy teardown --env mitch --version v5 --yes)
+(cd <v4-tree> && deploy/deploy teardown --env dev --version v4 --yes)
+(cd <v5-tree> && deploy/deploy teardown --env dev --version v5 --yes)
 ```
-
-Tear the harness down with `make clean` in `migration/harness` (or `run_in "$HARNESS_DIR" make clean`).

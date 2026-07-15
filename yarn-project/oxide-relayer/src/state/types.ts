@@ -3,12 +3,10 @@ import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { Hex } from 'viem';
+import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
+import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
-/** Lifecycle states for non-deposit jobs discovered from public logs. */
-export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed'] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number];
-export type WithdrawalJobStatus = JobStatus;
+import type { Hex } from 'viem';
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
@@ -22,7 +20,6 @@ export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number]
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
-  withdrawalDiscovery: 'withdrawalDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -144,30 +141,6 @@ export interface SIPASweepTrigger {
   observedAt?: Date;
 }
 
-/** Persistent withdrawal work item. Big integer fields are stored as decimal strings by adapters. */
-export interface WithdrawalJob {
-  id: string;
-  withdrawalTxHash: string;
-  withdrawalIndex: number;
-  portal: string;
-  pool: string;
-  recipient: string;
-  amount: bigint;
-  processorTip: bigint;
-  proverTip: bigint;
-  epochNumber: bigint;
-  checkpointNumber: bigint;
-  messageLeafIndex: bigint;
-  operationSelector: 'withdraw' | 'refundWithdrawal';
-  processData: string;
-  expectedReward: bigint;
-  status: WithdrawalJobStatus;
-  createdAt?: Date;
-  updatedAt?: Date;
-  leasedBy?: string;
-  leaseExpiresAt?: Date;
-}
-
 /**
  * Per sweep-target link to the in-flight L1TxState.
  */
@@ -216,12 +189,9 @@ export interface StateStore extends IL1TxStore {
   listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
-  upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;
-  getWithdrawalJob(id: string): Promise<WithdrawalJob | undefined>;
-  claimNextWithdrawalJob(workerId: string, leaseTtlMs: number, now?: Date): Promise<WithdrawalJob | undefined>;
-  releaseWithdrawalJob(id: string, workerId: string): Promise<boolean>;
-  updateWithdrawalJobStatus(id: string, status: WithdrawalJobStatus): Promise<boolean>;
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
   deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;
+  // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
+  createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }

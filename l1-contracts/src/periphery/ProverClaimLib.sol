@@ -164,7 +164,7 @@ library ProverClaimLib {
     );
   }
 
-  /// @dev Decide whether `_prover` may collect the reward for this claim.
+  /// @dev Assert `_prover` is the prover captured for the earliest checkpoint covering this claim's message.
   function _assertProverEligibleInRange(
     ProverClaim calldata _claim,
     uint256 _messagePosition,
@@ -178,16 +178,16 @@ library ProverClaimLib {
       Errors.ProverClaim__ProofLengthBelowMessageCheckpoint(_claim.proofLength, _messagePosition)
     );
 
-    // The proof must be in the same epoch as the message.
+    // The proof must be in the same epoch as the message, so the range cannot reach a later-epoch capture.
     uint256 proofCheckpointNumber = _claim.subsidyContext.checkpointNumber + _claim.proofLength - _messagePosition;
     require(
       Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.subsidyContext.epochNumber,
       Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
     );
 
-    // Within [messageCheckpoint, proofCheckpoint] the first capture (smallest position) wins —
-    // it holds the shortest registered proof covering the message; later captures in the same
-    // range are subordinate and don't need to be inspected.
+    // The earliest capture in [messageCheckpoint, proofCheckpoint] controls the reward and must be `_prover`:
+    // a capture at checkpoint i implies a proof spanning from the epoch's first checkpoint (recordFirstProver
+    // enforces it), so the earliest capture in range holds the shortest proof covering the message.
     for (uint256 i = _claim.subsidyContext.checkpointNumber; i <= proofCheckpointNumber; i++) {
       address registered = _firstProver[i];
       if (registered != address(0)) {
@@ -197,28 +197,7 @@ library ProverClaimLib {
       }
     }
 
-    // No first-prover capture in the above range => The claimant didn't go through the first-prover capture path.
-    // For the claimant to be eligible, no first-prover capture can exist in the rest of the epoch.
-    uint256 maxPossibleCheckpointNumber =
-      _claim.subsidyContext.checkpointNumber + Constants.MAX_CHECKPOINTS_PER_EPOCH - _messagePosition;
-    for (uint256 i = proofCheckpointNumber + 1; i <= maxPossibleCheckpointNumber; i++) {
-      address registered = _firstProver[i];
-      if (registered != address(0)) {
-        uint256 candidateEpoch = Epoch.unwrap(_rollup.getEpochForCheckpoint(i));
-        require(
-          candidateEpoch > _claim.subsidyContext.epochNumber, Errors.ProverClaim__LongerCaptureExists(i, registered)
-        );
-        // Once we see a later-epoch capture every higher checkpoint is also in a later epoch: safe to break.
-        break;
-      }
-    }
-
-    // No first-prover capture in this epoch covers the message — any prover who actually
-    // submitted a covering proof can claim.
-    Epoch epoch = Epoch.wrap(_claim.subsidyContext.epochNumber);
-    require(
-      _rollup.getHasSubmitted(epoch, _claim.proofLength, _prover),
-      Errors.ProverClaim__ProverDidNotSubmit(_prover, _claim.subsidyContext.epochNumber, _claim.proofLength)
-    );
+    // No capture covers the message.
+    revert Errors.ProverClaim__NoFirstProverInRange(_claim.subsidyContext.checkpointNumber, proofCheckpointNumber);
   }
 }

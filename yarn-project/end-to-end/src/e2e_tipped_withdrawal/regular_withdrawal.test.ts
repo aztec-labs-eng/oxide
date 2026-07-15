@@ -108,6 +108,11 @@ describe('Regular withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
       );
+      await rollupSetup.seedFirstProverCapture(
+        portal.pool.address,
+        BigInt(proverClaim.subsidyContext.checkpointNumber),
+        prover,
+      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,

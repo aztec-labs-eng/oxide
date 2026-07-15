@@ -1,5 +1,6 @@
 import { OutboxContract, RollupContract } from '@aztec/ethereum/contracts';
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
@@ -7,17 +8,20 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { CachedUnitPriceOracle, CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
+import { CachedUnitPriceOracle, type CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
+import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
 import { Binding, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
-import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
+import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
-export { CachedUnitPriceOracleOptions };
-export type TxSourceOptions = Partial<Pick<FullTxSourceOptions, 'fromBlock' | 'pollingIntervalMS' | 'log'>>;
+export type { CachedUnitPriceOracleOptions };
+export type TxSourceOptions = Partial<
+  Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
+>;
 export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'intervalMs' | 'log'>>;
 
 export interface WithdrawalProcessorCreateOptions {
@@ -32,6 +36,8 @@ export interface WithdrawalProcessorCreateOptions {
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
+  // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
+  store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
 }
 
@@ -57,12 +63,13 @@ export class WithdrawalProcessor {
 
     this.txSource = new TxSource({
       pollingIntervalMS: config.TX_SOURCE__POLLING_INTERVAL_MS,
+      skipFinalized: false,
       ...options.txSourceOptions,
       node: options.node,
       binding: options.binding,
     });
 
-    const store = new InMemoryWithdrawalJobStore();
+    const store = options.store ?? new InMemoryWithdrawalJobStore();
 
     const transactionPolicy = {
       allowSkip: config.TRANSACTION_POLICY__ALLOW_SKIP,
@@ -144,7 +151,20 @@ export class WithdrawalProcessor {
       epochDuration,
     };
 
-    const syncFromBlock = options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven'));
+    const store = options.store ?? new InMemoryWithdrawalJobStore();
+    const resumeCursor = await resolveResumeCursor(store, options.node);
+    // Resume just past the canonical resume cursor. On a fresh store fall back to the configured start block,
+    // then the proven tip.
+    const syncFromBlock = resumeCursor
+      ? BlockNumber(resumeCursor.blockNumber + 1)
+      : (options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven')));
+    if (resumeCursor) {
+      const jobCount = (await options.store?.countJobs()) ?? 0;
+      createLogger('atlatl:withdrawal-processor').info(
+        `Resuming withdrawal discovery from block ${syncFromBlock} at checkpoint ${resumeCursor.checkpointNumber} ` +
+          `with ${jobCount} stored jobs`,
+      );
+    }
     const txSourceOptions = {
       ...options.txSourceOptions,
       fromBlock: syncFromBlock,
@@ -152,6 +172,7 @@ export class WithdrawalProcessor {
 
     return new WithdrawalProcessor({
       ...options,
+      store,
       pool,
       outbox,
       binding,
@@ -170,13 +191,11 @@ export class WithdrawalProcessor {
       onBlocksAdded: async () => {
         await this.jobBuilder.processDiscovered();
       },
-      onObservedTxs: (blockNumber, txs) => this.jobBuilder.discoverJobs(blockNumber, txs),
+      onObservedTxs: (cursor, txs) => this.jobBuilder.discoverJobs(cursor, txs),
       onBlocksProven: async range => {
         await this.jobBuilder.processProven(range);
       },
-      onChainPruned: async blockNumber => {
-        await this.jobBuilder.processPruned(blockNumber);
-      },
+      onChainPruned: cursor => this.jobBuilder.processPruned(cursor),
     });
   }
 

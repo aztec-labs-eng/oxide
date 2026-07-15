@@ -187,6 +187,7 @@ data "aws_iam_policy_document" "artifacts" {
       "ssm:GetParameters",
       "ssm:GetParametersByPath",
       "ssm:PutParameter",
+      "ssm:DeleteParameter",
       "ssm:AddTagsToResource",
       "ssm:ListTagsForResource",
     ]

@@ -40,6 +40,11 @@ export function logLookbackBlocks(): bigint {
   return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '10000');
 }
 
+export function resolverL2Address(): AztecAddress | undefined {
+  const value = process.env.RESOLVER_L2_ADDRESS;
+  return value ? AztecAddress.fromStringUnsafe(value) : undefined;
+}
+
 export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }

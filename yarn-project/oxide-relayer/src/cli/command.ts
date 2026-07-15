@@ -120,6 +120,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     withdrawalSubsidyManager,
+    withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
+    withdrawalMaxRetries: opts.withdrawalMaxRetries,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }

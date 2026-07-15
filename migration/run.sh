@@ -1,63 +1,53 @@
 #!/usr/bin/env bash
-# v4→v5 oxide migration: one reproducible end-to-end orchestrator.
+# v4→v5 oxide migration on Sepolia: one reproducible end-to-end orchestrator.
 #
-# Drives the full sequence the migration proves, from a clean state to teardown:
-#   1  harness up        anvil + 4.3.0 shared/v4 rollup + 20260708 v5 rollup + nodes + driver
-#                        (v4 canonical, v5 deployed-but-not-canonical, NO cutover yet)
-#   2  shared-l1         deploy the version-independent oxide L1 trio (CertManager + NitroValidator +
-#                        bridge ERC20) on the fresh anvil and seed /oxide/<env>/l1/*; the per-version
-#                        portals bind these, so they must exist before deploy-v4 (idempotent)
-#   3  deploy-v4         deploy v4 oxide (real Nitro EC2) from the v4 worktree: seed + publish/fund
-#                        the pinned SponsoredFPC + 01→07
-#   4  use-v4            deposit→claim→transfer→withdraw→L1 finalize; leave the 4 refund residuals
-#   5  deploy-v5         deploy v5 oxide (real Nitro EC2) from the v5 worktree: seed + publish/fund
-#                        the pinned SponsoredFPC + 01→07
-#   6  upgrade           governance cutover ⇒ v5 canonical, v4 non-canonical
-#   7  freeze-v4         permissionless freeze of v4 (non-owner EOA; succeeds because non-canonical)
-#   8  drain-v4          exit all 4 v4 refund categories; reconcile L1 ERC20 to "all back on L1"
-#   9  use-v5            deposit→transfer→withdraw→L1 finalize on v5
-#  10  teardown          terminate BOTH EC2 hosts (v4 + v5)
+# Runs against the REAL Aztec testnet rollups (v4 non-canonical, v5 canonical, both live) and the
+# standing `dev` env, whose shared layer (Registry, ENS domain, resolver-service, account-service,
+# paymaster) it assumes deployed. Every flow is stealth/SIPA: deposits resolve a name to a fresh SIPA
+# and a relayer sweeps it; the v4 exit refunds recover straight into freshly resolved v5 SIPAs, so the
+# drain and the v5 funding are the same act. There are no withdrawals: v4's only exit is recovery, and
+# v5 usage ends at spendable balances.
 #
-# Steps run in order, one at a time. v4 and v5 sign their anvil L1 txs from the same deployer EOA (anvil
-# acct0), so deploying them serially is what keeps the two deploys off each other's nonce.
-#
-# v4 and v5 Aztec deps cannot share one node_modules, so v4 oxide is deployed/used from the v4
-# worktree and v5 oxide from the v5 worktree (R4). The harness and AWS env are shared.
+#   1  preflight         AWS session, node URLs, shared env handles, v5 worktree, deployer funds
+#   2  deploy-v4         redeploy the `v4` label from scratch (teardown --complete + seed + 01→08);
+#                        its resolver cutover points the env's deposits at v4
+#   3  use-v4            register per-run names; SIPA-deposit → claim → transfer; stage the pre-boundary
+#                        residuals: unspent notes (op + bob), swept-never-claimed deposits (carol, dave)
+#   4  freeze-v4         wait for the proven tip to cover step 3 (the freeze anchors at the last proven
+#                        checkpoint), then stage the erased-history residuals in the fresh unproven
+#                        window — dave's claim, erin's deposit's absorption — and freeze permissionlessly
+#                        (ownerless portal + non-canonical rollup)
+#   5  deploy-v5         redeploy the `v5` label; its resolver cutover moves the env's deposits to v5 —
+#                        the migration pivot
+#   6  upgrade-accounts  ops:upgrade-account per alias: deploy each account on v5 + repoint its
+#                        Registry record (updateUserL2Address)
+#   7  drain-v4          refund every residual category — frozen notes (op, bob), swept-unclaimed
+#                        (carol), claim-erased (dave), unprocessed (erin) — each paying to a freshly
+#                        resolved — now v5 — SIPA; wait for the v5 sweeps; reconcile the escrow to 0
+#   8  use-v5            recovered balances are spendable on v5: lazy-claim, transfer, summary
+#   9  teardown          (opt-in --teardown) terminate both labels' EC2 hosts
 #
 # Usage:
-#   migration/run.sh                 # run steps 1..9 (teardown is opt-in; see below)
-#   migration/run.sh --from deploy-v5  # resume at a step (steps before it must already be green)
-#   migration/run.sh --only freeze-v4  # run a single step
-#   migration/run.sh --to use-v4       # run up to and including a step
-#   migration/run.sh --teardown        # include step 10 (terminate both EC2 hosts) at the end
-#   migration/run.sh --dry-run         # print the selected step plan without running anything
-#   migration/run.sh --steps           # list the step names and exit
+#   migration/run.sh                    # steps 1..8 (teardown is opt-in)
+#   migration/run.sh --from drain-v4    # resume at a step (earlier steps must already be green)
+#   migration/run.sh --only freeze-v4   # run a single step
+#   migration/run.sh --to use-v4        # run up to and including a step
+#   migration/run.sh --teardown         # include the teardown step at the end
+#   migration/run.sh --dry-run          # print the selected step plan without running anything
+#   migration/run.sh --steps            # list the step names and exit
 #
-# Isolation in a shared env: VERSION_LABEL_V4 / VERSION_LABEL_V5 (default v4/v5) rename the per-version
-# deploy state — SSM /oxide/$ENV_NAME/versions/<label>/*, the operator-<label> L2 account, and the
-# oxide-tee-$ENV_NAME-<label>-host EC2 instance — so two developers can run concurrently in one env
-# without colliding. The harness (a local single anvil) is unaffected and keeps its v4/v5 slots.
-#   VERSION_LABEL_V4=mitch-v4 VERSION_LABEL_V5=mitch-v5 migration/run.sh --teardown
-#
-# Each step is fail-fast: a non-zero exit aborts the run. Steps are idempotent/resumable where the
-# underlying tooling is (harness `up` is idempotent; `deploy/deploy` supports `--from <step>`).
-
+# Each step is fail-fast (a non-zero exit aborts the run) and independently resumable: it regenerates
+# its tree's .env from SSM and rebuilds the scripts workspace before acting. Run state (run id, per-run
+# aliases, observed amounts) lives in migration/state/run.json; deploy-v4 starts a fresh run.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib.sh"
 
-# AWS endpoints resolve through the local DNS resolver; a transient lookup/connection blip
-# (getaddrinfo EAI_AGAIN, "Could not connect to the endpoint URL") on a single call would
-# otherwise abort the whole run. Make every AWS CLI + SDK child retry transient failures.
+# Transient DNS/endpoint blips on a single AWS call must not abort a multi-hour run.
 export AWS_RETRY_MODE="${AWS_RETRY_MODE:-adaptive}"
 export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-10}"
 
-# Reap the filler loop on ANY exit — normal completion, a fail-fast `set -e` death, or an INT/TERM
-# signal. Otherwise its `node` driver survives to init, drives stray L2 blocks, and collides with the
-# next run's L1 deployer nonce. Idempotent: composes with the explicit stop_filler at the end of each step.
-trap stop_filler EXIT INT TERM
-
-STEPS=(harness-up shared-l1 deploy-v4 use-v4 deploy-v5 upgrade freeze-v4 drain-v4 use-v5 teardown)
+STEPS=(preflight deploy-v4 use-v4 freeze-v4 deploy-v5 upgrade-accounts drain-v4 use-v5 teardown)
 
 FROM=""; TO=""; ONLY=""; WITH_TEARDOWN=0; DRY_RUN=0
 while [[ $# -gt 0 ]]; do
@@ -68,220 +58,275 @@ while [[ $# -gt 0 ]]; do
     --teardown) WITH_TEARDOWN=1; shift;;
     --dry-run)  DRY_RUN=1; shift;;
     --steps)    printf '%s\n' "${STEPS[@]}"; exit 0;;
-    -h|--help)  sed -n '2,34p' "$0"; exit 0;;
+    -h|--help)  sed -n '2,41p' "$0"; exit 0;;
     *)          die "unknown arg: $1";;
   esac
 done
 
-# ── Residuals: the 4 refund categories left by use-v4, drained by drain-v4 ────
-RESIDUALS_DIR="$OXIDE_V4_DIR/residuals-v4"
-# L1 recipients for each drain (anvil dev accounts; distinct so reconciliation is unambiguous).
-R_FROZEN_NOTES="${R_FROZEN_NOTES:-0x976EA74026E726554dB657fA54763abd0C3a0aa9}"   # acct6
-R_FROZEN_DEPOSIT="${R_FROZEN_DEPOSIT:-0x14dC79964da2C08b23698B3D3cc7Ca32193d9955}" # acct7
-R_UNPROCESSED="${R_UNPROCESSED:-0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f}"      # acct8
-# in-flight-withdrawal already has its L1 recipient baked in the residual JSON (refund-published).
-
 # ── Step implementations ──────────────────────────────────────────────────────
 
-do_harness_up() {
-  step "1  harness up (anvil + v4/v5 rollups + nodes + driver; v4 canonical, NO cutover)"
-  # Clear any filler loop a previously-aborted run leaked to init before the fresh node comes up, so a
-  # stray can never drive stray L2 blocks against this run's freshly-`make up`'d node.
-  sweep_stray_fillers
-  run_in "$HARNESS_DIR" make up
-  log "harness up: v4 canonical, v5 deployed-not-canonical"
-}
-
-do_shared_l1() {
-  step "2  shared L1 on anvil (CertManager + NitroValidator + bridge ERC20) ⇒ seed /oxide/$ENV_NAME/l1/*"
+do_preflight() {
+  step "1  preflight"
+  for bin in jq curl node yarn python3 cast; do
+    command -v "$bin" >/dev/null || die "missing binary: $bin"
+  done
   require_aws
-  # A fresh `make up` anvil carries only the rollups; the version-independent oxide L1 trio the portals
-  # bind must be redeployed on it (and republished to SSM) before deploy-v4, or the portal binds
-  # codeless addresses and 04-register's verifyTeeCACert reverts. Idempotent: a no-op if the seeded
-  # addresses already carry code on the live anvil.
-  deploy_shared_l1
-  log "shared L1 live on anvil; /oxide/$ENV_NAME/l1/{test-token-address,cert-manager,nitro-validator} seeded"
-}
-
-# Deploy one oxide version end-to-end on its worktree: seed → publish + fund the pinned SponsoredFPC →
-# full deploy (01→07). Two version identifiers are in play: <slot> is the local harness rollup (v4/v5),
-# which keys the harness addresses.json + node; <label> is the deploy/SSM/EC2 version label that names
-# the per-version state in the shared AWS account. They are equal by default and diverge only when a
-# developer overrides VERSION_LABEL_V*. Trailing `KEY=VAL` args become an env prefix on the seed + deploy
-# invocations; v4 uses it to pin the 4.3.0 nargo/bb toolchain its build needs, v5 builds with the current
-# toolchain and passes none. The two versions deploy serially (never concurrently) so they don't collide
-# on the shared deployer's anvil nonce.
-deploy_version() {
-  local dir="$1" slot="$2" label="$3" node_url="$4" seed_fpc="$5" relayer_key="$6"; shift 6
-  require_aws
-  # On a freshly-`make up`'d anvil a prior run's per-version deploy outputs (portal, l2-token, …) are
-  # codeless; left in SSM they make 01-l1/02-l2 short-circuit and 04-register fail. Drop them when the
-  # portal isn't live on this anvil so the deploy rebuilds the version cleanly (no-op on a warm state).
-  reset_stale_version_ssm "$label" "$dir"
-  # A prior run's operator account survives in this worktree's `.accounts/`; on a fresh anvil + cleared
-  # SSM, 04-register refuses to mint over it. Drop it so the deploy seeds + pins a fresh operator.
-  clear_local_operator "$dir" "$label"
-  local rollup; rollup="$(jq -r ".$slot.version" "$HARNESS_STATE")"
-  # Seed binds the portal to oxide's pinned SponsoredFPC (published + funded below), not the rollup's
-  # genesis FPC. The relayer key is the version's dedicated anvil-prefunded signer (see lib.sh);
-  # re-seeding the same key on a warm state is a no-op.
-  run_in "$dir" env "$@" deploy/deploy seed --env "$ENV_NAME" --version "$label" \
-    --aztec-node-url "$node_url" --sponsored-fpc "$seed_fpc" --rollup-version "$rollup" \
-    --relayer-key "$relayer_key"
-  # The node only carries the rollup's genesis FPC; publish + fund oxide's pinned FPC so the deploy's
-  # setup can resolve and use it. Idempotent (publish short-circuits if on-chain, fund has a floor).
-  publish_and_fund_fpc "$dir" "$slot" "$label" "$node_url" "$seed_fpc"
-  run_in "$dir" env "$@" deploy/deploy --env "$ENV_NAME" --version "$label" --yes
+  [[ -d "$OXIDE_V4_DIR/yarn-project/node_modules" ]] \
+    || die "v4 tree missing or uninstalled at $OXIDE_V4_DIR (see SETUP.md; override with OXIDE_V4_DIR)"
+  [[ -d "$OXIDE_V5_DIR/yarn-project/node_modules" ]] \
+    || die "v5 tree missing or uninstalled at $OXIDE_V5_DIR (see SETUP.md; override with OXIDE_V5_DIR)"
+  local url cid
+  for url in "$NODE_URL_V4" "$NODE_URL_V5"; do
+    cid="$(l1_chain_id_of "$url")"
+    [[ "$cid" == "11155111" ]] || die "node $url unreachable or not Sepolia (l1ChainId='$cid')"
+    log "node $url ok (rollupVersion $(rollup_version_of "$url"))"
+  done
+  local k v
+  for k in registry account-factory account-service-url resolver-service-url ens-domain; do
+    v="$(shared_param "$k")"
+    [[ -n "$v" && "$v" != "None" ]] || die "missing /oxide/$ENV_NAME/shared/$k — run the env-level deploy first"
+  done
+  log "shared env layer ok (domain $(ens_domain))"
+  # Both labels' 01-l1 read these standing handles; the same ERC20 backing both portals is what lets
+  # the v4 drain fund v5.
+  local token
+  token="$(l1_param token-address)"
+  [[ -n "$token" && "$token" != "None" ]] || token="$(l1_param test-token-address)"
+  [[ -n "$token" && "$token" != "None" ]] || die "missing /oxide/$ENV_NAME/l1/token-address — run infra/scripts/shared-l1.sh first"
+  for k in price-feed cert-manager nitro-validator; do
+    v="$(l1_param "$k")"
+    [[ -n "$v" && "$v" != "None" ]] || die "missing /oxide/$ENV_NAME/l1/$k — run infra/scripts/shared-l1.sh first"
+  done
+  log "shared L1 handles ok (token $token)"
+  # The .env L1 key signs the deploys, deposits, freeze, and refunds; make sure it can pay for them.
+  build_scripts "$OXIDE_V4_DIR"
+  if dump_env "$OXIDE_V4_DIR" v4; then
+    local rpc key addr bal
+    rpc="$(env_val "$OXIDE_V4_DIR" ETHEREUM_HOST)"; key="$(env_val "$OXIDE_V4_DIR" L1_PRIVATE_KEY)"
+    addr="$(cast wallet address --private-key "$key")"
+    bal="$(cast balance "$addr" --rpc-url "$rpc")"
+    int_ge "$bal" 50000000000000000 || die "deployer $addr has $bal wei — needs >= 0.05 Sepolia ETH"
+    log "deployer $addr balance $bal wei"
+    local label raddr rbal
+    for label in v4 v5; do
+      raddr="$(ssm_get "/oxide/$ENV_NAME/versions/$label/relayer-address")"
+      if [[ -n "$raddr" && "$raddr" != "None" ]]; then
+        rbal="$(cast balance "$raddr" --rpc-url "$rpc")"
+        int_ge "$rbal" 10000000000000000 || log "WARNING: $label relayer $raddr has $rbal wei (< 0.01 ETH)"
+      else
+        log "WARNING: no relayer-address seeded for $label — seed a funded relayer key before deploy"
+      fi
+    done
+  else
+    log "WARNING: could not dump v4 .env (label never seeded?) — skipping balance checks"
+  fi
 }
 
 do_deploy_v4() {
-  step "3  deploy v4 oxide (label $VERSION_LABEL_V4, real Nitro EC2) from $OXIDE_V4_DIR"
-  # v4's build needs the 4.3.0 nargo/bb pair (NARGO_V4); pin it via the env prefix. PATH gives the
-  # 4.3.0-bundled forge/cast for the deploy itself.
-  deploy_version "$OXIDE_V4_DIR" v4 "$VERSION_LABEL_V4" "$NODE_V4_URL" "$SEED_FPC_V4" "$RELAYER_KEY_V4" \
+  step "2  deploy v4 (label v4, real Nitro EC2, resolver cutover → v4)"
+  rm -f "$RUN_STATE" # a fresh v4 deployment starts a fresh run
+  # The v4 build needs the 4.3.0-matched nargo/bb pair; PATH provides the 4.3.0-bundled forge/cast.
+  deploy_version "$OXIDE_V4_DIR" v4 "$NODE_URL_V4" "$SEED_FPC_V4" \
     NARGO="$NARGO_V4" \
     PATH="$HOME/.aztec/versions/4.3.0/internal-bin:$PATH"
-  log "v4 oxide deployed: 01→07 green, portal renounced (permissionless-freeze armed)"
+  log "v4 deployed: 01→08 green, portal renounced, env deposits resolve to v4"
 }
 
 do_use_v4() {
-  step "4  use v4 oxide: deposit→claim→transfer→withdraw→L1 finalize; leave 4 refund residuals"
-  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
-  local sc="$OXIDE_V4_DIR/yarn-project/scripts"
-  local payer; payer="$(filler_payer v4)"
-  local op="operator-$VERSION_LABEL_V4"   # the version's deploy operator (alias seeded by 04-register)
-  mkdir -p "$RESIDUALS_DIR"
+  step "3  use v4: register names, SIPA deposits → claim → transfer; stage the pre-boundary residuals"
+  ensure_aliases
+  local domain; domain="$(ens_domain)"
+  dump_env "$OXIDE_V4_DIR" v4
+  build_scripts "$OXIDE_V4_DIR"
 
-  start_filler "$OXIDE_V4_DIR" "$NODE_V4_URL" "$payer"
-  ( cd "$sc"
-    yarn build
-    # Accounts must pre-exist before use (accountStore.load throws on a missing alias).
-    ops deploy:create-l2-account "$op" || true
-    ops deploy:create-l2-account bob || true
-    ops deploy:create-l2-account carol || true
+  local a
+  for a in $(ALIASES); do
+    opsjs "$OXIDE_V4_DIR" deploy/create_l2_account.js "$a"
+    opsjs "$OXIDE_V4_DIR" ops/register_name.js --env "$ENV_NAME" --alias "$a"
+  done
 
-    # Main usage flow: deposit→claim, transfer, withdraw→L1 finalize.
-    ops ops:mint-and-deposit "$op" 500
-    ops ops:transfer "$op" bob 200
-    burn="$(ops ops:withdraw-initiate "$op" "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
-    log "v4 withdraw burn tx $burn"
-    ops ops:withdraw-finalize "$burn" 0
+  # Deposit to op and spend from it (the transfer lazy-claims the swept deposit).
+  local swept
+  swept="$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_OP.$domain" "$DEPOSIT_OP")"
+  jset '.v4.opSwept' "$swept"
+  wait_l2_balance "$OXIDE_V4_DIR" "$ALIAS_OP" "$swept" >/dev/null
+  opsjs "$OXIDE_V4_DIR" ops/transfer.js "$ALIAS_OP" "$ALIAS_BOB" "$TRANSFER_OP_BOB"
+  jset '.v4.opNotes' "$(int_sub "$swept" "$TRANSFER_OP_BOB")"
+  jset '.v4.bobNotes' "$TRANSFER_OP_BOB"
 
-    # Refund residuals (the drain-v4 inputs):
-    #   frozen-notes      = the unspent operator + bob L2 notes that survive the flow (no extra op;
-    #                       drained by alias from the frozen archive).
-    #   frozen-deposit    = a deposit absorbed into L2 but never claimed (deposit-only, filler running).
-    #   in-flight-withdraw= a burn whose L1 finalize is deliberately NOT run; record the burn tx hash.
-    ops ops:deposit-only carol 150 "$RESIDUALS_DIR/frozen_deposit.json"
-    inflight_burn="$(ops ops:withdraw-initiate bob "$ANVIL_ACCT0" 50 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
-    jq -n --arg b "$inflight_burn" --arg r "$ANVIL_ACCT0" \
-      '{category:"withdrawal-refund (in-flight withdrawal)",fromAlias:"bob",l1Recipient:$r,amount:"50",burnTxHash:$b,withdrawalIndex:0}' \
-      > "$RESIDUALS_DIR/inflight_withdrawal.json"
-    log "v4 in-flight residual burn tx $inflight_burn (NOT finalized)"
-  )
-  stop_filler
-
-  # unprocessed-deposit: created LAST with NO filler so its inbox leaf is never absorbed into L2.
-  ( cd "$sc" && ops ops:deposit-only carol 75 "$RESIDUALS_DIR/unprocessed_deposit.json" )
-  log "v4 usage flow green; 4 refund residuals left under $RESIDUALS_DIR"
-}
-
-do_deploy_v5() {
-  step "5  deploy v5 oxide (label $VERSION_LABEL_V5, real Nitro EC2) from $OXIDE_V5_DIR"
-  # v5 builds with the current (20260708) toolchain on PATH; no cross-version nargo/bb pin needed.
-  deploy_version "$OXIDE_V5_DIR" v5 "$VERSION_LABEL_V5" "$NODE_V5_URL" "$SEED_FPC_V5" "$RELAYER_KEY_V5"
-  log "v5 oxide deployed: 01→07 green on its own EC2 host"
-}
-
-do_upgrade() {
-  step "6  governance cutover ⇒ v5 canonical, v4 non-canonical"
-  run_in "$HARNESS_DIR" make upgrade
-  log "cutover done: v5 canonical, v4 rollup non-canonical (permissionlessly freezable)"
+  # carol's residual: swept into the portal but never claimed on L2 (nothing ever spends as carol).
+  jset '.v4.carolSwept' "$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_CAROL.$domain" "$DEPOSIT_CAROL")"
+  # dave's deposit must sit inside frozen history; his claim, staged in freeze-v4, gets erased by the freeze.
+  jset '.v4.daveSwept' "$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_DAVE.$domain" "$DEPOSIT_DAVE")"
+  log "v4 usage green. op notes $(jget '.v4.opNotes'), bob notes $(jget '.v4.bobNotes'), carol unclaimed $(jget '.v4.carolSwept'), dave unclaimed $(jget '.v4.daveSwept')"
 }
 
 do_freeze_v4() {
-  step "7  permissionless v4 freeze (non-owner EOA $( cast wallet address --private-key "$FREEZE_EOA_KEY" 2>/dev/null ))"
-  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
-  # Freeze from a non-owner EOA: succeeds only because the v4 rollup is now non-canonical.
-  ( cd "$OXIDE_V4_DIR/yarn-project/scripts" && yarn build && L1_PRIVATE_KEY="$FREEZE_EOA_KEY" ops ops:freeze )
-  log "v4 portal frozen permissionlessly"
+  step "4  freeze v4: prove out the pre-boundary state, stage the erased-history residuals, freeze"
+  ensure_aliases
+  local domain; domain="$(ens_domain)"
+  dump_env "$OXIDE_V4_DIR" v4
+  build_scripts "$OXIDE_V4_DIR"
+  # The freeze anchors at the last proven checkpoint; step 3's notes and deposits must be inside it or
+  # the drain has nothing to prove against.
+  wait_proven_covers_tip "$NODE_URL_V4"
+  # The wait just crossed a proof boundary, opening a fresh unproven window (~one epoch). Everything
+  # below lands inside it and is erased by the freeze: dave's claim (in frozen history his deposit is
+  # still unclaimed) and erin's deposit's L2 absorption (in frozen history her inbox leaf is unprocessed).
+  local boundary after
+  boundary="$(proven_block_of "$NODE_URL_V4")"
+  opsjs "$OXIDE_V4_DIR" ops/transfer.js "$ALIAS_DAVE" "$ALIAS_DAVE" "$TRANSFER_DAVE_SELF"
+  jset '.v4.erinSwept' "$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_ERIN.$domain" "$DEPOSIT_ERIN")"
+  after="$(proven_block_of "$NODE_URL_V4")"
+  if [[ "$after" == "$boundary" ]]; then
+    jset '.freeze.race' won
+  else
+    # An epoch proof landed mid-staging, so dave's claim and/or erin's absorption may be proven after
+    # all; the drain falls back to frozen-notes for dave and the swept-deposit refund for erin.
+    jset '.freeze.race' lost
+    log "WARNING: proven tip moved $boundary → $after during residual staging; drain uses fallback paths"
+  fi
+  opsjs "$OXIDE_V4_DIR" ops/freeze.js
+  log "v4 portal frozen (erased-history race: $(jget '.freeze.race'))"
+}
+
+do_deploy_v5() {
+  step "5  deploy v5 (label v5, real Nitro EC2, resolver cutover → v5 = the migration pivot)"
+  # v5 builds with the ambient (current) toolchain; no cross-version pin needed.
+  deploy_version "$OXIDE_V5_DIR" v5 "$NODE_URL_V5" "$SEED_FPC_V5"
+  log "v5 deployed: 01→08 green, env deposits now resolve to v5"
+}
+
+do_upgrade_accounts() {
+  step "6  upgrade accounts to v5 (deploy on v5 + Registry updateUserL2Address)"
+  ensure_aliases
+  [[ -n "$(jget '.v4.opSwept')" ]] || die "no use-v4 state recorded — run use-v4 first"
+  # The upgrade runs from the v5 tree (it deploys the account under the v5 class and rewrites the
+  # account file with the new address); the v4 tree keeps the original v4-address files for the drain.
+  local a src dst
+  for a in $(ALIASES); do
+    src="$OXIDE_V4_DIR/yarn-project/scripts/.accounts/$a.json"
+    dst="$OXIDE_V5_DIR/yarn-project/scripts/.accounts/$a.json"
+    [[ -f "$src" ]] || die "missing $src — did use-v4 run in this tree?"
+    mkdir -p "$(dirname "$dst")"
+    cp "$src" "$dst"
+  done
+  dump_env "$OXIDE_V5_DIR" v5
+  build_scripts "$OXIDE_V5_DIR"
+  for a in $(ALIASES); do
+    opsjs "$OXIDE_V5_DIR" ops/upgrade_account.js --env "$ENV_NAME" --alias "$a"
+  done
+  log "all three accounts live on v5; their names now resolve to v5 SIPAs"
 }
 
 do_drain_v4() {
-  step "8  drain the 4 v4 refund residuals; reconcile L1 ERC20"
-  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
-  local sc="$OXIDE_V4_DIR/yarn-project/scripts"
-  local payer; payer="$(filler_payer v4)"
-  local op="operator-$VERSION_LABEL_V4"   # same deploy operator whose notes use-v4 left frozen
-  local inflight_burn inflight_idx
-  inflight_burn="$(jq -r '.burnTxHash' "$RESIDUALS_DIR/inflight_withdrawal.json")"
-  inflight_idx="$(jq -r '.withdrawalIndex // 0' "$RESIDUALS_DIR/inflight_withdrawal.json")"
-  # frozen-notes needs the witness-reference block (freeze checkpoint+1) produced first, so keep the
-  # filler running to advance the node tip past the freeze checkpoint. start_filler/stop_filler run in
-  # the main shell (not the subshell below) so FILLER_PID is visible to the gap-#8 `trap stop_filler
-  # EXIT INT TERM`: if any refund op fails under `set -e`, the trap reaps the filler instead of leaking it.
-  start_filler "$OXIDE_V4_DIR" "$NODE_V4_URL" "$payer"
-  ( cd "$sc"
-    yarn build
-    # Send the five refund txs from a dedicated EOA (acct1), not acct0: acct0 is the harness
-    # sequencer/driver publisher, and sharing its nonce space silently drops a back-to-back refund tx
-    # (the wrapper still prints a hash), leaving escrow unreconciled. The portal refund paths are
-    # permissionless (proof + TEE sig authorize; the recipient is in the proof), so any funded EOA works.
-    export L1_PRIVATE_KEY="$DRAIN_EOA_KEY"
-    ops ops:withdraw-frozen-notes "$op" "$R_FROZEN_NOTES"
-    ops ops:withdraw-frozen-notes bob "$R_FROZEN_NOTES"
-    # in-flight withdrawal: refund the unfinalized published burn (epoch<=frozenEpoch path).
-    ops ops:withdraw-pending-message "$inflight_burn" "$inflight_idx"
-    # frozen-deposit + unprocessed-deposit: real Noir refund proofs + enclave 2nd-factor sig.
-    ops ops:refund-frozen-deposit carol "$R_FROZEN_DEPOSIT" "$RESIDUALS_DIR/frozen_deposit.json"
-    ops ops:refund-unprocessed-deposit carol "$R_UNPROCESSED" "$RESIDUALS_DIR/unprocessed_deposit.json"
-  )
-  stop_filler
-  log "all 4 v4 refunds drained — portal escrow should reconcile to 0"
+  step "7  drain v4 into v5: recover all four residual categories to freshly resolved v5 SIPAs"
+  ensure_aliases
+  local domain; domain="$(ens_domain)"
+  dump_env "$OXIDE_V4_DIR" v4
+  build_scripts "$OXIDE_V4_DIR"
+
+  # Each recovery pays to a fresh SIPA of the same name — post-cutover these are v5 deposits, so the
+  # exit from v4 IS the funding of v5. Resolution also makes the resolver broadcast the SIPA note on
+  # v5, which is how the recipient and the v5 relayer discover it.
+  local a sipa
+  for a in "$ALIAS_OP" "$ALIAS_BOB"; do
+    ensure_drain_sipa "$a" "$a.$domain"
+    if refund_done "$a"; then log "$a: already refunded; skipping"; else
+      opsjs "$OXIDE_V4_DIR" ops/refund_frozen_notes.js "$a" "$RESOLVED_SIPA"
+      mark_refunded "$a"
+    fi
+  done
+  ensure_drain_sipa "$ALIAS_CAROL" "$ALIAS_CAROL.$domain"
+  if refund_done "$ALIAS_CAROL"; then log "$ALIAS_CAROL: already refunded; skipping"; else
+    opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_CAROL" "$RESOLVED_SIPA"
+    mark_refunded "$ALIAS_CAROL"
+  fi
+
+  # dave: his claim lives in erased history, so in frozen history the deposit is unclaimed. The pending
+  # chain disagrees, so the claimed-filter is bypassed. A lost staging race means the claim got proven
+  # after all and dave holds ordinary frozen notes instead.
+  local race; race="$(jget '.freeze.race')"
+  ensure_drain_sipa "$ALIAS_DAVE" "$ALIAS_DAVE.$domain"
+  if refund_done "$ALIAS_DAVE"; then log "$ALIAS_DAVE: already refunded; skipping"; else
+    if [[ "$race" == "lost" ]]; then
+      opsjs "$OXIDE_V4_DIR" ops/refund_frozen_notes.js "$ALIAS_DAVE" "$RESOLVED_SIPA"
+    else
+      opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_DAVE" "$RESOLVED_SIPA" --assume-unclaimed
+    fi
+    mark_refunded "$ALIAS_DAVE"
+  fi
+
+  # erin: her deposit's absorption lives in erased history, so in frozen history the inbox leaf was
+  # never absorbed. A lost race means the absorption got proven and she is an ordinary unclaimed deposit.
+  ensure_drain_sipa "$ALIAS_ERIN" "$ALIAS_ERIN.$domain"
+  if refund_done "$ALIAS_ERIN"; then log "$ALIAS_ERIN: already refunded; skipping"; else
+    if [[ "$race" == "lost" ]]; then
+      opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
+    else
+      opsjs "$OXIDE_V4_DIR" ops/refund_unprocessed_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
+    fi
+    mark_refunded "$ALIAS_ERIN"
+  fi
+
+  # The v5 relayer sweeps each recovery SIPA; record what actually arrived.
+  local out swept
+  for a in $(ALIASES); do
+    sipa="$(jget ".drain[\"$a\"].sipa")"
+    out="$(opsjs "$OXIDE_V4_DIR" ops/wait_sweep.js "$sipa" "$(jget ".drain[\"$a\"].fromBlock")" | tee /dev/stderr)"
+    swept="$(echo "$out" | sed -n 's/^SWEEP_AMOUNT=//p' | tail -1)"
+    [[ -n "$swept" ]] || die "no sweep amount for $a ($sipa)"
+    jset ".drain[\"$a\"].swept" "$swept"
+  done
+
+  # Reconcile: every escrowed token left v4.
+  local token portal rpc escrow
+  token="$(env_val "$OXIDE_V4_DIR" TOKEN_ADDRESS)"; portal="$(env_val "$OXIDE_V4_DIR" PORTAL_ADDRESS)"
+  rpc="$(env_val "$OXIDE_V4_DIR" ETHEREUM_HOST)"
+  escrow="$(cast call "$token" 'balanceOf(address)(uint256)' "$portal" --rpc-url "$rpc" | awk '{print $1}')"
+  [[ "$escrow" == "0" ]] || die "v4 portal $portal still escrows $escrow tokens after the drain"
+  log "v4 drained: portal escrow 0; recoveries swept on v5: op $(jget ".drain[\"$ALIAS_OP\"].swept"), bob $(jget ".drain[\"$ALIAS_BOB\"].swept"), carol $(jget ".drain[\"$ALIAS_CAROL\"].swept"), dave $(jget ".drain[\"$ALIAS_DAVE\"].swept"), erin $(jget ".drain[\"$ALIAS_ERIN\"].swept")"
 }
 
 do_use_v5() {
-  step "9  use v5 oxide: deposit→transfer→withdraw→L1 finalize"
-  dump_env "$OXIDE_V5_DIR" "$VERSION_LABEL_V5"
-  local sc="$OXIDE_V5_DIR/yarn-project/scripts"
-  local payer; payer="$(filler_payer v5)"
-  local op="operator-$VERSION_LABEL_V5"   # the version's deploy operator (alias seeded by 04-register)
-  start_filler "$OXIDE_V5_DIR" "$NODE_V5_URL" "$payer"
-  ( cd "$sc"
-    yarn build
-    ops deploy:create-l2-account "$op" || true
-    ops deploy:create-l2-account bob || true
-    ops ops:mint-and-deposit "$op" 500
-    ops ops:transfer "$op" bob 200
-    burn="$(ops ops:withdraw-initiate "$op" "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
-    log "v5 withdraw burn tx $burn"
-    ops ops:withdraw-finalize "$burn" 0
-  )
-  stop_filler
-  log "v5 oxide used deposit→transfer→withdraw→L1 finalize — e2e step 8 green"
+  step "8  use v5: recovered balances are spendable"
+  ensure_aliases
+  dump_env "$OXIDE_V5_DIR" v5
+  build_scripts "$OXIDE_V5_DIR"
+  local a min
+  for a in $(ALIASES); do
+    min="$(jget ".drain[\"$a\"].swept")"
+    [[ -n "$min" ]] || die "no drain state for $a — run drain-v4 first"
+    wait_l2_balance "$OXIDE_V5_DIR" "$a" "$min" >/dev/null
+  done
+  opsjs "$OXIDE_V5_DIR" ops/transfer.js "$ALIAS_OP" "$ALIAS_BOB" "$TRANSFER_V5"
+  log "final v5 balances:"
+  for a in $(ALIASES); do
+    opsjs "$OXIDE_V5_DIR" ops/balance_of.js "$a" | tail -1 >&2
+  done
+  log "MIGRATION COMPLETE: all v4 value exited through recovery into v5 and is spendable there."
 }
 
 do_teardown() {
-  step "10  teardown — terminate BOTH EC2 hosts ($VERSION_LABEL_V4 + $VERSION_LABEL_V5)"
+  step "9  teardown — terminate both labels' EC2 hosts"
   require_aws
-  run_in "$OXIDE_V4_DIR" deploy/deploy teardown --env "$ENV_NAME" --version "$VERSION_LABEL_V4" --yes
-  run_in "$OXIDE_V5_DIR" deploy/deploy teardown --env "$ENV_NAME" --version "$VERSION_LABEL_V5" --yes
-  log "both EC2 hosts terminated"
+  run_in "$OXIDE_V4_DIR" deploy/deploy teardown --env "$ENV_NAME" --version v4 --yes
+  run_in "$OXIDE_V5_DIR" deploy/deploy teardown --env "$ENV_NAME" --version v5 --yes
+  log "both labels' hosts terminated"
 }
 
 dispatch() {
   case "$1" in
-    harness-up) do_harness_up;;
-    shared-l1)  do_shared_l1;;
-    deploy-v4)  do_deploy_v4;;
-    use-v4)     do_use_v4;;
-    deploy-v5)  do_deploy_v5;;
-    upgrade)    do_upgrade;;
-    freeze-v4)  do_freeze_v4;;
-    drain-v4)   do_drain_v4;;
-    use-v5)     do_use_v5;;
-    teardown)   do_teardown;;
-    *)          die "unknown step: $1";;
+    preflight)        do_preflight;;
+    deploy-v4)        do_deploy_v4;;
+    use-v4)           do_use_v4;;
+    freeze-v4)        do_freeze_v4;;
+    deploy-v5)        do_deploy_v5;;
+    upgrade-accounts) do_upgrade_accounts;;
+    drain-v4)         do_drain_v4;;
+    use-v5)           do_use_v5;;
+    teardown)         do_teardown;;
+    *)                die "unknown step: $1";;
   esac
 }
 

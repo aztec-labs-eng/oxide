@@ -7,10 +7,16 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { BatchPublisher } from './batch_publisher.js';
-import { CandidateWithdrawalJob, PortalConfig, PortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
+
+const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
+  checkpointNumber: CheckpointNumber(checkpointNumber),
+  blockNumber: BlockNumber(blockNumber),
+  blockHash: `0x${blockNumber.toString(16).padStart(64, '0')}`,
+});
 
 describe('BatchPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
@@ -53,7 +59,7 @@ describe('BatchPublisher', () => {
 
   // A candidate job that actually lives in the store, so isBatchStale sees it as current.
   const seedCandidate = async (leafId: bigint): Promise<CandidateWithdrawalJob> => {
-    await store.addJobs([
+    await store.addJobs(cursor(10), [
       {
         portal: context,
         tx: detachedCandidate(leafId).tx,
@@ -159,15 +165,17 @@ describe('BatchPublisher', () => {
     expect(reconciled.status).toBe('retrying');
   });
 
-  it('drops a job that has exhausted its submission retry budget instead of marking it retrying', async () => {
+  it('tombstones a job that has exhausted its submission retry budget instead of marking it retrying', async () => {
     const seeded = await seedCandidate(1n);
-    // Present the job already at the retry cap; the next failed submission must drop it, not re-queue it.
+    // Present the job already at the retry cap; the next failed submission must tombstone it, not re-queue it.
     const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
 
     await publish([job], () => Promise.resolve(false));
 
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(await store.getJobs()).toHaveLength(0);
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('failed');
+    expect((reconciled as any).failureReason).toMatch(/submission retries/);
   });
 
   it('reconciles a mixed batch: consumed jobs deleted, the rest marked retrying', async () => {

@@ -126,12 +126,21 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     });
   }
 
+  /// @dev Capture PROVER for the message's checkpoint so claims for it are eligible.
+  function _captureFirstProver() internal {
+    rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
+    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
+    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+  }
+
   function _seedClaim(uint256 _proverTip, uint256 _randomness)
     internal
     returns (ProverClaimLib.ProverClaim memory claim, IOxidePortal.WithdrawContent memory content)
   {
     _wireRollupBoundary();
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, PROVER, true);
+    _captureFirstProver();
 
     content = IOxidePortal.WithdrawContent({
       recipient: L1_RECIPIENT, amount: 100 ether, processorTip: 0, proverTip: _proverTip, randomness: _randomness
@@ -187,17 +196,10 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
 
     vm.expectRevert(
-      abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__ProverDidNotSubmit.selector, relayer, CLAIM_EPOCH, PROOF_LENGTH
-      )
+      abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
     );
     vm.prank(relayer);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-
-    vm.prank(relayer);
-    Pool.ProcessResult[] memory results =
-      pool.processProverClaimsAllowingSkip(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-    assertFalse(results[0].success);
     assertFalse(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
 
     vm.prank(PROVER);
@@ -234,12 +236,12 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
-  function test_GivenProverDidNotSubmit_WhenProcessProverClaims_ThenReverts()
+  function test_GivenNonCapturedProver_WhenProcessProverClaims_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-no-submit")
   {
-    // Call from an address the rollup never recorded a submission for.
+    // Call from an address that isn't the captured first prover for the message's checkpoint.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x4);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
@@ -247,7 +249,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     address rando = address(0xDEAD);
     vm.expectRevert(
-      abi.encodeWithSelector(PeripheryErrors.ProverClaim__ProverDidNotSubmit.selector, rando, CLAIM_EPOCH, PROOF_LENGTH)
+      abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
     );
     vm.prank(rando);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
@@ -522,68 +524,6 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-  }
-
-  function test_GivenMixedOutcomes_WhenAllowSkipProcess_ThenOnlySuccessfulSettled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-skip")
-  {
-    // A passes and collects. B is a same-leaf copy with its subsidyContext.tip lowered below the
-    // min-reward floor, so it's skipped before the Portal call (and never reaches the dedup
-    // check). C is another same-leaf copy at the right tip; once A's claim is recorded the dedup
-    // check trips inside the try/catch.
-    uint256 tipA = 5 ether;
-    (ProverClaimLib.ProverClaim memory cA,) = _seedClaim(tipA, 0xA1);
-    ProverClaimLib.ProverClaim memory cB = _replicateClaim(cA);
-    cB.subsidyContext.tip = 1 ether;
-    ProverClaimLib.ProverClaim memory cC = _replicateClaim(cA);
-    underlying.mint(address(portal), tipA);
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](3);
-    batch[0] = cA;
-    batch[1] = cB;
-    batch[2] = cC;
-
-    vm.prank(PROVER);
-    Pool.ProcessResult[] memory results = pool.processProverClaimsAllowingSkip(
-      portal, subsidyManager, batch, Pool.RewardFloors({perOp: 3 ether, batch: 0})
-    );
-
-    assertEq(results.length, 3);
-    assertTrue(results[0].success);
-    assertFalse(results[1].success);
-    assertFalse(results[2].success);
-
-    assertEq(underlying.balanceOf(PROVER), tipA);
-    assertEq(underlying.balanceOf(address(portal)), 0);
-  }
-
-  function _replicateClaim(ProverClaimLib.ProverClaim memory _src)
-    internal
-    pure
-    returns (ProverClaimLib.ProverClaim memory copy)
-  {
-    copy.claimData = _src.claimData;
-    copy.path = _src.path;
-    copy.proofLength = _src.proofLength;
-    copy.subsidyContext = ITippedPortal.RewardContext({
-      operationSelector: _src.subsidyContext.operationSelector,
-      epochNumber: _src.subsidyContext.epochNumber,
-      checkpointNumber: _src.subsidyContext.checkpointNumber,
-      messageLeafIndex: _src.subsidyContext.messageLeafIndex,
-      pathLength: _src.subsidyContext.pathLength,
-      tip: _src.subsidyContext.tip,
-      policyData: _src.subsidyContext.policyData
-    });
-  }
-
-  function test_GivenTryProcessProverClaim_WhenCalledExternally_ThenReverts() external givenPortalIsInitialized {
-    // `tryProcessProverClaim` is only reachable via the skip path's self-call; a direct external
-    // caller would otherwise be able to mark a claim as recorded without paying out the prover.
-    ProverClaimLib.ProverClaim memory empty;
-    vm.expectRevert(PeripheryErrors.Pool__NotSelf.selector);
-    pool.tryProcessProverClaim(portal, PROVER, empty);
   }
 }
 

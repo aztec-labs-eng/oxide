@@ -212,17 +212,13 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT), expected);
   }
 
-  function test_GivenProverBatch_ThenUsesProverRailAndRejectsAllowingSkip() external {
-    // The prover rail only supports the strict `processProverClaims` entrypoint; the `AllowingSkip` path is
-    // rejected so a failed claim can't let a partial prover batch draw subsidy.
+  function test_GivenProverBatch_ThenUsesProverRail() external {
     _setModel(_model(0, 0, 31_000, 5000));
     _setProver(SELECTOR_A, 50_000, 0, 1000 ether);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 2);
     // 31k base + 2 * (50k op + 5k per-item) = 141k
-    assertEq(fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(141_000));
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__ProverAllowingSkipUnsupported.selector);
-    fm.batchProverSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT);
+    assertEq(fm.batchProverSubsidy(address(portal), ctxs, REWARD_RECIPIENT), _priced(141_000));
   }
 
   function test_GivenPerSelectorGas_WhenBatchWithdrawalQueried_ThenChargesEachSelectorsOpGas() external {
@@ -365,7 +361,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
     ctxs[0] = _ctx(SELECTOR_A, 0);
-    assertEq(fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+    assertEq(fm.batchProverSubsidy(address(portal), ctxs, REWARD_RECIPIENT), 0);
   }
 
   // ─── portal/pool guards ───

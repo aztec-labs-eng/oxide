@@ -15,6 +15,9 @@ name: ci-required
 
 on:
   pull_request:
+    # labeled/unlabeled: the env-wide change guard flips on the `environment-breaking` label, so the
+    # umbrella must re-evaluate when labels change.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -80,6 +83,8 @@ jobs:
               { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
               { name: 'gitleaks scan' },
+              // Red on env-wide changes until the PR carries the `environment-breaking` label.
+              { name: 'env-wide change guard' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },

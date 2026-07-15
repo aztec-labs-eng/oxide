@@ -5,9 +5,8 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
+import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
-
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerL1TxUtils } from '../l1_tx_utils.js';

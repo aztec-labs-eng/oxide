@@ -1,7 +1,7 @@
 import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
 function multiplierToBps(multiplier: number): bigint {
   return BigInt(Math.round(multiplier * 10_000));

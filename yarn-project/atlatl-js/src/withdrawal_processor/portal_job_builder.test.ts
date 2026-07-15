@@ -13,6 +13,7 @@ import {
   Binding,
   BuildProcessDataResult,
   DecodedMessage,
+  DiscoveryCursor,
   ObservedTx,
   PortalConfig,
   PortalContext,
@@ -70,12 +71,19 @@ describe('PortalJobBuilder', () => {
     withdrawalIndex,
   });
 
-  const observedTx = (blockNumber: number): ObservedTx => ({
+  const observedTx = (blockNumber: number, checkpointNumber = 1000): ObservedTx => ({
     epochNumber: EpochNumber(1),
-    checkpointNumber: CheckpointNumber(1000),
+    checkpointNumber: CheckpointNumber(checkpointNumber),
     blockNumber: BlockNumber(blockNumber),
     txIndexInBlock: 0,
     txEffect: { txHash: TxHash.random() } as any,
+  });
+
+  // A discovery cursor keyed to the block; its checkpoint number tracks the block so successive cursors advance.
+  const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
+    checkpointNumber: CheckpointNumber(checkpointNumber),
+    blockNumber: BlockNumber(blockNumber),
+    blockHash: `0x${blockNumber.toString(16).padStart(64, '0')}`,
   });
 
   beforeEach(async () => {
@@ -123,7 +131,7 @@ describe('PortalJobBuilder', () => {
   });
 
   it('decodes observed txs into discovered jobs', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
 
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
@@ -133,8 +141,8 @@ describe('PortalJobBuilder', () => {
   });
 
   it('does not re-discover jobs for a block already processed', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
 
     expect(await store.getJobs()).toHaveLength(1);
   });
@@ -142,28 +150,31 @@ describe('PortalJobBuilder', () => {
   it('surfaces a duplicate-job error via onError without stopping the pipeline', async () => {
     // Two decoded messages sharing a withdrawal index collide on the same job id within one add batch.
     decoded = [message(0), message(0)];
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(await store.getJobs()).toHaveLength(0);
 
     // The builder keeps working: a later, non-colliding discovery still lands.
     decoded = [message(0)];
-    await builder.discoverJobs(BlockNumber(6), [observedTx(6)]);
+    await builder.discoverJobs(cursor(6), [observedTx(6)]);
     expect(await store.getJobs()).toHaveLength(1);
   });
 
-  it('deletes a discovered job when its membership witness cannot be found', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+  it('tombstones a discovered job when its membership witness cannot be found', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     node.getL2ToL1MembershipWitness.mockResolvedValue(undefined);
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
-    expect(await store.getJobs()).toHaveLength(0);
+    const [job] = await store.getJobs();
+    expect(job.status).toBe('failed');
+    expect((job as any).failureReason).toMatch(/membership witness not found/);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it("promotes a discovered job to proven and applies buildProcessData's overrides", async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = {
       status: 'success',
       processData: '0xabcd',
@@ -182,18 +193,21 @@ describe('PortalJobBuilder', () => {
     expect(job.message.leafId).toBeDefined();
   });
 
-  it('deletes a discovered job when buildProcessData returns an error', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+  it('tombstones a discovered job when buildProcessData returns an error', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'error', reason: 'non-compliant' };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
-    expect(await store.getJobs()).toHaveLength(0);
+    const [job] = await store.getJobs();
+    expect(job.status).toBe('failed');
+    expect((job as any).failureReason).toMatch(/non-compliant/);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('isolates a failing job in a batch: the other still builds and the pipeline survives', async () => {
     // First job is provable: only its message hash resolves to a witness.
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [good] = await store.getJobs();
     node.getL2ToL1MembershipWitness.mockImplementation((_txHash, messageHash) =>
       messageHash.equals(good.message.messageHash)
@@ -203,7 +217,7 @@ describe('PortalJobBuilder', () => {
 
     // Second job's message is absent from the epoch, so its witness lookup throws mid-batch.
     decoded = [message(0)];
-    await builder.discoverJobs(BlockNumber(6), [observedTx(6)]);
+    await builder.discoverJobs(cursor(6), [observedTx(6)]);
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
@@ -214,7 +228,7 @@ describe('PortalJobBuilder', () => {
   });
 
   it('keeps a discovered job for retry when buildProcessData returns retry', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'retry', reason: 'transient' };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
@@ -225,7 +239,7 @@ describe('PortalJobBuilder', () => {
   });
 
   it('retries a job that asked for a retry and promotes it once the retry succeeds', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'retry', reason: 'transient' };
 
     // First pass: the build asks for a retry, so the job is kept as discovered.
@@ -238,8 +252,8 @@ describe('PortalJobBuilder', () => {
     expect((await store.getJobs())[0].status).toBe('proven');
   });
 
-  it('drops a job that keeps requesting a retry once it exhausts its retry budget', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+  it('tombstones a job that keeps requesting a retry once it exhausts its retry budget', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'retry', reason: 'still not ready' };
 
     // It survives up to maxRetries re-processing passes...
@@ -247,28 +261,32 @@ describe('PortalJobBuilder', () => {
       await builder.processDiscovered();
       expect((await store.getJobs())[0].status).toBe('discovered');
     }
-    // ...then the pass that would exceed the budget drops it and alerts the caller.
+    // ...then the pass that would exceed the budget tombstones it and alerts the caller.
     await builder.processDiscovered();
-    expect(await store.getJobs()).toHaveLength(0);
+    const [job] = await store.getJobs();
+    expect(job.status).toBe('failed');
+    expect((job as any).failureReason).toMatch(/still not ready/);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it('does not retry a job that failed with a terminal error', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+  it('does not reprocess a job that was tombstoned with a terminal error', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'error', reason: 'non-compliant' };
 
     await builder.processDiscovered();
-    expect(await store.getJobs()).toHaveLength(0);
+    expect((await store.getJobs())[0].status).toBe('failed');
 
-    // Even if a build would now succeed, the job was deleted and is never reconsidered.
+    // Even if a build would now succeed, the failed job is excluded from the discovery query and never rebuilt.
     buildResult = { status: 'success', processData: '0xabcd' };
     await builder.processDiscovered();
-    expect(await store.getJobs()).toHaveLength(0);
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].status).toBe('failed');
   });
 
   it('rebuilds a retrying job from scratch rather than reusing its prior processData', async () => {
     // Seed a retrying job carrying stale processData from an earlier attempt.
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [discovered] = await store.getJobs();
     await store.updateJobs([
       {
@@ -292,11 +310,12 @@ describe('PortalJobBuilder', () => {
     expect(job.processData).toBe('0xfresh');
   });
 
-  it('prunes jobs above the pruned block and keeps those at or below it', async () => {
-    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
-    await builder.discoverJobs(BlockNumber(10), [observedTx(10)]);
+  it('prunes jobs past the canonical checkpoint and keeps earlier ones', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5, /* checkpoint */ 1)]);
+    await builder.discoverJobs(cursor(10), [observedTx(10, /* checkpoint */ 2)]);
 
-    await builder.processPruned(BlockNumber(7));
+    // Canonical checkpointed tip is 1, last matching block is 7.
+    await builder.processPruned(cursor(7, 1));
 
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
