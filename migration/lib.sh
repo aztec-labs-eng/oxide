@@ -53,9 +53,8 @@ TRANSFER_V5="${TRANSFER_V5:-1000000000000000000}"      # 1 TST transferred op �
 # Aztec-bundled forge/cast for L1 reads + the deploys.
 export PATH="$HOME/.aztec/current/internal-bin:$PATH"
 
-# The v4 (Aztec 4.3.0) noir builds must compile with the nargo whose ACIR wire format bb 4.3.0 can
-# transpile; the ambient nargo is the v5 one. See SETUP.md for the symlink.
-NARGO_V4="${NARGO_V4:-$HOME/bin/nargo}"
+AZTEC_V4_BIN="${AZTEC_V4_BIN:-$HOME/.aztec/versions/4.3.0/internal-bin}"
+NARGO_V4="${NARGO_V4:-$AZTEC_V4_BIN/nargo}"
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 log()  { printf '\033[36m[migrate %s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*" >&2; }

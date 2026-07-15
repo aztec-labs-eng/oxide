@@ -107,6 +107,8 @@ jobs:
           OXIDE_V4_DIR: ${{ github.workspace }}/trees/v4
           OXIDE_V5_DIR: ${{ github.workspace }}/trees/v5
         run: |
+          set -o pipefail
+          export AZTEC_V4_BIN="$HOME/.aztec/versions/$V4_AZTEC/internal-bin"
           mkdir -p migration/state
           migration/run.sh --teardown 2>&1 | tee migration/state/run-nightly.log
 

@@ -125,10 +125,9 @@ do_preflight() {
 do_deploy_v4() {
   step "2  deploy v4 (label v4, real Nitro EC2, resolver cutover → v4)"
   rm -f "$RUN_STATE" # a fresh v4 deployment starts a fresh run
-  # The v4 build needs the 4.3.0-matched nargo/bb pair; PATH provides the 4.3.0-bundled forge/cast.
   deploy_version "$OXIDE_V4_DIR" v4 "$NODE_URL_V4" "$SEED_FPC_V4" \
     NARGO="$NARGO_V4" \
-    PATH="$HOME/.aztec/versions/4.3.0/internal-bin:$PATH"
+    PATH="$AZTEC_V4_BIN:$PATH"
   log "v4 deployed: 01→08 green, portal renounced, env deposits resolve to v4"
 }
 
