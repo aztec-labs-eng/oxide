@@ -22,9 +22,8 @@ const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
  * non-zero salt, giving a fixed address and class id. `setup.ts` requires `node.getContract(<pinned addr>)`
  * to resolve with that class id.
  *
- * The node's genesis-injected FPC (salt 0) is not surfaced by `getContract`, so the pinned FPC uses a
- * distinct salt and is publicly deployed here: the node then indexes its class-registration and
- * public-deployment events. The publish tx is paid via the already-funded genesis FPC as sponsored payer.
+ * The  node then indexes its class-registration and public-deployment events.
+ * The publish tx is paid via the already-funded genesis FPC as sponsored payer.
  *
  * Env:
  *   AZTEC_NODE_URL             node to publish against
@@ -83,7 +82,7 @@ async function main() {
   const { receipt: accountReceipt } = await accountDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
   console.log(`  account deploy tx ${accountReceipt.txHash.toString()} (block ${accountReceipt.blockNumber})`);
 
-  // Publish the pinned FPC at its canonical universal-deploy address (salt PINNED_SPONSORED_FPC_SALT).
+  // Publish the pinned FPC at its canonical universal-deploy address.
   // Publishing the class and the public instance (both default-on) is what `node.getContract` indexes.
   // SponsoredFPC has no constructor, so there are no constructor args and no private initialization.
   const deployer = new ContractDeployer(sponsoredFpcArtifact, wallet);

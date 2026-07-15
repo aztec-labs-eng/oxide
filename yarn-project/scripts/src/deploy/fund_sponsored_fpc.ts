@@ -95,11 +95,11 @@ async function main() {
   // A deployed account is needed as the entrypoint for the (multi-call) claim tx.
   const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   const accountDeploy = await account.getDeployMethod();
-  const { receipt: ar } = await accountDeploy.send({
+  const { receipt: accountDeployReceipt } = await accountDeploy.send({
     from: NO_FROM,
     fee: { paymentMethod, gasSettings: { maxFeesPerGas } },
   });
-  console.log(`Funder account ${account.address.toString()} deployed (block ${ar.blockNumber}).`);
+  console.log(`Funder account ${account.address.toString()} deployed (block ${accountDeployReceipt.blockNumber}).`);
 
   // Bridge fee juice from L1 to the pinned FPC's address (public), minting the L1 token first.
   // The node does not surface the fee-asset handler address, so construct the portal manager with the
@@ -116,7 +116,6 @@ async function main() {
   // The L2 sequencer only ingests pending L1->L2 messages when it builds a new block, and a bridged
   // message needs the subtree min-delay (a couple of blocks) before it is claimable. On this local
   // rollup the sequencer builds a block per L2 tx, so self-drive filler blocks until the message ripens.
-  // Filler deploys carry the same fee headroom as the explicit sends so they clear the early-life base fee.
   const msgHash = Fr.fromHexString(claim.messageHash);
   console.log('Driving L2 blocks until the L1->L2 message is ready...');
   await driveUntilL1ToL2Ready(node, wallet, paymentMethod, msgHash, { maxFeesPerGas });

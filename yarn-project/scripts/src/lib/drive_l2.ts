@@ -17,8 +17,7 @@ export interface DriveBlocksOptions {
   timeoutSeconds?: number;
   /** Annotates the per-block progress log so callers waiting on different things are distinguishable. */
   label?: string;
-  /** Cap each filler deploy's maxFeesPerGas so it clears an elevated early-life base fee on a fresh
-   *  local rollup. Omit to let the wallet predict fees. */
+  /** Omit to let the wallet predict fees. */
   maxFeesPerGas?: GasFees;
 }
 
@@ -57,9 +56,7 @@ export async function driveBlocks(
     }
     const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
     const fillerDeploy = await filler.getDeployMethod();
-    const fee = opts.maxFeesPerGas
-      ? { paymentMethod, gasSettings: { maxFeesPerGas: opts.maxFeesPerGas } }
-      : { paymentMethod };
+    const fee = { paymentMethod, gasSettings: opts.maxFeesPerGas ? { maxFeesPerGas: opts.maxFeesPerGas } : undefined };
     const { receipt } = await fillerDeploy.send({ from: NO_FROM, fee });
     driven++;
     console.log(`  drove filler L2 block ${receipt.blockNumber}${suffix}`);
