@@ -323,6 +323,10 @@ The relayer address passed to `sweep` is the submitter EOA or a configured rewar
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
+**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
+
+The relayer is not a custodian. It executes the sweep the sender already committed to and protects only its own economics: it simulates the deploy-and-sweep and submits only when the reward it receives exceeds gas cost plus minimum profit. It does not verify the funds reach the bridge, because a pool that pays the relayer its fee has satisfied the only thing the relayer is exposed to. A malicious pool can pay that fee and keep the rest, but that outcome is bounded by the sender's pool choice, above.
+
 ### Deposit Profitability
 
 Deposit rewards are paid in the swept token.
