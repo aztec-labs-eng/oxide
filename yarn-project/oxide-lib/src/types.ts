@@ -2,6 +2,8 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
+  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
@@ -57,6 +59,38 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
     }
     return value;
   }, z.array(element));
+}
+
+// Ceiling for the tx-effect parse paths: a valid block's effects never exceed the checkpoint blob budget.
+const MAX_TX_EFFECT_ELEMENTS = FIELDS_PER_BLOB * BLOBS_PER_CHECKPOINT;
+
+// Same amplification guard as `boundedArray`, but sums array lengths across every depth of `value`.
+//
+// `TxEffect.schema` parses its inner arrays through raw `z.array(...)`, so per-array checks miss the product of nested
+// arrays — e.g. many logs each with a long `fields`. Counting cumulatively bounds that.
+function assertBoundedElementCount(value: unknown, max: number): void {
+  let count = 0;
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== 'object') {
+      continue;
+    }
+    if (Array.isArray(current) && (count += current.length) > max) {
+      throw new Error(`nested arrays exceed ${max} total elements`);
+    }
+    for (const child of Object.values(current)) {
+      stack.push(child);
+    }
+  }
+}
+
+// Wraps a schema whose (possibly nested) arrays are attacker-controlled with a pre-parse element-count ceiling.
+function withElementCap<T extends z.ZodTypeAny>(schema: T, max: number) {
+  return z.preprocess(value => {
+    assertBoundedElementCount(value, max);
+    return value;
+  }, schema);
 }
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
@@ -122,20 +156,14 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
     previousBlockEndSpongeBlob: spongeBlobSchema,
     previousBlockHeader: BlockHeader.schema,
     previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    blockTxEffects: z.array(TxEffect.schema),
+    blockTxEffects: withElementCap(z.array(TxEffect.schema), MAX_TX_EFFECT_ELEMENTS),
     txIndexInBlock: schemas.Integer,
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block.
- *  The anchor block header itself is supplied by the consumer (it's a top-level field on the
- *  enclosing operation / finalization input); the witness here is checked against its archive. */
+/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
 export interface AncestorEffectsHints {
-  /**
-   * Merkle proof that the tx block's hash is a leaf in the consumer-supplied anchor block's
-   * `lastArchive`. Undefined when the tx block IS the anchor block (equality check replaces
-   * archive membership).
-   */
+  /** Tx blocks's mermberhsip witness in archive */
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
   txEffectsHints: TxEffectsHints;
 }
@@ -238,7 +266,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    creationEffects: TxEffect.schema,
+    creationEffects: withElementCap(TxEffect.schema, MAX_TX_EFFECT_ELEMENTS),
     hints: AncestorEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
@@ -268,10 +296,13 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
     amount: schemas.BigInt,
     messageSecret: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
-    siblingPath: z
-      .array(schemas.Fr)
-      .length(L1_TO_L2_MSG_TREE_HEIGHT)
-      .transform(arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>),
+    siblingPath: withElementCap(
+      z
+        .array(schemas.Fr)
+        .length(L1_TO_L2_MSG_TREE_HEIGHT)
+        .transform(arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>),
+      L1_TO_L2_MSG_TREE_HEIGHT,
+    ),
   }),
 );
 
@@ -382,7 +413,7 @@ export interface WithdrawalFinalizationInput {
 export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
-    creationEffects: TxEffect.schema,
+    creationEffects: withElementCap(TxEffect.schema, MAX_TX_EFFECT_ELEMENTS),
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,
