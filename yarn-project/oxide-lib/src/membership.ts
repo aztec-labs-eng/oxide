@@ -9,27 +9,14 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 
 type Hasher = (left: Fr, right: Fr) => Promise<Fr>;
 
-/** Build a sibling-path hasher backed by `poseidon2_hash_with_separator(separator)`. The noir-side
- *  `merkle_tree::*_merkle_hash` family all instantiates from this same shape, just with a
- *  different `DomainSeparator` constant per tree. */
 function makeHasher(separator: number): Hasher {
   return (left, right) => poseidon2HashWithSeparator([left, right], separator);
 }
 
-// One hasher per tree, each matching the noir helper the corresponding tree's circuits use:
-//   - default `merkle_hash`          → archive, L1->L2 message
-//   - `nullifier_merkle_hash`        → nullifier tree (membership of low leaves)
-//   - `public_data_merkle_hash`      → public-data tree
 const merkleHash = makeHasher(DomainSeparator.MERKLE_HASH);
 const nullifierMerkleHash = makeHasher(DomainSeparator.NULLIFIER_MERKLE);
 const publicDataMerkleHash = makeHasher(DomainSeparator.PUBLIC_DATA_MERKLE);
 
-/**
- * Bigint-safe forward walk of a sibling path. Rejects out-of-range `leafIndex` as a precondition
- * of the walk, since otherwise bits beyond `siblingPath.length` are silently discarded and the
- * same path verifies the same leaf at `index` and `index + k·2^N` — the L1 (`MerkleLib`) and
- * Noir (`to_le_bits::<N>()`) counterparts enforce the same bound.
- */
 async function computeRootFromSiblingPath(
   leaf: Fr,
   siblingPath: readonly Fr[],
@@ -49,15 +36,6 @@ async function computeRootFromSiblingPath(
   return result;
 }
 
-/**
- * A tree-agnostic primitive to verify that `leaf` is the leaf at `leafIndex` of a Merkle tree of
- * height `N` rooted at `expectedRoot`, by hashing it up the supplied `siblingPath`. Throws with
- * a `label`-tagged error on mismatch so the caller can tell which check failed when multiple are
- * in play.
- *
- * `N` is inferred from `siblingPath: Tuple<Fr, N>`, so a witness of the wrong height fails to
- * type-check at the call site.
- */
 async function verifyMembership<N extends number>({
   leaf,
   witness,
@@ -77,9 +55,6 @@ async function verifyMembership<N extends number>({
   }
 }
 
-/** Verify `blockHash` is at `witness.leafIndex` of the archive tree rooted at `expectedRoot`.
- *  Accepts any BN254 scalar (BlockHash extends BaseFr, not Fr, in v5 — this keeps the helper
- *  reusable for both branded and plain values). */
 export async function verifyArchiveMembership({
   blockHash,
   witness,

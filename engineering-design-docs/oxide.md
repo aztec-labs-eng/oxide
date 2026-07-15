@@ -431,6 +431,10 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
           publicKeys
               │
               ▼
+          tpkMHash
+              ║
+              ║  H(TPK)
+              ▼
              TPK
               │
               │  verifies
@@ -521,6 +525,10 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
               publicKeys
                   │
                   ▼
+              tpkMHash
+                  ║
+                  ║  H(TPK)
+                  ▼
                  TPK
                   │
                   │  verifies
@@ -601,11 +609,11 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
              publicKeys         ║
              ┌────┴────┐        ║
              ▼         ▼        ║
-            NPK       TPK       ║
-             ▲         │        ║
-             │         │   derive(NHK) == NPK
-          derive       │        ║
-             │         │        ║
+         npkMHash   tpkMHash    ║
+             ▲         ║        ║
+             ║         ║   H(TPK)
+   H(derive(NHK))      ▼        ║
+             ║        TPK       ║
             NHK ═══════╪════════╝
                        │
                        │  verifies
