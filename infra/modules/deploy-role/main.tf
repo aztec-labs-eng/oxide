@@ -203,6 +203,8 @@ data "aws_iam_policy_document" "artifacts" {
       "kms:GenerateDataKey",
       "kms:DescribeKey",
       "kms:CreateGrant",
+      "kms:GenerateDataKeyWithoutPlaintext",
+      "kms:ReEncrypt*",
     ]
     resources = [var.kms_key_arn]
   }
