@@ -39,11 +39,15 @@ jobs:
     environment: dev
     timeout-minutes: 350
     steps:
-      - name: Free disk space
+      - name: Move Docker to /mnt
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
-          df -h /
+          sudo systemctl stop docker.service docker.socket
+          sudo rm -rf /var/lib/docker
+          sudo mkdir -p /mnt/docker
+          echo '{"data-root":"/mnt/docker"}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl start docker
+          docker info -f 'data-root: {{.DockerRootDir}}'
+          df -h / /mnt
 
       # Driver: only migration/ runs from here.
       - uses: actions/checkout@v5
