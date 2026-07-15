@@ -65,7 +65,7 @@ describe('fetchSipaBroadcastLogs', () => {
 
   it('decodes the broadcast payload', async () => {
     const args = randomArgs();
-    const { node } = fakeNode([[logAt(5, 0, buildLogData(args))]]);
+    const { node } = fakeNode([[logAt(5, 3, buildLogData(args))]]);
     const logs = await fetchSipaBroadcastLogs(node, fetchParams());
     expect(logs).toHaveLength(1);
     expect(logs[0].recipientHash.equals(args.recipientHash)).toBe(true);
@@ -73,6 +73,7 @@ describe('fetchSipaBroadcastLogs', () => {
     expect(logs[0].depositPool.equals(args.depositPool)).toBe(true);
     expect(logs[0].depositFeeStore.equals(args.depositFeeStore)).toBe(true);
     expect(logs[0].blockNumber).toBe(5);
+    expect(logs[0].logIndexWithinTx).toBe(3);
   });
 
   it('throws on a log too short to hold the payload', async () => {

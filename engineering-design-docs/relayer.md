@@ -259,7 +259,7 @@ DepositTxLink {
 
 Deposit log cursors:
 
-- `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the proven cursor through the L2 head, anchored to the head block hash. The node applies the block range and handles cursor pagination within it.
+- `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the proven cursor through the L2 head, anchored to the head block hash. The node applies the block range and handles cursor pagination within it. The stored cursor is the proven tip, capped at that poll's head.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
 Withdrawal discovery does not use a `LogCursor`; it tracks its own `DiscoveryCursor` history (see Withdrawal Job Persistence).

@@ -64,7 +64,6 @@ export class SIPASyncer {
     let discovered = 0;
     if (logs.length > 0) {
       const pools = await this.deps.resolverReader.inScopePools();
-      const indexInTx = new Map<string, number>();
       for (const log of logs) {
         const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = log;
         const txHash = log.txHash.toString();
@@ -89,13 +88,10 @@ export class SIPASyncer {
           depositFeeStore,
         });
 
-        const idx = indexInTx.get(txHash) ?? 0;
-        indexInTx.set(txHash, idx + 1);
-
         const known: KnownSIPA = {
           registry: this.deps.registry,
           sipaBroadcaster: this.deps.sipaBroadcaster,
-          l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
+          l2LogId: `${log.blockNumber}:${txHash}:${log.logIndexWithinTx}`,
           resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
           recipientHash: Buffer32.fromString(recipientHash.toString()),
           recoveryAddress,
@@ -119,7 +115,10 @@ export class SIPASyncer {
       }
     }
 
-    await this.advanceCursor(BigInt(provenBlock));
+    // Clamp to head: `provenBlock` is fetched after `head` and can overtake it (chain progressed between the two
+    // calls, or a load balancer routed them to differently-synced nodes). Logs were only fetched through `head`, so
+    // committing past it would permanently skip the blocks in between.
+    await this.advanceCursor(BigInt(Math.min(provenBlock, head)));
     return discovered;
   }
 

@@ -33,7 +33,7 @@ function fakeNode(head: number, proven: number) {
     getPrivateLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       const logs =
         query.fromBlock <= 5 && query.toBlock > 5
-          ? [{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5 }]
+          ? [{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5, logIndexWithinTx: 0 }]
           : [];
       return Promise.resolve([logs]);
     }),
@@ -116,6 +116,19 @@ describe('SIPASyncer', () => {
       await expect(buildSyncer(store, true, 10, 6).runOnce()).resolves.toBe(1);
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n });
+    });
+  });
+
+  it('clamps the cursor to head when the proven tip overtakes it', async () => {
+    await withStore(async store => {
+      // Proven tip read after head can be ahead of it; committing past head would skip unqueried blocks.
+      await buildSyncer(store, true, 10, 12).runOnce();
+      const cursor = await store.getL2Cursor({
+        source: LogCursorSources.sipaBroadcaster,
+        networkName: 'rollup-4',
+        address: AztecAddress.fromBigIntUnsafe(7n),
+      });
+      expect(cursor?.blockNumber).toBe(10n);
     });
   });
 
