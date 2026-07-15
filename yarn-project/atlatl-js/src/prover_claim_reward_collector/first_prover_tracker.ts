@@ -64,6 +64,10 @@ export class FirstProverTracker {
     }
     this.handlers = handlers;
 
+    // Clamp the cursor to the confirmed head so the scan does not touch blocks a shallow reorg can still change.
+    const head = await this.options.pool.client.getBlockNumber();
+    this.cursor = minBigint(this.cursor, maxBigint(head - this.options.confirmations, -1n));
+
     const lastProcessed = await this.options.store.getLastProcessedCheckpoint();
     if (lastProcessed === undefined) {
       // Fresh start: a capture (by any prover) before fromBlock may be the boundary for the first

@@ -30,7 +30,9 @@ const zeroPolicy: ClaimPolicy = {
 
 describe('ProverClaimBatchBuilder', () => {
   let context: PortalContext;
-  let publish: jest.Mock<(...args: any[]) => Promise<void>>;
+  let publish: jest.Mock<(...args: any[]) => Promise<{ confirmed: Promise<void> }>>;
+  // Resolvers for each publish's `confirmed`, in publish order, so tests drive confirmation timing.
+  let confirmedResolvers: Array<{ resolve: () => void; reject: (e: any) => void }>;
   let setLastProcessedCheckpoint: jest.Mock<(...args: any[]) => Promise<void>>;
   let claimed: jest.Mock<(...args: any[]) => Promise<boolean>>;
 
@@ -70,7 +72,12 @@ describe('ProverClaimBatchBuilder', () => {
 
   const publishedTips = () => publish.mock.calls.map(call => (call[1] as ProverClaim[]).map(c => c.subsidyContext.tip));
 
-  const build = (claims: DiscoveredClaim[], portalPolicy: Partial<ClaimPolicy>, gas: bigint) => {
+  const build = (
+    claims: DiscoveredClaim[],
+    portalPolicy: Partial<ClaimPolicy>,
+    gas: bigint,
+    onFatal?: (err: unknown) => void,
+  ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
       claimed,
@@ -97,12 +104,24 @@ describe('ProverClaimBatchBuilder', () => {
       defaultClaimPolicy: zeroPolicy,
       batchGasLimit: 10_000_000n,
       senderAddress: EthAddress.random(),
+      onFatal,
     });
   };
 
   beforeEach(() => {
     context = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() } as any;
-    publish = jest.fn(() => Promise.resolve());
+    confirmedResolvers = [];
+    publish = jest.fn(() => {
+      let resolve!: () => void;
+      let reject!: (e: any) => void;
+      const confirmed = new Promise<void>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      void confirmed.catch(() => {}); // handled by the builder's persist chain; silence harness noise
+      confirmedResolvers.push({ resolve, reject });
+      return Promise.resolve({ confirmed });
+    });
     setLastProcessedCheckpoint = jest.fn(() => Promise.resolve());
     claimed = jest.fn(() => Promise.resolve(false));
   });
@@ -117,11 +136,12 @@ describe('ProverClaimBatchBuilder', () => {
     // One claim per batch, tip-descending.
     expect(publishedTips()).toEqual([[3_000_000n], [2_000_000n], [1_000_000n]]);
 
+    // Checkpoint persists only after every publish's confirmation resolves.
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
     expect(setLastProcessedCheckpoint).toHaveBeenCalledTimes(1);
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
-    // Checkpoint persists only after every publish.
-    const lastPublishOrder = Math.max(...publish.mock.invocationCallOrder);
-    expect(setLastProcessedCheckpoint.mock.invocationCallOrder[0]).toBeGreaterThan(lastPublishOrder);
   });
 
   it('stops the loop when the remainder is unprofitable, still persisting the checkpoint', async () => {
@@ -133,6 +153,9 @@ describe('ProverClaimBatchBuilder', () => {
     // Big claim published; the 100-tip remainder (profit 100 - 50_000 < 0) is dropped.
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publishedTips()).toEqual([[10_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
@@ -148,6 +171,60 @@ describe('ProverClaimBatchBuilder', () => {
 
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
+  it('returns from onRange before confirmations and defers the checkpoint until they resolve', async () => {
+    const claims = [makeClaim(3_000_000n, 1)];
+    const builder = build(claims, {}, 50_000n);
+
+    await builder.onRange(range); // returns at submission, before confirmations
+    await new Promise(setImmediate);
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
+  it('pipelines two ranges and persists their checkpoints in range order', async () => {
+    const claims = [makeClaim(3_000_000n, 1)];
+    const builder = build(claims, {}, 50_000n);
+    const range2: CapturedRange = {
+      epoch: EpochNumber(1),
+      rangeStartCheckpoint: CheckpointNumber(3),
+      epochCheckpoints: [{ number: CheckpointNumber(3) }, { number: CheckpointNumber(4) }] as any,
+    };
+
+    await builder.onRange(range); // publish[0] -> checkpoint 2
+    await builder.onRange(range2); // publish[1] -> checkpoint 4
+    expect(publish).toHaveBeenCalledTimes(2);
+
+    // Resolve r2 first: its persist link still waits on r1's, so nothing persists.
+    confirmedResolvers[1].resolve();
+    await new Promise(setImmediate);
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+
+    // Resolve r1: c1 then c2, in range order.
+    confirmedResolvers[0].resolve();
+    await builder.stop();
+    expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
+  });
+
+  it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {
+    const onFatal = jest.fn();
+    const claims = [makeClaim(3_000_000n, 1)];
+    const builder = build(claims, {}, 50_000n, onFatal);
+
+    await builder.onRange(range);
+    confirmedResolvers[0].reject(new Error('reorged out or reverted'));
+    await builder.stop();
+
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+    await expect(builder.onRange(range)).rejects.toThrow(/reorged out or reverted/);
   });
 });

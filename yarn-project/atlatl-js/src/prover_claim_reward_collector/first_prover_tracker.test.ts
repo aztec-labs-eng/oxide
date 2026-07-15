@@ -41,10 +41,14 @@ describe('FirstProverTracker resume', () => {
   // 1:1, so a timestamp lifetime bound translates to the same number of blocks.
   const makePool = (events: Recorded[], head: bigint) => {
     const recordedQueries: any[] = [];
+    let currentHead = head;
     return {
       recordedQueries,
+      setHead: (n: bigint) => {
+        currentHead = n;
+      },
       client: {
-        getBlockNumber: () => Promise.resolve(head),
+        getBlockNumber: () => Promise.resolve(currentHead),
         getBlock: ({ blockNumber }: any) => Promise.resolve({ timestamp: blockNumber }),
       },
       getFirstProverRecordedEvents: (args: any) => {
@@ -225,5 +229,88 @@ describe('FirstProverTracker resume', () => {
 
     await new Promise(r => setTimeout(r, 150));
     expect(called).toBe(false);
+  });
+
+  it('rescans the unconfirmed startup window once it confirms', async () => {
+    // fromBlock 1000 sits within confirmations(15) of head 1010, so the confirmed head is 995. Our capture at
+    // block 997 is inside the reorgable window (995, 1000): the seed must not read it, and the poll must pick it
+    // up once it buries confirmations-deep.
+    const events = [capture(7, ours, 997n)];
+    const pool = makePool(events, 1010n);
+    tracker = new FirstProverTracker({
+      proverId: ours,
+      pool,
+      rollup,
+      node,
+      store: makeStore(),
+      fromBlock: 1000n,
+      confirmations: 15n,
+      maxBlockRange: 10_000n,
+      pollIntervalMs: 10,
+    });
+
+    let range: CapturedRange | undefined;
+    await tracker.start({
+      onRange: r => {
+        range = r;
+        return Promise.resolve();
+      },
+    });
+
+    // Block 997 is not yet confirmed, so nothing emits and the seed never queried past the confirmed head 995.
+    await new Promise(r => setTimeout(r, 50));
+    expect(range).toBeUndefined();
+    for (const q of pool.recordedQueries) {
+      if (q.toBlock !== undefined) {
+        expect(q.toBlock).toBeLessThanOrEqual(995n);
+      }
+    }
+
+    // Advance the head so 997 buries 15 deep (safeHead 998); the poll now rescans the clamped-off window.
+    pool.setHead(1013n);
+    while (range === undefined) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    expect(range.rangeStartCheckpoint).toBe(1);
+    expect(range.epochCheckpoints.at(-1)!.number).toBe(7);
+  });
+
+  it('floors the startup clamp at genesis on a chain younger than confirmations', async () => {
+    // Head 5 with confirmations 15 makes the confirmed head negative; the cursor must floor at -1 so no scan
+    // query ever starts below block 0.
+    const events = [capture(3, ours, 2n)];
+    const pool = makePool(events, 5n);
+    tracker = new FirstProverTracker({
+      proverId: ours,
+      pool,
+      rollup,
+      node,
+      store: makeStore(),
+      fromBlock: 100n,
+      confirmations: 15n,
+      maxBlockRange: 10_000n,
+      pollIntervalMs: 10,
+    });
+
+    let range: CapturedRange | undefined;
+    await tracker.start({
+      onRange: r => {
+        range = r;
+        return Promise.resolve();
+      },
+    });
+
+    // Advance the head so block 2 buries 15 deep (safeHead 5); the poll scans from genesis.
+    pool.setHead(20n);
+    while (range === undefined) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    expect(range.rangeStartCheckpoint).toBe(1);
+    expect(range.epochCheckpoints.at(-1)!.number).toBe(3);
+    for (const q of pool.recordedQueries) {
+      if (q.fromBlock !== undefined) {
+        expect(q.fromBlock).toBeGreaterThanOrEqual(0n);
+      }
+    }
   });
 });
