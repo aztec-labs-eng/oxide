@@ -27,7 +27,9 @@ pub contract SIPABroadcaster {
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
     ) {
-        // A note that informs the `recipient` about the existence of the SIPA contract.
+        // A note that informs the `recipient` about the existence of the SIPA contract. Unconstrained delivery is
+        // sufficient here as the resolver is trusted to broadcast honestly - see the trust model in
+        // engineering-design-docs/sipa.md#resolver.
         let note = SIPANote { message_secret };
         self.storage.notes.at(recipient).insert(note).deliver(
             MessageDelivery::onchain_unconstrained(),
