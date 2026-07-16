@@ -34,6 +34,7 @@ import * as accountStore from '../lib/account_store.js';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { EnvState } from '../lib/env_state.js';
+import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { webAuthnSign } from '../lib/webauthn.js';
 
 /**
@@ -122,9 +123,11 @@ export async function run(): Promise<void> {
       hash => signK1UserOpHash(bootstrap, hash),
       deployed ? undefined : encodeAccountInitCode(factory, bootstrap.address),
     );
-    if ((await getAuthKeys(publicClient, account)).length === 0) {
-      throw new Error(`tx ${txHash} landed but no r1 key registered.`);
-    }
+    await retryUntilConsistent(async () => {
+      if ((await getAuthKeys(publicClient, account)).length === 0) {
+        throw new Error(`tx ${txHash} landed but no r1 key registered.`);
+      }
+    });
     log(`  r1 key installed (tx ${txHash}).`);
   }
 
@@ -171,11 +174,12 @@ export async function run(): Promise<void> {
     dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
-  // Verify the record actually landed on-chain rather than trusting the bundler's receipt.
-  const owner = await readUserAddress(publicClient, registry, nameHash);
-  if (owner.toLowerCase() !== account.toLowerCase()) {
-    throw new Error(`tx ${txHash} landed but '${name}' did not register — the userSignup reverted.`);
-  }
+  await retryUntilConsistent(async () => {
+    const owner = await readUserAddress(publicClient, registry, nameHash);
+    if (owner.toLowerCase() !== account.toLowerCase()) {
+      throw new Error(`tx ${txHash} landed but '${name}' did not register — the userSignup reverted.`);
+    }
+  });
   log(`registered '${name}' → ${account} (tx ${txHash}).`);
 }
 
