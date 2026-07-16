@@ -3,6 +3,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
@@ -71,12 +72,25 @@ describe('PortalJobBuilder', () => {
     withdrawalIndex,
   });
 
+  // The tx carries the on-chain L2→L1 message hashes matching the decoded messages, as a real withdrawal
+  // tx would; discovery drops decoded messages absent from them.
   const observedTx = (blockNumber: number, checkpointNumber = 1000): ObservedTx => ({
     epochNumber: EpochNumber(1),
     checkpointNumber: CheckpointNumber(checkpointNumber),
     blockNumber: BlockNumber(blockNumber),
     txIndexInBlock: 0,
-    txEffect: { txHash: TxHash.random() } as any,
+    txEffect: {
+      txHash: TxHash.random(),
+      l2ToL1Msgs: decoded.map(d =>
+        computeL2ToL1MessageHash({
+          l2Sender: context.l2Portal,
+          l1Recipient: context.l1Portal,
+          content: d.content,
+          rollupVersion: binding.rollupVersion,
+          chainId: binding.chainId,
+        }),
+      ),
+    } as any,
   });
 
   // A discovery cursor keyed to the block; its checkpoint number tracks the block so successive cursors advance.
@@ -140,6 +154,17 @@ describe('PortalJobBuilder', () => {
     expect(jobs[0].message.messageHash).toBeDefined();
   });
 
+  it('ignores decoded messages whose hash is not among the tx’s L2→L1 messages', async () => {
+    // A withdrawal aimed at a different portal decodes fine but binds to that portal's addresses, so the
+    // hash computed with this portal's context is absent from the tx.
+    const tx = observedTx(5);
+    (tx.txEffect as any).l2ToL1Msgs = [Fr.random()];
+
+    await builder.discoverJobs(cursor(5), [tx]);
+
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
   it('does not re-discover jobs for a block already processed', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
@@ -161,15 +186,20 @@ describe('PortalJobBuilder', () => {
     expect(await store.getJobs()).toHaveLength(1);
   });
 
-  it('tombstones a discovered job when its membership witness cannot be found', async () => {
+  it('retries a job whose membership witness is not yet available, tombstoning it once the budget is exhausted', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     node.getL2ToL1MembershipWitness.mockResolvedValue(undefined);
 
+    // The witness may just not be resolvable yet (e.g. no covering Outbox root), so the job survives...
+    for (let i = 0; i < MAX_RETRIES; i++) {
+      await builder.processProven({ toBlock: BlockNumber(100) });
+      expect((await store.getJobs())[0].status).toBe('discovered');
+    }
+    // ...until the pass that exceeds the budget tombstones it.
     await builder.processProven({ toBlock: BlockNumber(100) });
-
     const [job] = await store.getJobs();
     expect(job.status).toBe('failed');
-    expect((job as any).failureReason).toMatch(/membership witness not found/);
+    expect((job as any).failureReason).toMatch(/membership witness not available/);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
@@ -310,12 +340,12 @@ describe('PortalJobBuilder', () => {
     expect(job.processData).toBe('0xfresh');
   });
 
-  it('prunes jobs past the canonical checkpoint and keeps earlier ones', async () => {
+  it('prunes jobs past the last surviving block and keeps earlier ones', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5, /* checkpoint */ 1)]);
     await builder.discoverJobs(cursor(10), [observedTx(10, /* checkpoint */ 2)]);
 
-    // Canonical checkpointed tip is 1, last matching block is 7.
-    await builder.processPruned(cursor(7, 1));
+    // The re-org kept the chain up to block 7.
+    await builder.processPruned({ number: BlockNumber(7) });
 
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);

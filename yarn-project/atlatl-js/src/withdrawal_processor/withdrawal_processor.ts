@@ -195,7 +195,7 @@ export class WithdrawalProcessor {
       onBlocksProven: async range => {
         await this.jobBuilder.processProven(range);
       },
-      onChainPruned: cursor => this.jobBuilder.processPruned(cursor),
+      onChainPruned: agreedBlock => this.jobBuilder.processPruned(agreedBlock),
     });
   }
 

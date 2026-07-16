@@ -1,8 +1,7 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
+import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import {
-  type CheckpointId,
   L2Block,
   type L2BlockId,
   L2BlockStream,
@@ -44,8 +43,8 @@ export interface TxHandlers {
   // All txs of one checkpoint.
   onObservedTxs(cursor: DiscoveryCursor, txs: ObservedTx[]): void | Promise<void>;
   onBlocksProven(range: BlockRange): void | Promise<void>;
-  // A re-org: `cursor` is the canonical checkpointed tip: jobs beyond its checkpoint are orphaned.
-  onChainPruned(cursor: DiscoveryCursor): void | Promise<void>;
+  // A re-org: `agreedBlock` is the last block that survived; jobs and discovery coverage beyond it are orphaned.
+  onChainPruned(agreedBlock: L2BlockId): void | Promise<void>;
 }
 
 export class TxSource implements L2BlockStreamEventHandler {
@@ -54,6 +53,8 @@ export class TxSource implements L2BlockStreamEventHandler {
   private tipsStore?: L2TipsMemoryStore;
   private handlers?: TxHandlers;
   private lastProcessedProvenBlock: BlockNumber;
+  private lastProcessedCheckpoint = CheckpointNumber(0);
+  private lastProcessedBlock = BlockNumber(0);
   private readonly log: Logger;
 
   constructor(private readonly options: TxSourceOptions) {
@@ -63,6 +64,14 @@ export class TxSource implements L2BlockStreamEventHandler {
 
   async start(handlers: TxHandlers): Promise<void> {
     this.handlers = handlers;
+    // Anchor the checkpoint discovery cursor at the checkpoint before `fromBlock`, so the first
+    // `chain-checkpointed` event backfills from there rather than observing only the tip checkpoint.
+    // Re-observing the boundary checkpoint is harmless: discovery dedupes whole checkpoints by cursor.
+    const fromBlock = this.options.fromBlock ?? BlockNumber(1);
+    if (fromBlock > 1) {
+      const previousBlock = await this.options.node.getBlock(BlockNumber(fromBlock - 1));
+      this.lastProcessedCheckpoint = CheckpointNumber(Math.max(0, (previousBlock?.checkpointNumber ?? 1) - 1));
+    }
     this.tipsStore = new L2TipsMemoryStore(await getInitialBlockHash(this.options.node));
     this.blockStream = new L2BlockStream(
       blockStreamSourceFromAztecNode(this.options.node),
@@ -72,7 +81,7 @@ export class TxSource implements L2BlockStreamEventHandler {
       {
         pollIntervalMS: this.options.pollingIntervalMS,
         startingBlock: this.options.fromBlock,
-        skipFinalized: true,
+        skipFinalized: this.options.skipFinalized ?? false,
       },
     );
     this.eventQueue.start();
@@ -96,23 +105,18 @@ export class TxSource implements L2BlockStreamEventHandler {
       case 'blocks-added':
         await this.processNewBlocks(event.blocks);
         break;
-      case 'chain-checkpointed': {
-        // The event carries only the ids; fetch the full payload on demand. `event.block` is the checkpoint's
-        // last block.
-        const [checkpoint] = await getFullCheckpoints(this.options.node, event.checkpoint.number, 1);
-        if (!checkpoint || checkpoint.number !== event.checkpoint.number) {
-          this.log.warn(`Checkpoint ${event.checkpoint.number} not found on node (reorg?); skipping event`);
-          break;
-        }
-        await this.processCheckpoint(checkpoint, event.block);
+      case 'chain-checkpointed':
+        // The event is a thin notification carrying only the tip's ids, and the tip may have advanced
+        // several checkpoints since the last pass. Every unobserved checkpoint up to it must be
+        // discovered, or the txs of non-tip checkpoints are silently lost.
+        await this.processCheckpointsUpTo(event.checkpoint.number);
         break;
-      }
       case 'chain-proven':
         await this.processProvenBlocks(event.block.number);
         break;
       case 'chain-pruned':
-        // `event.checkpointed` is the canonical checkpointed tip that survives the prune.
-        await this.processChainPruned(event.checkpointed.checkpoint, event.checkpointed.block);
+        // `event.block` is the last block local and source agree on; everything above it may have been replaced.
+        await this.processChainPruned(event.block);
         break;
     }
   }
@@ -121,6 +125,41 @@ export class TxSource implements L2BlockStreamEventHandler {
     const fromBlock = BlockNumber(blocks[0].number);
     const toBlock = BlockNumber(blocks[blocks.length - 1].number);
     await this.handlers!.onBlocksAdded({ fromBlock, toBlock });
+  }
+
+  /** Fetches and discovers every checkpoint after the cursor up to `tip`, in order, advancing the cursor per checkpoint. */
+  private async processCheckpointsUpTo(tip: CheckpointNumber): Promise<void> {
+    while (this.lastProcessedCheckpoint < tip) {
+      const from = CheckpointNumber(this.lastProcessedCheckpoint + 1);
+      const limit = Math.min(tip - this.lastProcessedCheckpoint, 10);
+      const checkpoints = await getFullCheckpoints(this.options.node, from, limit);
+      if (checkpoints.length === 0 || checkpoints[0].number !== from) {
+        // The node no longer serves a checkpoint the event promised (reorg mid-fetch). Leave the cursor
+        // where it is; the stream reconciles with a prune and a fresh tip event.
+        this.log.warn(`Checkpoints from ${from} not found on node (reorg?); skipping event`, { tip });
+        return;
+      }
+      for (const checkpoint of checkpoints) {
+        const lastBlock = checkpoint.blocks.at(-1);
+        if (checkpoint.number !== this.lastProcessedCheckpoint + 1) {
+          // A gap in the fetched range means the node's view is mid-update; retry on the next event.
+          this.log.warn(`Checkpoint range from ${from} has a gap at ${checkpoint.number}; retrying on the next event`);
+          return;
+        }
+        if (!lastBlock) {
+          // A published checkpoint always has blocks, so an empty payload means the node's view is mid-update.
+          // Keep the cursor so the next event retries instead of skipping the checkpoint's txs forever.
+          this.log.warn(`Checkpoint ${checkpoint.number} fetched without blocks; retrying on the next event`);
+          return;
+        }
+        await this.processCheckpoint(checkpoint, {
+          number: lastBlock.number,
+          hash: (await lastBlock.hash()).toString(),
+        });
+        this.lastProcessedCheckpoint = checkpoint.number;
+        this.lastProcessedBlock = lastBlock.number;
+      }
+    }
   }
 
   private async processCheckpoint(checkpoint: Checkpoint, lastBlock: L2BlockId): Promise<void> {
@@ -157,13 +196,15 @@ export class TxSource implements L2BlockStreamEventHandler {
     this.lastProcessedProvenBlock = provenTip;
   }
 
-  private async processChainPruned(checkpoint: CheckpointId, lastBlock: L2BlockId): Promise<void> {
-    const cursor: DiscoveryCursor = {
-      checkpointNumber: checkpoint.number,
-      blockNumber: lastBlock.number,
-      blockHash: lastBlock.hash,
-    };
-    await this.handlers!.onChainPruned(cursor);
-    this.lastProcessedProvenBlock = BlockNumber(Math.min(lastBlock.number, this.lastProcessedProvenBlock));
+  private async processChainPruned(agreedBlock: L2BlockId): Promise<void> {
+    await this.handlers!.onChainPruned(agreedBlock);
+    this.lastProcessedProvenBlock = BlockNumber(Math.min(agreedBlock.number, this.lastProcessedProvenBlock));
+    // If the prune replaced blocks we already observed, our checkpoint-number cursor can no longer be trusted:
+    // the same numbers may return with different content. Restart the walk; downstream discovery dedupes the
+    // checkpoints that survived via its own (block-anchored) cursor history.
+    if (agreedBlock.number < this.lastProcessedBlock) {
+      this.lastProcessedCheckpoint = CheckpointNumber(0);
+      this.lastProcessedBlock = BlockNumber(0);
+    }
   }
 }
