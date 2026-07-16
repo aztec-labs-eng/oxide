@@ -154,7 +154,6 @@ LogCursor {
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
-  logOffset           // sipaBroadcaster only: count of the tag's logs at/below the proven tip
   updatedAt
 }
 
@@ -260,7 +259,7 @@ DepositTxLink {
 
 Deposit log cursors:
 
-- `sipaBroadcaster`: SIPA broadcast logs. These logs share a single per-broadcaster tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
+- `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the proven cursor through the L2 head, anchored to the head block hash. The node applies the block range and handles cursor pagination within it. The stored cursor is the proven tip, capped at that poll's head.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
 Withdrawal discovery does not use a `LogCursor`; it tracks its own `DiscoveryCursor` history (see Withdrawal Job Persistence).
@@ -322,6 +321,10 @@ SIPA(sipa).sweep(token, relayer, subsidyManager);
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration.
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
+
+**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
+
+The relayer is not a custodian. It executes the sweep the sender already committed to and protects only its own economics: it simulates the deploy-and-sweep and submits only when the reward it receives exceeds gas cost plus minimum profit. It does not verify the funds reach the bridge, because a pool that pays the relayer its fee has satisfied the only thing the relayer is exposed to. A malicious pool can pay that fee and keep the rest, but that outcome is bounded by the sender's pool choice, above.
 
 ### Deposit Profitability
 
@@ -399,7 +402,7 @@ The withdrawal processor persists its work so a relayer restart resumes where it
 
 Build artifacts — the Outbox membership witness, its leaf id, and the encoded `processData` — are never persisted. Each embeds an Outbox path bound to the proven length of its epoch at build time, so reusing a stale one after a re-org would submit against the wrong root. On load, every job with a built status is reset to `discovered` and its artifacts are rebuilt from current chain state; a `failed` tombstone stays failed.
 
-Discovery advances a checkpoint-keyed cursor recording each checkpoint's last block: its number and its block hash. The store retains the most recent cursors. On restart the processor walks them newest-first, comparing each stored block hash against the node's block at that height; the first match is the canonical resume point, and discovery restarts at the next block. A match behind the newest cursor means the chain re-orged while the relayer was down, so jobs and cursors beyond the match are pruned first. If no cursor matches, the processor refuses to start rather than prune: a re-org deeper than the retained history cannot happen against proven checkpoints, so a total mismatch almost always means the state database belongs to a different chain or rollup.
+Discovery advances a checkpoint-keyed cursor recording each checkpoint's last block: its number and its block hash. The store retains the most recent cursors. On restart the processor walks them newest-first, comparing each stored block hash against the node's block at that height; the first match is the canonical resume point, and discovery restarts at the next block. A match behind the newest cursor means the chain re-orged while the relayer was down, so jobs and cursors beyond the match are pruned first. If no cursor matches, the processor refuses to start rather than prune: a re-org deeper than the retained history cannot happen against proven checkpoints, so a total mismatch almost always means the state database belongs to a different chain or rollup. A re-org observed live prunes the same way — jobs and cursors past the last surviving block are dropped — and never records a cursor for the pruned range: a replacement checkpoint can reuse a pruned checkpoint's number with different content, so coverage is claimed only as discovery actually observes it.
 
 A job that exhausts its retry budget, or hits an unrecoverable build or submission error, becomes a `failed` tombstone rather than being deleted, so persisted history is never silently lost. The retry budget — how many times a job may be re-queued after a failed build or submission before it is dropped — is set by `--withdrawal-max-retries`. Only two outcomes hard-delete a job: an Outbox-confirmed withdrawal, and a job orphaned by a re-org.
 

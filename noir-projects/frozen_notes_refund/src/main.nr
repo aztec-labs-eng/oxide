@@ -16,9 +16,11 @@ use aztec::protocol::{
         compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier,
         compute_unique_note_hash, poseidon2_hash_with_separator,
     },
-    merkle_tree::{check_membership, check_non_membership, MembershipWitness},
-    point::Point,
-    public_keys::PublicKeys,
+    merkle_tree::{
+        check_membership, check_non_membership_with_hasher, MembershipWitness,
+        nullifier_merkle_hash,
+    },
+    public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,
     traits::ToField,
 };
@@ -40,6 +42,7 @@ pub struct InputNote {
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
+    pub owner_tpk_m: EmbeddedCurvePoint,
     // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
     // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a
     // second authorization factor alongside `nhk_m`.
@@ -91,7 +94,7 @@ fn main(
 
         // Verify the note exists in the note hash tree and that it has not been spent (nullifier non-inclusion)
         let derived_owner = AztecAddress::compute(n.public_keys, n.partial_address);
-        let derived_npk_m: Point = derive_public_key(n.nhk_m).into();
+        let derived_npk_m = derive_public_key(n.nhk_m);
         let nhk_app = compute_app_siloed_secret_key(n.nhk_m, l2_token, DOM_SEP__NHK_M as Field);
 
         let inner_note_hash =
@@ -108,11 +111,12 @@ fn main(
             note_hash_tree_root,
         );
         let low_leaf_present = !n.low_nullifier_preimage.is_empty();
-        let (nullifier_not_in_tree, _, _) = check_non_membership(
+        let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
             siloed_nullifier,
             n.low_nullifier_preimage,
             n.low_nullifier_membership_witness,
             nullifier_tree_root,
+            nullifier_merkle_hash,
         );
 
         // The note owner signed the auth message with its own `tsk_m`. The auth message commits to
@@ -123,21 +127,25 @@ fn main(
             [unique_note_hash, l1_recipient.to_field(), processor_tip as Field],
             DOM_SEP__FROZEN_NOTES_AUTH,
         );
-        let tag_pk: EmbeddedCurvePoint = n.public_keys.tpk_m.inner.to_embedded();
 
         // Run the checks only for real non-padding notes
         let is_not_padding_note = n.amount != 0;
         if is_not_padding_note {
             assert_eq(n.owner, derived_owner, "public keys do not match owner");
             assert_eq(
-                derived_npk_m,
-                n.public_keys.npk_m.inner,
+                hash_public_key(derived_npk_m),
+                n.public_keys.npk_m_hash,
                 "nhk_m does not match owner's npk_m",
+            );
+            assert_eq(
+                hash_public_key(n.owner_tpk_m),
+                n.public_keys.tpk_m_hash,
+                "owner_tpk_m does not match owner's tpk_m_hash",
             );
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
             assert(nullifier_not_in_tree, "nullifier already exists in nullifier tree");
-            assert_valid_signature(tag_pk, n.auth_signature, auth_message);
+            assert_valid_signature(n.owner_tpk_m, n.auth_signature, auth_message);
         }
 
         // 2.7 Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout).

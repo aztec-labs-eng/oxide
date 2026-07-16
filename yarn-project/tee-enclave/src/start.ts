@@ -16,7 +16,7 @@ import { EnclaveSession, startRpcServer } from './rpc.js';
 // poseidon2Hash runs. Inside the enclave there is no outbound network, so the first sign
 // request fails with "TypeError: fetch failed". Force srsSize=1 so the 128-byte minimal G1
 // we bake into the image at /app/.bb-crs is sufficient. The grumpkin CRS is loaded full-size
-// regardless (~4 MB), already pre-downloaded.
+// regardless (~16 MB), already pre-downloaded.
 (Barretenberg.prototype as { getDefaultSrsSize: () => number }).getDefaultSrsSize = () => 1;
 
 const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
@@ -33,7 +33,7 @@ function portalContextFromEnv(): PortalContext {
   return {
     l1Portal: EthAddress.fromString(requireEnv('PORTAL_ADDRESS')),
     l1ChainId: BigInt(requireEnv('L1_CHAIN_ID')),
-    l2Portal: AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS')),
+    l2Portal: AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS')),
     rollupVersion: BigInt(requireEnv('ROLLUP_VERSION')),
   };
 }

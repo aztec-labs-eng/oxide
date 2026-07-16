@@ -79,7 +79,7 @@ async function main() {
   await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
 
   const l2Recipient = accounts[alias].address;
-  if (AztecAddress.fromString(residual.recipient).toString() !== l2Recipient.toString()) {
+  if (AztecAddress.fromStringUnsafe(residual.recipient).toString() !== l2Recipient.toString()) {
     throw new Error(`Residual recipient ${residual.recipient} != loaded ${alias} address ${l2Recipient.toString()}`);
   }
   const stored = loadAccount(alias);

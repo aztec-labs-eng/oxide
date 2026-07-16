@@ -59,10 +59,10 @@ function requireHex32(name: string): Hex {
 function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
-    sipaBroadcasterAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
+    sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
-    sponsoredFpcAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
+    sponsoredFpcAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
     sponsoredFpcArtifactPath: optionalEnv('OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH'),
   };
 }

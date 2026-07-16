@@ -10,7 +10,6 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { DomainSeparator } from '@aztec/constants';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import {
-  computeL1ToL2MessageNullifier,
   computeL2ToL1MessageHash,
   computePublicDataTreeLeafSlot,
   deriveStorageSlotInMap,
@@ -18,7 +17,7 @@ import {
   siloNullifier,
 } from '@aztec/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
-import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
+import { L1Actor, L1ToL2Message, L2Actor, computeFeeJuiceMessageNullifier } from '@aztec/stdlib/messaging';
 
 import { computeRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
 import {
@@ -86,7 +85,10 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
  */
 export async function computeClaimMessageNullifier(l2Portal: AztecAddress, messageHash: Fr): Promise<Fr> {
   // TODO(GK-759): Restore nullifier unlinkability.
-  return await computeL1ToL2MessageNullifier(l2Portal, messageHash, new Fr(PORTAL_CONSTANT_SECRET));
+  // The fee-juice helper hashes the same `[messageHash, secret]` preimage the token contract
+  // nullifies with; silo it to the token contract like `consume_l1_to_l2_message` does.
+  const innerNullifier = await computeFeeJuiceMessageNullifier(messageHash, new Fr(PORTAL_CONSTANT_SECRET));
+  return await siloNullifier(l2Portal, innerNullifier);
 }
 
 export async function computeSiloedNoteHash(args: {

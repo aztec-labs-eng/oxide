@@ -2,21 +2,19 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
-
-const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-const DEFAULT_TESTNET_SPONSORED_FPC = '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0.json' with { type: 'json' };
+import { DEFAULT_TESTNET_NODE, DEFAULT_TESTNET_SPONSORED_FPC } from '../lib/env.js';
 
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
-  const sponsoredFpcAddress = AztecAddress.fromString(
+  const sponsoredFpcAddress = AztecAddress.fromStringUnsafe(
     process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC,
   );
   console.log(`Connecting to ${nodeUrl}`);
@@ -46,7 +44,7 @@ async function main() {
     pxe: { proverEnabled: info.realProofs },
   });
 
-  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   console.log(`Ephemeral account: ${account.address.toString()}`);
 
   await wallet.registerContract(onChainInstance, sponsoredFpcArtifact);

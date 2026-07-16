@@ -13,7 +13,7 @@ import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore } from 
 import { LogCursorSources } from './types.js';
 
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
-const SIPA_BROADCASTER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
+const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
@@ -98,25 +98,6 @@ describe('SqliteStateStore', () => {
 
       await store.upsertL2Cursor({ ...key, blockNumber: 11n });
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 11n });
-    });
-  });
-
-  it('advances logOffset together with the block, never on a stale write', async () => {
-    await withStore(async store => {
-      const key = {
-        source: LogCursorSources.sipaBroadcaster,
-        networkName: 'testnet',
-        address: KNOWN_SIPA.sipaBroadcaster,
-      };
-      await store.upsertL2Cursor({ ...key, blockNumber: 10n, logOffset: 3n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
-
-      // Stale block: neither the block nor the offset moves.
-      await store.upsertL2Cursor({ ...key, blockNumber: 9n, logOffset: 99n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
-
-      await store.upsertL2Cursor({ ...key, blockNumber: 12n, logOffset: 5n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 12n, logOffset: 5n });
     });
   });
 

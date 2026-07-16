@@ -3,10 +3,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
-import {
-  computeL2ToL1MembershipWitness,
-  computeL2ToL1MembershipWitnessFromMessagesInEpoch,
-} from '@aztec/stdlib/messaging';
+import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
@@ -137,7 +134,9 @@ export async function computeWithdrawalWitness(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
+  // The node builds the witness server-side from its own Outbox, resolving the smallest
+  // partial-proof root that covers the tx's checkpoint and the matching `numCheckpointsInEpoch`.
+  const witness = await args.node.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash);
   if (!witness) {
     throw new Error(
       'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before calling withdraw',
@@ -145,15 +144,21 @@ export async function computeWithdrawalWitness(
   }
   return {
     epochNumber: witness.epochNumber,
+    // Partial-proof depth of the root this witness was built against; the Outbox needs it to read
+    // the matching root slot. Passed through to `OxidePortal.withdraw` / `refundWithdrawal`, which
+    // take it as a bigint.
+    numCheckpointsInEpoch: BigInt(witness.numCheckpointsInEpoch),
     leafIndex: witness.leafIndex,
     siblingPath: witness.siblingPath.toFields(),
   };
 }
 
 /**
- * Compute both outbox membership paths for a freeze-epoch withdraw burn:
- *  - `currentPath`: against the epoch's current out hash, for `OUTBOX.consume`.
- *  - `frozenPath`: against `epochOutHashAtFreezeTime`, the out hash the portal pinned at freeze.
+ * Compute the outbox membership paths for a freeze-epoch withdraw burn. `frozenPath` is built over
+ * the freeze snapshot: the freeze-count root is guaranteed on L1 (written by the proof that proved
+ * the freeze checkpoint) and matches the portal's pinned `epochOutHashAtFreezeTime`. `currentPath`
+ * defaults to the same tree; pass `claimProofLength` (a landed proof's checkpoint count) to build
+ * it over that prefix instead — prover claims verify against the root the claimed proof inserted.
  */
 export async function computeFrozenWithdrawalWitness(
   portal: OxidePortalContract,
@@ -166,6 +171,7 @@ export async function computeFrozenWithdrawalWitness(
     processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
+    claimProofLength?: bigint;
   },
 ) {
   const portalContext = {
@@ -192,7 +198,7 @@ export async function computeFrozenWithdrawalWitness(
     args.node.getL2ToL1Messages(epochNumber),
     args.node.getBlock(blockNumber),
     args.node.getTxEffect(args.txHash),
-    args.node.getCheckpointsDataForEpoch(epochNumber),
+    args.node.getCheckpointsData({ epoch: epochNumber }),
   ]);
   if (messagesInEpoch.length === 0 || !block || !txEffect) {
     throw new Error('L2 -> L1 membership witness not available — epoch messages, block, or tx effect missing');
@@ -203,14 +209,6 @@ export async function computeFrozenWithdrawalWitness(
   }
   const blockIndex = block.indexWithinCheckpoint;
   const txIndex = txEffect.txIndexInBlock;
-
-  const live = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
-    messagesInEpoch,
-    messageHash,
-    checkpointIndex,
-    blockIndex,
-    txIndex,
-  );
 
   // Keep only the checkpoints that existed at freeze time; the builder re-pads the epoch tree with
   // zeros for the rest, reproducing the out hash pinned when the portal froze.
@@ -229,14 +227,36 @@ export async function computeFrozenWithdrawalWitness(
     blockIndex,
     txIndex,
   );
+  const frozenPath = frozen.siblingPath.toFields();
+
+  let currentPath = frozenPath;
+  if (args.claimProofLength !== undefined && Number(args.claimProofLength) !== frozenCheckpointCount) {
+    const claimCount = Number(args.claimProofLength);
+    if (checkpointIndex >= claimCount) {
+      throw new Error(
+        `Burn block ${blockNumber} is in checkpoint ${block.checkpointNumber}, past the claimed proof's ` +
+          `${claimCount}-checkpoint prefix; the claim's proof does not cover it.`,
+      );
+    }
+    currentPath = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
+      messagesInEpoch.slice(0, claimCount),
+      messageHash,
+      checkpointIndex,
+      blockIndex,
+      txIndex,
+    ).siblingPath.toFields();
+  }
 
   return {
     epochNumber,
     // The message's own checkpoint (where the burn landed), NOT the freeze checkpoint.
     checkpointNumber: block.checkpointNumber,
-    leafIndex: live.leafIndex,
-    currentPath: live.siblingPath.toFields(),
-    frozenPath: frozen.siblingPath.toFields(),
+    // Depth of the epoch tree `frozenPath` was built against (one leaf group per checkpoint);
+    // `OUTBOX.consume` reads the root slot keyed by it.
+    numCheckpointsInEpoch: BigInt(frozenCheckpointCount),
+    leafIndex: frozen.leafIndex,
+    currentPath,
+    frozenPath,
   };
 }
 

@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Contract, getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
@@ -12,17 +12,18 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0.json' with { type: 'json' };
+import { PINNED_SPONSORED_FPC_SALT } from '../lib/env.js';
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 
 /**
- * Oxide pins the Aztec v4.2.0 canonical SponsoredFPC: a fixed salt-0 universal-deploy address with a
- * fixed class id. `setup.ts` requires `node.getContract(<pinned addr>)` to resolve with that class id.
+ * Oxide pins its own SponsoredFPC: the canonical SponsoredFPC artifact universally deployed at a fixed
+ * non-zero salt, giving a fixed address and class id. `setup.ts` requires `node.getContract(<pinned addr>)`
+ * to resolve with that class id.
  *
- * A genesis-injected FPC (whatever the running node ships) is not surfaced by `getContract`. This step
- * publicly deploys the pinned artifact at its canonical address so the node indexes the class-registration
- * and public-deployment events, paying the publish tx via an already-funded genesis FPC as sponsored payer.
+ * The  node then indexes its class-registration and public-deployment events.
+ * The publish tx is paid via the already-funded genesis FPC as sponsored payer.
  *
  * Env:
  *   AZTEC_NODE_URL             node to publish against
@@ -31,8 +32,8 @@ const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
  */
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
-  const pinnedFpcAddress = AztecAddress.fromString(requireEnv('PINNED_SPONSORED_FPC'));
-  const payerFpcAddress = AztecAddress.fromString(requireEnv('PAYER_SPONSORED_FPC'));
+  const pinnedFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PINNED_SPONSORED_FPC'));
+  const payerFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PAYER_SPONSORED_FPC'));
 
   console.log(`Connecting to ${nodeUrl}`);
   console.log(`Pinned (target) SponsoredFPC: ${pinnedFpcAddress.toString()}`);
@@ -75,17 +76,17 @@ async function main() {
   // Publishing the class + public instance emits multiple calls in one tx, which the default
   // (account-less) entrypoint rejects. Deploy a throwaway Schnorr account first (paid via the
   // genesis FPC), then publish the pinned FPC from that account so its multi-call entrypoint applies.
-  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   console.log(`Deploying throwaway deployer account ${account.address.toString()} (sponsored, real proof, ~10s)...`);
   const accountDeploy = await account.getDeployMethod();
   const { receipt: accountReceipt } = await accountDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
   console.log(`  account deploy tx ${accountReceipt.txHash.toString()} (block ${accountReceipt.blockNumber})`);
 
-  // Publish the pinned FPC at its canonical salt-0 universal-deploy address. Publishing the class and
-  // the public instance (both default-on) is what `node.getContract` indexes. SponsoredFPC has no
-  // constructor, so there are no constructor args and no private initialization.
+  // Publish the pinned FPC at its canonical universal-deploy address.
+  // Publishing the class and the public instance (both default-on) is what `node.getContract` indexes.
+  // SponsoredFPC has no constructor, so there are no constructor args and no private initialization.
   const deployer = new ContractDeployer(sponsoredFpcArtifact, wallet);
-  const deployMethod = deployer.deploy([], { salt: Fr.ZERO, universalDeploy: true });
+  const deployMethod = deployer.deploy([], { salt: new Fr(PINNED_SPONSORED_FPC_SALT), universalDeploy: true });
 
   const derived = await deployMethod.getInstance();
   console.log(`Derived deploy address: ${derived.address.toString()}`);

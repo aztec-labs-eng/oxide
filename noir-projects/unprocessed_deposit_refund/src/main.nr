@@ -13,7 +13,7 @@ use aztec::{
         address::{AztecAddress, EthAddress, PartialAddress},
         constants::ARCHIVE_HEIGHT,
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        public_keys::PublicKeys,
+        public_keys::{hash_public_key, PublicKeys},
         traits::ToField,
     },
 };
@@ -46,8 +46,8 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
-    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
+    l2_recipient_tpk_m: EmbeddedCurvePoint,
+    // Signature over the message, recipient, and tip under `l2_recipient`'s tagging secret.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
@@ -78,7 +78,7 @@ fn main(
     //    the public-input `message_hash`.
     // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
+    let secret_hash = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
@@ -105,14 +105,19 @@ fn main(
         [message_hash, l1_recipient.to_field(), processor_tip as Field],
         DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
     );
-    let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
-    assert_valid_signature(tag_pk, auth_signature, auth_message);
+    assert_eq(
+        hash_public_key(l2_recipient_tpk_m),
+        l2_recipient_public_keys.tpk_m_hash,
+        "l2_recipient_tpk_m does not match l2_recipient's tpk_m_hash",
+    );
+    assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED CLAIM NULLIFIER
     //
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
+    let inner_nullifier =
+        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }

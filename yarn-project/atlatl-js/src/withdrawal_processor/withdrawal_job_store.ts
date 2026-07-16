@@ -27,9 +27,10 @@ export interface WithdrawalJobStore {
   updateJobs(jobs: WithdrawalJob[], throwIfMissing?: boolean): Promise<void>;
   // Consumed/orphaned removals. Does not touch the cursor history.
   deleteJobs(jobs: WithdrawalJob[], throwIfMissing?: boolean): Promise<void>;
-  // Re-org handling, atomic: delete jobs and cursor-history entries beyond the cursor's checkpoint; if the
-  // remaining history is empty or its latest is below that checkpoint, record `cursor` as the rollback point.
-  pruneJobs(cursor: DiscoveryCursor): Promise<void>;
+  // Re-org handling, atomic: delete jobs and cursor-history entries whose block is beyond `bound.blockNumber`
+  // (the last block that survived the re-org). Never records a cursor: coverage of the replacement chain is
+  // only claimed once discovery actually observes it.
+  pruneJobs(bound: Pick<DiscoveryCursor, 'blockNumber'>): Promise<void>;
   // Latest cursor by checkpoint number, or undefined on a fresh store.
   getCursor(): Promise<DiscoveryCursor | undefined>;
   // Full retained history, newest first. Used only for restart re-org validation.
@@ -99,18 +100,14 @@ export class InMemoryWithdrawalJobStore implements WithdrawalJobStore {
     });
   }
 
-  pruneJobs(cursor: DiscoveryCursor): Promise<void> {
+  pruneJobs(bound: Pick<DiscoveryCursor, 'blockNumber'>): Promise<void> {
     return this.queue.put(() => {
       for (const [id, job] of this.jobs) {
-        if (job.tx.checkpointNumber > cursor.checkpointNumber) {
+        if (job.tx.blockNumber > bound.blockNumber) {
           this.jobs.delete(id);
         }
       }
-      this.cursors = this.cursors.filter(c => c.checkpointNumber <= cursor.checkpointNumber);
-      const latest = this.cursors[this.cursors.length - 1];
-      if (latest === undefined || latest.checkpointNumber < cursor.checkpointNumber) {
-        this.recordCursor(cursor);
-      }
+      this.cursors = this.cursors.filter(c => c.blockNumber <= bound.blockNumber);
     });
   }
 

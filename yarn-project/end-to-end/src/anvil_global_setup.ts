@@ -27,6 +27,9 @@ export default async function globalSetup(): Promise<void> {
       '45000000',
       '--chain-id',
       '31337',
+      // 4s L1 blocks, matching PIPELINING_SETUP_OPTS.ethereumSlotDuration (see rollup_setup.ts).
+      '--block-time',
+      '4',
       '--slots-in-an-epoch',
       '1',
       '--hardfork',

@@ -115,21 +115,32 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         suite:
           - account
           - e2e_deposit_relayer_submission
-          - e2e_oxide_portal
+          - e2e_oxide_portal/withdraw_flows
+          - e2e_oxide_portal/frozen_withdrawals
+          - e2e_oxide_portal/lazy_claiming
+          - e2e_oxide_portal/multi_operation
+          - e2e_oxide_portal/multi_withdrawal_collision
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
-          - e2e_tipped_withdrawal
+          - e2e_tipped_withdrawal/regular_withdrawal
+          - e2e_tipped_withdrawal/refund_withdrawal
+          - e2e_tipped_withdrawal/refund_prover_claim
+          - e2e_tipped_withdrawal/frozen_notes_refund
+          - e2e_tipped_withdrawal/frozen_deposit_refund
+          - e2e_tipped_withdrawal/unprocessed_deposit_refund
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
-          - e2e_proof_validation
+          - e2e_proof_validation/frozen_notes_refund
+          - e2e_proof_validation/frozen_deposit_refund
+          - e2e_proof_validation/unprocessed_deposit_refund
           - name_resolution
           - resolver_service
     steps:
