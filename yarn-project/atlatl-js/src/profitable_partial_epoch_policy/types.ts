@@ -1,10 +1,15 @@
-export { ObservedTx, PortalContext } from '../types.js';
+export type { ObservedTx, PortalContext } from '../types.js';
 
-export { PartialProofDecision, PartialProofPolicy, PartialProofPolicyInput } from '../partial_epoch_publisher/types.js';
+export type {
+  PartialProofDecision,
+  PartialProofPolicy,
+  PartialProofPolicyInput,
+} from '../partial_epoch_publisher/types.js';
 
-export { PriceOracle, CachedUnitPriceOracleOptions, CachedUnitPriceOracle } from '../price_oracle/index.js';
+export { CachedUnitPriceOracle } from '../price_oracle/index.js';
+export type { PriceOracle, CachedUnitPriceOracleOptions } from '../price_oracle/index.js';
 
-export {
+export type {
   ProverClaimResult,
   ProverClaimDiscoveryPortalAdaptor,
   ClaimPolicy,
