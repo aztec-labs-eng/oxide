@@ -22,6 +22,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
         }),
         epochNumber: 0,
+        numCheckpointsInEpoch: 1,
         leafIndex: 0,
         path: path,
         checkpointNumber: 0,
@@ -125,6 +126,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           randomness: p.randomness
         }),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
         path: path,
         checkpointNumber: p.checkpointNumber,
@@ -156,6 +158,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           randomness: p.randomness
         }),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
         path: path,
         checkpointNumber: p.checkpointNumber,
@@ -202,6 +205,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           randomness: p.randomness
         }),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
         path: path,
         checkpointNumber: p.checkpointNumber,
@@ -453,6 +457,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
         IOxidePortal.WithdrawArgs({
           content: _content(p),
           epochNumber: p.epochNumber,
+          numCheckpointsInEpoch: 1,
           leafIndex: p.leafIndex,
           path: path,
           checkpointNumber: p.checkpointNumber,

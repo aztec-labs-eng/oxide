@@ -49,6 +49,10 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
       salt: entry.salt,
       signingKey: entry.signingKey,
       creationTxHash: nullified.creationTxHash,
+      // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
+      // preimage through the constructor-based Schnorr class yields a different address and the
+      // TEE rejects the spend.
+      initializerless: entry.type === 'schnorr_initializerless',
     });
   };
 }
@@ -100,7 +104,7 @@ export class Portal {
     this.pool = l1Contracts.pool;
     this.subsidyManagerAddress = l1Contracts.subsidyManagerAddress;
     this.token = l1Contracts.token;
-    this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
+    this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
   async deposit(recipient: AztecAddress, amount: bigint, messageSecret: Fr): Promise<l1Ops.DepositResult> {
@@ -412,7 +416,7 @@ export class Portal {
   private async getFundedAccountsCompleteAddressAndTsk(
     l2Recipient: AztecAddress,
   ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
-    const entry = this.rollupSetup.context.initialFundedAccounts.find(a => a.address.equals(l2Recipient));
+    const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
     }
@@ -421,6 +425,7 @@ export class Portal {
       salt: entry.salt,
       signingKey: entry.signingKey,
       creationTxHash: TxHash.zero(),
+      initializerless: entry.type === 'schnorr_initializerless',
     });
     return {
       addressPreimage: meta.ownerAddressPreimage,

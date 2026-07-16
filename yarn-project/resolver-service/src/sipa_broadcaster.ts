@@ -11,6 +11,7 @@ import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -48,9 +49,11 @@ export class SipaBroadcaster {
     await wallet.registerContract(fpcInstance, fpcArtifact);
     this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
+    const accountSecret = Fr.fromString(this.config.accountSecret);
     const account = await wallet.createSchnorrAccount(
-      Fr.fromString(this.config.accountSecret),
+      accountSecret,
       Fr.fromString(this.config.accountSalt),
+      deriveSchnorrSigningKey(accountSecret),
     );
 
     // If the SchnorrAccount was not yet initialized we'll initialize it.
@@ -85,7 +88,7 @@ export class SipaBroadcaster {
     const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
     const { receipt } = await broadcaster.methods
       .broadcast_sipa(
-        AztecAddress.fromString(record.recipientL2Address),
+        AztecAddress.fromStringUnsafe(record.recipientL2Address),
         Fr.fromString(record.sharedSecret),
         EthAddress.fromString(record.recoveryAddress),
         EthAddress.fromString(record.depositPool),

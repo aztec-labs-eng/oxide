@@ -1,18 +1,28 @@
 // Merkle membership-witness verification helpers.
 import { Fr } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import type { BaseFr } from '@aztec/foundation/curves/bn254';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-/**
- * Bigint-safe forward walk of a sibling path. Rejects out-of-range `leafIndex` as a precondition
- * of the walk, since otherwise bits beyond `siblingPath.length` are silently discarded and the
- * same path verifies the same leaf at `index` and `index + k·2^N` — the L1 (`MerkleLib`) and
- * Noir (`to_le_bits::<N>()`) counterparts enforce the same bound.
- */
-async function computeRootFromSiblingPath(leaf: Fr, siblingPath: readonly Fr[], leafIndex: bigint): Promise<Fr> {
+type Hasher = (left: Fr, right: Fr) => Promise<Fr>;
+
+function makeHasher(separator: number): Hasher {
+  return (left, right) => poseidon2HashWithSeparator([left, right], separator);
+}
+
+const merkleHash = makeHasher(DomainSeparator.MERKLE_HASH);
+const nullifierMerkleHash = makeHasher(DomainSeparator.NULLIFIER_MERKLE);
+const publicDataMerkleHash = makeHasher(DomainSeparator.PUBLIC_DATA_MERKLE);
+
+async function computeRootFromSiblingPath(
+  leaf: Fr,
+  siblingPath: readonly Fr[],
+  leafIndex: bigint,
+  hasher: Hasher,
+): Promise<Fr> {
   const pathLength = siblingPath.length;
   if (leafIndex < 0n || leafIndex >= 1n << BigInt(pathLength)) {
     throw new Error(`leafIndex ${leafIndex} out of range for path length ${pathLength}`);
@@ -20,55 +30,48 @@ async function computeRootFromSiblingPath(leaf: Fr, siblingPath: readonly Fr[], 
   let result = leaf;
   let index = leafIndex;
   for (const sibling of siblingPath) {
-    result = (index & 1n) === 1n ? await poseidon2Hash([sibling, result]) : await poseidon2Hash([result, sibling]);
+    result = (index & 1n) === 1n ? await hasher(sibling, result) : await hasher(result, sibling);
     index >>= 1n;
   }
   return result;
 }
 
-/**
- * A tree-agnostic primitive to verify that `leaf` is the leaf at `leafIndex` of a Merkle tree of
- * height `N` rooted at `expectedRoot`, by hashing it up the supplied `siblingPath`. Throws with
- * a `label`-tagged error on mismatch so the caller can tell which check failed when multiple are
- * in play.
- *
- * `N` is inferred from `siblingPath: Tuple<Fr, N>`, so a witness of the wrong height fails to
- * type-check at the call site.
- */
 async function verifyMembership<N extends number>({
   leaf,
   witness,
   expectedRoot,
   label,
+  hasher,
 }: {
   leaf: Fr;
   witness: MembershipWitness<N>;
   expectedRoot: Fr;
   label: string;
+  hasher: Hasher;
 }): Promise<void> {
-  const computedRoot = await computeRootFromSiblingPath(leaf, witness.siblingPath, witness.leafIndex);
+  const computedRoot = await computeRootFromSiblingPath(leaf, witness.siblingPath, witness.leafIndex, hasher);
   if (!computedRoot.equals(expectedRoot)) {
     throw new Error(`Membership witness verification failed for ${label}`);
   }
 }
 
-/** Verify `blockHash` is at `witness.leafIndex` of the archive tree rooted at `expectedRoot`. */
 export async function verifyArchiveMembership({
   blockHash,
   witness,
   expectedRoot,
   label,
 }: {
-  blockHash: Fr;
+  blockHash: BaseFr;
   witness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   expectedRoot: Fr;
   label: string;
 }): Promise<void> {
   await verifyMembership<typeof ARCHIVE_HEIGHT>({
-    leaf: blockHash,
+    leaf: new Fr(blockHash.toBuffer()),
     witness,
     expectedRoot,
     label,
+    hasher: merkleHash,
   });
 }
 
@@ -126,6 +129,7 @@ export async function verifyL1ToL2MessageMembership({
     witness,
     expectedRoot,
     label,
+    hasher: merkleHash,
   });
 }
 
@@ -145,6 +149,7 @@ export async function verifyPublicDataMembership(args: {
     witness: args.witness.withoutPreimage(),
     expectedRoot: args.expectedRoot,
     label: args.label,
+    hasher: publicDataMerkleHash,
   });
 }
 
@@ -196,5 +201,6 @@ export async function verifyNullifierNonMembership({
     witness: lowLeafWitness.withoutPreimage(),
     expectedRoot: nullifierRoot,
     label,
+    hasher: nullifierMerkleHash,
   });
 }

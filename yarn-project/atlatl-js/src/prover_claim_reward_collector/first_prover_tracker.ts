@@ -10,6 +10,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
+import { getFullCheckpoints } from '../node_block_stream_source.js';
 import { ProverClaimStore } from './store.js';
 
 export interface CapturedRange {
@@ -166,7 +167,7 @@ export class FirstProverTracker {
       return;
     }
     const epoch = await this.options.rollup.getEpochNumberForCheckpoint(captured);
-    const prefix = (await this.options.node.getCheckpointsDataForEpoch(epoch)).filter(
+    const prefix = (await this.options.node.getCheckpointsData({ epoch })).filter(
       data => data.checkpointNumber <= captured,
     );
     // The capture is on-chain, so the proven prefix must exist. Missing or short data means the node lags L1;
@@ -175,8 +176,7 @@ export class FirstProverTracker {
       throw new Error(`Node has no checkpoint data for epoch ${epoch} up to ${captured}; retry once it catches up`);
     }
     const epochStart = prefix[0].checkpointNumber;
-    const published = await this.options.node.getCheckpoints(epochStart, prefix.length);
-    const epochCheckpoints = published.map(p => p.checkpoint);
+    const epochCheckpoints = await getFullCheckpoints(this.options.node, epochStart, prefix.length);
     if (epochCheckpoints[epochCheckpoints.length - 1]?.number !== captured) {
       throw new Error(`Published checkpoints for epoch ${epoch} do not reach ${captured}; retry once node catches up`);
     }

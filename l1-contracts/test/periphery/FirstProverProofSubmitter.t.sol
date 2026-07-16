@@ -8,6 +8,7 @@ import {Pool} from "@periphery/Pool.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 import {IRollup, PublicInputArgs, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
+import {ProposedHeader} from "@aztec/core/libraries/rollup/ProposedHeaderLib.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
@@ -150,7 +151,7 @@ contract FirstProverProofSubmitterTest is Test {
       args: PublicInputArgs({
         previousArchive: bytes32(0), endArchive: bytes32(0), outHash: bytes32(0), proverId: PROVER
       }),
-      fees: new bytes32[](0),
+      headers: new ProposedHeader[](0),
       attestations: CommitteeAttestations({signatureIndices: new bytes(0), signaturesOrAddresses: new bytes(0)}),
       blobInputs: new bytes(0),
       proof: new bytes(0)

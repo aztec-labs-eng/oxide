@@ -39,15 +39,15 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 ## Actors
 
-| Actor                | Description                                                                                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                         |
-| **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
-| **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
+| Actor                | Description                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                           |
+| **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.                 |
+| **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                         |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                  |
-| **Oxide Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                         |
-| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                    |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                    |
+| **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
+| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                      |
 
 ## Core idea
 
@@ -85,7 +85,7 @@ Upon receiving notes, users need to check that they were created following the r
 
 ### The big caveat
 
-Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Functionally, notes of the OxideToken are considered to have "unconstrained note delivery".
+Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Transport-wise, notes and transfer events use the protocol's constrained-delivery sequence, so a recipient discovers them; note _validity_, however, remains unconstrained by the circuits and is checked after the fact at discovery, which is what blocks autonomous composability.
 
 ## Setup
 
@@ -431,6 +431,10 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
           publicKeys
               │
               ▼
+          tpkMHash
+              ║
+              ║  H(TPK)
+              ▼
              TPK
               │
               │  verifies
@@ -521,6 +525,10 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
               publicKeys
                   │
                   ▼
+              tpkMHash
+                  ║
+                  ║  H(TPK)
+                  ▼
                  TPK
                   │
                   │  verifies
@@ -601,11 +609,11 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
              publicKeys         ║
              ┌────┴────┐        ║
              ▼         ▼        ║
-            NPK       TPK       ║
-             ▲         │        ║
-             │         │   derive(NHK) == NPK
-          derive       │        ║
-             │         │        ║
+         npkMHash   tpkMHash    ║
+             ▲         ║        ║
+             ║         ║   H(TPK)
+   H(derive(NHK))      ▼        ║
+             ║        TPK       ║
             NHK ═══════╪════════╝
                        │
                        │  verifies
@@ -631,7 +639,7 @@ Withdrawals from epochs before the freeze epoch need no refund path at all: thei
 We do so by a merkle proof against the epoch out hash accumulated up to and including the freeze checkpoint (the portal records that accumulated value at freeze time and we refer to it as `epochOutHashAtFreezeTime`).
 If the merkle proof passes the withdrawal managed to get included in the Outbox before the freeze happened.
 
-This check uses the same `leafIndex` for both paths but the sibling paths may differ because the live outbox state can continue changing after the freeze. That gives us the same occurrence under the frozen boundary, while still letting `OUTBOX.consume` mark the message consumed in the usual way.
+The outbox keys an epoch's roots by how many checkpoints the submitted proof covered. The refund consumes against the root at the freeze checkpoint count — the one slot guaranteed to exist, written by the very proof that proved the freeze checkpoint (deeper slots may never be filled once the chain is abandoned). That root commits to the same tree as `epochOutHashAtFreezeTime`, so a single sibling path serves both checks. The pinned-hash check still matters on chain: the consume depth is caller-supplied, and a deeper live root could contain post-freeze messages.
 
 So the shape is roughly:
 
@@ -640,7 +648,7 @@ require(epoch == frozenEpoch);
 require(frozenPath.length == currentPath.length);
 MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
 
-OUTBOX.consume(message, epoch, leafIndex, currentPath);
+OUTBOX.consume(message, epoch, freezeCheckpointCount, leafIndex, currentPath);
 ```
 
 The TEE signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.

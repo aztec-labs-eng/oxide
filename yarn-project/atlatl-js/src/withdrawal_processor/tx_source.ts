@@ -14,6 +14,11 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 
+import {
+  blockStreamSourceFromAztecNode,
+  getFullCheckpoints,
+  getInitialBlockHash,
+} from '../node_block_stream_source.js';
 import type { Binding, DiscoveryCursor, ObservedTx } from './types.js';
 
 export interface TxSourceOptions {
@@ -44,32 +49,38 @@ export interface TxHandlers {
 }
 
 export class TxSource implements L2BlockStreamEventHandler {
-  private readonly blockStream: L2BlockStream;
+  private blockStream?: L2BlockStream;
   private readonly eventQueue = new SerialQueue();
-  private readonly tipsStore: L2TipsMemoryStore;
+  private tipsStore?: L2TipsMemoryStore;
   private handlers?: TxHandlers;
   private lastProcessedProvenBlock: BlockNumber;
+  private readonly log: Logger;
 
   constructor(private readonly options: TxSourceOptions) {
-    const log = options.log ?? createLogger('atlatl:tx-source');
-    this.tipsStore = new L2TipsMemoryStore();
+    this.log = options.log ?? createLogger('atlatl:tx-source');
     this.lastProcessedProvenBlock = BlockNumber(Math.max(0, (options.fromBlock ?? 0) - 1));
-    this.blockStream = new L2BlockStream(options.node, this.tipsStore, this, log, {
-      pollIntervalMS: options.pollingIntervalMS,
-      startingBlock: options.fromBlock,
-      skipFinalized: options.skipFinalized ?? false,
-    });
   }
 
-  start(handlers: TxHandlers): Promise<void> {
+  async start(handlers: TxHandlers): Promise<void> {
     this.handlers = handlers;
+    this.tipsStore = new L2TipsMemoryStore(await getInitialBlockHash(this.options.node));
+    this.blockStream = new L2BlockStream(
+      blockStreamSourceFromAztecNode(this.options.node),
+      this.tipsStore,
+      this,
+      this.log,
+      {
+        pollIntervalMS: this.options.pollingIntervalMS,
+        startingBlock: this.options.fromBlock,
+        skipFinalized: true,
+      },
+    );
     this.eventQueue.start();
     this.blockStream.start();
-    return Promise.resolve();
   }
 
   async stop(): Promise<void> {
-    await this.blockStream.stop();
+    await this.blockStream?.stop();
     await this.eventQueue.end();
     this.handlers = undefined;
   }
@@ -79,22 +90,29 @@ export class TxSource implements L2BlockStreamEventHandler {
   }
 
   private async handle(event: L2BlockStreamEvent): Promise<void> {
-    await this.tipsStore.handleBlockStreamEvent(event);
+    await this.tipsStore!.handleBlockStreamEvent(event);
 
     switch (event.type) {
       case 'blocks-added':
         await this.processNewBlocks(event.blocks);
         break;
-      case 'chain-checkpointed':
-        // `event.block` is the checkpoint's last block.
-        await this.processCheckpoint(event.checkpoint.checkpoint, event.block);
+      case 'chain-checkpointed': {
+        // The event carries only the ids; fetch the full payload on demand. `event.block` is the checkpoint's
+        // last block.
+        const [checkpoint] = await getFullCheckpoints(this.options.node, event.checkpoint.number, 1);
+        if (!checkpoint || checkpoint.number !== event.checkpoint.number) {
+          this.log.warn(`Checkpoint ${event.checkpoint.number} not found on node (reorg?); skipping event`);
+          break;
+        }
+        await this.processCheckpoint(checkpoint, event.block);
         break;
+      }
       case 'chain-proven':
         await this.processProvenBlocks(event.block.number);
         break;
       case 'chain-pruned':
-        // `event.checkpoint` is the canonical checkpointed tip.
-        await this.processChainPruned(event.checkpoint, event.block);
+        // `event.checkpointed` is the canonical checkpointed tip that survives the prune.
+        await this.processChainPruned(event.checkpointed.checkpoint, event.checkpointed.block);
         break;
     }
   }

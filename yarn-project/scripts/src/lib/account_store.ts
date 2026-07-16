@@ -42,7 +42,7 @@ export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddre
   return {
     secret: Fr.fromHexString(stored.secret),
     salt: Fr.fromHexString(stored.salt),
-    address: AztecAddress.fromString(stored.address),
+    address: AztecAddress.fromStringUnsafe(stored.address),
   };
 }
 

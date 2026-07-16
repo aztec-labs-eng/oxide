@@ -130,7 +130,7 @@ function test_cmd {
 
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
-# `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+# `scripts/artifacts/sponsored_fpc_5.0.0.json`.
 function clean_lite {
   echo "→ Removing per-workspace dest/ build outputs"
   rm -rf ./*/dest

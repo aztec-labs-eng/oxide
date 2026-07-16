@@ -5,7 +5,7 @@ pragma solidity >=0.8.21;
 uint256 constant N = 65536;
 uint256 constant LOG_N = 16;
 uint256 constant NUMBER_OF_PUBLIC_INPUTS = 16;
-uint256 constant VK_HASH = 0x09a8a1e181b2234e04cd1c615b4e71f17f44f2a25caac5448496dcbc69449387;
+uint256 constant VK_HASH = 0x2d4042a2719068fabedc70af9bd4626f75e1a1d5ccb7b6b0443a9ead8e638cdd;
 library HonkVerificationKey {
     function loadVerificationKey() internal pure returns (Honk.VerificationKey memory) {
         Honk.VerificationKey memory vk = Honk.VerificationKey({
@@ -13,116 +13,116 @@ library HonkVerificationKey {
             logCircuitSize: uint256(16),
             publicInputsSize: uint256(16),
             ql: Honk.G1Point({ 
-               x: uint256(0x2809311e7dc2a63bf64f9386ab796b1a4de03a1d77f6c92fbb370236c732f4ad),
-               y: uint256(0x2f5d0086c8ae9438be2ce89072d02aada30fd4bad12a2a6d463b55dab76cb45a)
+               x: uint256(0x17d6fe86b193817a91105e1fef024968e6d3090161e3fc231e3a6983271af7d2),
+               y: uint256(0x1080ea47f8f0ddcde9a18917e60cbda6a65fe099b5a6d524c9c985df9fa34572)
             }),
             qr: Honk.G1Point({ 
-               x: uint256(0x1dbb65d655b2f5c54db547792880cf0250cf53f8ea4a06ce725cec403f093586),
-               y: uint256(0x0678387ee17bd7017611f1f1ec0c762fb8139236130103c4eb4caa9066ebd2bf)
+               x: uint256(0x276167603b88ff5e869c35e71597eeb2ef094119e50c88b34203cbdc1339a11d),
+               y: uint256(0x000b8de15f70c858dd4874b910bc67ba840aac7de44a77b9ec2693db9292349b)
             }),
             qo: Honk.G1Point({ 
-               x: uint256(0x1a6cac78fbd2ae4b228340633801c4092ff51a60f80def3791fd4afc2c909201),
-               y: uint256(0x0d2016ca65f4e51473923ed4db7a2dc9518a6a3211c67836b8f1d81b1fb346b0)
+               x: uint256(0x2ee1de8d8c0c3b37377a1c98e47c108846d379e902b94a14601f0c5c9d8c3bc0),
+               y: uint256(0x0911589a897cb61df55dabe5526ce2e0e004a0d2b8061e98698dbd21672536ae)
             }),
             q4: Honk.G1Point({ 
-               x: uint256(0x1cf965a1016da50a184e8c799f22ef16e55db47d0b16f5ff6999e96ac31d75fd),
-               y: uint256(0x1b196b85494e6225971600d35657d829af5a137b4a125ab183a93151f2da0efd)
+               x: uint256(0x1d0149ec1d5cea85682631119ea19ac66aa179c495eae6a08865d2a268b73b38),
+               y: uint256(0x0b8583882b6bf295d884f31de0c8e941a314bd92aa4e797ce330c6ac993d3994)
             }),
             qm: Honk.G1Point({ 
-               x: uint256(0x0959a269322ae948ad65eb143761fb0cbd2d377c229efc3ea87657a1de654c23),
-               y: uint256(0x14b2fcd12b2d297de760a174f4042fe3cee73dd4ab5e4f43761828b6ab5f46e1)
+               x: uint256(0x120c6b7f7b4d657093bbdb948f371eeaadb9b4fd2e2a7869bfc2161280e4ae01),
+               y: uint256(0x24184ac5a3a6fe4b4670238e603d1e4a612b046d0a669b42d3a25fb5116476de)
             }),
             qc: Honk.G1Point({ 
-               x: uint256(0x1beceaf16241e26b9f96f08776c28dbc6448fc323116cb100c421397d33758c7),
-               y: uint256(0x0df66338231e2433458dedf1a0629569fe6e75c870fd45013bd0b87e8144f0a6)
+               x: uint256(0x0e436a28689f2f72d0f87d7636b5111f74f2a3ff9b95ba9bf1d1e1d25337651e),
+               y: uint256(0x06445e26d734ba9775258ee001d3fd02d691c571e609589895aeed853008a444)
             }),
             qLookup: Honk.G1Point({ 
-               x: uint256(0x204f3d1484e8fc8e88d55fbe62a27fa4457d3898f2edd0852b192561cf5370e3),
-               y: uint256(0x12eb1c69662d0810adf6a37dfaf531cc6990d4fe9ac6f4de06f1e9feccc642d3)
+               x: uint256(0x0f14f42d92e5e4ea9495b17675ff7e3b3c5d1e1356c65c8b520ed24a58792cb7),
+               y: uint256(0x2bcf14d281a1eb73d80c9b3d55355a81e901051c34d9898af152850537e070c5)
             }),
             qArith: Honk.G1Point({ 
-               x: uint256(0x25c6e1fe2e75ee77c530a3a2a3259714ab1d93c72b2245f4e255a50412eac366),
-               y: uint256(0x2d9954632d1c4da36d5d154e5a838fef1d36822883e2f69167137fbb7c7a96d0)
+               x: uint256(0x224a28b81453b47d2a078b656ed97b5f91a82998fde85cec6d7b630de4b4521d),
+               y: uint256(0x2e64f7fe84eb492a2bb105ab431fc7abe523c1f6b228ed7af371d64eb10946a5)
             }),
             qDeltaRange: Honk.G1Point({ 
-               x: uint256(0x1fb9fa428d7266b09a502fc5dab8d40a4133ff614235a73c1253de650348977b),
-               y: uint256(0x1ac841bf8eb950f999a7e9c6d4f5bad738225223c338173bf8e3fa412f476bd0)
+               x: uint256(0x2b78bd78e53e3f4f89663beb3a8456cc8bb995e6d13912fc3d56ee95dc46cb44),
+               y: uint256(0x11f3a87b0ff1fb6210a5d1d68e5a8b87cca2628cd68f17bde73c70a1f442e2a7)
             }),
             qElliptic: Honk.G1Point({ 
-               x: uint256(0x302aa8acab7ed114112e286596d640d9274d51e0d95db6b2b4cdb50fd675b217),
-               y: uint256(0x1fece031d36394381c1377c782978962eae15df48e213663e627a934d9217388)
+               x: uint256(0x17af029e227cbca5e438f86f62fd4e2c62a00c4d8cd0d0f1bd859153581e4619),
+               y: uint256(0x11d98554e9e9f8e6f6d928ea72ce7ae9983c4a0def388e8f369cb611b5383408)
             }),
             qMemory: Honk.G1Point({ 
-               x: uint256(0x20517603c87aec01ddf2e78b1512cdd1052d54db3cc81b9d284e50c2e074362f),
-               y: uint256(0x037c48c126b2bdb77d6998c38ac39b945bbc64eccab8eadd5b4dcc520e91785b)
+               x: uint256(0x03b8c43a137a828616586bb0deb8ae3bd6b33833f6e52b982789de34b847c158),
+               y: uint256(0x252d0c62cf8c91140cb1c47457df0b240a970d88f8afa923c295e96e9077ebcc)
             }),
             qNnf: Honk.G1Point({ 
-               x: uint256(0x0257e8ae6d1855b3f844fb4a35b917e7480536f35d12f4cab5b0807ea01feae0),
-               y: uint256(0x246cac0ac4f818c903024230693cd55927be303922f06a6ad4e66cc6960e647a)
+               x: uint256(0x0000000000000000000000000000000000000000000000000000000000000000),
+               y: uint256(0x0000000000000000000000000000000000000000000000000000000000000000)
             }),
             qPoseidon2External: Honk.G1Point({ 
-               x: uint256(0x286110659636e0124b616dac788741f80c178cb8284ebba91e0667ce033f786c),
-               y: uint256(0x10c147b0e3cc13d9d2c49d749b4e57939e2eb29417b158abb52776e6511e6b0e)
+               x: uint256(0x065f4724dd45593698147b3653404e406e5fe74c18bd25736fce2b241cfe2df9),
+               y: uint256(0x2a8125ba59940585658b1a192f18ac18bbb1aab32422dd82128c2dc45b3fd24d)
             }),
             qPoseidon2Internal: Honk.G1Point({ 
-               x: uint256(0x284426666ec9ebbc80e683f99a50ad55485765cfdbccf26cd2435302e919a993),
-               y: uint256(0x079a6dddf5eea8e1c26229fe96f347b0bc8801dc56d645f6b471302b78b78606)
+               x: uint256(0x0bb4a0b7d61d7318fcb1715019916cf2a98a668389812c4e0eb28b81d915c387),
+               y: uint256(0x299fe2842fa6b733aa23467794eaabee5f18480918ba1217bd7af93c6775f9cb)
             }),
             s1: Honk.G1Point({ 
-               x: uint256(0x1a6d83910cf1fe129c3361d277346acfa4ca6e4457d49dd314f6ce6bc50088b8),
-               y: uint256(0x26368ddaa779f590f1e9107a2010dea34615944ae29fa8100be3173fea51fded)
+               x: uint256(0x198fca7800181766ed3b26d1abae8c522fa94adda1395cb2ce91a3b9c648ddfb),
+               y: uint256(0x0b94da2fe34830f334d6fec59e50582d6d3bd7fa96c509992678eec5f477470a)
             }),
             s2: Honk.G1Point({ 
-               x: uint256(0x146b345b0308b98c37dbbbdf7a2e328b3fda65b74d83341ee6122dbb540c500a),
-               y: uint256(0x106a30848151f4c74b8c765fbea3b5c97be3e5a593aec23df5abf136b9df6485)
+               x: uint256(0x2728bec8abe6352114f3bff1c148ab79bd11c7ce4489c4e4b8079e873b3186d9),
+               y: uint256(0x087b4601c129cc7bebcecd424f40209e66ecac95612061469715d9fde1e9f8b3)
             }),
             s3: Honk.G1Point({ 
-               x: uint256(0x12943d95fb2fb2c43109a95f241fdacf36b678f51c1331035d063ee0996a6f5f),
-               y: uint256(0x1309ca40211a4ea95f0e4262622aa6ff70c82d9244035a2bf482679e16ea2ea5)
+               x: uint256(0x1bc9944f42e1cd4d71d22e00cd7560b6ca6982ff45e3d3bc48a4c34b3a636a61),
+               y: uint256(0x03d3b48b975c292a62136f9656a26a9ab08c71c3682ea09e1efa74cc3e6710b6)
             }),
             s4: Honk.G1Point({ 
-               x: uint256(0x0169af18c6456b8459828f007cf740baac451230f610a4b4e9420952173260ea),
-               y: uint256(0x109cb12fa8f53d0cd1901eea92d49d197bd8c3c0bb13f447dd8d1884a3026fef)
+               x: uint256(0x12ca4a2d2d8b657c169b5595835402a3d904ef06643a87d43c33a786530eea70),
+               y: uint256(0x2396e93b6344d1f3a0ff252ca34ece08913f021663d444f85d4687754deafe01)
             }),
             t1: Honk.G1Point({ 
-               x: uint256(0x26814a59803555635a3b6dfd056d19f4a6c6ffdf80a72db78762e237d58cd5f6),
-               y: uint256(0x0b9dc32399025796005b2f68c15991f45b8d96069231f48e0d0c34d57593a6a6)
+               x: uint256(0x0839ca4dbfc8d9f25ffef61486a63be91c95c9f7e06392c58f4f4d33c4ca3534),
+               y: uint256(0x2deee96815bcdfe1d57a74dc75d2a93c24b5c0fe75e7598e6a8e1400ee28709c)
             }),
             t2: Honk.G1Point({ 
-               x: uint256(0x1f6cd5b6d43f67798ae4655c016f37750e1b5cb997a3adf8540bf55bb9264ec4),
-               y: uint256(0x0ed62d10b019355f008b46412d0e2d596cc6183848f32c60ec74fe2bcd76b20f)
+               x: uint256(0x01c699db01baaf5c8459f97fd940fb9e2f2a471d4eb5161a9fc1a14170ca730a),
+               y: uint256(0x06c0a1ff7b305be7cc14d1ed6070ae7d57528b3fdc558629633603f102c1dbb8)
             }),
             t3: Honk.G1Point({ 
-               x: uint256(0x23a2906d03204aa4f79b5b80b92eaa2020dfdab8c9db8335bca3c8284b1585b2),
-               y: uint256(0x24aecae332db48e03b97fc645a7f059116c4d15f7c9a51f17c3830fe7c1e3b42)
+               x: uint256(0x05a7cf2ec573a45dbf9efd0e0b6c1079dc71908387bede5d9b9fabeef41491ad),
+               y: uint256(0x0025383c71254ad9f19308d342761471533909df4aeff7f1fa0edbdeddf54c02)
             }),
             t4: Honk.G1Point({ 
-               x: uint256(0x08524b40cf87b668119022f691cfac834c5e938cf9e8bd4bd5847e2408407276),
-               y: uint256(0x0e1e9d4327e635f547da67aef57e86e699df860731437ec57f9890fe4b3a4205)
+               x: uint256(0x255e9acd6db85a73be5f88468d77b24d5f2a65f88db987557c0a832559187cec),
+               y: uint256(0x03fd89537b4f24a71914dc3a84e0c6677d490ae4b7c3dddd8137951f7764bbfc)
             }),
             id1: Honk.G1Point({ 
-               x: uint256(0x0f771306ac2c74274fbb1bcf3cbe45630a35de1598b3841a95ebac6000494eda),
-               y: uint256(0x117d79f05731e667a153688f0958ee601f5ce38e937a6ecac7a423c1a2abaf7a)
+               x: uint256(0x08b70c78adf4d348b7baa9f8112359238c568cf21249cf6a56a213c14501bea5),
+               y: uint256(0x1dd4bd744bbec3f7a7cf4c201159a69605bb8fa9d30cefd27f31832d75baf887)
             }),
             id2: Honk.G1Point({ 
-               x: uint256(0x259d793872ddcd2f482a4406bc40e1e5652107890e65284e8ad8e34f8ea18557),
-               y: uint256(0x0cf987ad490072e270a5b5c7e6202f4d2e0bc79ae250dc696048c077fcfe163c)
+               x: uint256(0x26f650dc3143c5b7d022275836df12c0fde0057386b6dc710ff7d21563ff2394),
+               y: uint256(0x16a6d3ec05500de315da6a6ff4d58a6e120b7c199afac589b04e9f918f5817fa)
             }),
             id3: Honk.G1Point({ 
-               x: uint256(0x2a2cc124596b7bc502ca3287b50c582ddd99fe5d1c25cdc35f741e219392cb7d),
-               y: uint256(0x2985209996d87a48e1fbf64f257abcb3f3865c02a7711c20f185664a59d58e22)
+               x: uint256(0x15e0a9fb68e78d68751d4f5b67454a34b1b72d2b232b874f57ad49048cb51bb8),
+               y: uint256(0x07f1c2b5fd13b0fa1bbe4c59332a7307efbd6af06f7eb383aebd27c935e10641)
             }),
             id4: Honk.G1Point({ 
-               x: uint256(0x1aa90b84d83ed142dbcc42b84b3425cd9631095f61f49d35b4a12103ee3d9801),
-               y: uint256(0x05556bdd1e045eb05e0d8c65884917a129cb1c648bf95cc3bf7257a9b51f6f27)
+               x: uint256(0x119e00ea5365835933d6a934e60e0a9618c728f2bd997c46ee021251a89fbd67),
+               y: uint256(0x1f74641d1be694d875ecc3514e893f80a0f2b36c8a01fc167e8277b26b93b8be)
             }),
             lagrangeFirst: Honk.G1Point({ 
-               x: uint256(0x0000000000000000000000000000000000000000000000000000000000000001),
-               y: uint256(0x0000000000000000000000000000000000000000000000000000000000000002)
+               x: uint256(0x2a56ce41f6b0be13b9c26747621b821eee81b23a887f299049b14c11e98460d6),
+               y: uint256(0x1aa98f2de3ddda547d8f6de4e725ded5827d6338c78656c0d12ca1aea6ef2c7c)
             }),
             lagrangeLast: Honk.G1Point({ 
-               x: uint256(0x07f21ceca4a86767c7c9383cd02beea2370b01488d2404ff16f3d81601fead67),
-               y: uint256(0x1d11bc9f1169be9938c90a79cb4a9fbcfb59d833dacf3ad7cec2851e6d5b8571)
+               x: uint256(0x201f1882667a1a00a74234d04ad23fc75b35f1628b668092af0d178d71a33c1e),
+               y: uint256(0x208b4149c111f497a661967598c77c201ba99b0358cf3f690b08bf53f6eb4175)
             })
         });
         return vk;
@@ -177,6 +177,12 @@ Fr constant SUBGROUP_GENERATOR_INVERSE = Fr.wrap(0x204bd3277422fad364751ad938e2b
 Fr constant MINUS_ONE = Fr.wrap(MODULUS - 1);
 Fr constant ONE = Fr.wrap(1);
 Fr constant ZERO = Fr.wrap(0);
+
+// SmallSubgroupIPA opening-claim layout — mirrors SMALL_IPA_CLAIMS in
+// barretenberg/cpp/src/barretenberg/commitment_schemes/small_subgroup_ipa/small_subgroup_ipa_utils.hpp.
+uint256 constant NUM_SMALL_IPA_OPENING_CLAIMS = 5;
+uint256 constant SMALL_IPA_BOUNDARY_OPENING_IDX = 3;
+uint256 constant NUM_SMALL_IPA_TRANSCRIPT_EVALS = 4;
 // Instantiation
 
 library FrLib {
@@ -313,9 +319,9 @@ function equal(Fr a, Fr b) pure returns (bool) {
     }
 }
 
-uint256 constant CONST_PROOF_SIZE_LOG_N = 28;
+uint256 constant CONST_PROOF_SIZE_LOG_N = 25;
 
-uint256 constant NUMBER_OF_SUBRELATIONS = 28;
+uint256 constant NUMBER_OF_SUBRELATIONS = 29;
 uint256 constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
 uint256 constant ZK_BATCHED_RELATION_PARTIAL_LENGTH = 9;
 uint256 constant NUMBER_OF_ENTITIES = 41;
@@ -333,22 +339,8 @@ uint256 constant GROUP_ELEMENT_SIZE = 0x40;
 // Powers of alpha used to batch subrelations (alpha, alpha^2, ..., alpha^(NUM_SUBRELATIONS-1))
 uint256 constant NUMBER_OF_ALPHAS = NUMBER_OF_SUBRELATIONS - 1;
 
-// ENUM FOR WIRES
+// Must match UltraFlavor_Generated::EntityId order.
 enum WIRE {
-    Q_M,
-    Q_C,
-    Q_L,
-    Q_R,
-    Q_O,
-    Q_4,
-    Q_LOOKUP,
-    Q_ARITH,
-    Q_RANGE,
-    Q_ELLIPTIC,
-    Q_MEMORY,
-    Q_NNF,
-    Q_POSEIDON2_EXTERNAL,
-    Q_POSEIDON2_INTERNAL,
     SIGMA_1,
     SIGMA_2,
     SIGMA_3,
@@ -357,12 +349,26 @@ enum WIRE {
     ID_2,
     ID_3,
     ID_4,
+    LAGRANGE_FIRST,
+    LAGRANGE_LAST,
+    Q_LOOKUP,
     TABLE_1,
     TABLE_2,
     TABLE_3,
     TABLE_4,
-    LAGRANGE_FIRST,
-    LAGRANGE_LAST,
+    Q_M,
+    Q_R,
+    Q_O,
+    Q_C,
+    Q_L,
+    Q_4,
+    Q_ARITH,
+    Q_RANGE,
+    Q_ELLIPTIC,
+    Q_MEMORY,
+    Q_NNF,
+    Q_POSEIDON2_EXTERNAL,
+    Q_POSEIDON2_INTERNAL,
     W_L,
     W_R,
     W_O,
@@ -884,7 +890,7 @@ library RelationsLib {
         Honk.RelationParameters memory rp,
         Fr[NUMBER_OF_ALPHAS] memory subrelationChallenges,
         Fr powPartialEval
-    ) internal pure returns (Fr accumulator) {
+    ) external pure returns (Fr accumulator) {
         Fr[NUMBER_OF_SUBRELATIONS] memory evaluations;
 
         // Accumulate all relations in Ultra Honk - each with varying number of subrelations
@@ -931,7 +937,7 @@ library RelationsLib {
             accum = accum + (q_arith - ONE) * wire(p, WIRE.W_4_SHIFT);
             accum = accum * q_arith;
             accum = accum * domainSep;
-            evals[0] = accum;
+            evals[6] = accum;
         }
 
         // Relation 1
@@ -941,7 +947,7 @@ library RelationsLib {
             accum = accum * (q_arith - ONE);
             accum = accum * q_arith;
             accum = accum * domainSep;
-            evals[1] = accum;
+            evals[7] = accum;
         }
     }
 
@@ -979,13 +985,19 @@ library RelationsLib {
                 - ((wire(p, WIRE.Z_PERM_SHIFT) + (wire(p, WIRE.LAGRANGE_LAST) * rp.publicInputsDelta))
                     * grand_product_denominator);
             acc = acc * domainSep;
-            evals[2] = acc;
+            evals[0] = acc;
         }
 
         // Contribution 3
         {
             Fr acc = (wire(p, WIRE.LAGRANGE_LAST) * wire(p, WIRE.Z_PERM_SHIFT)) * domainSep;
-            evals[3] = acc;
+            evals[1] = acc;
+        }
+
+        // Contribution 4: z_perm initialization check (lagrange_first * z_perm = 0)
+        {
+            Fr acc = (wire(p, WIRE.LAGRANGE_FIRST) * wire(p, WIRE.Z_PERM)) * domainSep;
+            evals[2] = acc;
         }
     }
 
@@ -1036,9 +1048,9 @@ library RelationsLib {
 
         Fr read_tag_boolean_relation = read_tag * read_tag - read_tag;
 
-        evals[4] = accumulatorNone;
-        evals[5] = accumulatorOne;
-        evals[6] = read_tag_boolean_relation * domainSep;
+        evals[3] = accumulatorNone;
+        evals[4] = accumulatorOne;
+        evals[5] = read_tag_boolean_relation * domainSep;
     }
 
     function accumulateDeltaRangeRelation(
@@ -1064,7 +1076,7 @@ library RelationsLib {
             acc = acc * (delta_1 + minus_three);
             acc = acc * wire(p, WIRE.Q_RANGE);
             acc = acc * domainSep;
-            evals[7] = acc;
+            evals[8] = acc;
         }
 
         // Contribution 7
@@ -1075,7 +1087,7 @@ library RelationsLib {
             acc = acc * (delta_2 + minus_three);
             acc = acc * wire(p, WIRE.Q_RANGE);
             acc = acc * domainSep;
-            evals[8] = acc;
+            evals[9] = acc;
         }
 
         // Contribution 8
@@ -1086,7 +1098,7 @@ library RelationsLib {
             acc = acc * (delta_3 + minus_three);
             acc = acc * wire(p, WIRE.Q_RANGE);
             acc = acc * domainSep;
-            evals[9] = acc;
+            evals[10] = acc;
         }
 
         // Contribution 9
@@ -1097,7 +1109,7 @@ library RelationsLib {
             acc = acc * (delta_4 + minus_three);
             acc = acc * wire(p, WIRE.Q_RANGE);
             acc = acc * domainSep;
-            evals[10] = acc;
+            evals[11] = acc;
         }
     }
 
@@ -1132,7 +1144,7 @@ library RelationsLib {
             x_add_identity = x_add_identity * x_diff * x_diff;
             x_add_identity = x_add_identity - y2_sqr - y1_sqr + y1y2 + y1y2;
 
-            evals[11] = x_add_identity * partialEval * wire(p, WIRE.Q_ELLIPTIC) * (ONE - q_is_double);
+            evals[12] = x_add_identity * partialEval * wire(p, WIRE.Q_ELLIPTIC) * (ONE - q_is_double);
         }
 
         // Contribution 11 point addition, x-coordinate check
@@ -1141,7 +1153,7 @@ library RelationsLib {
             Fr y1_plus_y3 = ep.y_1 + ep.y_3;
             Fr y_diff = ep.y_2 * q_sign - ep.y_1;
             Fr y_add_identity = y1_plus_y3 * x_diff + (ep.x_3 - ep.x_1) * y_diff;
-            evals[12] = y_add_identity * domainSep * wire(p, WIRE.Q_ELLIPTIC) * (ONE - q_is_double);
+            evals[13] = y_add_identity * domainSep * wire(p, WIRE.Q_ELLIPTIC) * (ONE - q_is_double);
         }
 
         // Contribution 10 point doubling, x-coordinate check
@@ -1157,7 +1169,7 @@ library RelationsLib {
             ep.x_double_identity = (ep.x_3 + ep.x_1 + ep.x_1) * y1_sqr_mul_4 - x1_pow_4_mul_9;
 
             Fr acc = ep.x_double_identity * domainSep * wire(p, WIRE.Q_ELLIPTIC) * q_is_double;
-            evals[11] = evals[11] + acc;
+            evals[12] = evals[12] + acc;
         }
 
         // Contribution 11 point doubling, y-coordinate check
@@ -1165,7 +1177,7 @@ library RelationsLib {
         {
             Fr x1_sqr_mul_3 = (ep.x_1 + ep.x_1 + ep.x_1) * ep.x_1;
             Fr y_double_identity = x1_sqr_mul_3 * (ep.x_1 - ep.x_3) - (ep.y_1 + ep.y_1) * (ep.y_1 + ep.y_3);
-            evals[12] = evals[12] + y_double_identity * domainSep * wire(p, WIRE.Q_ELLIPTIC) * q_is_double;
+            evals[13] = evals[13] + y_double_identity * domainSep * wire(p, WIRE.Q_ELLIPTIC) * q_is_double;
         }
     }
 
@@ -1252,9 +1264,9 @@ library RelationsLib {
 
         ap.adjacent_values_match_if_adjacent_indices_match = (ap.index_delta * MINUS_ONE + ONE) * ap.record_delta; // deg 2
 
-        evals[14] = ap.adjacent_values_match_if_adjacent_indices_match * (wire(p, WIRE.Q_L) * wire(p, WIRE.Q_R))
+        evals[15] = ap.adjacent_values_match_if_adjacent_indices_match * (wire(p, WIRE.Q_L) * wire(p, WIRE.Q_R))
             * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 5
-        evals[15] = ap.index_is_monotonically_increasing * (wire(p, WIRE.Q_L) * wire(p, WIRE.Q_R))
+        evals[16] = ap.index_is_monotonically_increasing * (wire(p, WIRE.Q_L) * wire(p, WIRE.Q_R))
             * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 5
 
         ap.ROM_consistency_check_identity = ap.memory_record_check * (wire(p, WIRE.Q_L) * wire(p, WIRE.Q_R)); // deg 3 or 7
@@ -1301,10 +1313,10 @@ library RelationsLib {
             ap.next_gate_access_type * ap.next_gate_access_type - ap.next_gate_access_type;
 
         // Putting it all together...
-        evals[16] = ap.adjacent_values_match_if_adjacent_indices_match_and_next_access_is_a_read_operation
+        evals[17] = ap.adjacent_values_match_if_adjacent_indices_match_and_next_access_is_a_read_operation
             * (wire(p, WIRE.Q_O)) * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 5 or 8
-        evals[17] = ap.index_is_monotonically_increasing * (wire(p, WIRE.Q_O)) * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 4
-        evals[18] = ap.next_gate_access_type_is_boolean * (wire(p, WIRE.Q_O)) * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 4 or 6
+        evals[18] = ap.index_is_monotonically_increasing * (wire(p, WIRE.Q_O)) * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 4
+        evals[19] = ap.next_gate_access_type_is_boolean * (wire(p, WIRE.Q_O)) * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 4 or 6
 
         ap.RAM_consistency_check_identity = ap.access_check * (wire(p, WIRE.Q_O)); // deg 3 or 9
 
@@ -1335,7 +1347,7 @@ library RelationsLib {
 
         // (deg 3 or 9) + (deg 4) + (deg 3)
         ap.memory_identity = ap.memory_identity * (wire(p, WIRE.Q_MEMORY) * domainSep); // deg 4 or 10
-        evals[13] = ap.memory_identity;
+        evals[14] = ap.memory_identity;
     }
 
     function accumulateNnfRelation(
@@ -1411,7 +1423,7 @@ library RelationsLib {
 
         ap.nnf_identity = non_native_field_identity + limb_accumulator_identity;
         ap.nnf_identity = ap.nnf_identity * (wire(p, WIRE.Q_NNF) * domainSep);
-        evals[19] = ap.nnf_identity;
+        evals[20] = ap.nnf_identity;
     }
 
     function accumulatePoseidonExternalRelation(
@@ -1447,13 +1459,13 @@ library RelationsLib {
         ep.v3 = ep.t2 + ep.v4; // u_1 + 3u_2 + 5u_3 + 7u_4
 
         ep.q_pos_by_scaling = wire(p, WIRE.Q_POSEIDON2_EXTERNAL) * domainSep;
-        evals[20] = evals[20] + ep.q_pos_by_scaling * (ep.v1 - wire(p, WIRE.W_L_SHIFT));
+        evals[21] = evals[21] + ep.q_pos_by_scaling * (ep.v1 - wire(p, WIRE.W_L_SHIFT));
 
-        evals[21] = evals[21] + ep.q_pos_by_scaling * (ep.v2 - wire(p, WIRE.W_R_SHIFT));
+        evals[22] = evals[22] + ep.q_pos_by_scaling * (ep.v2 - wire(p, WIRE.W_R_SHIFT));
 
-        evals[22] = evals[22] + ep.q_pos_by_scaling * (ep.v3 - wire(p, WIRE.W_O_SHIFT));
+        evals[23] = evals[23] + ep.q_pos_by_scaling * (ep.v3 - wire(p, WIRE.W_O_SHIFT));
 
-        evals[23] = evals[23] + ep.q_pos_by_scaling * (ep.v4 - wire(p, WIRE.W_4_SHIFT));
+        evals[24] = evals[24] + ep.q_pos_by_scaling * (ep.v4 - wire(p, WIRE.W_4_SHIFT));
     }
 
     function accumulatePoseidonInternalRelation(
@@ -1485,16 +1497,16 @@ library RelationsLib {
         ip.q_pos_by_scaling = wire(p, WIRE.Q_POSEIDON2_INTERNAL) * domainSep;
 
         ip.v1 = ip.u1 * INTERNAL_MATRIX_DIAGONAL[0] + ip.u_sum;
-        evals[24] = evals[24] + ip.q_pos_by_scaling * (ip.v1 - wire(p, WIRE.W_L_SHIFT));
+        evals[25] = evals[25] + ip.q_pos_by_scaling * (ip.v1 - wire(p, WIRE.W_L_SHIFT));
 
         ip.v2 = ip.u2 * INTERNAL_MATRIX_DIAGONAL[1] + ip.u_sum;
-        evals[25] = evals[25] + ip.q_pos_by_scaling * (ip.v2 - wire(p, WIRE.W_R_SHIFT));
+        evals[26] = evals[26] + ip.q_pos_by_scaling * (ip.v2 - wire(p, WIRE.W_R_SHIFT));
 
         ip.v3 = ip.u3 * INTERNAL_MATRIX_DIAGONAL[2] + ip.u_sum;
-        evals[26] = evals[26] + ip.q_pos_by_scaling * (ip.v3 - wire(p, WIRE.W_O_SHIFT));
+        evals[27] = evals[27] + ip.q_pos_by_scaling * (ip.v3 - wire(p, WIRE.W_O_SHIFT));
 
         ip.v4 = ip.u4 * INTERNAL_MATRIX_DIAGONAL[3] + ip.u_sum;
-        evals[27] = evals[27] + ip.q_pos_by_scaling * (ip.v4 - wire(p, WIRE.W_4_SHIFT));
+        evals[28] = evals[28] + ip.q_pos_by_scaling * (ip.v4 - wire(p, WIRE.W_4_SHIFT));
     }
 
     // Batch subrelation evaluations using precomputed powers of alpha
@@ -1526,8 +1538,8 @@ library CommitmentSchemeLib {
         Fr batchingChallenge;
         // Linear combination of multilinear (sumcheck) evaluations and powers of rho
         Fr batchedEvaluation;
-        Fr[4] denominators;
-        Fr[4] batchingScalars;
+        Fr[NUM_SMALL_IPA_OPENING_CLAIMS] denominators;
+        Fr[NUM_SMALL_IPA_OPENING_CLAIMS] batchingScalars;
         // 1/(z - r^{2^i}) for i = 0, ..., logSize, dynamically updated
         Fr posInvertedDenominator;
         // 1/(z + r^{2^i}) for i = 0, ..., logSize, dynamically updated
@@ -1588,12 +1600,10 @@ function bytesToG1Point(bytes calldata proofSection) pure returns (Honk.G1Point 
     uint256 y = uint256(bytes32(proofSection[0x20:0x40]));
     require(x < Q && y < Q, Errors.ValueGeGroupOrder());
 
-    // Reject the point at infinity (0,0). EVM precompiles silently treat (0,0)
-    // as the identity element, which could zero out commitments.
-    // On-curve validation (y² = x³ + 3) is handled by the ecAdd/ecMul precompiles
-    // per EIP-196, so we only need to catch this special case here.
-    require((x | y) != 0, Errors.PointAtInfinity());
-
+    // (0,0) is the canonical EIP-196 encoding of the identity. It is accepted here
+    // because polynomial commitments to identically-zero polynomials (e.g. unused
+    // selector or table polys) are legitimately the identity. On-curve validation
+    // (y² = x³ + 3) is handled by the ecAdd/ecMul precompiles per EIP-196.
     point = Honk.G1Point({x: x, y: y});
 }
 
@@ -1886,8 +1896,8 @@ abstract contract BaseHonkVerifier is IVerifier {
             publicInputs,
             p.pairingPointObject,
             t.relationParameters.beta,
-            t.relationParameters.gamma, /*pubInputsOffset=*/
-            1
+            t.relationParameters.gamma,
+            5 // pubInputsOffset = NUM_DISABLED_ROWS_IN_SUMCHECK + NUM_ZERO_ROWS = 4 + 1
         );
 
         // Sumcheck
@@ -2082,34 +2092,34 @@ abstract contract BaseHonkVerifier is IVerifier {
             mem.batchingChallenge = mem.batchingChallenge * tp.rho;
         }
 
-        commitments[1] = vk.qm;
-        commitments[2] = vk.qc;
-        commitments[3] = vk.ql;
-        commitments[4] = vk.qr;
-        commitments[5] = vk.qo;
-        commitments[6] = vk.q4;
-        commitments[7] = vk.qLookup;
-        commitments[8] = vk.qArith;
-        commitments[9] = vk.qDeltaRange;
-        commitments[10] = vk.qElliptic;
-        commitments[11] = vk.qMemory;
-        commitments[12] = vk.qNnf;
-        commitments[13] = vk.qPoseidon2External;
-        commitments[14] = vk.qPoseidon2Internal;
-        commitments[15] = vk.s1;
-        commitments[16] = vk.s2;
-        commitments[17] = vk.s3;
-        commitments[18] = vk.s4;
-        commitments[19] = vk.id1;
-        commitments[20] = vk.id2;
-        commitments[21] = vk.id3;
-        commitments[22] = vk.id4;
-        commitments[23] = vk.t1;
-        commitments[24] = vk.t2;
-        commitments[25] = vk.t3;
-        commitments[26] = vk.t4;
-        commitments[27] = vk.lagrangeFirst;
-        commitments[28] = vk.lagrangeLast;
+        commitments[1] = vk.s1;
+        commitments[2] = vk.s2;
+        commitments[3] = vk.s3;
+        commitments[4] = vk.s4;
+        commitments[5] = vk.id1;
+        commitments[6] = vk.id2;
+        commitments[7] = vk.id3;
+        commitments[8] = vk.id4;
+        commitments[9] = vk.lagrangeFirst;
+        commitments[10] = vk.lagrangeLast;
+        commitments[11] = vk.qLookup;
+        commitments[12] = vk.t1;
+        commitments[13] = vk.t2;
+        commitments[14] = vk.t3;
+        commitments[15] = vk.t4;
+        commitments[16] = vk.qm;
+        commitments[17] = vk.qr;
+        commitments[18] = vk.qo;
+        commitments[19] = vk.qc;
+        commitments[20] = vk.ql;
+        commitments[21] = vk.q4;
+        commitments[22] = vk.qArith;
+        commitments[23] = vk.qDeltaRange;
+        commitments[24] = vk.qElliptic;
+        commitments[25] = vk.qMemory;
+        commitments[26] = vk.qNnf;
+        commitments[27] = vk.qPoseidon2External;
+        commitments[28] = vk.qPoseidon2Internal;
 
         // Accumulate proof points
         commitments[29] = proof.w1;
@@ -2222,10 +2232,10 @@ abstract contract BaseHonkVerifier is IVerifier {
     {
         uint256 limit = NUMBER_UNSHIFTED + $LOG_N + 2;
 
-        // Validate all points are on the curve
-        for (uint256 i = 0; i < limit; ++i) {
-            rejectPointAtInfinity(base[i]);
-        }
+        // Identity bases are accepted: VK selector/table polys may be identically zero,
+        // and the ecAdd/ecMul precompiles treat (0,0) as the additive identity per EIP-196.
+        // Soundness against an attacker substituting (0,0) for a non-zero commitment is
+        // upheld by sumcheck/Shplemini, which would fail on inconsistent evaluations.
 
         bool success = true;
         assembly {

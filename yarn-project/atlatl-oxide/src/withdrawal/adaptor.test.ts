@@ -42,14 +42,14 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const archiveRoot = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(archiveRoot)) } as any;
     // The withdraw path resolves the tx's checkpoint archive; report no block for it yet so it defers with 'retry'.
-    const node = { getBlockByArchive: jest.fn(() => Promise.resolve(undefined)) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
     const result = await adaptor.buildProcessData(txRef(1, 3), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(3));
-    expect(node.getBlockByArchive).toHaveBeenCalledWith(archiveRoot);
+    expect(node.getBlockData).toHaveBeenCalledWith({ archive: archiveRoot });
   });
 
   it('routes a freeze-epoch withdrawal to the refund path, deferring until the freeze archive block exists', async () => {
@@ -61,14 +61,14 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
       getFreezeArchive: () => Promise.resolve(freezeArchive),
     } as any;
     // The refund rebuild first resolves the freeze archive block; return none so it defers with 'retry'.
-    const node = { getBlockByArchive: jest.fn(() => Promise.resolve(undefined)) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const rollup = { archiveAt: jest.fn() } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
     const result = await adaptor.buildProcessData(txRef(2, 5), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
-    expect(node.getBlockByArchive).toHaveBeenCalledWith(freezeArchive);
+    expect(node.getBlockData).toHaveBeenCalledWith({ archive: freezeArchive });
     // The refund path anchors on the freeze archive from the portal, never the tx's own checkpoint archive.
     expect(rollup.archiveAt).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(ordinaryArchive)) } as any;
     // Both paths defer at the archive-block lookup, so neither reaches the request builder; the routing is
     // observable from which archive root each attempt resolves.
-    const node = { getBlockByArchive: jest.fn(() => Promise.resolve(undefined)) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
     const tx = txRef(2, 5);
@@ -98,7 +98,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const live = await adaptor.buildProcessData(tx, message(), await makePortalContext());
     expect(live.status).toBe('retry');
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(5));
-    expect(node.getBlockByArchive).toHaveBeenLastCalledWith(ordinaryArchive);
+    expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: ordinaryArchive });
 
     // Portal freezes mid-flight, in the burn's epoch and at/after its checkpoint.
     expect(onFrozen).toBeDefined();
@@ -108,6 +108,6 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const frozen = await adaptor.buildProcessData(tx, message(), await makePortalContext());
     expect(frozen.status).toBe('retry');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
-    expect(node.getBlockByArchive).toHaveBeenLastCalledWith(freezeArchive);
+    expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: freezeArchive });
   });
 });

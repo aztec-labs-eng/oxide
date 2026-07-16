@@ -1,7 +1,8 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { L2Block } from '@aztec/stdlib/block';
+import { L2Block } from '@aztec/stdlib/block';
+import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
 
 /**
  * Minimum archive info every TEE-signed L1 finalization / refund proof needs: the archive
@@ -32,14 +33,20 @@ export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<
   if (archiveRoot.equals(Fr.ZERO)) {
     throw new Error('resolveArchive called with zero archive root.');
   }
-  const checkpointEndBlock = await node.getBlockByArchive(archiveRoot);
-  if (!checkpointEndBlock) {
+  const checkpointEndResp = await node.getBlock({ archive: archiveRoot }, { includeTransactions: true });
+  if (!checkpointEndResp) {
     throw new Error(`No L2 block found whose archive matches ${archiveRoot}.`);
   }
   return {
     root: archiveRoot,
-    checkpointNumber: checkpointEndBlock.checkpointNumber,
-    checkpointEndBlock,
-    witnessReferenceBlockNumber: BlockNumber(checkpointEndBlock.number + 1),
+    checkpointNumber: checkpointEndResp.checkpointNumber,
+    checkpointEndBlock: blockResponseToL2Block(checkpointEndResp),
+    witnessReferenceBlockNumber: BlockNumber(checkpointEndResp.number + 1),
   };
+}
+
+/** Wraps an `includeTransactions: true` block response in an `L2Block` so callers can use its
+ *  `.hash()` / `.toBlockBlobData()` helpers. */
+export function blockResponseToL2Block(r: BlockResponse<{ includeTransactions: true }>): L2Block {
+  return new L2Block(r.archive, r.header, r.body, r.checkpointNumber, r.indexWithinCheckpoint);
 }

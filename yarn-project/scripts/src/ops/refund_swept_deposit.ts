@@ -77,7 +77,7 @@ async function main() {
 
   const sender =
     env.resolverL2Address() ??
-    AztecAddress.fromString((await readResolver(publicClient, registry, user.resolver)).l2Address);
+    AztecAddress.fromStringUnsafe((await readResolver(publicClient, registry, user.resolver)).l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
   const secrets = await fetchSipaNoteSecrets(broadcaster, recipient);

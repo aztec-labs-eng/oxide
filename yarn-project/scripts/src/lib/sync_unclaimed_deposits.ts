@@ -50,7 +50,7 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
 
   // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
   // L2 publishing account to discover them. Overridable by env variable, for the cases where the resolver has moved on.
-  const sender = env.resolverL2Address() ?? AztecAddress.fromString(resolver.l2Address);
+  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolver.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
   const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());

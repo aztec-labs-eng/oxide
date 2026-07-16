@@ -1,7 +1,9 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -19,18 +21,29 @@ import {
 } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
-// A node stub exposing only the methods `PortalJobBuilder` and `computeL2ToL1MembershipWitness` touch. By default it
-// reports a tip far ahead and returns the block/tx/epoch data for a single-message epoch, so a discovered job resolves
-// to a valid membership witness. Tests override individual methods to exercise the missing-witness path.
+function makeWitness(): L2ToL1MembershipWitness {
+  return {
+    epochNumber: EpochNumber(1),
+    numCheckpointsInEpoch: 1,
+    root: Fr.random(),
+    leafIndex: 0n,
+    siblingPath: new SiblingPath<number>(
+      4,
+      Array.from({ length: 4 }, () => Fr.ZERO.toBuffer()),
+    ),
+  };
+}
+
+// A node stub exposing only the methods `PortalJobBuilder` touches. By default it reports a tip far ahead and
+// resolves a membership witness for any message, so a discovered job is provable as-is. Tests override
+// `getL2ToL1MembershipWitness` to exercise the missing-witness and throwing paths.
 function makeNode() {
   return {
-    getProvenBlockNumber: jest.fn(() => Promise.resolve(BlockNumber(100))),
-    getTxReceipt: jest.fn(() => Promise.resolve({ epochNumber: EpochNumber(1), blockNumber: BlockNumber(10) })),
-    getBlock: jest.fn(() => Promise.resolve({ checkpointNumber: CheckpointNumber(5), indexWithinCheckpoint: 0 })),
-    getTxEffect: jest.fn(() => Promise.resolve({ txIndexInBlock: 0 })),
-    getCheckpointsDataForEpoch: jest.fn(() => Promise.resolve([{ checkpointNumber: CheckpointNumber(5) }])),
-    // Overridden per test once the discovered job's message hash is known.
-    getL2ToL1Messages: jest.fn((): Promise<Fr[][][][]> => Promise.resolve([[[[Fr.random()]]]])),
+    getBlockNumber: jest.fn((_tag?: unknown) => Promise.resolve(BlockNumber(100))),
+    getL2ToL1MembershipWitness: jest.fn(
+      (_txHash: TxHash, _messageHash: Fr): Promise<L2ToL1MembershipWitness | undefined> =>
+        Promise.resolve(makeWitness()),
+    ),
   };
 }
 
@@ -117,12 +130,6 @@ describe('PortalJobBuilder', () => {
     await builder.stop();
   });
 
-  // Points the node at a single-message epoch so the job's message hash resolves to a valid witness.
-  const withValidWitnessFor = async () => {
-    const [job] = await store.getJobs();
-    node.getL2ToL1Messages.mockResolvedValue([[[[job.message.messageHash]]]]);
-  };
-
   it('decodes observed txs into discovered jobs', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
 
@@ -156,7 +163,7 @@ describe('PortalJobBuilder', () => {
 
   it('tombstones a discovered job when its membership witness cannot be found', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    node.getTxReceipt.mockResolvedValue({ epochNumber: undefined, blockNumber: undefined } as any);
+    node.getL2ToL1MembershipWitness.mockResolvedValue(undefined);
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
@@ -168,7 +175,6 @@ describe('PortalJobBuilder', () => {
 
   it("promotes a discovered job to proven and applies buildProcessData's overrides", async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = {
       status: 'success',
       processData: '0xabcd',
@@ -189,7 +195,6 @@ describe('PortalJobBuilder', () => {
 
   it('tombstones a discovered job when buildProcessData returns an error', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = { status: 'error', reason: 'non-compliant' };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
@@ -201,12 +206,16 @@ describe('PortalJobBuilder', () => {
   });
 
   it('isolates a failing job in a batch: the other still builds and the pipeline survives', async () => {
-    // First job is provable: its message hash is the only one present in the epoch.
+    // First job is provable: only its message hash resolves to a witness.
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [good] = await store.getJobs();
-    node.getL2ToL1Messages.mockResolvedValue([[[[good.message.messageHash]]]]);
+    node.getL2ToL1MembershipWitness.mockImplementation((_txHash, messageHash) =>
+      messageHash.equals(good.message.messageHash)
+        ? Promise.resolve(makeWitness())
+        : Promise.reject(new Error('message not in epoch')),
+    );
 
-    // Second job's message is absent from the epoch, so its witness computation throws mid-batch.
+    // Second job's message is absent from the epoch, so its witness lookup throws mid-batch.
     decoded = [message(0)];
     await builder.discoverJobs(cursor(6), [observedTx(6)]);
 
@@ -220,7 +229,6 @@ describe('PortalJobBuilder', () => {
 
   it('keeps a discovered job for retry when buildProcessData returns retry', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = { status: 'retry', reason: 'transient' };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
@@ -232,7 +240,6 @@ describe('PortalJobBuilder', () => {
 
   it('retries a job that asked for a retry and promotes it once the retry succeeds', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = { status: 'retry', reason: 'transient' };
 
     // First pass: the build asks for a retry, so the job is kept as discovered.
@@ -247,7 +254,6 @@ describe('PortalJobBuilder', () => {
 
   it('tombstones a job that keeps requesting a retry once it exhausts its retry budget', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = { status: 'retry', reason: 'still not ready' };
 
     // It survives up to maxRetries re-processing passes...
@@ -265,7 +271,6 @@ describe('PortalJobBuilder', () => {
 
   it('does not reprocess a job that was tombstoned with a terminal error', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    await withValidWitnessFor();
     buildResult = { status: 'error', reason: 'non-compliant' };
 
     await builder.processDiscovered();
@@ -283,7 +288,6 @@ describe('PortalJobBuilder', () => {
     // Seed a retrying job carrying stale processData from an earlier attempt.
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [discovered] = await store.getJobs();
-    await withValidWitnessFor();
     await store.updateJobs([
       {
         ...discovered,

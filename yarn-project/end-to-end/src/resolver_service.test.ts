@@ -95,7 +95,7 @@ describe('resolver service e2e', () => {
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
-    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
+    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
     ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
@@ -185,11 +185,16 @@ describe('resolver service e2e', () => {
       // A single SIPA is broadcast once, so the broadcast tag match is unique.
       const [broadcast] = await retryUntil(
         async () => {
-          const { logs } = await fetchSipaBroadcastLogs(node, {
+          const head = await node.getBlockNumber();
+          const referenceBlock = (await node.getBlock(head))?.hash;
+          if (head <= fromBlock || !referenceBlock) {
+            return undefined;
+          }
+          const logs = await fetchSipaBroadcastLogs(node, {
             sipaBroadcaster: broadcasterAddress,
             fromBlock,
-            provenBlock: await node.getProvenBlockNumber(),
-            fromLogOffset: 0,
+            toBlock: head,
+            referenceBlock,
           });
           return logs.length > 0 ? logs : undefined;
         },

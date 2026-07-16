@@ -6,15 +6,14 @@
 //
 // Supported `global` initializers: integer / hex literals (with `_` separators), `[u8; N]` byte
 // arrays, `NAME + n` / `NAME - n` arithmetic over an earlier constant, `sha256_to_field("s".as_bytes())`,
-// and `compute_secret_hash(NAME)`. Any other expression aborts the build.
-
-import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
+// and `compute_secret_hash([NAME])` (single-element secret only). Any other expression aborts the build.
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { computeSecretHash } from '@aztec/stdlib/hash';
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, '..', '..', '..');
@@ -43,8 +42,9 @@ async function parseExpr(name, type, expr, prev) {
   if ((m = expr.match(/^sha256_to_field\(\s*"([^"]*)"\s*\.as_bytes\(\)\s*\)$/))) {
     return { name, kind: 'fieldHash', value: sha256ToField([Buffer.from(m[1])]).toBigInt() };
   }
-  // compute_secret_hash(NAME)
-  if ((m = expr.match(/^compute_secret_hash\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)$/))) {
+  // compute_secret_hash([NAME]) — a single-element secret hashes the same preimage as the TS scalar
+  // computeSecretHash, so it evaluates with the Fr overload below.
+  if ((m = expr.match(/^compute_secret_hash\(\s*\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\]\s*\)$/))) {
     if (!prev.has(m[1])) throw new Error(`${name}: compute_secret_hash references unknown ${m[1]}`);
     return { name, kind: 'fieldHash', value: (await computeSecretHash(new Fr(prev.get(m[1])))).toBigInt() };
   }
@@ -66,7 +66,8 @@ async function parseExpr(name, type, expr, prev) {
 const UINT_BITS = { u8: 8, u16: 16, u32: 32, u64: 64, u128: 128 };
 
 function tsValue(c) {
-  if (c.kind === 'bytes') return `Buffer.from([${c.bytes.map(b => `0x${b.toString(16).padStart(2, '0')}`).join(', ')}])`;
+  if (c.kind === 'bytes')
+    return `Buffer.from([${c.bytes.map(b => `0x${b.toString(16).padStart(2, '0')}`).join(', ')}])`;
   if (c.kind === 'fieldHash') return `0x${c.value.toString(16)}n`;
   // int: Field-typed or sized-uint literal. Emit bigint for values that exceed 2^53 or u128 limbs.
   const big = c.type === 'u128' || c.value >= 1n << 53n;

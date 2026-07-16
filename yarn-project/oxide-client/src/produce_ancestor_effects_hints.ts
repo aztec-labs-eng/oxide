@@ -3,14 +3,13 @@ import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import type { MembershipWitness } from '@aztec/foundation/trees';
-import { BlockHash } from '@aztec/stdlib/block';
-import type { L2Block } from '@aztec/stdlib/block';
+import { BlockHash, L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/oxide-lib/types.js';
 
-import type { ArchiveRef } from './archive_ref.js';
+import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -31,11 +30,12 @@ export async function produceAncestorEffectsHints(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block
-  const txBlock = await node.getBlock(indexedTxEffect.l2BlockNumber);
-  if (!txBlock) {
+  // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
+  const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
+  if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
+  const txBlock = blockResponseToL2Block(txBlockResp);
 
   // 3. Get archive membership witness proving txBlock is in the anchor block's archive.
   // Special case: if the tx block IS the anchor block, archive membership is trivial — a block's
@@ -92,11 +92,12 @@ export async function produceArchivedEffectsHints(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block
-  const txBlock = await node.getBlock(indexedTxEffect.l2BlockNumber);
-  if (!txBlock) {
+  // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
+  const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
+  if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
+  const txBlock = blockResponseToL2Block(txBlockResp);
 
   // 3. Get archive membership witness proving txBlock is in the archive.
   const txBlockHash = await txBlock.hash();
@@ -150,14 +151,16 @@ async function computePreviousBlockHints(
   if (txBlock.indexWithinCheckpoint > 0) {
     // Target is not first in its checkpoint → replay the sponge through all prior blocks in the same checkpoint
     const firstBlockInCheckpoint = BlockNumber(txBlock.number - txBlock.indexWithinCheckpoint);
-    const previousBlocks = await node.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint);
+    const previousBlocks = await node.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint, {
+      includeTransactions: true,
+    });
     if (previousBlocks.length !== txBlock.indexWithinCheckpoint) {
       throw new Error(
         `Expected ${txBlock.indexWithinCheckpoint} previous blocks in the checkpoint, got ${previousBlocks.length}`,
       );
     }
     for (const block of previousBlocks) {
-      await sponge.absorb(encodeBlockBlobData(block.toBlockBlobData()));
+      await sponge.absorb(encodeBlockBlobData(blockResponseToL2Block(block).toBlockBlobData()));
     }
   }
 
@@ -165,11 +168,12 @@ async function computePreviousBlockHints(
   // This is needed to authenticate the sponge (via slot comparison + squeeze-against-spongeBlobHash) or,
   // for cross-checkpoint boundaries, to prove that target is genuinely first-in-checkpoint.
   const prevBlockNumber = BlockNumber(txBlock.number - 1);
-  const previousBlockHeader = await node.getBlockHeader(prevBlockNumber);
-  if (!previousBlockHeader) {
+  const previousBlockData = await node.getBlockData(prevBlockNumber);
+  if (!previousBlockData) {
     throw new Error(`Previous block ${prevBlockNumber} header not found`);
   }
-  const previousBlockHash = await previousBlockHeader.hash();
+  const previousBlockHeader = previousBlockData.header;
+  const previousBlockHash = previousBlockData.blockHash;
   const previousBlockArchiveMembershipWitness = await node.getBlockHashMembershipWitness(
     archiveReferenceBlock,
     previousBlockHash,

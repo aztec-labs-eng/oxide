@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { readResolver, updateResolverDepositPool, updateResolverL2Address } from '@oxide/l1-contracts';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -100,8 +101,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender. It is
   // derived from the same keypair the resolver-service signs broadcasts with (below), so the two match.
+  const l2Secret = Fr.fromString(l2Account.secret);
   const resolverL2Address = (
-    await getSchnorrAccountContractAddress(Fr.fromString(l2Account.secret), Fr.fromString(l2Account.salt))
+    await getSchnorrAccountContractAddress(deriveSchnorrSigningKey(l2Secret), Fr.fromString(l2Account.salt), l2Secret)
   ).toString();
   if (record.l2Address.toLowerCase() === resolverL2Address.toLowerCase()) {
     console.error(`Resolver record already points at L2 address ${resolverL2Address}.`);
