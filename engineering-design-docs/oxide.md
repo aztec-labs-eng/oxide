@@ -209,7 +209,7 @@ With that information, the enclave can validate the spend, by checking:
 - The owner address matches the address preimage passed in
 - The NHK is the NHK of the address preimage passed in
 - The tx effects ancestor proof is valid (the spent note's creation tx happened in the past of `anchorBlockHash`)
-- The effects of the creation tx, decoded from the authenticated blob field stream, follow the rules
+- The effects of the creation tx follow the rules
   - The siloed note hash that was signed produces exactly one unique note hash in the effects following protocol uniquefying rules
   - All logs prefixed by the known selector for `teeNotes` are collected, and their union contains the siloed note hash being spent
   - All logs prefixed by the known selector for `requiredNullifiers` are collected, and their union covers nullifiers all emitted in the tx
@@ -289,7 +289,7 @@ The user submits the L2 transaction the same way as a transfer, publishing `requ
 
 After the transaction is included, the user collects data from an L2 node to convince an enclave that the L2 operation was performed faithfully. They pick a recent `archiveRoot` and collect:
 
-- An ancestor tx-effects proof relative to `archiveRoot`; as in spend validation, the enclave decodes the operation's effects from the authenticated blob field stream it carries
+- An ancestor tx-effects proof relative to `archiveRoot`
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
 - A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`
