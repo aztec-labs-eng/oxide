@@ -7,7 +7,7 @@ pub contract SIPABroadcaster {
     use crate::sipa_note::SIPANote;
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         note::{constants::MAX_NOTES_PER_PAGE, note_viewer_options::NoteViewerOptions},
         protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{Owned, PrivateSet},
@@ -27,20 +27,24 @@ pub contract SIPABroadcaster {
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
     ) {
-        // A note that informs the `recipient` about the existence of the SIPA contract.
+        // A note that informs the `recipient` about the existence of the SIPA contract. Unconstrained delivery is
+        // sufficient here as the resolver is trusted to broadcast honestly - see the trust model in
+        // engineering-design-docs/sipa.md#resolver.
         let note = SIPANote { message_secret };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery.ONCHAIN_UNCONSTRAINED);
+        self.storage.notes.at(recipient).insert(note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
 
         let recipient_hash = compute_recipient_hash(message_secret, recipient);
 
-        let mut sipa_broadcast = BoundedVec::new();
+        let mut sipa_broadcast: BoundedVec<Field, 15> = BoundedVec::new();
         sipa_broadcast.extend_from_array([
             recipient_hash,
             recovery_address.to_field(),
             deposit_pool.to_field(),
             deposit_fee_store.to_field(),
         ]);
-        self.context.emit_private_log_vec_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
+        self.context.emit_private_log_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
     }
 
     #[external("utility")]

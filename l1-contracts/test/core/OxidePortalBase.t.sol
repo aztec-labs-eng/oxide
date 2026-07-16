@@ -324,6 +324,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.WithdrawArgs({
         content: _content(p),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
         path: _path,
         checkpointNumber: p.checkpointNumber,
@@ -343,6 +344,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.WithdrawArgs({
         content: _content(p),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
         path: _path,
         checkpointNumber: _checkpointNumber,
@@ -363,6 +365,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.RefundWithdrawalArgs({
         content: _content(p),
         epochNumber: p.epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: _leafIndex,
         frozenPath: _frozenPath,
         currentPath: _currentPath,

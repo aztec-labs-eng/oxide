@@ -28,13 +28,13 @@ describe('SqliteWithdrawalJobStore', () => {
   });
 
   const newJob = (
-    opts: { portal?: PortalContext; txHash?: TxHash; checkpointNumber?: number } = {},
+    opts: { portal?: PortalContext; txHash?: TxHash; checkpointNumber?: number; blockNumber?: number } = {},
   ): NewWithdrawalJob => ({
     portal: opts.portal ?? portal,
     tx: {
       epochNumber: EpochNumber(1),
       checkpointNumber: CheckpointNumber(opts.checkpointNumber ?? 5),
-      blockNumber: BlockNumber(10),
+      blockNumber: BlockNumber(opts.blockNumber ?? 10),
       txHash: opts.txHash ?? TxHash.random(),
     },
     message: {
@@ -141,25 +141,26 @@ describe('SqliteWithdrawalJobStore', () => {
     await db2.close();
   });
 
-  it('prunes jobs and cursor history past the canonical checkpoint atomically', async () => {
+  it('prunes jobs and cursor history past the surviving block atomically', async () => {
     const db = await openDb();
     const store = await SqliteWithdrawalJobStore.create(db, [portal]);
-    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random(), checkpointNumber: 5 })]);
-    await store.addJobs(cursor(20, 10), [newJob({ txHash: TxHash.random(), checkpointNumber: 10 })]);
+    await store.addJobs(cursor(10, 5), [newJob({ checkpointNumber: 5, blockNumber: 10 })]);
+    await store.addJobs(cursor(20, 10), [newJob({ checkpointNumber: 10, blockNumber: 20 })]);
 
-    await store.pruneJobs(cursor(15, 7));
+    // The re-org kept the chain up to block 15. No cursor is synthesized for the pruned range.
+    await store.pruneJobs({ blockNumber: BlockNumber(15) });
 
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].tx.checkpointNumber).toBe(5);
-    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 7, blockNumber: 15 });
+    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 5, blockNumber: 10 });
     await db.close();
 
     // The rollback persisted: a reopen sees the pruned state.
     const db2 = await openDb();
     const reloaded = await SqliteWithdrawalJobStore.create(db2, [portal]);
     expect(await reloaded.getJobs()).toHaveLength(1);
-    expect((await reloaded.getCursors()).map(c => c.checkpointNumber)).toEqual([7, 5]);
+    expect((await reloaded.getCursors()).map(c => c.checkpointNumber)).toEqual([5]);
     await db2.close();
   });
 

@@ -1,5 +1,0 @@
-*.local.md
-
-state/
-driver/node_modules
-.env

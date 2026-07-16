@@ -325,7 +325,7 @@ async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: str
     alias,
     Fr.fromHexString(secret.secret),
     Fr.fromHexString(secret.salt),
-    AztecAddress.fromString(address),
+    AztecAddress.fromStringUnsafe(address),
   );
   console.log(`Mirrored SSM-cached operator → .accounts/${alias}.json (${address}).`);
 }

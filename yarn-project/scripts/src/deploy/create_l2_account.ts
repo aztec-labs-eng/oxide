@@ -1,3 +1,5 @@
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+
 import { exists as accountExists, load as loadAccount } from '../lib/account_store.js';
 import { ensureAccountDeployed, getOrCreateAccount, setupContext } from '../lib/setup.js';
 
@@ -15,7 +17,11 @@ async function main() {
     const stored = loadAccount(alias);
     console.log(`Account '${alias}' already exists at ${stored.address.toString()}`);
     const ctx = await setupContext();
-    const account = await ctx.wallet.createSchnorrAccount(stored.secret, stored.salt);
+    const account = await ctx.wallet.createSchnorrAccount(
+      stored.secret,
+      stored.salt,
+      deriveSchnorrSigningKey(stored.secret),
+    );
     await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
     return;
   }

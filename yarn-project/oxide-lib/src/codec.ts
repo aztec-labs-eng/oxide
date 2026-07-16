@@ -61,7 +61,7 @@ const ENCRYPTED_OUTER_METHOD = 'encrypted';
 
 const RpcRequestEnvelopeSchema = z.union([
   z.object({ method: z.literal(ENCRYPTED_OUTER_METHOD), payload: z.string() }),
-  z.object({ method: z.string(), params: z.unknown() }),
+  z.object({ method: z.string(), params: z.unknown().optional() }),
 ]);
 
 const RpcResponseEnvelopeSchema = z.union([

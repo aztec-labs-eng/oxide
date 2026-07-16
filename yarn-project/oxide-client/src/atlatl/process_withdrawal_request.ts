@@ -60,6 +60,7 @@ export async function buildProcessWithdrawalRequest(
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
     epochNumber: BigInt(witness.epochNumber),
+    numCheckpointsInEpoch: witness.numCheckpointsInEpoch,
     leafIndex: witness.leafIndex,
     siblingPath: witness.siblingPath,
     checkpointNumber: archive.checkpointNumber,
@@ -87,6 +88,7 @@ function encodeWithdrawProcessData(args: {
   proverTip: bigint;
   randomness: Fr;
   epochNumber: bigint;
+  numCheckpointsInEpoch: bigint;
   leafIndex: bigint;
   siblingPath: Fr[];
   checkpointNumber: number;
@@ -102,6 +104,7 @@ function encodeWithdrawProcessData(args: {
       randomness: args.randomness.toBigInt(),
     },
     epochNumber: args.epochNumber,
+    numCheckpointsInEpoch: args.numCheckpointsInEpoch,
     leafIndex: args.leafIndex,
     path: args.siblingPath.map(p => p.toString() as Hex),
     checkpointNumber: BigInt(args.checkpointNumber),
@@ -152,6 +155,7 @@ export async function buildProcessRefundWithdrawalRequest(
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
     epochNumber: BigInt(witness.epochNumber),
+    numCheckpointsInEpoch: witness.numCheckpointsInEpoch,
     leafIndex: witness.leafIndex,
     currentPath,
     frozenPath,
@@ -181,6 +185,7 @@ function encodeRefundWithdrawalProcessData(args: {
   proverTip: bigint;
   randomness: Fr;
   epochNumber: bigint;
+  numCheckpointsInEpoch: bigint;
   leafIndex: bigint;
   currentPath: Hex[];
   frozenPath: Hex[];
@@ -196,6 +201,7 @@ function encodeRefundWithdrawalProcessData(args: {
       randomness: args.randomness.toBigInt(),
     },
     epochNumber: args.epochNumber,
+    numCheckpointsInEpoch: args.numCheckpointsInEpoch,
     leafIndex: args.leafIndex,
     currentPath: args.currentPath,
     frozenPath: args.frozenPath,

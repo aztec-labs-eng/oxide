@@ -3,6 +3,8 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+
 import * as accountStore from '../lib/account_store.js';
 import {
   type DeployEnv,
@@ -68,14 +70,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   if (cachedAddress && cachedSecret) {
-    AztecAddress.fromString(cachedAddress);
+    AztecAddress.fromStringUnsafe(cachedAddress);
     const secret = Fr.fromHexString(cachedSecret.secret);
     const salt = Fr.fromHexString(cachedSecret.salt);
     console.log(`L2 operator already cached at ${operatorParam}: ${cachedAddress}`);
 
     // Mirror to .accounts/ so the next step in the same deploy (register_enclave) can use the
     // existing `getOrCreateAccount` codepath without an AWS-aware fork.
-    accountStore.save(alias, secret, salt, AztecAddress.fromString(cachedAddress));
+    accountStore.save(alias, secret, salt, AztecAddress.fromStringUnsafe(cachedAddress));
     console.log(`Mirrored cached keypair to .accounts/${alias}.json`);
 
     // The keypair is pinned in SSM, but that does not mean the account is live on the rollup the node
@@ -83,7 +85,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     // cached operator un-deployed on the fresh chain — `register_enclave`'s L2 tx would then fail
     // private execution with `Failed to get a note`. Deploy it now if it is not already initialized.
     const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
-    const account = await ctx.wallet.createSchnorrAccount(secret, salt);
+    const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
     if (profile.feePayment === 'fee-juice') {
       await deployAccountWithFeeJuice(env, version, ctx, alias, account);
     } else {
@@ -118,7 +120,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // material to write to SSM SecureString in this same flow.
   const secret = Fr.random();
   const salt = Fr.random();
-  const account = await ctx.wallet.createSchnorrAccount(secret, salt);
+  const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
   console.log(`Generated ${alias} → ${account.address.toString()}`);
   if (profile.feePayment === 'fee-juice') {
     await deployAccountWithFeeJuice(env, version, ctx, alias, account);

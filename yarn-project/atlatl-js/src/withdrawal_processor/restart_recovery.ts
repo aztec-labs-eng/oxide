@@ -19,7 +19,7 @@ export async function resolveResumeCursor(
   // block at that height.
   for (const cursor of cursors) {
     const block = await node.getBlock(cursor.blockNumber);
-    if (block && (await block.hash()).toString() === cursor.blockHash) {
+    if (block && block.hash.toString() === cursor.blockHash) {
       if (cursor.checkpointNumber !== cursors[0].checkpointNumber) {
         // A match older than the newest cursor means the chain re-orged during downtime.
         // Drop orphaned jobs and cursors.

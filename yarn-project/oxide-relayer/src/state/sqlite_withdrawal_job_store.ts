@@ -175,32 +175,23 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
     });
   }
 
-  pruneJobs(cursor: DiscoveryCursor): Promise<void> {
+  pruneJobs(bound: Pick<DiscoveryCursor, 'blockNumber'>): Promise<void> {
     return this.queue.put(async () => {
-      const afterCheckpoint = cursor.checkpointNumber;
+      const afterBlock = bound.blockNumber;
       await this.transaction(async () => {
-        await this.db.run('DELETE FROM withdrawal_jobs WHERE checkpoint_number > ?', afterCheckpoint);
-        await this.db.run('DELETE FROM withdrawal_discovery_cursors WHERE checkpoint_number > ?', afterCheckpoint);
-        const latest = await this.db.get<Row>('SELECT MAX(checkpoint_number) AS max FROM withdrawal_discovery_cursors');
-        const max = latest?.max as number | null;
-        if (max === null || max === undefined || max < afterCheckpoint) {
-          await this.persistCursor(cursor);
-        }
+        await this.db.run('DELETE FROM withdrawal_jobs WHERE block_number > ?', afterBlock);
+        await this.db.run('DELETE FROM withdrawal_discovery_cursors WHERE block_number > ?', afterBlock);
       });
 
       for (const [id, job] of this.jobs) {
-        if (job.tx.checkpointNumber > afterCheckpoint) {
+        if (job.tx.blockNumber > afterBlock) {
           this.jobs.delete(id);
         }
       }
-      for (const checkpointNumber of this.cursors.keys()) {
-        if (checkpointNumber > afterCheckpoint) {
+      for (const [checkpointNumber, cursor] of this.cursors) {
+        if (cursor.blockNumber > afterBlock) {
           this.cursors.delete(checkpointNumber);
         }
-      }
-      const latest = this.latestCursor();
-      if (latest === undefined || latest.checkpointNumber < afterCheckpoint) {
-        this.recordCursor(cursor);
       }
     });
   }

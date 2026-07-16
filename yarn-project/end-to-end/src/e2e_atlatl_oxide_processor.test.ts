@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { type L1TxUtilsConfig, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
@@ -71,14 +71,18 @@ describe('e2e_atlatl_oxide_processor', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  const createProcessor = async (portalUnderTest: Portal, l1Signer: ExtendedViemWalletClient) =>
+  const createProcessor = async (
+    portalUnderTest: Portal,
+    l1Signer: ExtendedViemWalletClient,
+    l1TxConfig?: Partial<L1TxUtilsConfig>,
+  ) =>
     await OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
       poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.subsidyManagerAddress,
       teeSigner: portalUnderTest.signer,
-      l1TxUtils: createL1TxUtils(l1Signer),
+      l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
       priceOracle,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
@@ -134,7 +138,8 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitProcessor = await createProcessor(profitPortal, profitL1Signer);
+    // Local chain rises too high the priority fees, cap it.
+    profitProcessor = await createProcessor(profitPortal, profitL1Signer, { maxGwei: 10 });
     await profitProcessor.start();
 
     logger.info('Alice deposits into both portals');

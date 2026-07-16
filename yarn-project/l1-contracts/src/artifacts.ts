@@ -4,15 +4,27 @@
 // when the ABI is an `as const` literal the TS compiler can see.
 
 export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
-export { FrozenNotesRefundVerifierAbi, FrozenNotesRefundVerifierBytecode } from './abis/FrozenNotesRefundVerifier.js';
+export {
+  FrozenNotesRefundVerifierAbi,
+  FrozenNotesRefundVerifierBytecode,
+  FrozenNotesRefundVerifierLinkReferences,
+} from './abis/FrozenNotesRefundVerifier.js';
 export {
   FrozenDepositRefundVerifierAbi,
   FrozenDepositRefundVerifierBytecode,
+  FrozenDepositRefundVerifierLinkReferences,
 } from './abis/FrozenDepositRefundVerifier.js';
 export {
   UnprocessedDepositRefundVerifierAbi,
   UnprocessedDepositRefundVerifierBytecode,
+  UnprocessedDepositRefundVerifierLinkReferences,
 } from './abis/UnprocessedDepositRefundVerifier.js';
+export { FrozenNotesRelationsLibAbi, FrozenNotesRelationsLibBytecode } from './abis/FrozenNotesRelationsLib.js';
+export { FrozenDepositRelationsLibAbi, FrozenDepositRelationsLibBytecode } from './abis/FrozenDepositRelationsLib.js';
+export {
+  UnprocessedDepositRelationsLibAbi,
+  UnprocessedDepositRelationsLibBytecode,
+} from './abis/UnprocessedDepositRelationsLib.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';

@@ -174,7 +174,6 @@ export class SqliteStateStore implements StateStore {
       cursor.address.toString(),
       cursor.blockNumber,
       cursor.lastPolledAt ?? cursor.updatedAt,
-      cursor.logOffset,
     );
   }
 
@@ -194,25 +193,19 @@ export class SqliteStateStore implements StateStore {
     address: string,
     blockNumber: bigint,
     polledAt: Date | undefined,
-    logOffset?: bigint,
   ): Promise<void> {
     const ts = iso(polledAt ?? new Date());
     await this.db.run(
       `
         INSERT INTO log_cursors
-          (source, network_name, address, block_number, log_offset, updated_at, last_polled_at)
+          (source, network_name, address, block_number, updated_at, last_polled_at)
         VALUES
-          (?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?)
         ON CONFLICT(source, network_name, address) DO UPDATE SET
           block_number = CASE
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
             THEN excluded.block_number
             ELSE log_cursors.block_number
-          END,
-          log_offset = CASE
-            WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
-            THEN excluded.log_offset
-            ELSE log_cursors.log_offset
           END,
           updated_at = CASE
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
@@ -225,7 +218,6 @@ export class SqliteStateStore implements StateStore {
       networkName,
       address,
       blockNumber.toString(),
-      logOffset?.toString() ?? null,
       ts,
       ts,
     );
@@ -234,7 +226,7 @@ export class SqliteStateStore implements StateStore {
   private async getCursorRow(source: string, networkName: string, address: string): Promise<Row | undefined> {
     return await this.db.get<Row>(
       `
-        SELECT source, network_name, address, block_number, log_offset, updated_at, last_polled_at
+        SELECT source, network_name, address, block_number, updated_at, last_polled_at
         FROM log_cursors
         WHERE source = ? AND network_name = ? AND address = ?
       `,
@@ -533,7 +525,6 @@ export class SqliteStateStore implements StateStore {
         network_name TEXT NOT NULL,
         address TEXT NOT NULL,
         block_number TEXT NOT NULL,
-        log_offset TEXT,
         updated_at TEXT NOT NULL,
         last_polled_at TEXT NOT NULL,
         PRIMARY KEY (source, network_name, address)
@@ -642,9 +633,8 @@ function l2CursorFromRow(row: Row): L2LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
     networkName: stringField(row, 'network_name'),
-    address: AztecAddress.fromString(stringField(row, 'address')),
+    address: AztecAddress.fromStringUnsafe(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
-    logOffset: bigintField(row, 'log_offset', { optional: true }),
     updatedAt: dateField(row, 'updated_at'),
     lastPolledAt: dateField(row, 'last_polled_at'),
   };
@@ -654,7 +644,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
   const resolver = stringField(row, 'resolver', { optional: true });
   return {
     registry: EthAddress.fromString(stringField(row, 'registry')),
-    sipaBroadcaster: AztecAddress.fromString(stringField(row, 'sipa_broadcaster')),
+    sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
     recipientHash: Buffer32.fromString(stringField(row, 'recipient_hash')),
@@ -802,7 +792,7 @@ function normalizeAddress(value: EthAddress | string | undefined): string | null
 }
 
 function normalizeL2Address(value: AztecAddress | string): string {
-  return (typeof value === 'string' ? AztecAddress.fromString(value) : value).toString();
+  return (typeof value === 'string' ? AztecAddress.fromStringUnsafe(value) : value).toString();
 }
 
 function normalizeHash(value: Buffer32 | string): string {

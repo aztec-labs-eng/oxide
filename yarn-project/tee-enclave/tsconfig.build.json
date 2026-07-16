@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  // Keep tests out of `dest` so they don't bloat the enclave Docker image (or its PCR0 measurement).
-  // The base `tsconfig.json` includes tests so eslint's typed project service can parse them.
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": [
+    "**/*.test.ts"
+  ]
 }

@@ -137,7 +137,11 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
 
-Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of broadcasting, but only weakly: funds deposited to a SIPA the resolver never broadcasts remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
+Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof of the stealth-derived parts of the SIPA's create2 preimage (`recipientHash`, `recoveryAddress`) and the rest of SIPA is verified onchain during resolution.
+
+It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
+
+Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 
 #### Resolution
 
@@ -449,88 +453,15 @@ contract Token {
 4. `balance_of` returns the sum of actual notes and unclaimed deposits.
 5. `transfer_private_to_private` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
 
-## Weak points and possible answers
+#### Recovery kit
 
-- MAX_NONCE
-  - See explorations below
-- Resolvers make unpaid work (monitoring, l2 broadcasting, etc)
-  - Initially we'll run a resolver, so it's fine. For third party resolvers maybe the user has to pay them?
-- Relayers can be frontrun, or race among themselves.
-  - Pretty much unavoidable i think.
-- How will resolver entries be created in the registry?
-  - I'd say anybody can input an entry, given that resolvers should be permissionless and users can choose.
-- How will resolver entries be updated in the registry?
-  - using a k1 signature from the public key?
+The recovery kit lets the recipient find and claim SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `message_secret` for a given day from their own private key alone.
 
-## Explorations
+Recovery starts from whatever the recipient knows:
 
-### MAX_NONCE
+- **Sender-assisted**: the sender knows the SIPA address it paid. Given that address (or its `recipientHash`), the recipient brute-forces `(day, nonce)` until the derived address matches — cheap when the deposit day is roughly known.
+- **Self-discovery**: with no sender input, the recipient enumerates `(day, nonce)` over the plausible date range, derives each candidate SIPA address, and checks L1 for balances or `Sweep` events. `MAX_NONCE` (~1M) keeps a full day scannable in well under a minute (see the side note below).
 
-Computing the expected address for all nonces possible in a day is the heavy part of brute force discovery. We can do around 4k nonces per core per second in wasm, and up to 10k nonces per core per second if we don't care about constant time computations.
+Once the `message_secret` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_unclaimed_deposit` exactly as in lazy claiming.
 
-Checking the balance of those addresses after is pretty much a non issue compared with computing the addresses: we can check 1.5M balances per second on alchemy with the free tier with a bespoke multicall implementation for balance checks.
-
-That means that we can realistically check 1M nonces every 30 seconds. A MAX_NONCE of around 1M should strike a good balance of feasible brute force recovery and enough space to avoid somebody exhausting your nonces (provided the resolver rate limits per `(IP, name)`, etc).
-
-## Units of work
-
-I pulled some time estimations out of nowhere, take them with a kilogram of salt.
-
-### 1. SIPA contract
-
-Development of the SIPA contract to be used by the name registry.
-Needs to also consider:
-
-- Swapping tokens before portalling
-- The deposit pool and `DepositFeeStore`: the flat deposit fee, the gas-priced tip subsidy, and interfacing with the deposit portals
-
-2-3 days
-
-### 2. Name registry and core resolver logic
-
-The ENS compatible name registry and the resolution logic as a library. Do not consider resolver infra or the honk proof. Use a mock verifier initially, to paralellize work.
-
-one week
-
-### 3. Resolution circuit
-
-The honk circuit that verifies correct resolution of recipient hash and the stealth address.
-
-2-3 days
-
-### 4. Resolver infra
-
-Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, the SIPABroadcaster L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and broadcasting when funds arrive.
-
-two weeks
-
-### 5. Relayer software
-
-Depends on 1 and 4 to have defined interfaces for sweeping and event formats. The relayer software must corroborate the data in the event and consider if profitable to sweep. If so, do so in a way that minimizes frontrunning if possible. Maybe private mempools?
-
-two weeks
-
-### 6. Lazy claiming
-
-The oxide token needs to support lazy claiming of deposits, a utility function to record unspent deposits, etc.
-
-3 days
-
-### 7. App integration
-
-Depends on 4 and 6. SIPA notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
-
-if everything goes well, a week?
-
-### 8. Recovery kit - Deposits
-
-The recovery kit must allow users to find SIPA deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
-
-- I have a SIPA note for a deposit address that hasn't been swept or that can't be swept.
-- Somebody sent funds to me, resolver didn't broadcast, but I know the deposit address
-- Somebody sent funds to me, resolver didn't broadcast, i don't know to which address but i know when
-- Somebody sent funds to me, resolver didn't broadcast, i don't know to which address nor exactly when
-
-The UI should be flexible enough to accommodate all states.
-
-Two weeks
+> **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver's per-`(IP, name)` rate limiting).

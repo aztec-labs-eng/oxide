@@ -124,7 +124,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
 
       const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
       // The membership proof resolves this archive, whose checkpoint-end block must be on the node.
-      const checkpointEndBlock = await this.node.getBlockByArchive(archiveRoot);
+      const checkpointEndBlock = await this.node.getBlockData({ archive: archiveRoot });
       if (!checkpointEndBlock) {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
       }
@@ -169,7 +169,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
   ): Promise<BuildProcessDataResult> {
     const freeze = this.freeze!;
     // The refund proof resolves the freeze archive, whose checkpoint-end block must be on the node.
-    const checkpointEndBlock = await this.node.getBlockByArchive(freeze.archive);
+    const checkpointEndBlock = await this.node.getBlockData({ archive: freeze.archive });
     if (!checkpointEndBlock) {
       return { status: 'retry', reason: 'Freeze archive block is not yet available' };
     }

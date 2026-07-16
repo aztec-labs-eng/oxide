@@ -15,9 +15,7 @@ function makeNode(canonical: Map<number, string>) {
   return {
     getBlock: jest.fn((n: BlockNumber) => {
       const hash = canonical.get(n);
-      return Promise.resolve(
-        hash === undefined ? undefined : { hash: () => Promise.resolve({ toString: () => hash }) },
-      );
+      return Promise.resolve(hash === undefined ? undefined : { hash: { toString: () => hash } });
     }),
   };
 }
