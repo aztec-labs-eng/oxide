@@ -197,7 +197,7 @@ The user wishes to transfer some notes. In order to do that, the user needs to s
 
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
-- The blob field stream of the block that included the creation tx, together with the sponge state at that block's start and a membership proof chaining block header → archive root → `anchorBlockHash` (we'll call this a tx effects ancestor proof). The enclave authenticates the stream by absorbing it into the proven sponge state and checking the result against the header's sponge blob hash, then decodes the creation tx's effects from it — so every effect it validates is exactly what the chain committed.
+- A witness that the creation tx's effects were published in the blobs of a block preceding the anchor block or exactly in the anchor block
 - The preimage of the spender's account address
 - The spender's NHK
 - The note preimage including the signature
