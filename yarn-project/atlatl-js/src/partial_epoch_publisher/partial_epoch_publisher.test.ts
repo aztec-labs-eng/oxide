@@ -37,8 +37,6 @@ describe('PartialEpochPublisher', () => {
       epochDuration: 32,
       fromBlock: BlockNumber(0),
       timings: {
-        syncPollIntervalMs: 1,
-        syncTimeoutMs: 1_000,
         settleDelayMs: 1,
         completionPollIntervalMs: 1,
         completionTimeoutMs: 1_000,
@@ -108,6 +106,16 @@ describe('PartialEpochPublisher', () => {
 
     expect(shouldSubmit).toHaveBeenCalledTimes(1);
     expect(getChainTips).not.toHaveBeenCalled();
+    expect(startProof).not.toHaveBeenCalled();
+  });
+
+  it('skips a redelivered prefix the policy already declined', async () => {
+    const publisher = makePublisher();
+    shouldSubmit.mockImplementation(() => Promise.resolve({ submit: false }));
+    await run(publisher, evaluated);
+    await run(publisher, evaluated);
+
+    expect(shouldSubmit).toHaveBeenCalledTimes(1);
     expect(startProof).not.toHaveBeenCalled();
   });
 
