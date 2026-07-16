@@ -3,16 +3,13 @@ import { type EventCursor, getPublicEvents } from '@aztec/aztec.js/events';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { EventMetadataDefinition, FunctionSelector } from '@aztec/stdlib/abi';
+import type { FunctionSelector } from '@aztec/stdlib/abi';
 import type { TxHash } from '@aztec/stdlib/tx';
 
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+
 import { type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import {
-  computeL1OperationId,
-  extractL1Operations,
-  l1OperationEventMetadata,
-  l1OperationEventSelector,
-} from './l1_operation_broadcast.js';
+import { computeL1OperationId, extractL1Operations, l1OperationEventSelector } from './l1_operation_broadcast.js';
 
 export interface L1OperationSyncerDeps {
   node: AztecNode;
@@ -32,7 +29,6 @@ export interface L1OperationSyncerDeps {
 export class L1OperationSyncer {
   private readonly log: Logger;
   private selector?: FunctionSelector;
-  private eventMetadata?: EventMetadataDefinition;
 
   constructor(private readonly deps: L1OperationSyncerDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-syncer');
@@ -56,7 +52,7 @@ export class L1OperationSyncer {
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
     do {
-      const { events, nextCursor } = await getPublicEvents(this.deps.node, await this.metadata(), {
+      const { events, nextCursor } = await getPublicEvents(this.deps.node, SIPABroadcasterContract.events.L1Operation, {
         contractAddress: this.deps.sipaBroadcaster,
         fromBlock: BlockNumber(fromBlock),
         toBlock: BlockNumber(head + 1),
@@ -136,11 +132,6 @@ export class L1OperationSyncer {
   private async eventSelector(): Promise<FunctionSelector> {
     this.selector ??= await l1OperationEventSelector();
     return this.selector;
-  }
-
-  private async metadata(): Promise<EventMetadataDefinition> {
-    this.eventMetadata ??= await l1OperationEventMetadata();
-    return this.eventMetadata;
   }
 
   private cursorKey(): Pick<L2LogCursor, 'source' | 'networkName' | 'address'> {

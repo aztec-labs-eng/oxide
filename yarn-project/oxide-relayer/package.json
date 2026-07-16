@@ -23,6 +23,7 @@
     "@aztec/stdlib": "5.0.0",
     "@oxide/atlatl-oxide": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
+    "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "commander": "^15.0.0",

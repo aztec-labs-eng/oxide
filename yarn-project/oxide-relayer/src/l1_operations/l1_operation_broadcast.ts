@@ -1,5 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { type EventMetadataDefinition, EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
+import { FunctionSelector } from '@aztec/stdlib/abi';
 import type { Tx } from '@aztec/stdlib/tx';
 
 import {
@@ -29,14 +29,6 @@ export interface BroadcastL1Operation {
 
 export function l1OperationEventSelector(): Promise<FunctionSelector> {
   return FunctionSelector.fromSignature('l1_operation_event()');
-}
-
-export async function l1OperationEventMetadata(): Promise<EventMetadataDefinition> {
-  return {
-    abiType: { kind: 'struct', fields: [], path: 'SIPABroadcaster::L1Operation' },
-    eventSelector: await EventSelector.fromSignature('L1Operation()'),
-    fieldNames: [],
-  };
 }
 
 /** Malformed candidates (e.g. a garbage byte length) are skipped. */

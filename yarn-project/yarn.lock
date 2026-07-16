@@ -5397,6 +5397,7 @@ __metadata:
     "@jest/globals": "npm:^30.0.0"
     "@oxide/atlatl-oxide": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
