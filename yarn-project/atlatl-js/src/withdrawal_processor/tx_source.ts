@@ -64,10 +64,11 @@ export class TxSource implements L2BlockStreamEventHandler {
 
   async start(handlers: TxHandlers): Promise<void> {
     this.handlers = handlers;
+    const fromBlock = this.options.fromBlock ?? BlockNumber(1);
+    this.lastProcessedBlock = BlockNumber(Math.max(0, fromBlock - 1));
     // Anchor the checkpoint discovery cursor at the checkpoint before `fromBlock`, so the first
     // `chain-checkpointed` event backfills from there rather than observing only the tip checkpoint.
     // Re-observing the boundary checkpoint is harmless: discovery dedupes whole checkpoints by cursor.
-    const fromBlock = this.options.fromBlock ?? BlockNumber(1);
     if (fromBlock > 1) {
       const previousBlock = await this.options.node.getBlock(BlockNumber(fromBlock - 1));
       this.lastProcessedCheckpoint = CheckpointNumber(Math.max(0, (previousBlock?.checkpointNumber ?? 1) - 1));

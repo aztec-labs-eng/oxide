@@ -153,11 +153,12 @@ export class WithdrawalProcessor {
 
     const store = options.store ?? new InMemoryWithdrawalJobStore();
     const resumeCursor = await resolveResumeCursor(store, options.node);
-    // Resume just past the canonical resume cursor. On a fresh store fall back to the configured start block,
-    // then the proven tip.
+    // Resume just past the canonical resume cursor. On a fresh store fall back to the configured start block, then
+    // to genesis. NOT the proven tip: starting there silently skips any pending (proven-but-unprocessed) withdrawal
+    // below it.
     const syncFromBlock = resumeCursor
       ? BlockNumber(resumeCursor.blockNumber + 1)
-      : (options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven')));
+      : (options.txSourceOptions?.fromBlock ?? BlockNumber(1));
     if (resumeCursor) {
       const jobCount = (await options.store?.countJobs()) ?? 0;
       createLogger('atlatl:withdrawal-processor').info(

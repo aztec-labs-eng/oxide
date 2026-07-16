@@ -45,15 +45,25 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [depositSubsidyManager, withdrawalSubsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
+  const [depositSubsidyManager, withdrawalSubsidyManager, relayerKey, aztecNodeUrl, portal] = await Promise.all([
     versionState.getSubsidyManager(),
     versionState.getExitSubsidyManager(),
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
+    versionState.getPortal(),
   ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager) {
     throw new Error(`no subsidy managers for '${version}' — run the 01-l1 step first.`);
   }
+  if (!portal) {
+    throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
+  }
+  // Bind the relayer's SQLite path to the deployment's portal. An ordinary restage then reuses the existing DB —
+  // preserving in-flight L1 txs, retry counts, and tombstones, none of which are rederivable from chain — while a
+  // genuine binding change (redeployed contracts => new portal) resolves to a fresh path instead of opening
+  // against mismatched contracts and crash-looping. Staging never deletes the store. An explicit
+  // OXIDE_RELAYER_STATE_PATH in the environment wins.
+  const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
   if (plan) {
@@ -104,6 +114,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
+  }
+  if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
+    shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;
   }
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
   if (result.status !== 0) {

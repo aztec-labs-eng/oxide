@@ -80,10 +80,10 @@ if [ "$SVC" = oxide-relayer ]; then
   STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
   DATA_DIR="$(dirname "$STATE_PATH")"
   sudo mkdir -p "$DATA_DIR"
-  # The relayer's SQLite state is bound to one set of deployment contracts; after a redeploy
-  # rotates them the store refuses to open and the unit crash-loops. Every stage starts from a
-  # fresh DB — all rows are rederivable from chain (cursors replay, sweep targets re-discover).
-  sudo rm -f "$STATE_PATH" "${STATE_PATH}-wal" "${STATE_PATH}-shm"
+  # Never delete the relayer state here. The path is bound to the deployment's contracts (the deploy scopes it
+  # by portal address), so an ordinary restage reuses the existing DB and preserves in-flight L1 txs, retry
+  # counts, and tombstones — none of which are rederivable from chain. A genuine binding change resolves to a
+  # fresh path, so the store never opens against mismatched contracts and no destructive wipe is needed.
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 sudo chmod 0644 "$RUN_ENV"
