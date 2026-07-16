@@ -9,6 +9,7 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {IFirstProverCapture} from "@periphery/interfaces/IFirstProverCapture.sol";
 
 import {IRollup, SubmitEpochRootProofArgs, PublicInputArgs} from "@aztec/core/interfaces/IRollup.sol";
+import {ProposedHeader} from "@aztec/core/libraries/rollup/ProposedHeaderLib.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
@@ -141,7 +142,7 @@ contract FirstProverProofSubmitterGasTest is Test {
       start: _start,
       end: _start + LEN - 1,
       args: PublicInputArgs({previousArchive: 0, endArchive: 0, outHash: 0, proverId: PROVER}),
-      fees: new bytes32[](0),
+      headers: new ProposedHeader[](0),
       attestations: CommitteeAttestations({signatureIndices: "", signaturesOrAddresses: ""}),
       blobInputs: "",
       proof: _proof

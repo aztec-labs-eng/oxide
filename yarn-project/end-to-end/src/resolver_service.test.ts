@@ -1,6 +1,8 @@
 import { generateSchnorrAccounts } from '@aztec/accounts/testing';
+import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
+import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
@@ -10,6 +12,7 @@ import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
 import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
@@ -95,7 +98,7 @@ describe('resolver service e2e', () => {
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
-    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
+    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
     ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
@@ -112,8 +115,15 @@ describe('resolver service e2e', () => {
       deployer.address,
     ]);
 
-    // The L2 account that signs broadcast txs is deployed sponsored on first broadcast, so any valid keypair works.
+    // Deploy the broadcaster account the service will use
     const [broadcasterAccount] = await generateSchnorrAccounts(1);
+    const account = await ctx.wallet.createSchnorrAccount(
+      broadcasterAccount.secret,
+      broadcasterAccount.salt,
+      deriveSchnorrSigningKey(broadcasterAccount.secret),
+    );
+    const deployMethod = await account.getDeployMethod();
+    await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: new SponsoredFeePaymentMethod(sponsoredFpc) } });
 
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
@@ -185,11 +195,16 @@ describe('resolver service e2e', () => {
       // A single SIPA is broadcast once, so the broadcast tag match is unique.
       const [broadcast] = await retryUntil(
         async () => {
-          const { logs } = await fetchSipaBroadcastLogs(node, {
+          const head = await node.getBlockNumber();
+          const referenceBlock = (await node.getBlock(head))?.hash;
+          if (head <= fromBlock || !referenceBlock) {
+            return undefined;
+          }
+          const logs = await fetchSipaBroadcastLogs(node, {
             sipaBroadcaster: broadcasterAddress,
             fromBlock,
-            provenBlock: await node.getProvenBlockNumber(),
-            fromLogOffset: 0,
+            toBlock: head,
+            referenceBlock,
           });
           return logs.length > 0 ? logs : undefined;
         },

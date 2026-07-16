@@ -45,7 +45,7 @@ describe('circuit fixture', () => {
       fixture.day,
       fixture.nonce,
     );
-    const recipientHash = computeRecipientHash(sharedSecret, AztecAddress.fromBigInt(fixture.userL2Address));
+    const recipientHash = computeRecipientHash(sharedSecret, AztecAddress.fromBigIntUnsafe(fixture.userL2Address));
     expect(recipientHash.toBigInt()).toBe(fixture.expectedRecipientHash);
   });
 

@@ -1,7 +1,8 @@
 import { NO_FROM } from '@aztec/aztec.js/account';
 import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import type { GasFees } from '@aztec/stdlib/gas';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 export interface DriveBlocksOptions {
@@ -16,6 +17,8 @@ export interface DriveBlocksOptions {
   timeoutSeconds?: number;
   /** Annotates the per-block progress log so callers waiting on different things are distinguishable. */
   label?: string;
+  /** Omit to let the wallet predict fees. */
+  maxFeesPerGas?: GasFees;
 }
 
 /**
@@ -51,9 +54,10 @@ export async function driveBlocks(
     if (Date.now() > deadline) {
       break;
     }
-    const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+    const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
     const fillerDeploy = await filler.getDeployMethod();
-    const { receipt } = await fillerDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
+    const fee = { paymentMethod, gasSettings: opts.maxFeesPerGas ? { maxFeesPerGas: opts.maxFeesPerGas } : undefined };
+    const { receipt } = await fillerDeploy.send({ from: NO_FROM, fee });
     driven++;
     console.log(`  drove filler L2 block ${receipt.blockNumber}${suffix}`);
   }

@@ -1,5 +1,4 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
@@ -11,6 +10,7 @@ import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -24,6 +24,7 @@ export class SipaBroadcaster {
   private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
   private wallet?: EmbeddedWallet;
   private account?: AccountManager;
+  /** Undefined when no SponsoredFPC is configured — txs then pay from the account's own fee-juice balance. */
   private paymentMethod?: SponsoredFeePaymentMethod;
   private initPromise?: Promise<void>;
 
@@ -35,33 +36,31 @@ export class SipaBroadcaster {
     const info = await node.getNodeInfo();
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
-    // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
-    const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
-    if (!fpcInstance) {
-      throw new Error(`SponsoredFPC instance not registered at ${this.config.sponsoredFpcAddress}`);
+    if (this.config.sponsoredFpcAddress) {
+      const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
+      if (!fpcInstance) {
+        throw new Error(`SponsoredFPC instance not registered at ${this.config.sponsoredFpcAddress}`);
+      }
+      const fpcArtifact = this.config.sponsoredFpcArtifactPath
+        ? loadContractArtifact(
+            JSON.parse(readFileSync(this.config.sponsoredFpcArtifactPath, 'utf8')) as NoirCompiledContract,
+          )
+        : SponsoredFPCContract.artifact;
+      await wallet.registerContract(fpcInstance, fpcArtifact);
+      this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
     }
-    const fpcArtifact = this.config.sponsoredFpcArtifactPath
-      ? loadContractArtifact(
-          JSON.parse(readFileSync(this.config.sponsoredFpcArtifactPath, 'utf8')) as NoirCompiledContract,
-        )
-      : SponsoredFPCContract.artifact;
-    await wallet.registerContract(fpcInstance, fpcArtifact);
-    this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
+    const accountSecret = Fr.fromString(this.config.accountSecret);
     const account = await wallet.createSchnorrAccount(
-      Fr.fromString(this.config.accountSecret),
+      accountSecret,
       Fr.fromString(this.config.accountSalt),
+      deriveSchnorrSigningKey(accountSecret),
     );
 
-    // If the SchnorrAccount was not yet initialized we'll initialize it.
-    // TODO(benesjan): In prod we will most likely just want to error out here if the resolver's account was not
-    // initialized.
+    // The resolver cutover deploys (and on fee-juice envs funds) the account; the service never does.
     const { initializationStatus } = await wallet.getContractMetadata(account.address);
     if (initializationStatus !== ContractInitializationStatus.INITIALIZED) {
-      this.log.info(`deploying resolver L2 account ${account.address} (sponsored)`);
-      const deployMethod = await account.getDeployMethod();
-      // NO_FROM: the account self-deploys, so its constructor must set the signing key before the entrypoint reads it.
-      await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: this.paymentMethod } });
+      throw new Error(`resolver L2 account ${account.address} is not deployed — run the resolver cutover first`);
     }
 
     // Register the SIPABroadcaster contract in resolver's wallet.
@@ -85,13 +84,13 @@ export class SipaBroadcaster {
     const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
     const { receipt } = await broadcaster.methods
       .broadcast_sipa(
-        AztecAddress.fromString(record.recipientL2Address),
+        AztecAddress.fromStringUnsafe(record.recipientL2Address),
         Fr.fromString(record.sharedSecret),
         EthAddress.fromString(record.recoveryAddress),
         EthAddress.fromString(record.depositPool),
         EthAddress.fromString(record.depositFeeStore),
       )
-      .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod! } });
+      .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod } });
     this.log.info(`broadcast sipa ${record.sipa}`);
     return receipt.txHash;
   }

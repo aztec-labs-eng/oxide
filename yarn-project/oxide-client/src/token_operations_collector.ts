@@ -311,7 +311,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   }
   return {
     amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
+    owner: AztecAddress.fromFieldUnsafe(data[2]),
     randomness: data[3],
     storageSlot: data[4],
     provenNoteHash: data[5],
@@ -334,7 +334,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   }
   return {
     amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
+    owner: AztecAddress.fromFieldUnsafe(data[2]),
     randomness: data[3],
     storageSlot: data[4],
   };
@@ -358,7 +358,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
     throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
   }
   return {
-    recipient: AztecAddress.fromField(data[1]),
+    recipient: AztecAddress.fromFieldUnsafe(data[1]),
     amount: data[2].toBigInt(),
     messageSecret: data[3],
     inboxIndex: data[4].toBigInt(),

@@ -6,7 +6,7 @@ import { EnvState } from './env_state.js';
 import {
   HOST_OUTPUT_KEYS,
   L1_L2_OUTPUT_KEYS,
-  L2_OPERATOR_KEYS,
+  L2_ACCOUNT_KEYS,
   VersionState,
   isParameterNotFound,
   isSecretNotFound,
@@ -106,8 +106,10 @@ describe('VersionState param naming', () => {
     expect(st.versionParam('portal')).toBe('/oxide/dev/versions/v9/portal');
     expect(st.l1Param('chain-id')).toBe('/oxide/dev/l1/chain-id');
     expect(st.sharedParam('deploy-role-arn')).toBe('/oxide/dev/shared/deploy-role-arn');
-    expect(st.l2OperatorParam()).toBe('/oxide/dev/versions/v9/l2-operator-account');
-    expect(st.l2OperatorSecretParam()).toBe('/oxide/dev/versions/v9/l2-operator-account-secret');
+    expect(st.l2AccountParam('operator')).toBe('/oxide/dev/versions/v9/l2-operator-account');
+    expect(st.l2AccountSecretParam('operator')).toBe('/oxide/dev/versions/v9/l2-operator-account-secret');
+    expect(st.l2AccountParam('resolver')).toBe('/oxide/dev/versions/v9/l2-resolver-account');
+    expect(st.l2AccountSecretParam('resolver')).toBe('/oxide/dev/versions/v9/l2-resolver-account-secret');
   });
 });
 
@@ -157,14 +159,14 @@ describe('VersionState outputs round-trip', () => {
   });
 });
 
-describe('VersionState L2 operator', () => {
+describe('VersionState L2 accounts', () => {
   it('writes address (String) + secret (SecureString) with Overwrite=false and reads them back', async () => {
     const { st, ssm } = newState();
-    await st.writeL2Operator({ address: '0xop', secret: '0xsec', salt: '0xsalt' });
+    await st.writeL2Account('operator', { address: '0xop', secret: '0xsec', salt: '0xsalt' });
 
-    expect(await st.getL2OperatorAddress()).toBe('0xop');
-    expect(await st.getL2OperatorSecret()).toEqual({ secret: '0xsec', salt: '0xsalt' });
-    expect(await st.hasL2Operator()).toBe(true);
+    expect(await st.getL2AccountAddress('operator')).toBe('0xop');
+    expect(await st.getL2AccountSecret('operator')).toEqual({ secret: '0xsec', salt: '0xsalt' });
+    expect(await st.hasL2Account('operator')).toBe(true);
 
     const addrPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account'));
     const secPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account-secret'));
@@ -172,18 +174,27 @@ describe('VersionState L2 operator', () => {
     expect(secPut).toMatchObject({ type: 'SecureString', overwrite: false });
   });
 
+  it('keeps the roles in separate params', async () => {
+    const { st } = newState();
+    await st.writeL2Account('operator', { address: '0xop', secret: '0xsec', salt: '0xsalt' });
+    expect(await st.hasL2Account('resolver')).toBe(false);
+    await st.writeL2Account('resolver', { address: '0xres', secret: '0xs2', salt: '0xt2' });
+    expect(await st.getL2AccountAddress('operator')).toBe('0xop');
+    expect(await st.getL2AccountAddress('resolver')).toBe('0xres');
+  });
+
   it('fails loudly on a second writer (Overwrite=false race)', async () => {
     const { st } = newState();
-    await st.writeL2Operator({ address: '0xop', secret: '0xsec', salt: '0xsalt' });
-    await expect(st.writeL2Operator({ address: '0xother', secret: '0xs2', salt: '0xt2' })).rejects.toThrow(
+    await st.writeL2Account('operator', { address: '0xop', secret: '0xsec', salt: '0xsalt' });
+    await expect(st.writeL2Account('operator', { address: '0xother', secret: '0xs2', salt: '0xt2' })).rejects.toThrow(
       /already exists/,
     );
   });
 
   it('rejects a secret blob missing the salt field', async () => {
     const { st, ssm } = newState();
-    ssm.seed(st.l2OperatorSecretParam(), JSON.stringify({ secret: '0xsec' }));
-    await expect(st.getL2OperatorSecret()).rejects.toThrow(/missing secret\/salt/);
+    ssm.seed(st.l2AccountSecretParam('operator'), JSON.stringify({ secret: '0xsec' }));
+    await expect(st.getL2AccountSecret('operator')).rejects.toThrow(/missing secret\/salt/);
   });
 });
 
@@ -225,18 +236,26 @@ describe('VersionState fee-juice pending claim', () => {
 
   it('round-trips as a SecureString and clears', async () => {
     const { st, ssm } = newState();
-    expect(await st.getFeeJuicePendingClaim()).toBeUndefined();
-    await st.setFeeJuicePendingClaim(claim);
+    expect(await st.getFeeJuicePendingClaim('operator')).toBeUndefined();
+    await st.setFeeJuicePendingClaim('operator', claim);
     expect(ssm.puts.find(p => p.name.endsWith('/fee-juice-pending-claim'))).toMatchObject({ type: 'SecureString' });
-    expect(await st.getFeeJuicePendingClaim()).toEqual(claim);
-    await st.clearFeeJuicePendingClaim();
-    expect(await st.getFeeJuicePendingClaim()).toBeUndefined();
+    expect(await st.getFeeJuicePendingClaim('operator')).toEqual(claim);
+    await st.clearFeeJuicePendingClaim('operator');
+    expect(await st.getFeeJuicePendingClaim('operator')).toBeUndefined();
+  });
+
+  it("scopes the claim per role so one role never resumes another's bridge", async () => {
+    const { st } = newState();
+    expect(st.feeJuicePendingClaimParam('operator')).toBe('/oxide/dev/versions/v9/fee-juice-pending-claim');
+    expect(st.feeJuicePendingClaimParam('resolver')).toBe('/oxide/dev/versions/v9/resolver-fee-juice-pending-claim');
+    await st.setFeeJuicePendingClaim('operator', claim);
+    expect(await st.getFeeJuicePendingClaim('resolver')).toBeUndefined();
   });
 
   it('rejects a stored blob missing claim fields', async () => {
     const { st, ssm } = newState();
-    ssm.seed(st.versionParam('fee-juice-pending-claim'), JSON.stringify({ claimAmount: '100' }));
-    await expect(st.getFeeJuicePendingClaim()).rejects.toThrow(/missing claim fields/);
+    ssm.seed(st.feeJuicePendingClaimParam('operator'), JSON.stringify({ claimAmount: '100' }));
+    await expect(st.getFeeJuicePendingClaim('operator')).rejects.toThrow(/missing claim fields/);
   });
 });
 
@@ -263,8 +282,8 @@ describe('VersionState required reads + deletes', () => {
     const { st } = newState('v9');
     await st.setEnclaveUrl('http://h/rpc');
     await st.setPcr0('pcr');
-    // l2-operator not set → not reported as cleared.
-    const cleared = await st.clearVersionParams([...HOST_OUTPUT_KEYS, ...L2_OPERATOR_KEYS]);
+    // l2 accounts not set → not reported as cleared.
+    const cleared = await st.clearVersionParams([...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS]);
     expect(cleared).toEqual(['/oxide/dev/versions/v9/enclave-url', '/oxide/dev/versions/v9/pcr0']);
     expect(await st.getEnclaveUrl()).toBeUndefined();
     expect(await st.getPcr0()).toBeUndefined();

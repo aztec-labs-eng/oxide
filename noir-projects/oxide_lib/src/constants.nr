@@ -34,7 +34,7 @@ pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 // Oxide L1 -> L2 messages use a constant zero secret because we don't use standard message derivation (in oxide's case
 // message is owned by "recipient" and not by "secret")
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
-pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(PORTAL_CONSTANT_SECRET);
+pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
 // Per-tx deposit/transfer/withdraw cap in token base units.
 pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18

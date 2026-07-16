@@ -24,7 +24,7 @@ describe('LocalTeeSigner cap enforcement', () => {
   const portalContext: PortalContext = {
     l1Portal: EthAddress.ZERO,
     l1ChainId: 1n,
-    l2Portal: AztecAddress.fromField(new Fr(1)),
+    l2Portal: AztecAddress.fromFieldUnsafe(new Fr(1)),
     rollupVersion: 1n,
   };
   const signer = LocalTeeSigner.random(portalContext);

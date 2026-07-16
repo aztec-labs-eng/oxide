@@ -32,15 +32,18 @@ import { foundry } from 'viem/chains';
 export const ROLLUP_VERSION = 7n;
 export const SECONDS_PER_DAY = 86_400n;
 
-export const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-// Anvil account [1] — a funded EOA that acts as the user's identity in the Registry.
-export const USER_PRIVATE_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+// Anvil account [3]. Accounts [0]-[2] are taken by the sandbox (sequencer publisher, the
+// RollupSetup test-side L1 client, prover publisher) — sharing them races their nonces under
+// interval mining.
+export const DEPLOYER_PRIVATE_KEY = '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6';
+// Anvil account [5] — a funded EOA that acts as the user's identity in the Registry.
+export const USER_PRIVATE_KEY = '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba';
 export const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d';
 
 export const NAME = '0x05616c696365056f7869646503657468' as Hex;
 export const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
 export const USER_L2_ADDRESS =
-  AztecAddress.fromBigInt(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
+  AztecAddress.fromBigIntUnsafe(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
 export const USER_PUBLIC_KEY = new Secp256k1Point(
   0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
   0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
@@ -52,7 +55,7 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
 export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
-export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigInt(0xc0ffeen);
+export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 

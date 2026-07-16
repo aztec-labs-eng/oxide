@@ -37,6 +37,10 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   struct WithdrawArgs {
     WithdrawContent content;
     uint256 epochNumber;
+    // v5 outbox: the partial-proof depth the sibling path was built against
+    // (the epoch tree padded to this many real checkpoints). Sourced from the
+    // node's L2ToL1MembershipWitness.
+    uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
     bytes32[] path;
     uint256 checkpointNumber;
@@ -47,6 +51,8 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   struct RefundWithdrawalArgs {
     WithdrawContent content;
     uint256 epochNumber;
+    // v5 outbox partial-proof depth for `currentPath` (see WithdrawArgs).
+    uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
     bytes32[] frozenPath;
     bytes32[] currentPath;

@@ -28,7 +28,7 @@ const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { prove
 
 // The genesis FPC is injected into rollup genesis and is not surfaced by `node.getContract`, so derive
 // its instance locally (salt 0, universal deploy) and register it as the sponsored payer.
-const payer = AztecAddress.fromString(payerAddress);
+const payer = AztecAddress.fromStringUnsafe(payerAddress);
 const payerInstance = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
   salt: Fr.ZERO,
 });

@@ -1,0 +1,140 @@
+name: migration-nightly
+
+# Nightly migration/run.sh e2e on dev (~4–5h). The run owns the env: both labels redeploy and the
+# resolver record moves. Failed runs leave their hosts up for debugging; the next run's teardown
+# reaps them. Reporting: job status + migration/state artifact + a step summary that flags a lost
+# staging race without failing the job.
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      v4_ref:
+        description: "Ref for the v4 tree"
+        required: false
+        default: v4
+        type: string
+      v5_ref:
+        description: "Ref for the v5 tree"
+        required: false
+        default: ch/v5
+        type: string
+
+permissions:
+  id-token: write # OIDC → oxide-deploy
+  contents: read
+
+concurrency:
+  group: migration-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  migrate:
+    name: migrate dev v4→v5
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 350
+    steps:
+      # Driver: only migration/ runs from here.
+      - uses: actions/checkout@v5
+
+      # One checkout per version branch; the two Aztec dep sets cannot share a node_modules.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.v4_ref || 'v4' }}
+          path: trees/v4
+          submodules: recursive
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.v5_ref || 'ch/v5' }}
+          path: trees/v5
+          submodules: recursive
+
+      # Bare `forge`/`cast` for l1-contracts (the aztec bundle only ships prefixed names).
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Set up Node + yarn
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: corepack enable
+
+      # Install each tree's pinned toolchain, v5 last so `current` (the ambient tools) is v5's.
+      - name: Install aztec toolchains
+        env:
+          NON_INTERACTIVE: "1"
+        run: |
+          V4_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v4/yarn-project/scripts/package.json)
+          V5_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v5/yarn-project/scripts/package.json)
+          echo "V4_AZTEC=$V4_AZTEC" >> "$GITHUB_ENV"
+          echo "V5_AZTEC=$V5_AZTEC" >> "$GITHUB_ENV"
+          curl -fsSL https://install.aztec.network | VERSION="$V4_AZTEC" bash
+          curl -fsSL https://install.aztec.network | VERSION="$V5_AZTEC" bash
+
+      - name: Add aztec to PATH
+        run: |
+          {
+            echo "$HOME/.aztec/current/bin"
+            echo "$HOME/.aztec/current/node_modules/.bin"
+            echo "$HOME/.aztec/bin"
+          } >> "$GITHUB_PATH"
+          # `aztec compile` needs a bare `nargo`; the installer only ships `aztec-nargo`.
+          for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
+            [ -x "$cand" ] && ln -sf "$cand" "$HOME/.aztec/bin/nargo" && break
+          done
+
+      # Preflight builds each tree before any deploy step could; v4 noir needs its own nargo.
+      - name: Bootstrap v4 tree
+        run: cd trees/v4 && NARGO="$HOME/.aztec/versions/$V4_AZTEC/internal-bin/nargo" ./bootstrap.sh
+      - name: Bootstrap v5 tree
+        run: cd trees/v5 && ./bootstrap.sh
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
+      - name: Run migration
+        env:
+          OXIDE_V4_DIR: ${{ github.workspace }}/trees/v4
+          OXIDE_V5_DIR: ${{ github.workspace }}/trees/v5
+        run: |
+          mkdir -p migration/state
+          migration/run.sh --teardown 2>&1 | tee migration/state/run-nightly.log
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## Migration nightly"
+            if [ -f migration/state/run.json ]; then
+              race=$(jq -r '.freeze.race // empty' migration/state/run.json)
+              case "$race" in
+                won) echo "All four recovery categories exercised (staging race won)." ;;
+                lost) echo "⚠️ **Degraded coverage**: staging race lost — the claim-erased (dave) and unprocessed (erin) paths fell back to ordinary refunds this run." ;;
+                *) echo "Run ended before the freeze staged the erased-history residuals." ;;
+              esac
+              echo
+              echo '```json'
+              jq '{runId, freeze, v4, drain}' migration/state/run.json
+              echo '```'
+            else
+              echo "No run.json produced — the run died before deploy-v4 started a fresh run."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload run state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-nightly-${{ github.run_number }}
+          path: migration/state/
+          if-no-files-found: warn

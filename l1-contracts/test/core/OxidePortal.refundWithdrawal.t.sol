@@ -23,6 +23,7 @@ contract OxidePortalRefundWithdrawalTest is OxidePortalBase {
           recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
         }),
         epochNumber: 0,
+        numCheckpointsInEpoch: 1,
         leafIndex: 0,
         frozenPath: path,
         currentPath: path,
@@ -312,6 +313,7 @@ contract OxidePortalRefundWithdrawalTest is OxidePortalBase {
         IOxidePortal.RefundWithdrawalArgs({
           content: _content(p),
           epochNumber: p.epochNumber,
+          numCheckpointsInEpoch: 1,
           leafIndex: uint256(0),
           frozenPath: path,
           currentPath: path,

@@ -81,14 +81,14 @@ export class PartialEpochPublisher {
     const rollup = new RollupContract(options.l1Client, l1ContractAddresses.rollupAddress.toString());
     const [epochDuration, fromBlock] = await Promise.all([
       rollup.getEpochDuration(),
-      options.fromBlock ? Promise.resolve(options.fromBlock) : options.node.getProvenBlockNumber(),
+      options.fromBlock ? Promise.resolve(options.fromBlock) : options.node.getBlockNumber('proven'),
     ]);
 
     return new PartialEpochPublisher({ ...options, epochDuration, fromBlock });
   }
 
-  start(): void {
-    this.source.start({
+  start(): Promise<void> {
+    return this.source.start({
       onEpochCheckpoints: (epoch, checkpoints) => this.onEpochCheckpoints(epoch, checkpoints),
       onChainPruned: blockNumber => this.onChainPruned(blockNumber),
     });
@@ -152,10 +152,11 @@ export class PartialEpochPublisher {
     }
 
     try {
-      // The prover node proves the prefix it has synced, so wait for its checkpointed tip to reach the
-      // evaluated prefix's last checkpoint before proving.
+      // The prover node proves what it has synced, so wait for the checkpointed tip to reach the batch's last
+      // checkpoint before starting a proof. The prover node no longer exposes its own tips over RPC; the aztec
+      // node at the same deployment shares the archiver, and the settle delay below absorbs the residual lag.
       const synced = await this.waitUntil(
-        async () => (await this.options.proverNode.getL2Tips()).checkpointed.checkpoint.number >= lastCheckpoint,
+        async () => (await this.options.node.getChainTips()).checkpointed.checkpoint.number >= lastCheckpoint,
         generation,
         this.timings.syncPollIntervalMs,
         this.timings.syncTimeoutMs,
@@ -165,8 +166,8 @@ export class PartialEpochPublisher {
         return;
       }
 
-      // `getL2Tips` reads the archiver, which advances before the CheckpointStore is updated, which is read by
-      // `startProof`. Settle past that lag so `startProof` reads the synced tip.
+      // The archiver tip leads the prover node's CheckpointStore that `startProof` reads. Settle past that lag
+      // so `startProof` covers the synced tip.
       await sleep(this.timings.settleDelayMs);
       if (!this.isCurrent(generation)) {
         return;
@@ -177,7 +178,7 @@ export class PartialEpochPublisher {
       // There is still a small window between this read and the call to `startProof` in which the tip may
       // advance. Since we can't control the remote prover node's proving range, the best we can do is to
       // minimize this window.
-      const tip = (await this.options.proverNode.getL2Tips()).checkpointed.checkpoint.number;
+      const tip = (await this.options.node.getChainTips()).checkpointed.checkpoint.number;
       let prefix = checkpoints;
       if (tip > lastCheckpoint) {
         prefix = await this.source.getEpochPrefix(epoch, tip);
@@ -198,23 +199,18 @@ export class PartialEpochPublisher {
         return;
       }
 
-      // Snapshot existing jobs for this epoch (terminal ones from earlier partial proofs).
-      const priorJobs = await this.proverJobUuids(epoch);
-      await this.options.proverNode.startProof(epoch);
-      this.log.info(`Started partial proof for epoch ${epoch} (${prefix.length} checkpoint(s))`);
+      const jobId = await this.options.proverNode.startProof(epoch);
+      this.log.info(`Started partial proof job ${jobId} for epoch ${epoch} (${prefix.length} checkpoint(s))`);
 
-      // Wait for the started job(s) to reach a terminal state.
       await this.waitUntil(
         async () => {
-          const jobs = (await this.options.proverNode.getJobs()).filter(
-            job => job.epochNumber === epoch && !priorJobs.has(job.uuid),
-          );
-          return jobs.length > 0 && jobs.every(job => EpochProvingJobTerminalState.includes(job.status));
+          const job = (await this.options.proverNode.getJobs()).find(j => j.uuid === jobId);
+          return job !== undefined && EpochProvingJobTerminalState.includes(job.status);
         },
         generation,
         this.timings.completionPollIntervalMs,
         this.timings.completionTimeoutMs,
-        `partial proof for epoch ${epoch} to finish`,
+        `partial proof job ${jobId} to finish`,
       );
       this.log.info(`Partial proof for epoch ${epoch} finished`);
     } catch (error) {
@@ -248,12 +244,6 @@ export class PartialEpochPublisher {
       intervalMs / 1000,
     );
     return ready;
-  }
-
-  /** UUIDs of the prover node's current jobs for `epoch`. */
-  private async proverJobUuids(epoch: EpochNumber): Promise<Set<string>> {
-    const jobs = await this.options.proverNode.getJobs();
-    return new Set(jobs.filter(job => job.epochNumber === epoch).map(job => job.uuid));
   }
 
   /** Handle a reorg immediately - not behind the worker's (possibly long) proof wait. */

@@ -73,7 +73,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const nonce = await store.nextNonce(userAddress, day);
 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
-  const userL2Address = AztecAddress.fromString(user.l2Address);
+  const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
   const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, userL2Address).toBuffer());
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;

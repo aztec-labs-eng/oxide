@@ -905,6 +905,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
           IOxidePortal.WithdrawArgs({
             content: _scenarioContent(_worst),
             epochNumber: _scEpoch(_worst),
+            numCheckpointsInEpoch: _scNumCheckpoints(_worst),
             leafIndex: _scLeaf(_worst),
             path: path,
             checkpointNumber: _scCheckpoint(_worst),
@@ -996,6 +997,10 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
 
   function _scCheckpoint(bool _worst) internal pure returns (uint256) {
     return _worst ? _CD_CHECKPOINT : 1; // 4-byte checkpoint counter
+  }
+
+  function _scNumCheckpoints(bool _worst) internal pure returns (uint256) {
+    return _worst ? _CD_NUM_CHECKPOINTS : 1; // 1-byte checkpoints-per-epoch count
   }
 
   function _scLeaf(bool _worst) internal pure returns (uint256) {

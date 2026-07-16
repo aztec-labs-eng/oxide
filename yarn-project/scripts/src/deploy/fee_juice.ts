@@ -8,7 +8,7 @@ import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { createLogger } from '@aztec/foundation/log';
 
-import type { VersionState } from '../lib/state.js';
+import type { L2AccountRole, VersionState } from '../lib/state.js';
 
 /**
  * Fee-juice provisioning for envs whose L2 txs pay with fee juice bridged from L1 (no sponsored
@@ -35,13 +35,15 @@ const ERC20_BALANCE_OF_ABI = [
 /**
  * Ensure `recipient` can pay L2 fees: no-op at `minBalance`, otherwise resume-or-start a bridge and
  * wait for the L1→L2 message. Returns the claim-and-pay method for the recipient's next tx, or
- * undefined when no claim is pending. The caller clears the pending claim once that tx has mined.
+ * undefined when no claim is pending. The caller clears the pending claim (scoped to `role`, since
+ * a claim is only spendable by its recipient) once that tx has mined.
  */
 export async function ensureFeeJuice(
   state: VersionState,
   node: AztecNode,
   l1Client: ExtendedViemWalletClient,
   recipient: AztecAddress,
+  role: L2AccountRole,
   opts: { minBalance?: bigint; bridgeAmount?: bigint; timeoutSeconds?: number } = {},
 ): Promise<FeeJuicePaymentMethodWithClaim | undefined> {
   const minBalance = opts.minBalance ?? DEFAULT_FEE_JUICE_MIN_BALANCE;
@@ -54,9 +56,9 @@ export async function ensureFeeJuice(
     return undefined;
   }
 
-  let pending = await state.getFeeJuicePendingClaim();
+  let pending = await state.getFeeJuicePendingClaim(role);
   if (pending) {
-    console.log(`Resuming pending fee-juice claim from ${state.versionParam('fee-juice-pending-claim')}.`);
+    console.log(`Resuming pending fee-juice claim from ${state.feeJuicePendingClaimParam(role)}.`);
   } else {
     // Preflight the deployer's L1 fee-asset balance so a mid-deploy funding gap surfaces as a
     // pointed error before any broadcast.
@@ -87,8 +89,8 @@ export async function ensureFeeJuice(
       messageHash: claim.messageHash,
       messageLeafIndex: claim.messageLeafIndex.toString(),
     };
-    await state.setFeeJuicePendingClaim(pending);
-    console.log(`Persisted pending claim to ${state.versionParam('fee-juice-pending-claim')}.`);
+    await state.setFeeJuicePendingClaim(role, pending);
+    console.log(`Persisted pending claim to ${state.feeJuicePendingClaimParam(role)}.`);
   }
 
   console.log('Waiting for the fee-juice L1→L2 message to become consumable...');

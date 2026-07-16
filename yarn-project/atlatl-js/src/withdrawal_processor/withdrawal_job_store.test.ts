@@ -174,16 +174,17 @@ describe('InMemoryWithdrawalJobStore', () => {
     expect(await store.getCursor()).toMatchObject({ checkpointNumber: MAX_CURSOR_HISTORY + 10 });
   });
 
-  it('pruneJobs drops jobs and cursor history past the canonical checkpoint', async () => {
+  it('pruneJobs drops jobs and cursor history past the surviving block', async () => {
     await store.addJobs(cursor(50, 5), [job({ blockNumber: 50, checkpointNumber: 5 })]);
     await store.addJobs(cursor(100, 10), [job({ blockNumber: 100, checkpointNumber: 10 })]);
     expect(await store.getCursor()).toMatchObject({ checkpointNumber: 10 });
 
-    // Canonical checkpointed tip is 7; no retained cursor sits at 7, so the rollback cursor is inserted.
-    await store.pruneJobs(cursor(90, 7));
+    // The re-org kept the chain up to block 90. No cursor is synthesized for the pruned range: coverage of
+    // the replacement chain is only claimed once discovery observes it.
+    await store.pruneJobs({ blockNumber: BlockNumber(90) });
 
-    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 7, blockNumber: 90 });
-    expect(await store.getCursors()).toHaveLength(2);
+    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 5, blockNumber: 50 });
+    expect(await store.getCursors()).toHaveLength(1);
     const remaining = await store.getJobs();
     expect(remaining).toHaveLength(1);
     expect(remaining[0].tx.blockNumber).toBe(50);

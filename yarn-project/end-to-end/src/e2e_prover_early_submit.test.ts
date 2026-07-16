@@ -83,7 +83,8 @@ describe('e2e_prover_early_submit', () => {
     if (!proverNode) {
       throw new Error('Prover node is required for this test (startProverNode must be enabled)');
     }
-    const nodeHandler = createNamespacedSafeJsonRpcServer({ node: [aztecNode, AztecNodeApiSchema] })
+
+    const nodeHandler = createNamespacedSafeJsonRpcServer({ aztec: [aztecNode, AztecNodeApiSchema] })
       .getApp()
       .callback();
     const proverHandler = createNamespacedSafeJsonRpcServer({

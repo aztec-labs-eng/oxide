@@ -4,7 +4,7 @@ use aztec::{
     context::UtilityContext,
     hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     oracle::{
-        get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
+        get_l1_to_l2_membership_witness::{get_l1_to_l2_membership_witness, UnsiloedNullifier},
         nullifiers::check_nullifier_exists,
     },
     protocol::{
@@ -65,21 +65,26 @@ pub unconstrained fn store_unclaimed_deposit(
         contract_address,
         context.version(),
         content_hash,
-        compute_secret_hash(PORTAL_CONSTANT_SECRET),
+        compute_secret_hash([PORTAL_CONSTANT_SECRET]),
         inbox_index,
     );
 
     // The membership-witness oracle only serves non-nullified messages so we check the nullifier first to not get
     // an incorrect error.
-    let claim_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
+    let claim_nullifier =
+        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
     assert(!check_nullifier_exists(claim_nullifier), "deposit already claimed");
     assert(
         !contains_inbox_index(contract_address, recipient, inbox_index),
         "deposit already stored",
     );
 
-    let (_witness_index, sibling_path) =
-        get_l1_to_l2_membership_witness(contract_address, message_hash, PORTAL_CONSTANT_SECRET);
+    let (_witness_index, sibling_path) = get_l1_to_l2_membership_witness(
+        message_hash,
+        Option::some(
+            UnsiloedNullifier { contract_address, nullifier: claim_nullifier },
+        ),
+    );
     let root = root_from_sibling_path(message_hash, inbox_index, sibling_path);
     assert(
         root == context.block_header().state.l1_to_l2_message_tree.root,

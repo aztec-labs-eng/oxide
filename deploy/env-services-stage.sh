@@ -7,7 +7,8 @@
 # EIP directly on its port, resolver-service via CloudFront (pointed at the host's
 # public DNS) for HTTPS. The host registers nowhere — no load balancer.
 # account-service public on the EIP is a testnet-only posture: it verifies nothing
-# and its signatures cost nothing on Sepolia. The relayer is not staged here —
+# and its signatures cost nothing on Sepolia; STAGE_ACCOUNT=false (envs without the
+# ERC-4337 stack) stages resolver-service only. The relayer is not staged here —
 # each version runs its own relayer host (deploy/relayer-stage.sh).
 #
 # account-service starts at env time (its env is fully known). resolver-service
@@ -18,7 +19,8 @@
 # All inputs arrive via env (the operator / TS step resolves them from SSM +
 # Secrets Manager); diagnostics go to stderr. Inputs:
 #   ENV_NAME                     env name (default dev)
-#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs
+#   STAGE_ACCOUNT                "false" skips account-service entirely (default true)
+#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs (account only when staged)
 #   LAUNCH_TEMPLATE_ID           service-host launch template
 #   EIP_ALLOCATION_ID            allocation ID of the host's stable EIP (associated to the instance)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
@@ -36,7 +38,8 @@
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
 #   [OXIDE_RESOLVER_POLL_INTERVAL_MS]
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
-#     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS
+#     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
+#     [OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS]  (absent → the L2 account pays from its fee-juice balance)
 
 set -euo pipefail
 
@@ -48,6 +51,7 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 ENV_NAME="${ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 RESOLVER_START="${RESOLVER_START:-false}"
+STAGE_ACCOUNT="${STAGE_ACCOUNT:-true}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -74,12 +78,15 @@ with_retry() {
 }
 
 ecr_login() {
-  aws ecr get-login-password | docker login --username AWS --password-stdin "${ACCOUNT_SERVICE_URI%%/*}"
+  aws ecr get-login-password | docker login --username AWS --password-stdin "${RESOLVER_SERVICE_URI%%/*}"
 }
 
-for var in ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI LAUNCH_TEMPLATE_ID EIP_ALLOCATION_ID; do
+for var in RESOLVER_SERVICE_URI LAUNCH_TEMPLATE_ID EIP_ALLOCATION_ID; do
   [ -n "${!var:-}" ] || die "env-services-stage: missing required env ${var}."
 done
+if [ "$STAGE_ACCOUNT" = true ]; then
+  [ -n "${ACCOUNT_SERVICE_URI:-}" ] || die "env-services-stage: missing required env ACCOUNT_SERVICE_URI."
+fi
 for t in aws docker jq git; do
   command -v "$t" >/dev/null 2>&1 || die "${t} not found on PATH."
 done
@@ -90,14 +97,13 @@ done
 # deterministic). FORCE pushes under a fresh tag rather than failing on the
 # immutable-tag overwrite.
 TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
-ACCOUNT_REPO="${ACCOUNT_SERVICE_URI##*/}"
 RESOLVER_REPO="${RESOLVER_SERVICE_URI##*/}"
 
 ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
 
 account_exists=false
 resolver_exists=false
-if ecr_tag_exists "$ACCOUNT_REPO" "$TAG"; then account_exists=true; fi
+if [ "$STAGE_ACCOUNT" = true ] && ecr_tag_exists "${ACCOUNT_SERVICE_URI##*/}" "$TAG"; then account_exists=true; fi
 if ecr_tag_exists "$RESOLVER_REPO" "$TAG"; then resolver_exists=true; fi
 
 if [ "$FORCE" = true ] && { [ "$account_exists" = true ] || [ "$resolver_exists" = true ]; }; then
@@ -107,7 +113,6 @@ if [ "$FORCE" = true ] && { [ "$account_exists" = true ] || [ "$resolver_exists"
   log "At least one service image for the commit is already in ECR; --force rebuild under fresh tag ${TAG}."
 fi
 
-ACCOUNT_IMAGE_URI="${ACCOUNT_SERVICE_URI}:${TAG}"
 RESOLVER_IMAGE_URI="${RESOLVER_SERVICE_URI}:${TAG}"
 
 # ---------- Build + push (plain docker images, no nitro/EIF) ----------
@@ -116,8 +121,8 @@ RESOLVER_IMAGE_URI="${RESOLVER_SERVICE_URI}:${TAG}"
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO_ROOT" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
 export SOURCE_DATE_EPOCH
 
-build_account=true
-[ "$account_exists" = true ] && build_account=false
+build_account=false
+[ "$STAGE_ACCOUNT" = true ] && [ "$account_exists" = false ] && build_account=true
 build_resolver=true
 [ "$resolver_exists" = true ] && build_resolver=false
 
@@ -138,11 +143,11 @@ if [ "$build_account" = true ] || [ "$build_resolver" = true ]; then
   log "== Push images to ECR (${TAG}) =="
   with_retry ecr_login
 fi
-if [ "$account_exists" = true ]; then
+if [ "$build_account" = true ]; then
+  docker tag oxide-account-service:latest "${ACCOUNT_SERVICE_URI}:${TAG}"
+  with_retry docker push "${ACCOUNT_SERVICE_URI}:${TAG}"
+elif [ "$STAGE_ACCOUNT" = true ]; then
   log "  account-service ${TAG} already in ECR; skipping push."
-else
-  docker tag oxide-account-service:latest "$ACCOUNT_IMAGE_URI"
-  with_retry docker push "$ACCOUNT_IMAGE_URI"
 fi
 if [ "$resolver_exists" = true ]; then
   log "  resolver-service ${TAG} already in ECR; skipping push."
@@ -219,6 +224,7 @@ wait_host_provisioned "$INSTANCE_ID" \
 # ---------- Build the per-service env bodies ----------
 
 # account-service: every value is known at env time.
+if [ "$STAGE_ACCOUNT" = true ]; then
 ACCOUNT_PORT="${OXIDE_ACCOUNT_HTTP_PORT:-8082}"
 account_env="$(cat <<EOF
 OXIDE_ACCOUNT_HTTP_HOST=0.0.0.0
@@ -252,6 +258,7 @@ OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY=${OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY:?OXIDE_ACC
 EOF
 )"
 fi
+fi
 
 # resolver-service: the version-independent half is always written. The SIPABroadcaster
 # block is appended only when RESOLVER_START=true; the service refuses to start
@@ -278,16 +285,24 @@ OXIDE_RESOLVER_AZTEC_NODE_URL=${OXIDE_RESOLVER_AZTEC_NODE_URL:?OXIDE_RESOLVER_AZ
 OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS=${OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS:?OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SECRET=${OXIDE_RESOLVER_L2_ACCOUNT_SECRET:?OXIDE_RESOLVER_L2_ACCOUNT_SECRET required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SALT=${OXIDE_RESOLVER_L2_ACCOUNT_SALT:?OXIDE_RESOLVER_L2_ACCOUNT_SALT required to start}
-OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS=${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS:?OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS required to start}
 EOF
 )"
+  # Absent → the resolver's L2 account pays broadcast fees from its own fee-juice balance.
+  if [ -n "${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS:-}" ]; then
+    resolver_env="${resolver_env}
+OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS=${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS}"
+  fi
 fi
 
 # ---------- Stage each service over SSM ----------
 
-log "== Stage account-service (start now) =="
-oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-account-service "$ACCOUNT_IMAGE_URI" \
-  "$account_env" true "$ACCOUNT_PORT" "stage account-service ${TAG}"
+if [ "$STAGE_ACCOUNT" = true ]; then
+  log "== Stage account-service (start now) =="
+  oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-account-service "${ACCOUNT_SERVICE_URI}:${TAG}" \
+    "$account_env" true "$ACCOUNT_PORT" "stage account-service ${TAG}"
+else
+  log "== account-service not staged (STAGE_ACCOUNT=false) =="
+fi
 
 log "== Stage resolver-service (start=${RESOLVER_START}) =="
 oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-resolver-service "$RESOLVER_IMAGE_URI" \

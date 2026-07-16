@@ -115,13 +115,19 @@ test_cmd() {
     build_contract "${proj%/}"
   done
 
-  # Launch TXE
+  # Launch the stock @aztec/txe bin — yarn-project's install when present (matches yarn.lock), else
+  # the aztec-up toolchain's (the CI noir job installs the toolchain but not yarn-project).
   export LOG_LEVEL="${LOG_LEVEL:-error}"
-  if [ -f "$AZTEC_CLI" ]; then
-    NARGO="$NARGO" BB="$BB" node --no-warnings "$AZTEC_CLI" start --txe --port 8081 &
+  local txe_bin
+  if [ -x "$YARN_NM/.bin/txe" ]; then
+    txe_bin="$YARN_NM/.bin/txe"
+  elif [ -x "$HOME/.aztec/current/node_modules/.bin/txe" ]; then
+    txe_bin="$HOME/.aztec/current/node_modules/.bin/txe"
   else
-    "$AZTEC_BIN" start --txe --port 8081 &
+    echo "@aztec/txe not found; run 'yarn install' in yarn-project/ or install the aztec toolchain via aztec-up" >&2
+    exit 1
   fi
+  TXE_PORT=8081 "$txe_bin" &
   # Not `local`: the EXIT trap fires at global scope after this function returns, so a function-scoped
   # txe_pid would be unbound there under `set -u`.
   txe_pid=$!
