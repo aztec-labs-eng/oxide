@@ -60,11 +60,11 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
     selectedVersion: opts.version,
     publicConfig: {
       portal: EthAddress.fromString(current.portal),
-      l2Token: AztecAddress.fromString(current.l2Token),
+      l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.registry),
-      sipaBroadcaster: AztecAddress.fromString(current.l2SipaBroadcaster),
+      sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
     },
   };
 }

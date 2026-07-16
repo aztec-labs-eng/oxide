@@ -157,7 +157,7 @@ export class WithdrawalProcessor {
     // then the proven tip.
     const syncFromBlock = resumeCursor
       ? BlockNumber(resumeCursor.blockNumber + 1)
-      : (options.txSourceOptions?.fromBlock ?? (await options.node.getProvenBlockNumber()));
+      : (options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven')));
     if (resumeCursor) {
       const jobCount = (await options.store?.countJobs()) ?? 0;
       createLogger('atlatl:withdrawal-processor').info(

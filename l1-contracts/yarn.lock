@@ -15,9 +15,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec/bb.js@npm:4.3.0":
-  version: 4.3.0
-  resolution: "@aztec/bb.js@npm:4.3.0"
+"@aztec/bb.js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/bb.js@npm:5.0.0"
   dependencies:
     comlink: "npm:^4.4.1"
     commander: "npm:^12.1.0"
@@ -27,16 +27,16 @@ __metadata:
     tslib: "npm:^2.4.0"
   bin:
     bb: dest/node/bin/index.js
-  checksum: 10c0/d0bd81f52c3356ed6f0108c1b29c9b6e33ee3c157bfc069a2ff03d3fdcbeafaf1cd118d4c9cc44006839a414148f290463489a62130c8c81bd52068743c00fc9
+  checksum: 10c0/faeea7f5b41a54ffeb74155d48fe5235061224af6b6968f668877ea2f8e9176aa0c76056384fc043a524675084a346d3b500d287552d69a703a3172f010a57ea
   languageName: node
   linkType: hard
 
-"@aztec/l1-artifacts@npm:4.3.0":
-  version: 4.3.0
-  resolution: "@aztec/l1-artifacts@npm:4.3.0"
+"@aztec/l1-artifacts@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/l1-artifacts@npm:5.0.0"
   dependencies:
     tslib: "npm:^2.4.0"
-  checksum: 10c0/a96cc37941fb4a34e6b1e1e1436612400286363cc77ce9856a3412049eec6f35be869b3ffa0a54e92ce82968d695b780e45c05b652b1406c6019c3619897e9d2
+  checksum: 10c0/cc5ad4174f8d7e4855b2277ca5515a23c4a745f444fe77e0528ad00f0fb2b9cfa6b8e922ea77dbb055f398c4f9fa20a8075a4485e9f65ecd74fa1c7d20ecfec7
   languageName: node
   linkType: hard
 
@@ -336,8 +336,8 @@ __metadata:
   resolution: "oxide-l1-contracts@workspace:."
   dependencies:
     "@account-abstraction/contracts": "npm:0.8.0"
-    "@aztec/bb.js": "npm:4.3.0"
-    "@aztec/l1-artifacts": "npm:4.3.0"
+    "@aztec/bb.js": "npm:5.0.0"
+    "@aztec/l1-artifacts": "npm:5.0.0"
     "@openzeppelin/contracts": "npm:5.6.1"
   languageName: unknown
   linkType: soft

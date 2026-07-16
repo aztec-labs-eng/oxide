@@ -464,6 +464,8 @@ abstract contract GasModelBase is OxidePortalBase {
   uint256 internal constant _CD_CHECKPOINT = type(uint32).max;
   uint256 internal constant _CD_EPOCH = 0xFFFFFF;
   uint256 internal constant _CD_LEAF_INDEX = 0x01FFFF;
+  /// @dev v5 outbox partial-proof depth: 1 byte — at most 32 checkpoints per epoch.
+  uint256 internal constant _CD_NUM_CHECKPOINTS = 32;
 
   /// @dev Calldata-profile value for capped amount fields (amount / tip / recipientAmount / RewardFloors): the
   ///      largest all-non-zero-byte number below `TX_AMOUNT_CAP` — drop the cap's top byte by one and set every
@@ -566,6 +568,7 @@ abstract contract GasModelBase is OxidePortalBase {
         IOxidePortal.WithdrawArgs({
           content: _cdContent(),
           epochNumber: _CD_EPOCH,
+          numCheckpointsInEpoch: _CD_NUM_CHECKPOINTS,
           leafIndex: _CD_LEAF_INDEX,
           path: _ffPath(_depth),
           checkpointNumber: _CD_CHECKPOINT,
@@ -583,6 +586,7 @@ abstract contract GasModelBase is OxidePortalBase {
         IOxidePortal.RefundWithdrawalArgs({
           content: _cdContent(),
           epochNumber: _CD_EPOCH,
+          numCheckpointsInEpoch: _CD_NUM_CHECKPOINTS,
           leafIndex: _CD_LEAF_INDEX,
           frozenPath: _ffPath(_depth),
           currentPath: _ffPath(_depth),
@@ -960,7 +964,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _setCheckpoint(rw.epochNumber, root);
     _freezeAsOwner();
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(rw.epochNumber), root);
+    realOutbox.insert(Epoch.wrap(rw.epochNumber), 1, root);
     rwPath = paths[0];
 
     // Warm the Portal + token contract accounts.
@@ -1113,6 +1117,7 @@ abstract contract GasModelBase is OxidePortalBase {
         IOxidePortal.RefundWithdrawalArgs({
           content: _content(_p),
           epochNumber: _p.epochNumber,
+          numCheckpointsInEpoch: 1,
           leafIndex: _p.leafIndex,
           frozenPath: _path,
           currentPath: _path,
@@ -1544,12 +1549,13 @@ abstract contract GasModelBase is OxidePortalBase {
 
     (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, _depth);
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(_epoch), root);
+    realOutbox.insert(Epoch.wrap(_epoch), 1, root);
 
     for (uint256 i = 0; i < _n; i++) {
       IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
         content: _content(params[i]),
         epochNumber: params[i].epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: params[i].leafIndex,
         path: paths[i],
         checkpointNumber: params[i].checkpointNumber,
@@ -1627,7 +1633,7 @@ abstract contract GasModelBase is OxidePortalBase {
 
     (bytes32 root, bytes32[][] memory paths) = _buildTreePathsFor(leaves, _depth, _leafIndices);
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(_epoch), root);
+    realOutbox.insert(Epoch.wrap(_epoch), 1, root);
 
     for (uint256 i = 0; i < _leafIndices.length; i++) {
       batch[i] = _spacedRequest(params[i], paths[i], _tip);
@@ -1732,6 +1738,7 @@ abstract contract GasModelBase is OxidePortalBase {
     IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(_p),
       epochNumber: _p.epochNumber,
+      numCheckpointsInEpoch: 1,
       leafIndex: _p.leafIndex,
       path: _path,
       checkpointNumber: _p.checkpointNumber,
@@ -1791,7 +1798,7 @@ abstract contract GasModelBase is OxidePortalBase {
 
     (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, _depth);
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(_epoch), root);
+    realOutbox.insert(Epoch.wrap(_epoch), 1, root);
 
     batch = new ProverClaimLib.ProverClaim[](_n);
     for (uint256 i = 0; i < _n; i++) {

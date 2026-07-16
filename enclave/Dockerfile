@@ -132,12 +132,12 @@ COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/n
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
-# to 1 in main.ts), full BN254 G2, and the full Grumpkin G1 (~4 MB; bb.js loads it whole
-# regardless of srsSize).
+# to 1 in start.ts), full BN254 G2, and the full Grumpkin G1 v2 flat file (16 MB; bb.js reads only
+# grumpkin_g1_v2.flat.dat and loads it whole regardless of srsSize).
 RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
-    curl -sf -o /app/.bb-crs/grumpkin_g1.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1.dat" && \
+    curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" && \
     apt-get purge -y curl && apt-get autoremove -y
 ENV CRS_PATH=/app/.bb-crs
 

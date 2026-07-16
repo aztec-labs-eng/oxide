@@ -4,7 +4,8 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096';
+export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
   const value = process.env[name];
@@ -19,7 +20,7 @@ export function nodeUrl(): string {
 }
 
 export function sponsoredFpcAddress(): AztecAddress {
-  return AztecAddress.fromString(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
+  return AztecAddress.fromStringUnsafe(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
 }
 
 export function ethereumHost(): string {
@@ -36,7 +37,7 @@ export function logLookbackBlocks(): bigint {
 
 export function resolverL2Address(): AztecAddress | undefined {
   const value = process.env.RESOLVER_L2_ADDRESS;
-  return value ? AztecAddress.fromString(value) : undefined;
+  return value ? AztecAddress.fromStringUnsafe(value) : undefined;
 }
 
 export function portalAddress(): Hex {
@@ -62,10 +63,10 @@ export function tokenAddress(): Hex {
 }
 
 export function l2TokenAddress(): AztecAddress {
-  return AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS'));
+  return AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS'));
 }
 
 /** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
 export function sipaBroadcasterAddress(): AztecAddress {
-  return AztecAddress.fromString(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
+  return AztecAddress.fromStringUnsafe(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
 }

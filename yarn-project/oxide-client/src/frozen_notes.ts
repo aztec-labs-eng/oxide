@@ -7,6 +7,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
+import { type PublicKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
@@ -138,12 +139,14 @@ export async function buildFrozenNotesRefundProof(
     throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
   }
 
-  // Sign the note refund requests by note owners' keys
+  // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `tpkMHash`, so
+  // derive each owner's full `tpk_m` point from its tagging secret to sign with and pass along.
+  const tpkMs = await Promise.all(spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterTaggingSecretKey)));
   const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
         spendMetadata[i]!.masterTaggingSecretKey,
-        spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
+        tpkMs[i]!,
         note.provenNoteHash,
         args.l1Recipient,
         args.processorTip,
@@ -159,6 +162,7 @@ export async function buildFrozenNotesRefundProof(
     anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     lowNullifierMembershipWitnesses,
+    tpkMs,
     authSignatures,
   });
 
@@ -168,6 +172,7 @@ export async function buildFrozenNotesRefundProof(
     spentNotes,
     lowNullifierMembershipWitnesses,
     anchorBlockHash,
+    tpkMs,
     authSignatures,
   );
 
@@ -199,6 +204,7 @@ async function buildProofInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
+  tpkMs: PublicKey[],
   authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
@@ -219,6 +225,7 @@ async function buildProofInputNotes(
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
         spend.masterNullifierHidingKey,
+        tpkMs[i]!,
         authSignatures[i]!,
       );
     }),

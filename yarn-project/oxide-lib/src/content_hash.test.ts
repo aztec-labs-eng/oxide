@@ -20,7 +20,7 @@ const NOIR_TEST_FILE = 'noir-projects/oxide_token_lib/src/content_hash.nr';
 
 // Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test].
 const FIXTURE_MESSAGE_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');
-const FIXTURE_L2_RECIPIENT = AztecAddress.fromField(
+const FIXTURE_L2_RECIPIENT = AztecAddress.fromFieldUnsafe(
   Fr.fromHexString('0x0ead00000000000000000000000000000000000000000000000000000000bee0'),
 );
 const FIXTURE_L1_RECIPIENT = EthAddress.fromString('0xaabbccddeeff00112233445566778899aabbccdd');

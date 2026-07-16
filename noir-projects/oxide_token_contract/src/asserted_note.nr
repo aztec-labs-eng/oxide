@@ -8,7 +8,7 @@ use aztec::{
     protocol::{
         address::AztecAddress,
         hash::{poseidon2_hash, sha256_to_field},
-        traits::{Deserialize, Hash, Packable, Serialize},
+        traits::{Deserialize, Packable, Serialize},
     },
 };
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
@@ -37,8 +37,7 @@ impl NoteHash for AssertedNote {
         owner: AztecAddress,
         note_hash_for_nullification: Field,
     ) -> Field {
-        let owner_npk_m = get_public_keys(owner).npk_m;
-        let owner_npk_m_hash = owner_npk_m.hash();
+        let owner_npk_m_hash = get_public_keys(owner).npk_m_hash;
         let secret = context.request_nhk_app(owner_npk_m_hash);
         compute_inner_nullifier(note_hash_for_nullification, secret)
     }
@@ -49,8 +48,7 @@ impl NoteHash for AssertedNote {
         note_hash_for_nullification: Field,
     ) -> Option<Field> {
         try_get_public_keys(owner).map(|public_keys| {
-            let owner_npk_m = public_keys.npk_m;
-            let owner_npk_m_hash = owner_npk_m.hash();
+            let owner_npk_m_hash = public_keys.npk_m_hash;
             let secret = get_nhk_app(owner_npk_m_hash);
             compute_inner_nullifier(note_hash_for_nullification, secret)
         })

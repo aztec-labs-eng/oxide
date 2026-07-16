@@ -90,6 +90,15 @@ export async function buildProverClaim(
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
   });
+  // The Pool verifies the path against the root the claimed proof inserted, so the witness (built
+  // against the smallest covering root) must correspond to that same proof. Fail here rather than
+  // with an opaque on-chain revert.
+  if (witness.numCheckpointsInEpoch !== args.proofLength) {
+    throw new Error(
+      `Witness was built against a ${witness.numCheckpointsInEpoch}-checkpoint proof but the claim names a ` +
+        `${args.proofLength}-checkpoint one; claim the prover of the smallest proof covering the burn.`,
+    );
+  }
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,
     anchorBlockHash: inputs.anchorBlockHash,
@@ -187,6 +196,8 @@ export async function buildRefundProverClaim(
     processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
+    // The Pool verifies the claim's outbox path against the root the claimed proof inserted.
+    claimProofLength: args.proofLength,
   });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,

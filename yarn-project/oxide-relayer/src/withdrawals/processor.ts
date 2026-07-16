@@ -69,8 +69,8 @@ async function resolveStartBlock(node: AztecNode, startCheckpoint?: number): Pro
     return undefined;
   }
   const [checkpoint] = await node.getCheckpoints(CheckpointNumber(startCheckpoint), 1);
-  if (!checkpoint || checkpoint.checkpoint.blocks.length === 0) {
+  if (!checkpoint || checkpoint.blockCount === 0) {
     throw new Error(`--withdrawal-start-checkpoint ${startCheckpoint} does not resolve to a checkpoint with blocks.`);
   }
-  return BlockNumber(checkpoint.checkpoint.blocks[0].number);
+  return checkpoint.startBlock;
 }

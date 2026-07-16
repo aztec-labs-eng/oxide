@@ -148,7 +148,7 @@ export class OxidePortalContract {
     return this.portal.read.$frozen();
   }
   async getL2Portal(): Promise<AztecAddress> {
-    return AztecAddress.fromString(await this.portal.read.$l2Portal());
+    return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {
@@ -368,11 +368,23 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    const base = await this.writeToPortal(cw => cw.deposit([recipientHash.toString(), amount]), options);
+    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
+    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
+    // tx out of gas — pad the estimate by half.
+    const args = [recipientHash.toString(), amount] as const;
+    const contract = this.getWriteContract();
+    const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
+    const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
     const event = base.receipt ? OxidePortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };
   }
 
+  /**
+   * Normal (non-frozen) L2->L1 withdraw finalisation. Caller must provide the outbox membership
+   * witness (`epochNumber` + `numCheckpointsInEpoch` + `leafIndex` + `siblingPath`), the proven
+   * checkpoint number, and the TEE-signed `withdrawalId` / `teeSignature`. `numCheckpointsInEpoch`
+   * is the partial-proof depth the path was built against, from the node's L2->L1 witness.
+   */
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
@@ -380,6 +392,7 @@ export class OxidePortalContract {
     proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
+    numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
     siblingPath: Fr[],
     checkpointNumber: CheckpointNumber,
@@ -399,6 +412,7 @@ export class OxidePortalContract {
               randomness: randomness.toBigInt(),
             },
             epochNumber: BigInt(epochNumber),
+            numCheckpointsInEpoch,
             leafIndex,
             path: siblingPath.map(p => p.toString()),
             checkpointNumber: BigInt(checkpointNumber),
@@ -417,6 +431,7 @@ export class OxidePortalContract {
     proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
+    numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
     frozenPath: Fr[],
     currentPath: Fr[],
@@ -436,6 +451,7 @@ export class OxidePortalContract {
               randomness: randomness.toBigInt(),
             },
             epochNumber: BigInt(epochNumber),
+            numCheckpointsInEpoch,
             leafIndex,
             frozenPath: frozenPath.map(p => p.toString()),
             currentPath: currentPath.map(p => p.toString()),
