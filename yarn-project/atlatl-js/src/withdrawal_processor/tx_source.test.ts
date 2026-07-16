@@ -11,6 +11,7 @@ import type { DiscoveryCursor, ObservedTx } from './types.js';
 
 describe('TxSource', () => {
   let checkpoints: Checkpoint[];
+  let node: AztecNode;
   let txSource: TxSource;
   let observed: { cursor: DiscoveryCursor; txs: ObservedTx[] }[];
 
@@ -64,9 +65,10 @@ describe('TxSource', () => {
     }
 
     observed = [];
+    node = makeNode();
     txSource = new TxSource({
       binding: { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 },
-      node: makeNode(),
+      node,
       pollingIntervalMS: 1_000_000,
     });
     await txSource.start({
@@ -122,10 +124,60 @@ describe('TxSource', () => {
     } as any);
     await txSource.handleBlockStreamEvent(await checkpointedEvent(checkpoints[2]));
 
-    // The prune replaced observed content, so the walk restarts from scratch: checkpoints may be re-delivered
-    // (discovery dedupes via its cursor history), but the replaced checkpoint's new content must be among them.
-    expect(observed.map(o => o.cursor.checkpointNumber)).toEqual([1, 2, 3]);
-    expect(observed[2].txs.map(tx => tx.txEffect.txHash)).toEqual(
+    // The walk rewinds to the fork's checkpoint (2), so only the replaced checkpoint 3 is re-observed with its
+    // new content; checkpoints 1 and 2 survived below the fork and are not re-walked.
+    expect(observed.map(o => o.cursor.checkpointNumber)).toEqual([3]);
+    expect(observed[0].txs.map(tx => tx.txEffect.txHash)).toEqual(
+      checkpoints[2].blocks[0].body.txEffects.map(tx => tx.txHash),
+    );
+  });
+
+  it('bounds the post-prune re-walk to the reorg depth rather than restarting from genesis', async () => {
+    // Extend to a longer chain so a fork well above genesis makes the bound visible.
+    checkpoints.push(await Checkpoint.random(CheckpointNumber(4), { numBlocks: 1, startBlockNumber: 4 }));
+    checkpoints.push(await Checkpoint.random(CheckpointNumber(5), { numBlocks: 1, startBlockNumber: 5 }));
+    await txSource.handleBlockStreamEvent(await checkpointedEvent(checkpoints[4]));
+    observed = [];
+
+    // Only checkpoint 5 is reorged out and replaced; the last agreed block is block 4 (checkpoint 4's boundary).
+    checkpoints[4] = await Checkpoint.random(CheckpointNumber(5), { numBlocks: 1, startBlockNumber: 5 });
+    await txSource.handleBlockStreamEvent({
+      type: 'chain-pruned',
+      block: blockId(4),
+      checkpointed: { block: blockId(5), checkpoint: { number: CheckpointNumber(5), hash: '0x00' } },
+      proven: { block: blockId(0), checkpoint: { number: CheckpointNumber(0), hash: '0x00' } },
+    } as any);
+    await txSource.handleBlockStreamEvent(await checkpointedEvent(checkpoints[4]));
+
+    // Survivors 1-4 are not re-walked; only the replaced checkpoint 5 is. A reset-to-genesis would have
+    // re-delivered the entire [1, 2, 3, 4, 5].
+    expect(observed.map(o => o.cursor.checkpointNumber)).toEqual([5]);
+    expect(observed[0].txs.map(tx => tx.txEffect.txHash)).toEqual(
+      checkpoints[4].blocks[0].body.txEffects.map(tx => tx.txHash),
+    );
+  });
+
+  it('falls back to the proven checkpoint (not genesis) when the fork block cannot be resolved after a prune', async () => {
+    await txSource.handleBlockStreamEvent(await checkpointedEvent(checkpoints[2]));
+    observed = [];
+
+    // Checkpoint 3 is replaced, but resolving the fork block throws (e.g. a transient node error). `onChainPruned`
+    // has already pruned the store, so leaving the walk cursor un-rewound would silently skip the replacement.
+    // With checkpoint 1 proven (final), the reorg can't reach below it, so discovery rewinds to the proven tip and
+    // re-walks from checkpoint 2 — never re-scanning the proven prefix from genesis.
+    checkpoints[2] = await Checkpoint.random(CheckpointNumber(3), { numBlocks: 1, startBlockNumber: 3 });
+    (node as any).getBlock = () => Promise.reject(new Error('node unreachable'));
+    await txSource.handleBlockStreamEvent({
+      type: 'chain-pruned',
+      block: blockId(2),
+      checkpointed: { block: blockId(3), checkpoint: { number: CheckpointNumber(3), hash: '0x00' } },
+      proven: { block: blockId(1), checkpoint: { number: CheckpointNumber(1), hash: '0x00' } },
+    } as any);
+    await txSource.handleBlockStreamEvent(await checkpointedEvent(checkpoints[2]));
+
+    // Proven checkpoint 1 is not re-walked; the possibly-replaced region [2, 3] is.
+    expect(observed.map(o => o.cursor.checkpointNumber)).toEqual([2, 3]);
+    expect(observed[1].txs.map(tx => tx.txEffect.txHash)).toEqual(
       checkpoints[2].blocks[0].body.txEffects.map(tx => tx.txHash),
     );
   });

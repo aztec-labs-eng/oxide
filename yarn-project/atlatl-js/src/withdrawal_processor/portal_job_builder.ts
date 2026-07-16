@@ -81,15 +81,16 @@ export class PortalJobBuilder {
     const jobs: NewWithdrawalJob[] = [];
     for (const tx of txs) {
       const msgs = tx.txEffect.l2ToL1Msgs;
-      // Each real L2-to-L1 message backs at most one job; k-th identical log pairs with the k-th identical message.
+      // Each real L2-to-L1 message backs at most one job: `used` pairs the k-th identical log with the k-th
+      // identical backing message
       const used = new Set<number>();
       for (const { context, adaptor } of this.options.portals) {
-        // A decode throw is swallowed per (tx, portal) so it cannot drop the rest of the checkpoint's jobs.
         let decodedMessages: DecodedMessage[];
         try {
           decodedMessages = adaptor.decodeMessages(tx, context);
         } catch (error) {
           this.log.warn(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);
+          // A decode throw is swallowed per (tx, portal) so it cannot drop the rest of the checkpoint's jobs.
           continue;
         }
 
@@ -105,7 +106,7 @@ export class PortalJobBuilder {
           // Adaptors decode by log tag/shape, so a tx aimed at another portal (or a forged log) can decode here
           // too. The tx's on-chain L2-to-L1 messages are the ground truth for which portal a withdrawal binds to:
           // a hash absent from them can never be proven, so skip it rather than create a job that only burns its
-          // retry budget. `used` pairs the k-th identical log with the k-th identical backing message.
+          // retry budget.
           const messageIndexInTx = msgs.findIndex((m, i) => !used.has(i) && m.equals(messageHash));
           if (messageIndexInTx === -1) {
             this.log.warn(
