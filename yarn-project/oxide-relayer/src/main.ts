@@ -7,6 +7,7 @@ import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
+import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
 import { createPriceOracle } from './price_oracle.js';
 import { startEarlyProofPublisher } from './prover/early_submit.js';
@@ -77,6 +78,10 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         )
       : undefined;
 
+    const l1Operations = config.modes.includes('l1-operations')
+      ? startL1OperationRelayer(config, registry.publicConfig, state, node, publicClient, l1TxUtils, l1TxStore)
+      : undefined;
+
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
         ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
@@ -94,7 +99,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([deposits?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
+    await Promise.all([deposits?.stop(), l1Operations?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
   } finally {
     await state.close();
   }
@@ -113,6 +118,8 @@ function relayerDeploymentFromConfig(
   };
   if (modes.includes('deposits')) {
     deployment.registry = publicConfig.registry.toString();
+  }
+  if (modes.includes('deposits') || modes.includes('l1-operations')) {
     deployment.sipaBroadcaster = publicConfig.sipaBroadcaster.toString();
   }
   return deployment;
@@ -157,6 +164,46 @@ async function startDepositRelayer(
   });
   depositRelayer.start();
   return depositRelayer;
+}
+
+/** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
+function startL1OperationRelayer(
+  config: RunConfig,
+  publicConfig: EnvRegistryPublicConfig,
+  state: StateStore,
+  node: AztecNode,
+  publicClient: ViemPublicClient,
+  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1TxStore: IL1TxStore | undefined,
+): L1OperationRelayer {
+  const priceOracle = config.l1OperationsSubmission
+    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
+    : undefined;
+
+  // The CLI flag overrides the version's published executor.
+  const l1OperationsSubmission = config.l1OperationsSubmission
+    ? {
+        ...config.l1OperationsSubmission,
+        executor: config.l1OperationsSubmission.executor ?? publicConfig.operationExecutor,
+      }
+    : undefined;
+
+  const relayer = L1OperationRelayer.create({
+    node,
+    publicClient,
+    store: state,
+    sipaBroadcaster: publicConfig.sipaBroadcaster,
+    rollupVersion: publicConfig.rollupVersion,
+    l1OperationsSubmission,
+    l1TxUtils,
+    l1TxStore,
+    priceOracle,
+    allowUnprofitable: config.allowUnprofitable,
+    maxFeePerGas: config.maxFeePerGas,
+    pollIntervalMs: config.l1OperationsPollIntervalMs,
+  });
+  relayer.start();
+  return relayer;
 }
 
 function waitForShutdown(signal?: AbortSignal): Promise<void> {

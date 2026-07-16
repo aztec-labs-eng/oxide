@@ -8,9 +8,10 @@ function multiplierToBps(multiplier: number): bigint {
 }
 
 /**
- * V1 price oracle shared by deposit and withdrawal profitability.
+ * V1 price oracle shared by deposit, withdrawal, and L1-operation profitability.
  *
- * TODO: wire a real token/ETH price feed and relayer min-profit policy.
+ * TODO: wire a real token/ETH price feed and relayer min-profit policy. L1-operation payout tokens are
+ * broadcaster-chosen, so this might need to only whitelist some tokens.
  */
 export function createPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: number): PriceOracle {
   const gasBps = multiplierToBps(gasSafetyMultiplier);
@@ -23,5 +24,7 @@ export function createPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: num
     getBaseFee: async (): Promise<bigint> => (await l1Client.getBlock()).baseFeePerGas ?? 0n,
     getNativeTokenPrice: (value: bigint): Promise<bigint> => Promise.resolve(value),
     getTokenPrice: (_token: EthAddress, value: bigint): Promise<bigint> => Promise.resolve(value),
+    getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean): Promise<bigint> =>
+      Promise.resolve(nativeValue),
   };
 }
