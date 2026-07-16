@@ -285,7 +285,6 @@ export async function buildTokenOperation(
         },
         ownerAddressPreimage: metadata.ownerAddressPreimage,
         masterNullifierHidingKey: metadata.masterNullifierHidingKey,
-        creationEffects,
         hints,
         signature: nullified.signature,
         anchorBlockHashMembershipWitness,

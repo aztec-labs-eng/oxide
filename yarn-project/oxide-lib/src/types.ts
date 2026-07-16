@@ -2,8 +2,6 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
-  BLOBS_PER_CHECKPOINT,
-  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
@@ -21,7 +19,7 @@ import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
 
@@ -48,46 +46,20 @@ const buffer32Schema = z
 
 const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
 
-// Length-checks an array before validating its elements.
+// Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
 //
-// A crafted request with a huge array of invalid entries would otherwise make Zod build one issue per element — an
-// amplification vector that can crash the enclave.
-function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string) {
-  return z.preprocess(value => {
-    if (Array.isArray(value) && value.length > max) {
-      throw new Error(`${field} has ${value.length} entries, exceeds max ${max}`);
-    }
-    return value;
-  }, z.array(element));
-}
-
-// Ceiling for the tx-effect parse paths: a valid block's effects never exceed the checkpoint blob budget.
-const MAX_TX_EFFECT_ELEMENTS = FIELDS_PER_BLOB * BLOBS_PER_CHECKPOINT;
-
-// Same amplification guard as `boundedArray`, but unlike `boundedArray` counts nested elements.
-function assertBoundedElementCount(value: unknown, max: number): void {
-  let count = 0;
-  const stack: unknown[] = [value];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === null || typeof current !== 'object') {
-      continue;
-    }
-    if (Array.isArray(current) && (count += current.length) > max) {
-      throw new Error(`nested arrays exceed ${max} total elements`);
-    }
-    for (const child of Object.values(current)) {
-      stack.push(child);
-    }
-  }
-}
-
-// Wraps a schema whose (possibly nested) arrays are attacker-controlled with a pre-parse element-count ceiling.
-function withElementCap<T extends z.ZodTypeAny>(schema: T, max: number) {
-  return z.preprocess(value => {
-    assertBoundedElementCount(value, max);
-    return value;
-  }, schema);
+// Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
+// element — an amplification vector that could crash the enclave.
+function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string, opts?: { exact?: boolean }) {
+  return z.preprocess(
+    value => {
+      if (Array.isArray(value) && value.length > max) {
+        throw new Error(`${field} has ${value.length} entries, exceeds max ${max}`);
+      }
+      return value;
+    },
+    opts?.exact ? z.array(element).length(max) : z.array(element),
+  );
 }
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
@@ -123,26 +95,18 @@ const completeAddressSchema = z
 // Types + their schemas.
 // ---------------------------------------------------------------------------
 
-/**
- * Shared core hints for proving a specific tx effect lives at a given index in a target block.
- * Does NOT have data to authenticate the tx block itself — outer hint types (`AncestorEffectsHints`,
- * `ArchivedTxEffectsHints`) provide that authentication via their own anchor block / archive root.
- */
+/** Hints proving a specific tx effect lives at a given index in a target block. */
 export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
-  /**
-   * Sponge state absorbed into by the target block. Authenticated by the checker via one of:
-   * - squeeze check against previousBlockHeader.spongeBlobHash (when prev is in the same checkpoint)
-   * - structural equality with SpongeBlob.init() (when prev is in a different checkpoint)
-   */
+  /**  Sponge state absorbed into by the target block. */
   previousBlockEndSpongeBlob: SpongeBlob;
-  /** Header of the block immediately preceding the target in block order. */
+  /** Header of the block immediately preceding the tx block. */
   previousBlockHeader: BlockHeader;
-  /** Merkle proof that previousBlockHeader's hash is a leaf in anchorBlockHeader.lastArchive. */
+  /** Merkle proof that previousBlockHeader's hash is a leaf under the verifier-supplied archive root. */
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** All tx effects in the target block's body, in order. */
-  blockTxEffects: TxEffect[];
+  /** The target block's full blob field stream. */
+  blockBlobFields: Fr[];
   /** Index of the target tx within the block's body. */
   txIndexInBlock: number;
 }
@@ -153,14 +117,24 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
     previousBlockEndSpongeBlob: spongeBlobSchema,
     previousBlockHeader: BlockHeader.schema,
     previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    blockTxEffects: withElementCap(z.array(TxEffect.schema), MAX_TX_EFFECT_ELEMENTS),
+    blockBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'blockBlobFields'),
     txIndexInBlock: schemas.Integer,
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
+/** Hints for proving that a tx's effects are in a block that is an ancestor of some anchor block. */
+// TODO(bensjan): Rename to align with siblings: "Ancestor" describes the tx block, not the effects, and this type
+// drops the "Tx" that `TxEffectsHints`/`ArchivedTxEffectsHints` keep. Consider `TxEffectsAtAnchorHints`, and align the
+// produce/check function names with the types they handle. Also consider moving
+// `TxEffectsHints.previousBlockArchiveMembershipWitness` up next to `archiveMembershipWitness` here and in
+// `ArchivedTxEffectsHints`: both witnesses anchor a block into the same verifier-supplied archive root, so they belong
+// on the same layer — the wrappers would own all archive anchoring and `TxEffectsHints` would be pure DA-payload
+// hints.
 export interface AncestorEffectsHints {
-  /** Tx blocks's mermberhsip witness in archive */
+  /**
+   * Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. Undefined when the tx block
+   * IS the anchor block.
+   */
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
   txEffectsHints: TxEffectsHints;
 }
@@ -246,7 +220,6 @@ export interface SpendValidationData {
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  creationEffects: TxEffect;
   hints: AncestorEffectsHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -263,7 +236,6 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    creationEffects: withElementCap(TxEffect.schema, MAX_TX_EFFECT_ELEMENTS),
     hints: AncestorEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
@@ -293,12 +265,8 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
     amount: schemas.BigInt,
     messageSecret: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
-    siblingPath: withElementCap(
-      z
-        .array(schemas.Fr)
-        .length(L1_TO_L2_MSG_TREE_HEIGHT)
-        .transform(arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>),
-      L1_TO_L2_MSG_TREE_HEIGHT,
+    siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
+      arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>,
     ),
   }),
 );
@@ -392,7 +360,6 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 
 export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
-  creationEffects: TxEffect;
   hints: ArchivedTxEffectsHints;
   signature: K1NoteSignature;
   withdrawal: OutboxWithdrawal;
@@ -410,7 +377,6 @@ export interface WithdrawalFinalizationInput {
 export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
-    creationEffects: withElementCap(TxEffect.schema, MAX_TX_EFFECT_ELEMENTS),
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,

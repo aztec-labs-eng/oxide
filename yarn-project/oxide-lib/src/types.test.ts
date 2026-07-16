@@ -1,6 +1,5 @@
+import { SpongeBlob } from '@aztec/blob-lib';
 import {
-  BLOBS_PER_CHECKPOINT,
-  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
@@ -10,13 +9,7 @@ import {
 import { describe, expect, it } from '@jest/globals';
 
 import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
-import {
-  FrozenNotesRefundFinalizationInputSchema,
-  SpendValidationDataSchema,
-  TokenOperationSchema,
-  TxEffectsHintsSchema,
-  WithdrawalFinalizationInputSchema,
-} from './types.js';
+import { FrozenNotesRefundFinalizationInputSchema, TokenOperationSchema, TxEffectsHintsSchema } from './types.js';
 
 // A malicious caller can send arrays long enough that per-element Zod validation blows the error message past V8's max
 // string length. The bounded-array caps reject an over-length array up front, before any element is validated,
@@ -59,30 +52,12 @@ describe('attacker-controlled array caps', () => {
       `notes has ${MAX_FROZEN_NOTES_PER_REFUND + 1} entries, exceeds max ${MAX_FROZEN_NOTES_PER_REFUND}`,
     );
   });
-});
 
-// `TxEffect.schema` and the log schemas nested in it parse their inner arrays through raw `z.array(...)`, so the
-// top-level caps above don't cover the tx effects carried inside a spend / withdrawal. A cumulative element-count
-// ceiling rejects those before Zod validates any element.
-describe('nested tx-effect element caps', () => {
-  const MAX = FIELDS_PER_BLOB * BLOBS_PER_CHECKPOINT;
-
-  it('rejects an over-length blockTxEffects array before validating elements', async () => {
-    await expect(TxEffectsHintsSchema.parseAsync({ blockTxEffects: new Array(MAX + 1).fill(null) })).rejects.toThrow(
-      `nested arrays exceed ${MAX} total elements`,
+  it('rejects an over-length blockBlobFields array before validating elements', async () => {
+    const over = new Array(SpongeBlob.MAX_FIELDS + 1).fill(null);
+    await expect(TxEffectsHintsSchema.parseAsync({ blockBlobFields: over })).rejects.toThrow(
+      `blockBlobFields has ${SpongeBlob.MAX_FIELDS + 1} entries, exceeds max ${SpongeBlob.MAX_FIELDS}`,
     );
-  });
-
-  it('rejects an over-length array nested inside a spend creationEffects', async () => {
-    await expect(
-      SpendValidationDataSchema.parseAsync({ creationEffects: { noteHashes: new Array(MAX + 1).fill(0) } }),
-    ).rejects.toThrow(`nested arrays exceed ${MAX} total elements`);
-  });
-
-  it('rejects an over-length array nested inside a withdrawal creationEffects', async () => {
-    await expect(
-      WithdrawalFinalizationInputSchema.parseAsync({ creationEffects: { nullifiers: new Array(MAX + 1).fill(0) } }),
-    ).rejects.toThrow(`nested arrays exceed ${MAX} total elements`);
   });
 
   it('rejects an over-length deposit siblingPath before validating elements', async () => {
@@ -93,7 +68,7 @@ describe('nested tx-effect element caps', () => {
       withdrawals: [],
     };
     await expect(TokenOperationSchema.parseAsync(op)).rejects.toThrow(
-      `nested arrays exceed ${L1_TO_L2_MSG_TREE_HEIGHT} total elements`,
+      `siblingPath has ${L1_TO_L2_MSG_TREE_HEIGHT + 1} entries, exceeds max ${L1_TO_L2_MSG_TREE_HEIGHT}`,
     );
   });
 });

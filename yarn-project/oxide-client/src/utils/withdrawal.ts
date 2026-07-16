@@ -292,7 +292,7 @@ export async function signWithdrawFinalization(
     throw new Error(`Operation anchor block ${args.anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  const { effects, hints } = await produceArchivedEffectsHints(node, args.txHash, args.archive);
+  const hints = await produceArchivedEffectsHints(node, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
   // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
@@ -306,7 +306,6 @@ export async function signWithdrawFinalization(
 
   const finalization = await signer.signWithdrawalFinalization({
     archiveRoot: args.archive.root,
-    creationEffects: effects,
     hints,
     signature: args.withdrawalSignature,
     withdrawal: {
