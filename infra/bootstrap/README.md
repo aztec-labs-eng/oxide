@@ -37,7 +37,7 @@ re-applied, always by hand by an SSO Admin.
   `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the env-level
   account-service / resolver-service / relayer secrets
   `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
-  `oxide/<env>/{resolver-record-owner-key,resolver-circuit-key,resolver-l2-account,prover-node-url}`.
+  `oxide/<env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
   The relayer's L1 signing key is version-scoped SSM, not an env secret (see below).
 - **TEE host substrate** — launch template + security group + host role. **No
   running instance** — the per-version deploy launches one host per version from
@@ -205,9 +205,9 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 ```
 
 The env-level deploy needs service signing keys
-(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`
-and `resolver-l2-account`). Generate them straight into Secrets Manager with admin
-creds (the deploy role can't write secrets); it prints each derived address to fund:
+(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`).
+Generate them straight into Secrets Manager with admin creds (the deploy role can't write
+secrets); it prints each derived address to fund:
 
 ```bash
 # from yarn-project/

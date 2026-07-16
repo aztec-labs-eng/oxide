@@ -7,7 +7,7 @@ Exactly what a fresh box needs before `migration/run.sh` runs green. The `dev` A
 ```bash
 bash <(curl -sL https://install.aztec.network)   # native aztec-up
 aztec-up install 4.3.0                            # v4 tree's pin
-aztec-up install 5.0.0                            # must match the v5 tree's (main's) @aztec pin
+aztec-up install 5.0.1                            # must match main's @aztec pin
 ```
 
 `~/.aztec/current` must point at the v5 version (the orchestrator prepends `current/internal-bin` to PATH for forge/cast and builds the v5 tree with the ambient toolchain).
@@ -21,7 +21,7 @@ ln -sf ~/.aztec/versions/4.3.0/internal-bin/nargo ~/bin/nargo
 # The v5 noir build defaults NARGO to `aztec-nargo`, which the native install doesn't put on PATH; shim it:
 cat > ~/.aztec/bin/aztec-nargo <<'EOF'
 #!/usr/bin/env bash
-exec "$HOME/.aztec/versions/5.0.0/internal-bin/nargo" "$@"
+exec "$HOME/.aztec/versions/5.0.1/internal-bin/nargo" "$@"
 EOF
 chmod +x ~/.aztec/bin/aztec-nargo
 ```

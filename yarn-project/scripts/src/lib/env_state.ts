@@ -43,12 +43,6 @@ export interface EnvContracts {
   zkTranscriptLib?: string;
 }
 
-/** An L2 account keypair (hex-encoded Fr secret + salt), held by the resolver service. */
-export interface L2Account {
-  secret: string;
-  salt: string;
-}
-
 export class EnvState {
   readonly env: DeployEnv;
   private readonly ssm: SSMClient;
@@ -351,19 +345,6 @@ export class EnvState {
       throw new Error(`Secret ${id} is not an http(s) URL. Re-seed it.`);
     }
     return value;
-  }
-
-  async resolverL2Account(): Promise<L2Account> {
-    const id = this.secretId('resolver-l2-account');
-    const raw = (await this.getSecret(id))?.trim();
-    if (!raw) {
-      throw new Error(`Secret ${id} is empty. Seed JSON {secret,salt} via \`aws secretsmanager put-secret-value\`.`);
-    }
-    const parsed = JSON.parse(raw) as Partial<L2Account>;
-    if (!parsed.secret || !parsed.salt) {
-      throw new Error(`Secret ${id} JSON is missing secret/salt fields.`);
-    }
-    return { secret: parsed.secret, salt: parsed.salt };
   }
 
   private async requireHexKey(key: string): Promise<string> {

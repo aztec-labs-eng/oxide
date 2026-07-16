@@ -11,9 +11,9 @@ import { run as envPublishStep } from './steps/env_publish.js';
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
- * The ENV-level deploy orchestrator (the sibling of the per-version `cli.ts`). Owns the shared,
- * version-independent layer: the env L1 contracts, the ENS resolver wiring, the resolver-record
- * signup (placeholder pool), the off-chain service hosting, and the `shared` block publish.
+ * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
+ * Owns the env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
+ * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
  *
  *   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
  *
