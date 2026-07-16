@@ -91,6 +91,13 @@ export class PortalJobBuilder {
             chainId: this.options.binding.chainId,
           });
 
+          // Adaptors decode by payload shape, so a tx aimed at another portal can still decode here. The tx's
+          // on-chain messages are the ground truth for which portal a withdrawal binds to: a hash absent from
+          // them can never be proven, and a job for it would only burn its retry budget.
+          if (!tx.txEffect.l2ToL1Msgs.some(msg => msg.equals(messageHash))) {
+            continue;
+          }
+
           jobs.push({
             portal: context,
             tx: {
@@ -166,10 +173,10 @@ export class PortalJobBuilder {
       membershipWitness = await this.options.node.getL2ToL1MembershipWitness(job.tx.txHash, job.message.messageHash);
 
       if (!membershipWitness) {
-        // The message is absent from the tree: an unrecoverable state, so fail it rather than keep retrying.
-        return this.fail(
+        // No witness means the node has no covering Outbox root for the tx's checkpoint yet, so retry.
+        return this.retryOrFail(
           job,
-          `membership witness not found for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
+          `membership witness not available for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
         );
       }
 
@@ -221,10 +228,10 @@ export class PortalJobBuilder {
     return { ...job, status: 'failed', failureReason: reason };
   }
 
-  async processPruned(cursor: DiscoveryCursor): Promise<void> {
+  async processPruned(agreedBlock: { number: BlockNumber }): Promise<void> {
     if (this.stopped) {
       return;
     }
-    await this.queue.put(() => this.options.store.pruneJobs(cursor));
+    await this.queue.put(() => this.options.store.pruneJobs({ blockNumber: agreedBlock.number }));
   }
 }
