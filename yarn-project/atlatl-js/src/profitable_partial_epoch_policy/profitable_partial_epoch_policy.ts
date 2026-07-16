@@ -76,6 +76,8 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
+      provingCostPerCheckpoint:
+        options.earlySubmitPolicy?.provingCostPerCheckpoint ?? config.EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
       rollupSubmitEpochProofGas: options.rollupSubmitEpochProofGas ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
     });
   }

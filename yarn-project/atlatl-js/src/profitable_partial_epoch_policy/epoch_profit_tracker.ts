@@ -40,6 +40,7 @@ export interface EpochProfitTrackerOptions {
   batchGasLimit: bigint;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
+  provingCostPerCheckpoint: bigint;
   log?: Logger;
 }
 
@@ -130,7 +131,7 @@ export class EpochProfitTracker {
     });
 
     // Reprices the claims to compute profit.
-    const { estimate, submit } = await this.computeProfit(claims);
+    const { estimate, submit } = await this.computeProfit(claims, checkpoints.length);
 
     if (this.lastCovered !== lastCovered) {
       return { submit: false, reason: 'coverage changed during evaluation' };
@@ -143,6 +144,7 @@ export class EpochProfitTracker {
         profit: estimate.profit,
         totalRewardValue: estimate.rewardValue,
         totalGasCostValue: estimate.gasCostValue,
+        provingCostValue: estimate.provingCostValue,
         totalGas: estimate.gas,
         claimCount: estimate.claimCount,
       },
@@ -159,7 +161,10 @@ export class EpochProfitTracker {
     }
   }
 
-  private async computeProfit(claims: DiscoveredClaim[]): Promise<{ estimate: ProverProfitEstimate; submit: boolean }> {
+  private async computeProfit(
+    claims: DiscoveredClaim[],
+    checkpointCount: number,
+  ): Promise<{ estimate: ProverProfitEstimate; submit: boolean }> {
     const byPortal = new Map<string, DiscoveredClaim[]>();
     for (const claim of claims) {
       const group = byPortal.get(claim.portalId) ?? [];
@@ -202,14 +207,15 @@ export class EpochProfitTracker {
 
     const gas = batchGas + this.options.rollupSubmitEpochProofGas;
     const gasCostValue = await this.gasValue(gas);
-    const profit = rewardValue - gasCostValue;
+    const provingCostValue = this.options.provingCostPerCheckpoint * BigInt(checkpointCount);
+    const profit = rewardValue - gasCostValue - provingCostValue;
 
     const submit =
       claimCount > 0 &&
       profit >= this.options.minEpochProfit &&
       profit * BPS_DENOMINATOR >= rewardValue * this.options.minEpochProfitMarginBps;
 
-    return { submit, estimate: { profit, rewardValue, gasCostValue, gas, claimCount } };
+    return { submit, estimate: { profit, rewardValue, gasCostValue, provingCostValue, gas, claimCount } };
   }
 
   private async gasValue(gas: bigint): Promise<bigint> {

@@ -66,7 +66,7 @@ export class CheckpointSource implements L2BlockStreamEventHandler {
       case 'chain-checkpointed': {
         const checkpoint = event.checkpoint.checkpoint;
         const epoch = getEpochAtSlot(checkpoint.header.slotNumber, { epochDuration: this.options.epochDuration });
-        const checkpoints = await this.epochPrefix(epoch, checkpoint.number);
+        const checkpoints = await this.getEpochPrefix(epoch, checkpoint.number);
         await this.handlers!.onEpochCheckpoints(epoch, checkpoints);
         break;
       }
@@ -76,7 +76,9 @@ export class CheckpointSource implements L2BlockStreamEventHandler {
     }
   }
 
-  private async epochPrefix(epoch: EpochNumber, latest: CheckpointNumber): Promise<Checkpoint[]> {
+  /** The epoch's canonical checkpoint prefix from its first checkpoint up to (and including) `latest`. Caps at
+   *  the epoch's own checkpoints, so a `latest` beyond the epoch boundary is safe. */
+  async getEpochPrefix(epoch: EpochNumber, latest: CheckpointNumber): Promise<Checkpoint[]> {
     const inRange = (await this.options.node.getCheckpointsDataForEpoch(epoch)).filter(
       data => data.checkpointNumber <= latest,
     );
