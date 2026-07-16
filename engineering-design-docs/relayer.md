@@ -4,7 +4,7 @@ This document defines the Oxide relayer: permissionless software that watches pu
 
 - **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
 - **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
-- **L1 operations**: execute arbitrary self-profitable L1 calls broadcast on L2 through the `OperationExecutor`.
+- **L1 operations**: execute arbitrary self-profitable L1 calls broadcast on L2 (see [l1_operations.md](./l1_operations.md)) through the `OperationExecutor`.
 
 Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and broadcasts information for relayers on L2.
 
@@ -515,7 +515,7 @@ Labs can publish a public TEE endpoint through the env registry. Third-party rel
 
 ## L1 Operation Flow
 
-The relayer side of the L1 operation broadcast channel is a discovery loop plus an execution loop over the same poll cycle.
+The L1 operation broadcast channel is specified in [l1_operations.md](./l1_operations.md); the relayer side is a discovery loop plus an execution loop over the same poll cycle.
 
 Discovery. The watcher scans `L1Operation` public logs from the configured SIPA broadcaster through the _pending_ L2 head — the payload only exists while the node still holds the broadcast tx (mined but not finalized), so waiting for proven would forfeit most of the window. For each new log it fetches the tx from the node, locates the `l1_operation_event()` calldata among the tx's public call arguments, decodes `(target, payoutToken, calldata)`, and persists a `PendingL1Operation` keyed by content hash. A tx the node no longer holds is logged and skipped: the payload is unrecoverable and the operation needs a rebroadcast.
 
