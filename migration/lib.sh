@@ -5,7 +5,7 @@
 # non-canonical, v5 canonical, both producing blocks) and the standing `dev` AWS env:
 #   - this checkout (the driver): only the orchestrator itself runs here; it needs no yarn install
 #   - the v4 tree (a worktree of the v4 branch, Aztec 4.3.0 deps): deploys, uses, freezes, drains v4
-#   - the v5 tree (a worktree of ch/v5, Aztec 5.0.0 deps): deploys + uses v5 oxide
+#   - the v5 tree (a worktree of main, Aztec 5.0.0 deps): deploys + uses v5 oxide
 # v4 and v5 Aztec deps cannot coexist in one node_modules, so each tree has its own install; the
 # orchestrator changes directory between them per step. See SETUP.md for creating the worktrees.
 #
@@ -40,6 +40,10 @@ SEED_FPC_V5="${SEED_FPC_V5:-0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d
 # managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.
 # Inherited by both 06-relayer stagings (relayer-stage.sh forwards it when set).
 export OXIDE_RELAYER_ALLOW_UNPROFITABLE="${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
+
+# Slow polls not to overwhelm the RPC.
+export OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-120000}"
+export OXIDE_RESOLVER_POLL_INTERVAL_MS="${OXIDE_RESOLVER_POLL_INTERVAL_MS:-120000}"
 
 # Usage-flow amounts (18-dec token units). Kept under 2^63 so bash arithmetic stays exact.
 DEPOSIT_OP="${DEPOSIT_OP:-5000000000000000000}"        # 5 TST SIPA-deposited to op

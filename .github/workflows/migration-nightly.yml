@@ -18,7 +18,7 @@ on:
       v5_ref:
         description: "Ref for the v5 tree"
         required: false
-        default: ch/v5
+        default: main
         type: string
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.v5_ref || 'ch/v5' }}
+          ref: ${{ inputs.v5_ref || 'main' }}
           path: trees/v5
           submodules: recursive
 
