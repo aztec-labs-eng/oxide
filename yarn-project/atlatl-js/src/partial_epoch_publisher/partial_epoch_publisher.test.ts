@@ -9,27 +9,23 @@ import { PartialProofDecision, PartialProofPolicy } from './types.js';
 
 describe('PartialEpochPublisher', () => {
   const epoch = EpochNumber(1);
-  // Evaluated prefix: checkpoints 1..2. Extended (synced) prefix: checkpoints 1..3.
+  // The epoch's full checkpoint chain. Evaluated prefix: 1..2. Extended (synced) prefix: 1..3.
   const cp = (n: number): Checkpoint => ({ number: CheckpointNumber(n) }) as unknown as Checkpoint;
-  const evaluated = [cp(1), cp(2)];
+  const chain = [cp(1), cp(2), cp(3), cp(4)];
+  const evaluated = chain.slice(0, 2);
   const lastCheckpoint = 2;
-  const extended = [cp(1), cp(2), cp(3)];
+  const extended = chain.slice(0, 3);
 
   let shouldSubmit: jest.Mock<(input: { checkpoints: Checkpoint[] }) => Promise<PartialProofDecision>>;
-  let startProof: jest.Mock<() => Promise<void>>;
-  let getL2Tips: jest.Mock<() => Promise<any>>;
+  let startProof: jest.Mock<() => Promise<string>>;
+  let getChainTips: jest.Mock<() => Promise<any>>;
   let jobs: { uuid: string; status: string; epochNumber: EpochNumber }[];
   let tip: number;
 
-  const node = {
-    getCheckpointsDataForEpoch: () => Promise.resolve(extended.map(c => ({ checkpointNumber: c.number }))),
-    getCheckpoints: () => Promise.resolve(extended.map(c => ({ checkpoint: c }))),
-  } as unknown as AztecNode;
-
   const makePublisher = () => {
     const policy = { shouldSubmit } as unknown as PartialProofPolicy;
+    const node = { getChainTips } as unknown as AztecNode;
     const proverNode = {
-      getL2Tips,
       startProof,
       getJobs: () => Promise.resolve(jobs),
     } as unknown as ProverNodeApi;
@@ -48,7 +44,11 @@ describe('PartialEpochPublisher', () => {
         completionTimeoutMs: 1_000,
       },
     };
-    return new PartialEpochPublisher(options);
+    const publisher = new PartialEpochPublisher(options);
+    // Stub the checkpoint fetch; the full plumbing is CheckpointSource's concern.
+    (publisher as any).source.getEpochPrefix = (_epoch: EpochNumber, latest: CheckpointNumber) =>
+      Promise.resolve(chain.filter(c => c.number <= latest));
+    return publisher;
   };
 
   // Drive one evaluation to completion via the private handler + worker.
@@ -63,10 +63,11 @@ describe('PartialEpochPublisher', () => {
     shouldSubmit = jest.fn(() => Promise.resolve({ submit: true }));
     // Each started proof appears as a completed job, so the completion wait exits immediately.
     startProof = jest.fn(() => {
-      jobs.push({ uuid: `job-${jobs.length + 1}`, status: 'completed', epochNumber: epoch });
-      return Promise.resolve();
+      const uuid = `job-${jobs.length + 1}`;
+      jobs.push({ uuid, status: 'completed', epochNumber: epoch });
+      return Promise.resolve(uuid);
     });
-    getL2Tips = jest.fn(() => Promise.resolve({ checkpointed: { checkpoint: { number: CheckpointNumber(tip) } } }));
+    getChainTips = jest.fn(() => Promise.resolve({ checkpointed: { checkpoint: { number: CheckpointNumber(tip) } } }));
   });
 
   it('re-prices the synced prefix and proves it when the tip advanced and re-evaluation says submit', async () => {
@@ -106,7 +107,7 @@ describe('PartialEpochPublisher', () => {
     await run(publisher, evaluated);
 
     expect(shouldSubmit).toHaveBeenCalledTimes(1);
-    expect(getL2Tips).not.toHaveBeenCalled();
+    expect(getChainTips).not.toHaveBeenCalled();
     expect(startProof).not.toHaveBeenCalled();
   });
 
@@ -129,6 +130,33 @@ describe('PartialEpochPublisher', () => {
 
     expect(shouldSubmit).toHaveBeenCalledTimes(3);
     expect(startProof).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps re-pricing until the tip is stable', async () => {
+    tip = 3;
+    const publisher = makePublisher();
+    shouldSubmit.mockImplementation(input => {
+      // A new checkpoint lands while the first re-evaluation runs.
+      if ((input as any).checkpoints.length === 3) {
+        tip = 4;
+      }
+      return Promise.resolve({ submit: true });
+    });
+    await run(publisher, evaluated);
+
+    expect(shouldSubmit).toHaveBeenCalledTimes(3);
+    expect(shouldSubmit.mock.calls[2][0].checkpoints).toHaveLength(4);
+    expect(startProof).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops extending at the epoch boundary when the tip is beyond it', async () => {
+    tip = 5;
+    const publisher = makePublisher();
+    await run(publisher, evaluated);
+
+    expect(shouldSubmit).toHaveBeenCalledTimes(2);
+    expect(shouldSubmit.mock.calls[1][0].checkpoints).toHaveLength(chain.length);
+    expect(startProof).toHaveBeenCalledTimes(1);
   });
 
   it('re-evaluates a previously decided prefix after a reorg', async () => {

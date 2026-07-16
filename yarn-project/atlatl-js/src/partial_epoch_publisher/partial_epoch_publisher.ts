@@ -173,15 +173,22 @@ export class PartialEpochPublisher {
         return;
       }
 
-      // If the tip advances past the evaluated prefix during the wait, re-price the prefix that will actually
-      // be proved.
-      // There is still a small window between this read and the call to `startProof` in which the tip may
-      // advance. Since we can't control the remote prover node's proving range, the best we can do is to
-      // minimize this window.
-      const tip = (await this.options.node.getChainTips()).checkpointed.checkpoint.number;
+      // The tip can advance past the evaluated prefix during the waits and during each re-evaluation, and the
+      // proof covers whatever the prover node has synced. Re-price until the priced prefix covers the tip, so
+      // only the window between the last read and the call to `startProof` remains unpriced. Since we can't
+      // control the remote prover node's proving range, the best we can do is to minimize this window.
       let prefix = checkpoints;
-      if (tip > lastCheckpoint) {
-        prefix = await this.source.getEpochPrefix(epoch, tip);
+      while (true) {
+        const tip = (await this.options.node.getChainTips()).checkpointed.checkpoint.number;
+        if (tip <= prefix[prefix.length - 1].number) {
+          break;
+        }
+        const extended = await this.source.getEpochPrefix(epoch, tip);
+        if (extended.length <= prefix.length) {
+          // The advance is past the epoch's end; the whole epoch prefix is already priced.
+          break;
+        }
+        prefix = extended;
         const decision = await this.options.partialProofPolicy.shouldSubmit({ epoch, checkpoints: prefix });
         this.log.debug(
           `Epoch ${epoch} synced prefix of ${prefix.length} checkpoint(s): ` +
@@ -190,7 +197,7 @@ export class PartialEpochPublisher {
         if (!this.isCurrent(generation)) {
           return;
         }
-        this.evaluated = { epoch, checkpoint: tip };
+        this.evaluated = { epoch, checkpoint: prefix[prefix.length - 1].number };
         if (!decision.submit) {
           return;
         }

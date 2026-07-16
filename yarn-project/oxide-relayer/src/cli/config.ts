@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['deposits', 'withdrawals'] as const;
@@ -45,6 +46,9 @@ export interface RunConfig {
   aztecNodeUrl: string;
   /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
+  /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
+   *  fall back to the atlatl-js defaults. */
+  earlyProofPolicy?: Partial<EarlySubmitPolicy>;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
@@ -93,6 +97,9 @@ export interface CommanderRunOptions {
   l1Rpc?: string;
   aztecNode?: string;
   proverNodeUrl?: string;
+  earlyProofMinProfit?: string;
+  earlyProofMinProfitMarginBps?: string;
+  earlyProofProvingCostPerCheckpoint?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;

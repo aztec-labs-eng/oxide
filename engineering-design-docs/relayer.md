@@ -114,6 +114,7 @@ Operator-local runtime config includes:
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
 - prover rewards: the Pool pays prover-claim rewards to the claim transaction's sender, which must be the prover credited by the proof — claims cannot be relayed for a distinct prover, so that prover's own key must submit them. The relayer's early-proof mode only quotes subsidies (against the signer address) to decide whether a partial proof is worth submitting; it never claims.
+- early-proof policy: minimum partial-epoch profit, minimum profit margin in basis points of the reward value, and per-checkpoint proving cost, all in the price oracle's common quote currency (`--early-proof-min-profit`, `--early-proof-min-profit-margin-bps`, `--early-proof-proving-cost-per-checkpoint`). Unset values fall back to the defaults (0s).
 - deposit policy: resolver scope and resolver allowlist
 - SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
 - refund intake: optional bundle source
