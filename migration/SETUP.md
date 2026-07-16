@@ -7,7 +7,7 @@ Exactly what a fresh box needs before `migration/run.sh` runs green. The `dev` A
 ```bash
 bash <(curl -sL https://install.aztec.network)   # native aztec-up
 aztec-up install 4.3.0                            # v4 tree's pin
-aztec-up install 5.0.1                            # must match ch/v5's @aztec pin
+aztec-up install 5.0.1                            # must match main's @aztec pin
 ```
 
 `~/.aztec/current` must point at the v5 version (the orchestrator prepends `current/internal-bin` to PATH for forge/cast and builds the v5 tree with the ambient toolchain).
@@ -34,7 +34,7 @@ Three checkouts: this one (the driver — only `migration/` runs here, no yarn i
 git worktree add "$(pwd)-v4" v4
 (cd "$(pwd)-v4" && PATH="$HOME/.aztec/bin:$PATH" NARGO="$HOME/bin/nargo" ./bootstrap.sh)
 
-git worktree add "$(pwd)-v5" ch/v5
+git worktree add "$(pwd)-v5" main
 (cd "$(pwd)-v5" && PATH="$HOME/.aztec/bin:$PATH" ./bootstrap.sh)
 ```
 
