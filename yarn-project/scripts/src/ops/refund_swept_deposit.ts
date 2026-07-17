@@ -3,6 +3,8 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
+import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import { buildProcessRefundFrozenDepositRequest } from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
@@ -11,7 +13,9 @@ import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { load as loadAccount } from '../lib/account_store.js';
+import { parseStringFlag } from '../lib/aws_env.js';
 import * as env from '../lib/env.js';
+import { emitRefundL1Operation } from '../lib/l1_operation_payload.js';
 import { setupContext } from '../lib/setup.js';
 import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
@@ -30,14 +34,23 @@ import { recipientKeysFor } from './recipient_keys.js';
  * freeze erased (a claim tx in a block past the freeze checkpoint) makes it reject a deposit that is unclaimed
  * in frozen history — the state the TEE and portal actually judge.
  *
- * Usage: ops:refund-swept-deposit <recipient-alias> <l1-recipient> [--assume-unclaimed]
+ * `--emit-l1-op <file>` builds the same proofs but, instead of submitting, writes an L1-operation payload
+ * (a tipped `Pool.processWithdrawals` batch) for a current-version relayer to execute; `--tip <wei>` is the
+ * user-funded processor tip bound into each proof (default 0 — the exit subsidy manager pays the relayer).
+ *
+ * Usage: ops:refund-swept-deposit <recipient-alias> <l1-recipient> [--assume-unclaimed] [--emit-l1-op <file>] [--tip <wei>]
  */
 async function main() {
   const alias = process.argv[2];
   const l1RecipientStr = process.argv[3];
   const assumeUnclaimed = process.argv.includes('--assume-unclaimed');
+  const emitPath = parseStringFlag(process.argv, 'emit-l1-op');
+  const processorTip = BigInt(parseStringFlag(process.argv, 'tip') ?? '0');
   if (!alias || !l1RecipientStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:refund-swept-deposit <recipient-alias> <l1-recipient>');
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:refund-swept-deposit <recipient-alias> <l1-recipient> ' +
+        '[--assume-unclaimed] [--emit-l1-op <file>] [--tip <wei>]',
+    );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
@@ -92,6 +105,7 @@ async function main() {
   const fromBlock = head > lookback ? head - lookback : 0n;
 
   let refunded = 0n;
+  const requests: ProcessWithdrawalRequest[] = [];
   for (const messageSecret of secrets) {
     const recipientHash = computeRecipientHash(messageSecret, recipient);
     const logs = await publicClient.getContractEvents({
@@ -130,26 +144,39 @@ async function main() {
       console.log(
         `Refunding swept deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
-      const { txHash } = await l1Ops.refundFrozenDeposit(
-        { portal, node, signer: teeSigner, l2Token: l2Token.address },
-        {
-          l1Recipient,
-          amount,
-          messageSecret,
-          l2Recipient: recipient,
-          l2RecipientAddressPreimage: addressPreimage,
-          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
-          messageKey: Fr.fromHexString(log.args.key!),
-          messageLeafIndex: leafIndex,
-        },
-        { waitForReceipt: true },
-      );
-      console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+      const refundArgs = {
+        l1Recipient,
+        amount,
+        messageSecret,
+        l2Recipient: recipient,
+        l2RecipientAddressPreimage: addressPreimage,
+        l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+        messageKey: Fr.fromHexString(log.args.key!),
+        messageLeafIndex: leafIndex,
+      };
+      if (emitPath) {
+        requests.push(
+          await buildProcessRefundFrozenDepositRequest(
+            { portal, node, signer: teeSigner, l2Token: l2Token.address },
+            { ...refundArgs, processorTip },
+          ),
+        );
+      } else {
+        const { txHash } = await l1Ops.refundFrozenDeposit(
+          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          refundArgs,
+          { waitForReceipt: true },
+        );
+        console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+      }
       refunded += amount;
     }
   }
   if (refunded === 0n) {
     throw new Error(`no unclaimed swept deposit refunded for ${alias}.`);
+  }
+  if (emitPath) {
+    await emitRefundL1Operation(portal, emitPath, requests);
   }
   console.log(`REFUNDED_TOTAL=${refunded}`);
 }

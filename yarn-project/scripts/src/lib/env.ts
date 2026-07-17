@@ -30,8 +30,10 @@ export function l1PrivateKey(): Hex {
   return requireEnv('L1_PRIVATE_KEY') as Hex;
 }
 
+// Free-tier RPCs cap eth_getLogs at 10k blocks, counting inclusively and against a drifting `latest`; 9k
+// leaves headroom so a scan never races the cap.
 export function logLookbackBlocks(): bigint {
-  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '10000');
+  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '9000');
 }
 
 export function resolverL2Address(): AztecAddress | undefined {
@@ -68,4 +70,10 @@ export function l2TokenAddress(): AztecAddress {
 /** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
 export function sipaBroadcasterAddress(): AztecAddress {
   return AztecAddress.fromString(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
+}
+
+/** OxideExitFixedProfitSubsidyManager — named in emitted L1-operation payloads so the executing relayer's
+ *  batch quote clears its payout floor without a user-funded tip. */
+export function exitSubsidyManagerAddress(): Hex {
+  return requireEnv('EXIT_SUBSIDY_MANAGER_ADDRESS') as Hex;
 }
