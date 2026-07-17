@@ -19,7 +19,6 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
-  deploySubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -245,9 +244,10 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
-     * Which subsidy manager to deploy and bind to the portal. `default` matches the tip up to a cap;
-     * `withdrawal` deploys a `WithdrawalSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
-     * no subsidy; set `fixedProfitToken` (+ `maxSubsidyToken`, `subsidyBudget`) to make it pay.
+     * Subsidy policy for the deployed `WithdrawalSubsidyManager` (the manager these fixtures bind to the
+     * Pool's withdrawal/prover flows). `default` leaves it unconfigured so it quotes no subsidy;
+     * `withdrawal` prices the ETH/USD feed from `tokenWeiPerEth` and, with `fixedProfitToken` > 0
+     * (+ `maxSubsidyToken`, `subsidyBudget`), loads the gas model so it pays.
      */
     subsidyManager?: 'default' | 'withdrawal';
     /**
@@ -341,19 +341,15 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // Both managers price gas via this ETH/USD feed. The withdrawal subsidy manager derives its ETH→token rate from
-    // it, so set the feed's answer to report the requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The
-    // deposit SubsidyManager only needs a codeful feed (these suites never setDepositConfig, so its subsidy is 0).
+    // The manager derives its ETH→token rate from this ETH/USD feed; in `withdrawal` mode set the feed's answer to
+    // report the requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10).
     const feedAnswer = subsidyManager === 'withdrawal' ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
     const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
       8,
       feedAnswer,
     ]);
 
-    const subsidyManagerAddress =
-      subsidyManager === 'withdrawal'
-        ? await deployWithdrawalSubsidyManager(l1Client, owner, portal.address, priceFeed)
-        : await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
+    const subsidyManagerAddress = await deployWithdrawalSubsidyManager(l1Client, owner, portal.address, priceFeed);
 
     if (subsidyManager === 'withdrawal' && fixedProfitToken > 0n) {
       await configureWithdrawalSubsidyManager(l1Client, subsidyManagerAddress, token, {

@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
-import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -21,6 +21,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
+import {NoopSubsidyManager} from "@test/fixtures/NoopSubsidyManager.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
@@ -32,7 +33,9 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
-  ISubsidyManager internal subsidyManager;
+  DepositSubsidyManager internal depositSubsidyManager;
+  /// @dev 0-quoting withdrawal-side manager for Pool flow tests.
+  IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -146,8 +149,10 @@ abstract contract OxidePortalBase is Test {
       GLOBAL_LIMIT
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    subsidyManager =
-      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
+    depositSubsidyManager = new DepositSubsidyManager(
+      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)))
+    );
+    withdrawalSubsidyManager = IWithdrawalSubsidyManager(address(new NoopSubsidyManager()));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

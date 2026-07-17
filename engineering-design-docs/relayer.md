@@ -115,10 +115,10 @@ Operator-local runtime config includes:
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
 - prover rewards: the Pool pays prover-claim rewards to the claim transaction's sender, which must be the prover credited by the proof — claims cannot be relayed for a distinct prover, so that prover's own key must submit them. The relayer's early-proof mode only quotes subsidies (against the signer address) to decide whether a partial proof is worth submitting; it never claims.
 - deposit policy: resolver scope and resolver allowlist
-- SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
+- Subsidy-manager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the `DepositSubsidyManager` for deposit sweeps; `--withdrawal-subsidy-manager` selects the `WithdrawalSubsidyManager` for Pool withdrawal batches and early prover tips (a fixed-profit policy). Each flag is required when its mode submits L1 transactions.
 - refund intake: optional bundle source
 
-The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the SubsidyManager tops the relayer reward if needed.
+The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the DepositSubsidyManager tops the relayer reward if needed.
 
 `resolverScope` controls which resolver entries the relayer serves:
 
@@ -332,7 +332,7 @@ Deposit rewards are paid in the swept token.
 
 ```
 depositFee = DepositFeeStore(known.depositFeeStore).depositFee(token)
-subsidy = subsidyManager.depositSubsidy(portal, token, depositFee)
+subsidy = depositSubsidyManager.depositSubsidy(portal, token, depositFee)
 expectedReward = depositFee + subsidy
 gasCostInToken = gasLimit * maxFeePerGas * ethTokenPrice
 expectedProfit = expectedReward - gasCostInToken
@@ -460,7 +460,7 @@ Withdrawals can be batched together when they share:
 - Portal
 - Pool
 - underlying token
-- SubsidyManager or Pool subsidy policy
+- Subsidy-manager or Pool subsidy policy
 
 Batch size is bounded by:
 
@@ -502,7 +502,7 @@ Bundle handling rules:
 
 ## Testnet Deployment (dev/staging)
 
-On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and SubsidyManager. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
+On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and subsidy managers. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
 
 Each version signs with its own L1 key (`env` signer mode), seeded into the version's config scope at seed time and funded by hand. The derived address is published in the version's env-registry entry as `relayerAddress` so operators can look it up and fund it. Keys are never shared across versions or envs: concurrent relayers sharing a signer would race on L1 nonces. The key outlives host teardowns, so a redeployed version resumes with the same funded signer.
 

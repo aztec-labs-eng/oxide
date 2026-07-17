@@ -52,7 +52,7 @@ Execution-cost protection therefore lives off-chain. Processors simulate the dep
 
 A processor that monitors a withdraw-and-execute message can rationally wait until the deadline elapses and then process the cheap fallback path while collecting the same processor tip. Without a counter-incentive, withdrawals with weak processor competition would always fall back rather than execute.
 
-To counter this, the Pool passes the `deadline` to the SubsidyManager as part of the processor reward context. Subsidy policy can then pay a higher subsidy when the message is processed before the deadline, so that executing the committed action remains the more profitable strategy.
+To counter this, the Pool passes the `deadline` to the withdrawal subsidy manager as part of the processor reward context. Subsidy policy can then pay a higher subsidy when the message is processed before the deadline, so that executing the committed action remains the more profitable strategy.
 
 ---
 

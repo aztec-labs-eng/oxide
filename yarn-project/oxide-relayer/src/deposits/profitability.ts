@@ -1,9 +1,9 @@
 // Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// SubsidyManager's gas-priced top-up, both quoted on-chain immediately before submission.
+// DepositSubsidyManager's gas-priced top-up, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, SubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
@@ -32,7 +32,7 @@ export async function estimateDepositReward(
 
   let subsidy = 0n;
   if (deps.depositSubsidyManager) {
-    const manager = new SubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
+    const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
     subsidy = await manager.depositSubsidy(deps.portal, token, fee);
   }
 

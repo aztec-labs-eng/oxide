@@ -49,8 +49,8 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   pool: string;
-  /** The deposit-flow SubsidyManager DeployOxide deploys alongside the portal. */
-  subsidyManager: string;
+  /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
+  depositSubsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
@@ -215,7 +215,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
-    await state.setSubsidyManager(manifest.subsidyManager);
+    await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setExitSubsidyManager(exitSubsidyManager);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
@@ -227,7 +227,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setAztecDeployment(aztecDeployment);
 
     console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${manifest.subsidyManager} ` +
+      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `exitSubsidyManager=${exitSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
@@ -263,7 +263,7 @@ function readManifest(): DeployManifest {
   for (const field of [
     'portal',
     'pool',
-    'subsidyManager',
+    'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
     'unprocessedDeposit',
@@ -280,26 +280,29 @@ function readExitSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let manager: string | undefined;
   try {
-    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
+    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { withdrawalSubsidyManager?: string })
+      .withdrawalSubsidyManager;
   } catch (err: unknown) {
     throw new Error(`could not read exit-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
   }
   if (!manager || !/^0x[0-9a-fA-F]{40}$/.test(manager)) {
-    throw new Error(`exit-subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${manager}`);
+    throw new Error(
+      `exit-subsidy-manager manifest ${manifestPath} missing/invalid 'withdrawalSubsidyManager': ${manager}`,
+    );
   }
   return manager;
 }
 
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
 async function verifyRecorded(state: VersionState, version: string): Promise<void> {
-  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, exitSubsidyManager, verifiers] =
+  const [chainId, l1RpcUrl, etherscanKey, portal, pool, depositSubsidyManager, exitSubsidyManager, verifiers] =
     await Promise.all([
       state.chainId(),
       state.l1RpcUrl(),
       state.etherscanApiKey(),
       state.getPortal(),
       state.getPool(),
-      state.getSubsidyManager(),
+      state.getDepositSubsidyManager(),
       state.getExitSubsidyManager(),
       state.getVerifiers(),
     ]);
@@ -314,7 +317,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, exitSubsidyManager, ...verifiers });
+  verifyContracts(forgeEnv, chainId, { portal, pool, depositSubsidyManager, exitSubsidyManager, ...verifiers });
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
@@ -323,7 +326,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
-    ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
+    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['exitSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],

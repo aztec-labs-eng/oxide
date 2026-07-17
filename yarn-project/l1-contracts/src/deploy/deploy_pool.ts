@@ -12,7 +12,7 @@ import { PoolAbi, PoolBytecode } from '../abis/Pool.js';
  *
  * `rollup` is pinned so the Pool can read its outbox (via `rollup.getOutbox()`) and rollup
  * version for the prover-claim Outbox-membership checks. `owner` is the address that may call
- * `registerPortal`. The SubsidyManager is selected per call by whoever invokes the Pool's batch
+ * `registerPortal`. The subsidy manager is selected per call by whoever invokes the Pool's batch
  * entry points, not baked into the Pool.
  */
 export async function deployPool(

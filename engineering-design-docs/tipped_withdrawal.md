@@ -29,11 +29,11 @@ The Portal remains the source of truth for withdrawal validity and token custody
 
 The Portal does not determine reward policy and does not track prover claims.
 
-### 3. SubsidyManager = reward policy + subsidy reserve
+### 3. WithdrawalSubsidyManager = reward policy + subsidy reserve
 
-Subsidy providers can control reward policy through SubsidyManager contracts.
+Subsidy providers can control reward policy through withdrawal-subsidy-manager contracts.
 
-A SubsidyManager does not verify withdrawals and never holds Portal user escrow. It only holds funds reserved for subsidy payouts.
+A withdrawal subsidy manager does not verify withdrawals and never holds Portal user escrow. It only holds funds reserved for subsidy payouts.
 
 ---
 
@@ -42,13 +42,13 @@ A SubsidyManager does not verify withdrawals and never holds Portal user escrow.
 - **Processor**: permissionless actor that submits withdrawal/refund finalization transactions through the Pool.
 - **Prover**: actor that submits epoch or partial epoch proofs, making withdrawals consumable and potentially earning prover rewards.
 - **Tip**: user-funded amount deducted from the withdrawal/refund amount.
-- **Subsidy**: funded amount paid by a SubsidyManager.
+- **Subsidy**: funded amount paid by a withdrawal subsidy manager.
 - **Reward**: total amount earned, i.e. `tip + subsidy`.
   - **Processor reward**: `processorTip + processorSubsidy`.
   - **Prover reward**: `proverTip + proverSubsidy`.
 - **Processor minimum reward**: processor-supplied per-withdrawal floor passed to Pool processing APIs.
 - **Portal escrow**: user withdrawal funds held by the Portal, including user-funded tips until released.
-- **Subsidy reserve**: funds held by a SubsidyManager for subsidy payouts.
+- **Subsidy reserve**: funds held by a withdrawal subsidy manager for subsidy payouts.
 
 ---
 
@@ -164,7 +164,7 @@ function processProverClaims(
 ) external;
 ```
 
-All claims in a batch target the same Portal/token and use the same caller-selected SubsidyManager. If a prover wants to claim rewards for multiple tokens or through multiple SubsidyManagers, it calls the Pool once per Portal/token/SubsidyManager combination.
+All claims in a batch target the same Portal/token and use the same caller-selected withdrawal subsidy manager. If a prover wants to claim rewards for multiple tokens or through multiple managers, it calls the Pool once per Portal/token/manager combination.
 
 The reward is paid to `msg.sender` and the `msg.sender` must be the `prover` (part of `prover` reward is funded from user-chosen subsidy manager hence can't be callable by anyone).
 
@@ -174,9 +174,9 @@ The reward is paid to `msg.sender` and the `msg.sender` must be the `prover` (pa
 
 ### Prover Reward Precheck
 
-Before calling the Portal, the Pool uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's per-claim floor.
+Before calling the Portal, the Pool uses the caller-supplied `subsidyContext` to query the selected withdrawal subsidy manager and enforce the prover's per-claim floor.
 
-The Pool maintains the running `totalProverSubsidy` while processing the batch and passes the current accumulated prover subsidy amount to the selected SubsidyManager.
+The Pool maintains the running `totalProverSubsidy` while processing the batch and passes the current accumulated prover subsidy amount to the selected withdrawal subsidy manager.
 
 ```solidity
 extraProverSubsidy = subsidyManager.proverSubsidy(
@@ -312,7 +312,7 @@ require(portalContext == claim.subsidyContext);
 
 Each withdrawal prover reward is paid at most once.
 
-For a successful claim, the claimant receives the full prover tip committed in the Portal message plus the full prover subsidy returned by the selected SubsidyManager:
+For a successful claim, the claimant receives the full prover tip committed in the Portal message plus the full prover subsidy returned by the selected withdrawal subsidy manager:
 
 ```text
 claimableTip = portalContext.tip
@@ -348,7 +348,7 @@ totalTip += claimableTip;
 totalSubsidy += extraProverSubsidy;
 ```
 
-After the per-claim loop, the Pool consults the SubsidyManager once more for a batch-level top-up over all claim contexts.
+After the per-claim loop, the Pool consults the withdrawal subsidy manager once more for a batch-level top-up over all claim contexts.
 
 ```solidity
 totalSubsidy += subsidyManager.batchProverSubsidy(portal, contexts, msg.sender);
@@ -363,7 +363,7 @@ After the batch floor clears, settlement runs. Portal releases user-funded prove
 portal.release(totalTip, msg.sender);
 ```
 
-SubsidyManager releases prover subsidies (per-op sum plus batch top-up):
+The withdrawal subsidy manager releases prover subsidies (per-op sum plus batch top-up):
 
 ```solidity
 subsidyManager.release(token, totalSubsidy, msg.sender);
@@ -462,7 +462,7 @@ function processWithdrawalsAllowingSkip(
 ) external returns (ProcessResult[] memory results);
 ```
 
-All withdrawals in a batch target the same Portal/token and use the same caller-selected SubsidyManager. If a processor wants to process withdrawals for multiple tokens or through multiple SubsidyManagers, it calls the Pool once per Portal/token/SubsidyManager combination.
+All withdrawals in a batch target the same Portal/token and use the same caller-selected withdrawal subsidy manager. If a processor wants to process withdrawals for multiple tokens or through multiple managers, it calls the Pool once per Portal/token/manager combination.
 
 `processData` is interpreted only by the Portal.
 
@@ -472,15 +472,15 @@ All withdrawals in a batch target the same Portal/token and use the same caller-
 
 For each withdrawal:
 
-1. Query subsidy from the SubsidyManager before calling the Portal:
+1. Query subsidy from the withdrawal subsidy manager before calling the Portal:
 
 ```solidity
 extraProcessorSubsidy = subsidyManager.withdrawalSubsidy(subsidyContext, totalProcessorSubsidy);
 ```
 
-The Pool maintains `totalProcessorSubsidy` while processing the batch and passes the current accumulated subsidy amount to the SubsidyManager.
+The Pool maintains `totalProcessorSubsidy` while processing the batch and passes the current accumulated subsidy amount to the withdrawal subsidy manager.
 
-The SubsidyManager uses the context to determine the subsidy amount. See [Subsidy Model](#subsidy-model) for policy details.
+The withdrawal subsidy manager uses the context to determine the subsidy amount. See [Subsidy Model](#subsidy-model) for policy details.
 
 2. Pre-check the processor's per-withdrawal floor using the context tip:
 
@@ -521,7 +521,7 @@ totalProcessorSubsidy += extraProcessorSubsidy;
 
 ### Settlement
 
-After the per-withdrawal loop, the Pool consults the SubsidyManager once more for a batch-level top-up (skipped when the batch has zero successful withdrawals). The allow-skip path hands the SubsidyManager only the successful withdrawals' contexts.
+After the per-withdrawal loop, the Pool consults the withdrawal subsidy manager once more for a batch-level top-up (skipped when the batch has zero successful withdrawals). The allow-skip path hands the withdrawal subsidy manager only the successful withdrawals' contexts.
 
 ```solidity
 if (successCount > 0) {
@@ -538,7 +538,7 @@ After the batch floor clears, settlement runs. Portal releases user-funded proce
 portal.release(totalProcessorTip, msg.sender);
 ```
 
-SubsidyManager releases processor subsidies (per-op sum plus batch top-up):
+The withdrawal subsidy manager releases processor subsidies (per-op sum plus batch top-up):
 
 ```solidity
 subsidyManager.release(token, totalProcessorSubsidy, msg.sender);
@@ -591,7 +591,7 @@ function release(uint256 amount, address to) external {
 }
 ```
 
-The Portal does not determine subsidy amounts. Subsidy policy and subsidy funds are managed by the SubsidyManager.
+The Portal does not determine subsidy amounts. Subsidy policy and subsidy funds are managed by the withdrawal subsidy manager.
 
 ### Direct Call Rule
 
@@ -620,15 +620,15 @@ Note that direct execution does not entitle the caller to the prover tip. Prover
 
 ### Funding
 
-Subsidies are funded by SubsidyManager contracts. The Pool is not bound to a single SubsidyManager; processors and provers choose which SubsidyManager to use for each batch.
+Subsidies are funded by withdrawal-subsidy-manager contracts. The Pool is not bound to a single manager; processors and provers choose which manager to use for each batch.
 
-Subsidy funds are held in the selected SubsidyManager, not in the Portal or Pool. This keeps Portal accounting focused on custody and user-funded tips and lets different subsidy providers coexist.
+Subsidy funds are held in the selected withdrawal subsidy manager, not in the Portal or Pool. This keeps Portal accounting focused on custody and user-funded tips and lets different subsidy providers coexist.
 
-The Pool does not guarantee the correctness, solvency, or behavior of a selected SubsidyManager. Callers are responsible for selecting a SubsidyManager they trust to calculate and release subsidies correctly.
+The Pool does not guarantee the correctness, solvency, or behavior of a selected withdrawal subsidy manager. Callers are responsible for selecting a manager they trust to calculate and release subsidies correctly.
 
 ### Subsidy Allocation
 
-Subsidy allocation is coordinated by the Pool during batch processing. The processor or prover passes a SubsidyManager address and subsidy context to the Pool, and the Pool passes that context to the selected SubsidyManager. Subsidy release happens only after the Portal successfully accepts the withdrawal or validates the prover claim.
+Subsidy allocation is coordinated by the Pool during batch processing. The processor or prover passes a withdrawal-subsidy-manager address and subsidy context to the Pool, and the Pool passes that context to the selected manager. Subsidy release happens only after the Portal successfully accepts the withdrawal or validates the prover claim.
 
 The Pool maintains the running subsidy total already allocated in the current batch:
 
@@ -636,11 +636,11 @@ The Pool maintains the running subsidy total already allocated in the current ba
 uint256 totalProcessorSubsidy;
 ```
 
-The selected SubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected SubsidyManager returns zero rather than a partial subsidy.
+The selected withdrawal subsidy manager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected manager returns zero rather than a partial subsidy.
 
 ### Example Subsidy Policy
 
-One possible SubsidyManager policy is a capped top-up to configured target rewards. This is not enforced by the Pool; it is only an example of how a selected SubsidyManager can decide how much subsidy to return.
+One possible withdrawal-subsidy-manager policy is a capped top-up to configured target rewards. This is not enforced by the Pool; it is only an example of how a selected manager can decide how much subsidy to return.
 
 For processor rewards, the policy can top up the user-funded processor tip to a target, subject to a per-operation cap:
 
@@ -654,9 +654,9 @@ extraProcessorSubsidy =
   )
 ```
 
-Under this policy, the selected SubsidyManager only pays what is needed to bring the processor reward up to the target, subject to the configured cap and available budget.
+Under this policy, the selected withdrawal subsidy manager only pays what is needed to bring the processor reward up to the target, subject to the configured cap and available budget.
 
-If the SubsidyManager increases the target after a withdrawal was created, older withdrawals can receive a higher subsidy if budget and caps allow it. If the selected SubsidyManager does not fund the difference, the withdrawal is still processable by any processor willing to accept the lower reward.
+If the withdrawal subsidy manager increases the target after a withdrawal was created, older withdrawals can receive a higher subsidy if budget and caps allow it. If the selected manager does not fund the difference, the withdrawal is still processable by any processor willing to accept the lower reward.
 
 For prover rewards, the same policy can top up the withdrawal's total prover reward. The subsidy is paid with the user-funded prover tip to the single prover eligible under first-prover capture:
 
@@ -670,7 +670,7 @@ proverSubsidy =
 claimable = proverTip + proverSubsidy
 ```
 
-An example SubsidyManager using this policy configures:
+An example withdrawal subsidy manager using this policy configures:
 
 - `targetProcessorReward[portal][operationSelector]`
 - `maxProcessorSubsidy[portal][operationSelector]`
@@ -680,7 +680,7 @@ An example SubsidyManager using this policy configures:
 ### Guarantees
 
 - User-funded tips are committed in the portal-specific withdrawal message content.
-- Subsidies are optional and depend on the selected SubsidyManager's policy and available budget.
+- Subsidies are optional and depend on the selected withdrawal subsidy manager's policy and available budget.
 - Processors can enforce a per-withdrawal floor and a batch-aggregate floor through `RewardFloors.perOp` and `RewardFloors.batch` respectively.
 - Provers can enforce the same two floors through `RewardFloors.perOp` and `RewardFloors.batch` on the prover-claim rail.
 
@@ -688,9 +688,9 @@ An example SubsidyManager using this policy configures:
 
 Processor reward targets are subsidy-policy inputs, not Pool-level validity rules.
 
-The Pool asks the selected SubsidyManager for the extra subsidy, then enforces only the processor's chosen `RewardFloors.perOp` (and, at end of batch, `RewardFloors.batch`). If the user-funded tip plus returned subsidy is below the SubsidyManager's target, the Pool still allows the withdrawal to be processed as long as it satisfies the caller's floor.
+The Pool asks the selected withdrawal subsidy manager for the extra subsidy, then enforces only the processor's chosen `RewardFloors.perOp` (and, at end of batch, `RewardFloors.batch`). If the user-funded tip plus returned subsidy is below the manager's target, the Pool still allows the withdrawal to be processed as long as it satisfies the caller's floor.
 
-This avoids stranding low-tip withdrawals. A SubsidyManager can refuse to subsidize them by returning zero subsidy, but it does not prevent a processor from processing them voluntarily.
+This avoids stranding low-tip withdrawals. A withdrawal subsidy manager can refuse to subsidize them by returning zero subsidy, but it does not prevent a processor from processing them voluntarily.
 
 ---
 
@@ -781,8 +781,8 @@ Deployment order:
 1. Deploy the Pool.
 2. Deploy the Portal, setting the Pool address as an immutable constructor argument.
 3. Register the Portal in the Pool.
-4. Deploy one or more SubsidyManagers.
-5. Configure subsidy policy and fund the SubsidyManagers that processors and provers may choose to use.
+4. Deploy one or more withdrawal subsidy managers.
+5. Configure subsidy policy and fund the withdrawal subsidy managers that processors and provers may choose to use.
 
 During Portal registration, the Pool enforces the one-Portal-per-token invariant.
 
@@ -849,7 +849,7 @@ The other Oxide refund paths do not need a prover incentive because they are not
 - `refundFrozenDeposit`
 - `refundUnprocessedDeposit`
 
-These operations only need processor incentives. The processor submits the Portal-specific payload through Atlatl, the Portal verifies the relevant refund proof and membership data, and the Pool asks the Portal and SubsidyManager to release the processor tip and any processor subsidy.
+These operations only need processor incentives. The processor submits the Portal-specific payload through Atlatl, the Portal verifies the relevant refund proof and membership data, and the Pool asks the Portal and withdrawal subsidy manager to release the processor tip and any processor subsidy.
 
 These refund flows require private witnesses. The users have to generate the proof and obtain the TEE signature themselves. They then publish a bundle containing the operation selector, recipient, amount, processor tip, refund-specific public inputs, proof data, and TEE signature. Anyone with access to the bundle can submit it through the Pool.
 

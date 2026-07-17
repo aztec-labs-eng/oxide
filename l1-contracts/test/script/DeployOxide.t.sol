@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -12,7 +12,7 @@ import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
 /// wiring, the token gate, and the deposit config.
 contract DeployOxideTest is OxidePortalBase {
   function test_runSetsDepositConfig() public {
-    // Owner must match the broadcast sender (forge's default here) for the owner-only setDepositConfig call.
+    // Owner must match the broadcast sender (forge's default here) for the owner-only setConfig call.
     vm.setEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
     vm.setEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
     vm.setEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
@@ -25,7 +25,7 @@ contract DeployOxideTest is OxidePortalBase {
     (OxidePortal deployedPortal,, address subsidyManagerAddr,,,) = new DeployOxide().run();
 
     assertEq(address(deployedPortal.UNDERLYING()), address(underlying));
-    (uint128 approximateMinProfit, uint128 max) = SubsidyManager(subsidyManagerAddr).$depositConfig();
+    (uint128 approximateMinProfit, uint128 max) = DepositSubsidyManager(subsidyManagerAddr).$config();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.5e18);
   }

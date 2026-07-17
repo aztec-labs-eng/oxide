@@ -16,7 +16,7 @@ const TARGET_TOKENS = 10_000n;
 
 /**
  * Mint the test token to the version's subsidy managers so they can pay out. Both managers settle
- * subsidies from their token balance: the deposit-flow SubsidyManager tops up sweep rewards, the
+ * subsidies from their token balance: the DepositSubsidyManager tops up sweep rewards, the
  * exit-flow fixed-profit manager pays withdrawal + prover batch profits. Tops each up to
  * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Test envs only — the
  * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
@@ -41,7 +41,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const [token, depositSubsidyManager, withdrawalSubsidyManager, chainId, l1RpcUrl] = await Promise.all([
     state.token(),
-    state.getSubsidyManager(),
+    state.getDepositSubsidyManager(),
     state.getExitSubsidyManager(),
     state.chainId(),
     state.l1RpcUrl(),
@@ -61,7 +61,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const target = TARGET_TOKENS * 10n ** BigInt(decimals);
 
   const managers: [string, Address][] = [
-    ['deposit SubsidyManager', depositSubsidyManager as Address],
+    ['DepositSubsidyManager', depositSubsidyManager as Address],
     ['exit fixed-profit manager', withdrawalSubsidyManager as Address],
   ];
   const shortfalls: [string, Address, bigint][] = [];

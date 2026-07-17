@@ -12,18 +12,18 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
   DepositFeeStoreAbi,
+  DepositSubsidyManagerAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
   RegistryAbi,
-  SubsidyManagerAbi,
   deployDepositFeeStore,
+  deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
   deployRegistryAndSIPAFactory,
-  deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
@@ -454,14 +454,19 @@ async function deployDepositL1(
     FEED_ANSWER,
   ]);
   const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), EthAddress.fromString(priceFeed))
+    await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      EthAddress.fromString(priceFeed),
+    )
   ).toString() as Address;
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
       address: subsidyManager,
-      abi: SubsidyManagerAbi,
-      functionName: 'setDepositConfig',
+      abi: DepositSubsidyManagerAbi,
+      functionName: 'setConfig',
       args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
     }),
   );

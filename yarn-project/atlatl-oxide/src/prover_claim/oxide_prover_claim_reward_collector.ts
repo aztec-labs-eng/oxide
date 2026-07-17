@@ -21,7 +21,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   proverId: EthAddress;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManager the Pool calls at settlement, shared across the portals. */
+  /** Withdrawal subsidy manager the Pool calls at settlement, shared across the portals. */
   subsidyManagerAddress: EthAddress;
   /** Subsidy economics the estimator prices prover claims against, shared across the portals. */
   subsidyModel: SubsidyModel;

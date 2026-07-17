@@ -229,7 +229,7 @@ Hence resolver is considered to not have any power over the funds.
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
 The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
 
-For more details on how the subsidy is computed see `depositSubsidy` function of [`SubsidyManager`](../l1-contracts/src/periphery/SubsidyManager.sol).
+For more details on how the subsidy is computed see `depositSubsidy` function of [`DepositSubsidyManager`](../l1-contracts/src/periphery/DepositSubsidyManager.sol).
 
 A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
 

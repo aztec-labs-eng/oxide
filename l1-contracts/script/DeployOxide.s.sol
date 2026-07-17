@@ -5,7 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -76,7 +76,7 @@ contract DeployOxide is Script {
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
-    // The network's Chainlink ETH/USD feed is required — SubsidyManager rejects a codeless one.
+    // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
   }
 
@@ -85,7 +85,7 @@ contract DeployOxide is Script {
     returns (
       OxidePortal portal,
       address pool,
-      address subsidyManager,
+      address depositSubsidyManager,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
       address unprocessedDepositVerifier
@@ -118,9 +118,10 @@ contract DeployOxide is Script {
       i.rate,
       i.globalLimit
     );
-    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal), i.priceFeed);
+    DepositSubsidyManager depositSubsidyManagerContract =
+      new DepositSubsidyManager(i.owner, address(portal), i.priceFeed);
     // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
-    subsidyManagerContract.setDepositConfig(
+    depositSubsidyManagerContract.setConfig(
       uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
       uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18)))
     );
@@ -130,12 +131,12 @@ contract DeployOxide is Script {
     vm.stopBroadcast();
 
     pool = address(poolContract);
-    subsidyManager = address(subsidyManagerContract);
+    depositSubsidyManager = address(depositSubsidyManagerContract);
     frozenNotesVerifier = address(notesVerifier);
     frozenDepositVerifier = address(depositVerifier);
     unprocessedDepositVerifier = address(unprocessedVerifier);
 
-    console.log("SubsidyManager                   ", subsidyManager);
+    console.log("DepositSubsidyManager            ", depositSubsidyManager);
     console.log("Pool                             ", pool);
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
@@ -143,14 +144,19 @@ contract DeployOxide is Script {
     console.log("OxidePortal                        ", address(portal));
 
     _writeManifest(
-      address(portal), pool, subsidyManager, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier
+      address(portal),
+      pool,
+      depositSubsidyManager,
+      frozenNotesVerifier,
+      frozenDepositVerifier,
+      unprocessedDepositVerifier
     );
   }
 
   function _writeManifest(
     address _portal,
     address _pool,
-    address _subsidyManager,
+    address _depositSubsidyManager,
     address _frozenNotes,
     address _frozenDeposit,
     address _unprocessedDeposit
@@ -159,7 +165,7 @@ contract DeployOxide is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", _portal);
     vm.serializeAddress(obj, "pool", _pool);
-    vm.serializeAddress(obj, "subsidyManager", _subsidyManager);
+    vm.serializeAddress(obj, "depositSubsidyManager", _depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
     string memory json = vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);

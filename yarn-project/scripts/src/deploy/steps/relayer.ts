@@ -18,7 +18,7 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
- * env-registry entry, Aztec node, and subsidy managers (the deposit-flow SubsidyManager and the
+ * env-registry entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
  * exit-flow fixed-profit manager), signing with the version-scoped relayer key — so relayers for
  * two versions run side by side during a migration. The version teardown terminates the host; its
  * SQLite state dies with it.
@@ -46,7 +46,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const versionState = VersionState.forEnv(env, version);
 
   const [depositSubsidyManager, withdrawalSubsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
-    versionState.getSubsidyManager(),
+    versionState.getDepositSubsidyManager(),
     versionState.getExitSubsidyManager(),
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),

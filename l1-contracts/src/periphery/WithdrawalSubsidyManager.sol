@@ -7,7 +7,8 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -35,7 +36,7 @@ import {Errors} from "@periphery/Errors.sol";
  *           per rail: fixedProfitToken, maxSubsidyToken
  *           global: gasPriceCeilingWei, maxPriorityFeeWei
  */
-contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
+contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
   /// @notice Selector-specific subsidy economics: the fixed token profit target and per-op subsidy cap.
@@ -194,7 +195,10 @@ contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
     return _quoteBatch(_portal, $gasModel.prover, $proverOpGas, $proverConfig, _contexts);
   }
 
-  function release(IERC20 _token, uint256 _amount, address _to) external override {
+  function release(IERC20 _token, uint256 _amount, address _to)
+    external
+    override(IWithdrawalSubsidyManager, IDepositSubsidyManager)
+  {
     require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);

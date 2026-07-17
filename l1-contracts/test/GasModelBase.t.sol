@@ -753,7 +753,7 @@ abstract contract GasModelBase is OxidePortalBase {
     // directly rather than via a 1-vs-2 intercept, which the first op's cold nullifier-word SSTORE
     // (absent from a warm marginal op) would otherwise inflate. Sum base = Pool base + manager base.
     // The Pool's own calldata `abi.decode` is captured here automatically: the empty-batch frame decodes
-    // the fixed call args (portal, subsidyManager, RewardFloors, array header) → base, and the warm slope
+    // the fixed call args (portal, withdrawalSubsidyManager, RewardFloors, array header) → base, and the warm slope
     // decodes one more request element → per-item.
     _measureStrictNsm(_freshEpoch(), 1, false); // warm pool / token slots
     poolProcessorStrictBatchBaseGas = 21_000 + _measureStrictNsm(_freshEpoch(), 0, false);
@@ -1274,7 +1274,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
     return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector, address(portal), subsidyManager, _batch, Pool.RewardFloors({perOp: 0, batch: 0})
+      Pool.processWithdrawals.selector,
+      address(portal),
+      withdrawalSubsidyManager,
+      _batch,
+      Pool.RewardFloors({perOp: 0, batch: 0})
     );
   }
 
@@ -1282,7 +1286,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processWithdrawalsAllowingSkip.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1292,7 +1296,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processProverClaims.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );

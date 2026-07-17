@@ -23,7 +23,7 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  * `depositSubsidyManager` is required when deposit submission is enabled; `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** Deposit SubsidyManager passed to `SIPA.sweep`. */
+  /** DepositSubsidyManager passed to `SIPA.sweep`. */
   depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
