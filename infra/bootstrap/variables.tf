@@ -47,6 +47,10 @@ variable "svc_host_instance_type" {
   description = "Per-account override for the service-host instance type. Null uses the module default."
   type        = string
   default     = null
+  validation {
+    condition     = var.instance_type != null && trimspace(var.instance_type) != ""
+    error_message = "service-host instance_type must not be null or empty."
+  }
 }
 
 variable "github_owner" {
