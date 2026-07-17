@@ -22,7 +22,7 @@ import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.1.json' with { type: 'json' };
 import {
   DEFAULT_TESTNET_SPONSORED_FPC,
   PINNED_SPONSORED_FPC_SALT,
