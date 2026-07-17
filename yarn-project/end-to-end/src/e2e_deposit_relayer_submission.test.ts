@@ -341,7 +341,7 @@ async function writeRelayerEnvRegistry(
       {
         schemaVersion: '2',
         shared: {
-          registry: args.registry,
+          accountRegistry: args.registry,
         },
         versions: {
           local: {
