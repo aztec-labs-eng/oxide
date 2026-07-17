@@ -13,8 +13,8 @@ import {
   isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
-  readDevL2OperatorAddress,
-  readDevL2OperatorSecret,
+  readDevL2AccountAddress,
+  readDevL2AccountSecret,
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
@@ -311,8 +311,8 @@ async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple>
 
 async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: string): Promise<void> {
   const [address, secret] = await Promise.all([
-    readDevL2OperatorAddress(env, version),
-    readDevL2OperatorSecret(env, version),
+    readDevL2AccountAddress(env, version, 'operator'),
+    readDevL2AccountSecret(env, version, 'operator'),
   ]);
   if (!address || !secret) {
     throw new Error(

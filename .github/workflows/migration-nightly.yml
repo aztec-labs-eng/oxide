@@ -18,7 +18,7 @@ on:
       v5_ref:
         description: "Ref for the v5 tree"
         required: false
-        default: ch/v5
+        default: main
         type: string
 
 permissions:
@@ -39,6 +39,19 @@ jobs:
     environment: dev
     timeout-minutes: 350
     steps:
+      # We need to delete some preinstalled stuffs or our things don't fit.
+      - name: Free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift \
+            /usr/local/share/powershell \
+            /opt/microsoft || true
+          df -h /
+
       # Driver: only migration/ runs from here.
       - uses: actions/checkout@v5
 
@@ -50,7 +63,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.v5_ref || 'ch/v5' }}
+          ref: ${{ inputs.v5_ref || 'main' }}
           path: trees/v5
           submodules: recursive
 
@@ -71,12 +84,24 @@ jobs:
         env:
           NON_INTERACTIVE: "1"
         run: |
+          set -eo pipefail
           V4_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v4/yarn-project/scripts/package.json)
           V5_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v5/yarn-project/scripts/package.json)
           echo "V4_AZTEC=$V4_AZTEC" >> "$GITHUB_ENV"
           echo "V5_AZTEC=$V5_AZTEC" >> "$GITHUB_ENV"
-          curl -fsSL https://install.aztec.network | VERSION="$V4_AZTEC" bash
-          curl -fsSL https://install.aztec.network | VERSION="$V5_AZTEC" bash
+          install_aztec() {
+            for i in 1 2 3; do
+              curl -fsSL https://install.aztec.network | VERSION="$1" bash && return 0
+              echo "aztec $1 install attempt $i failed; retrying in 10s" >&2
+              sleep 10
+            done
+            return 1
+          }
+          install_aztec "$V4_AZTEC"
+          install_aztec "$V5_AZTEC"
+          # Catch a silently-skipped install here, not deep in a tree bootstrap.
+          test -x "$HOME/.aztec/versions/$V4_AZTEC/internal-bin/nargo"
+          test -x "$HOME/.aztec/versions/$V5_AZTEC/internal-bin/nargo"
 
       - name: Add aztec to PATH
         run: |
@@ -107,6 +132,8 @@ jobs:
           OXIDE_V4_DIR: ${{ github.workspace }}/trees/v4
           OXIDE_V5_DIR: ${{ github.workspace }}/trees/v5
         run: |
+          set -o pipefail
+          export AZTEC_V4_BIN="$HOME/.aztec/versions/$V4_AZTEC/internal-bin"
           mkdir -p migration/state
           migration/run.sh --teardown 2>&1 | tee migration/state/run-nightly.log
 

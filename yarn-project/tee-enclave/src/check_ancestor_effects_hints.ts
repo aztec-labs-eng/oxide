@@ -1,15 +1,17 @@
 import { SpongeBlob } from '@aztec/blob-lib';
-import { type BlockBlobData, encodeBlockBlobData } from '@aztec/blob-lib/encoding';
+import { type BlockBlobData, decodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { Fr } from '@aztec/foundation/curves/bn254';
+import { FieldReader } from '@aztec/foundation/serialize';
 import { BlockHash } from '@aztec/stdlib/block';
-import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
 import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
- * Verifies that the given tx effects belong to a block that is an ancestor of the anchor block.
- * Throws if any verification step fails.
+ * Proves that the tx at txIndexInBlock was included in the anchor block or one of its ancestors, and returns its
+ * effects decoded from the block's DA-committed blob fields — so the result is exactly what the chain committed as
+ * of the anchor block's state. Throws if any verification step fails.
  *
  * The verification chain:
  * 1. anchorBlockHeader hashes to anchorBlockHash
@@ -18,19 +20,20 @@ import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } fro
  *    predecessor of the target (blockNumber + 1 == target). Then "is first in checkpoint" is derived by comparing
  *    slotNumbers — same slot ⇒ same checkpoint (squeeze the sponge clone and check against prev.spongeBlobHash);
  *    different slot ⇒ different checkpoint (require prevSponge == SpongeBlob.init()).
- * 4. Absorbing the block's tx effects + block end data into the authenticated previousBlockEndSpongeBlob and
- *    squeezing yields txBlockHeader.spongeBlobHash.
- * 5. The provided effects match the tx at txIndexInBlock in the block body.
+ * 4. Absorbing the supplied blob fields into the authenticated previousBlockEndSpongeBlob and squeezing yields
+ *    txBlockHeader.spongeBlobHash.
+ * 5. The tx effects are decoded from that verified stream, which must be fully consumed by the decode.
  */
+// TODO(benesjan): rename to verifyAndDecodeAncestorTxEffects (and this file to match) — the hints are the evidence,
+// not the subject, and the name should say the authenticated effects are returned.
 export async function checkAncestorEffectsHints(
-  effects: TxEffect,
   hints: AncestorEffectsHints,
   anchorBlockHeader: BlockHeader,
-): Promise<void> {
+): Promise<TxEffect> {
   const anchorBlockHash = await anchorBlockHeader.hash();
   const archiveRoot = anchorBlockHeader.lastArchive.root;
   await verifyTxBlockMembership(hints, archiveRoot, anchorBlockHash);
-  await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
+  return verifyTxEffectsFromHints(hints.txEffectsHints, archiveRoot);
 }
 
 /**
@@ -57,15 +60,14 @@ async function verifyTxBlockMembership(
 }
 
 /**
- * Verifies tx effects against an archive root directly. This is used by L1 finalization:
- * the TEE signs the archive root, so the committed initiation tx must be proven under
- * that exact root rather than under an unsigned fresh block hash.
+ * Proves that the tx was included in a block whose hash is a leaf of the given archive root, and returns its effects
+ * decoded from the block's DA-committed blob fields.
  */
+// TODO(benesjan): rename to verifyAndDecodeArchivedTxEffects, mirroring the ArchivedTxEffectsHints input type.
 export async function checkAncestorEffectsHintsAtArchiveRoot(
-  effects: TxEffect,
   hints: ArchivedTxEffectsHints,
   archiveRoot: Fr,
-): Promise<void> {
+): Promise<TxEffect> {
   const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
   await verifyArchiveMembership({
     blockHash: txBlockHash,
@@ -73,31 +75,52 @@ export async function checkAncestorEffectsHintsAtArchiveRoot(
     expectedRoot: archiveRoot,
     label: 'tx block',
   });
-  await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
+  return verifyTxEffectsFromHints(hints.txEffectsHints, archiveRoot);
 }
 
-async function verifyTxEffectsFromHints(effects: TxEffect, hints: TxEffectsHints, archiveRoot: Fr): Promise<void> {
+async function verifyTxEffectsFromHints(hints: TxEffectsHints, archiveRoot: Fr): Promise<TxEffect> {
   const isFirstBlockInCheckpoint = await verifyPreviousBlockEndSponge(hints, archiveRoot);
 
-  const blockBlobData = buildBlockBlobData(hints, isFirstBlockInCheckpoint);
-  const blockBlobFields = encodeBlockBlobData(blockBlobData);
-  const sponge = hints.previousBlockEndSpongeBlob.clone();
+  const blockBlobData = await verifyAndDecodeBlockBlobFields(
+    hints.previousBlockEndSpongeBlob,
+    hints.blockBlobFields,
+    isFirstBlockInCheckpoint,
+    hints.txBlockHeader.spongeBlobHash,
+  );
+
+  if (hints.txIndexInBlock < 0 || hints.txIndexInBlock >= blockBlobData.txs.length) {
+    throw new Error(`txIndexInBlock ${hints.txIndexInBlock} is out of range [0, ${blockBlobData.txs.length})`);
+  }
+  return TxEffect.fromTxBlobData(blockBlobData.txs[hints.txIndexInBlock]);
+}
+
+/** Authenticates a raw block blob field stream against the block's published sponge blob hash, then decodes it. */
+export async function verifyAndDecodeBlockBlobFields(
+  previousBlockEndSpongeBlob: SpongeBlob,
+  blockBlobFields: Fr[],
+  isFirstBlockInCheckpoint: boolean,
+  expectedSpongeBlobHash: Fr,
+): Promise<BlockBlobData> {
+  const sponge = previousBlockEndSpongeBlob.clone();
   await sponge.absorb(blockBlobFields);
   const computedSpongeBlobHash = await sponge.squeeze();
-  if (!computedSpongeBlobHash.equals(hints.txBlockHeader.spongeBlobHash)) {
+  if (!computedSpongeBlobHash.equals(expectedSpongeBlobHash)) {
     throw new Error(
-      `Sponge blob hash mismatch: computed ${computedSpongeBlobHash}, ` +
-        `expected ${hints.txBlockHeader.spongeBlobHash}`,
+      `Sponge blob hash mismatch: computed ${computedSpongeBlobHash}, expected ${expectedSpongeBlobHash}`,
     );
   }
 
-  if (hints.txIndexInBlock < 0 || hints.txIndexInBlock >= hints.blockTxEffects.length) {
-    throw new Error(`txIndexInBlock ${hints.txIndexInBlock} is out of range [0, ${hints.blockTxEffects.length})`);
+  const reader = new FieldReader(blockBlobFields);
+  let blockBlobData: BlockBlobData;
+  try {
+    blockBlobData = decodeBlockBlobData(reader, isFirstBlockInCheckpoint);
+  } catch (err) {
+    throw new Error(`Failed to decode verified block blob fields: ${err instanceof Error ? err.message : err}`);
   }
-  const blockEffect = hints.blockTxEffects[hints.txIndexInBlock];
-  if (!blockEffect.equals(effects)) {
-    throw new Error(`Tx effects at index ${hints.txIndexInBlock} in the block do not match the provided effects`);
+  if (!reader.isFinished()) {
+    throw new Error(`Block blob fields carry ${reader.remainingFields()} trailing fields past the block end data`);
   }
+  return blockBlobData;
 }
 
 /**
@@ -150,32 +173,4 @@ async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: 
   }
 
   return isFirstBlockInCheckpoint;
-}
-
-/**
- * Reconstructs BlockBlobData from the hints, matching the logic in L2Block.toBlockBlobData().
- * The 6-vs-7-field block end is determined by whether the target is first in its checkpoint.
- */
-function buildBlockBlobData(hints: TxEffectsHints, isFirstBlockInCheckpoint: boolean): BlockBlobData {
-  const header = hints.txBlockHeader;
-  return {
-    blockEndMarker: {
-      numTxs: hints.blockTxEffects.length,
-      timestamp: header.globalVariables.timestamp,
-      blockNumber: header.getBlockNumber(),
-    },
-    blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: header.state.l1ToL2MessageTree.nextAvailableLeafIndex,
-      noteHashNextAvailableLeafIndex: header.state.partial.noteHashTree.nextAvailableLeafIndex,
-      nullifierNextAvailableLeafIndex: header.state.partial.nullifierTree.nextAvailableLeafIndex,
-      publicDataNextAvailableLeafIndex: header.state.partial.publicDataTree.nextAvailableLeafIndex,
-      totalManaUsed: header.totalManaUsed.toBigInt(),
-    },
-    lastArchiveRoot: header.lastArchive.root,
-    noteHashRoot: header.state.partial.noteHashTree.root,
-    nullifierRoot: header.state.partial.nullifierTree.root,
-    publicDataRoot: header.state.partial.publicDataTree.root,
-    l1ToL2MessageRoot: isFirstBlockInCheckpoint ? header.state.l1ToL2MessageTree.root : undefined,
-    txs: hints.blockTxEffects.map(tx => tx.toTxBlobData()),
-  };
 }

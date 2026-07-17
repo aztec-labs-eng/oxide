@@ -1,31 +1,36 @@
-import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
-import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { readResolver, updateResolverDepositPool, updateResolverL2Address } from '@oxide/l1-contracts';
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
+import { profileFor } from '../../lib/env_profile.js';
 import { EnvState } from '../../lib/env_state.js';
 import { stageServices } from '../../lib/stage_services.js';
 import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
+import { run as ensureL2Account } from '../ensure_l2_account.js';
 
 /**
- * The env↔version seam: makes a fully-deployed version live for stealth deposits. Two parts, both
+ * The env↔version seam: makes a fully-deployed version live for stealth deposits. Three parts, all
  * idempotent:
  *
- *  1. Re-point the env's single resolver record from its signup-time placeholders to this version's
+ *  1. Provision the version's resolver L2 account — the account resolver-service broadcasts SIPA
+ *     notes from — exactly like the operator account (`ensure_l2_account` with role `resolver`):
+ *     keypair pinned in version SSM, deployed sponsored or, on fee-juice envs, funded by bridging
+ *     fee juice from the deployer and deployed claim-and-pay.
+ *  2. Re-point the env's single resolver record from its signup-time placeholders to this version's
  *     real values, as the record-owner key: the deposit Pool (`updateResolverDepositPool`) and the
  *     resolver's L2 publishing account (`updateResolverL2Address`), which is version-scoped. Until
  *     this runs, resolution dereferences the placeholder pool and reverts.
- *  2. Start (or cut over) resolver-service against this version's SIPABroadcaster config — the version's
- *     Aztec node, L2 SIPABroadcaster, and sponsored FPC, on a version-scoped data dir. Re-runs the service
- *     staging with the SIPABroadcaster block present, which flips the unit from staged-disabled to running.
+ *  3. Start (or cut over) resolver-service against this version's SIPABroadcaster config — the version's
+ *     Aztec node and L2 SIPABroadcaster, on a version-scoped data dir. Re-runs the service staging with
+ *     the SIPABroadcaster block present, which flips the unit from staged-disabled to running. Broadcast
+ *     fees come from the version's sponsored FPC, or on fee-juice envs from the resolver L2 account's own
+ *     bridged balance.
  *
  * The relayer is not touched here: each version runs its own relayer host, started by the relayer
  * step, so the previous version's relayer keeps running while the resolver points at this one.
@@ -42,7 +47,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!isAwsEnv(env)) {
-    throw new Error(`resolver-cutover: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`resolver-cutover: requires an AWS env, got --env ${env}.`);
   }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
@@ -67,19 +72,22 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would re-point the resolver record (pool ${pool} + resolver L2 publishing address) and ` +
-        `(re)start resolver-service against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). ` +
-        `No txs, no service changes.`,
+      `--plan: would provision the resolver L2 account, re-point the resolver record (pool ${pool} + ` +
+        `resolver L2 publishing address) and (re)start resolver-service against version '${version}' ` +
+        `(SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
     );
     return;
   }
 
-  // 1. Re-point the resolver record's deposit pool and L2 publishing account (both idempotent).
-  const [chainId, l1RpcUrl, recordOwnerKey, l2Account] = await Promise.all([
+  // 1. Provision the resolver's L2 account so the record below never points at a non-existent
+  // account and resolver-service never has to deploy or fund anything itself.
+  const l2Account = await ensureL2Account({ env, version, role: 'resolver' });
+
+  // 2. Re-point the resolver record's deposit pool and L2 publishing account (both idempotent).
+  const [chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
     envState.chainId(),
     envState.l1RpcUrl(),
     envState.resolverRecordOwnerKey(),
-    envState.resolverL2Account(),
   ]);
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
@@ -99,23 +107,19 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('Re-point confirmed.');
   }
 
-  // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender. It is
-  // derived from the same keypair the resolver-service signs broadcasts with (below), so the two match.
-  const l2Secret = Fr.fromString(l2Account.secret);
-  const resolverL2Address = (
-    await getSchnorrAccountContractAddress(deriveSchnorrSigningKey(l2Secret), Fr.fromString(l2Account.salt), l2Secret)
-  ).toString();
-  if (record.l2Address.toLowerCase() === resolverL2Address.toLowerCase()) {
-    console.error(`Resolver record already points at L2 address ${resolverL2Address}.`);
+  // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender.
+  if (record.l2Address.toLowerCase() === l2Account.address.toLowerCase()) {
+    console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
   } else {
-    console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${resolverL2Address}`);
-    await updateResolverL2Address(wallet, publicClient, registry as Address, resolverL2Address as Hex);
+    console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
+    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
     console.error('L2 address update confirmed.');
   }
 
-  // 2. Cut resolver-service over to this version's SIPABroadcaster config. It broadcasts from the same
+  // 3. Cut resolver-service over to this version's SIPABroadcaster config. It broadcasts from the same
   // `l2Account` whose address was just written to the resolver record above.
-  const [aztecNodeUrl, sponsoredFpc] = await Promise.all([versionState.aztecNodeUrl(), versionState.sponsoredFpc()]);
+  const aztecNodeUrl = await versionState.aztecNodeUrl();
+  const sponsoredFpc = profileFor(env).feePayment === 'sponsored' ? await versionState.sponsoredFpc() : undefined;
   console.error(
     `Starting resolver-service for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
   );

@@ -125,10 +125,9 @@ do_preflight() {
 do_deploy_v4() {
   step "2  deploy v4 (label v4, real Nitro EC2, resolver cutover → v4)"
   rm -f "$RUN_STATE" # a fresh v4 deployment starts a fresh run
-  # The v4 build needs the 4.3.0-matched nargo/bb pair; PATH provides the 4.3.0-bundled forge/cast.
   deploy_version "$OXIDE_V4_DIR" v4 "$NODE_URL_V4" "$SEED_FPC_V4" \
     NARGO="$NARGO_V4" \
-    PATH="$HOME/.aztec/versions/4.3.0/internal-bin:$PATH"
+    PATH="$AZTEC_V4_BIN:$PATH"
   log "v4 deployed: 01→08 green, portal renounced, env deposits resolve to v4"
 }
 
@@ -279,12 +278,17 @@ do_drain_v4() {
     jset ".drain[\"$a\"].swept" "$swept"
   done
 
-  # Reconcile: every escrowed token left v4.
-  local token portal rpc escrow
+  # Reconcile: every escrowed token left v4 (poll — the balance read can trail the refund writes).
+  local token portal rpc escrow deadline
   token="$(env_val "$OXIDE_V4_DIR" TOKEN_ADDRESS)"; portal="$(env_val "$OXIDE_V4_DIR" PORTAL_ADDRESS)"
   rpc="$(env_val "$OXIDE_V4_DIR" ETHEREUM_HOST)"
-  escrow="$(cast call "$token" 'balanceOf(address)(uint256)' "$portal" --rpc-url "$rpc" | awk '{print $1}')"
-  [[ "$escrow" == "0" ]] || die "v4 portal $portal still escrows $escrow tokens after the drain"
+  deadline=$((SECONDS + 300))
+  while :; do
+    escrow="$(cast call "$token" 'balanceOf(address)(uint256)' "$portal" --rpc-url "$rpc" | awk '{print $1}')"
+    [[ "$escrow" == "0" ]] && break
+    (( SECONDS < deadline )) || die "v4 portal $portal still escrows $escrow tokens after the drain"
+    sleep 15
+  done
   log "v4 drained: portal escrow 0; recoveries swept on v5: op $(jget ".drain[\"$ALIAS_OP\"].swept"), bob $(jget ".drain[\"$ALIAS_BOB\"].swept"), carol $(jget ".drain[\"$ALIAS_CAROL\"].swept"), dave $(jget ".drain[\"$ALIAS_DAVE\"].swept"), erin $(jget ".drain[\"$ALIAS_ERIN\"].swept")"
 }
 

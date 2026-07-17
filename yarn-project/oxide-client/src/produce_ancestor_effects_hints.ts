@@ -66,7 +66,7 @@ export async function produceAncestorEffectsHints(
         previousBlockEndSpongeBlob,
         previousBlockHeader,
         previousBlockArchiveMembershipWitness,
-        blockTxEffects: txBlock.body.txEffects,
+        blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
         txIndexInBlock: indexedTxEffect.txIndexInBlock,
       },
     },
@@ -74,18 +74,14 @@ export async function produceAncestorEffectsHints(
 }
 
 /**
- * Produces hints that prove a transaction's effects belong to a block whose hash is in the given archive.
- *
- * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
- * @param txHash - Hash of the transaction whose effects we want to prove.
- * @param archive - Archive the tx block's hash must be a leaf of.
- * @returns The tx effects and the hints needed to verify membership in the archive.
+ * Produces hints that prove a effects of a tx with hash `txHash` belong to a block whose hash is in the given
+ * `archive`. The witness are obtain from the provided Aztec `node`.
  */
 export async function produceArchivedEffectsHints(
   node: AztecNode,
   txHash: TxHash,
   archive: ArchiveRef,
-): Promise<{ effects: TxEffect; hints: ArchivedTxEffectsHints }> {
+): Promise<ArchivedTxEffectsHints> {
   // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -114,17 +110,14 @@ export async function produceArchivedEffectsHints(
     await computePreviousBlockHints(node, txBlock, archive.witnessReferenceBlockNumber);
 
   return {
-    effects: indexedTxEffect.data,
-    hints: {
-      archiveMembershipWitness,
-      txEffectsHints: {
-        txBlockHeader: txBlock.header,
-        previousBlockEndSpongeBlob,
-        previousBlockHeader,
-        previousBlockArchiveMembershipWitness,
-        blockTxEffects: txBlock.body.txEffects,
-        txIndexInBlock: indexedTxEffect.txIndexInBlock,
-      },
+    archiveMembershipWitness,
+    txEffectsHints: {
+      txBlockHeader: txBlock.header,
+      previousBlockEndSpongeBlob,
+      previousBlockHeader,
+      previousBlockArchiveMembershipWitness,
+      blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
+      txIndexInBlock: indexedTxEffect.txIndexInBlock,
     },
   };
 }
