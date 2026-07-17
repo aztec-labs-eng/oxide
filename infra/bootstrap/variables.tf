@@ -48,8 +48,8 @@ variable "svc_host_instance_type" {
   type        = string
   default     = null
   validation {
-    condition     = var.instance_type != null && trimspace(var.instance_type) != ""
-    error_message = "service-host instance_type must not be null or empty."
+    condition     = var.svc_host_instance_type != null && trimspace(var.svc_host_instance_type) != ""
+    error_message = "svc_host_instance_type must not be null or empty."
   }
 }
 
