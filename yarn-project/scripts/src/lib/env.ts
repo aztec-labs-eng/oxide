@@ -30,8 +30,10 @@ export function l1PrivateKey(): Hex {
   return requireEnv('L1_PRIVATE_KEY') as Hex;
 }
 
+// Free-tier RPCs cap eth_getLogs at 10k blocks, counting inclusively and against a drifting `latest`; 9k
+// leaves headroom so a scan never races the cap.
 export function logLookbackBlocks(): bigint {
-  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '10000');
+  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '9000');
 }
 
 export function resolverL2Address(): AztecAddress | undefined {
