@@ -39,7 +39,7 @@ contract MockDepositPortal is IOxidePortalDeposit {
 }
 
 /// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and
-///      forwards it to the portal, mirroring `Pool.tippedDeposit`. `rollupVersion` is fixed at
+///      forwards it to the portal, mirroring `Pool.relayedDeposit`. `rollupVersion` is fixed at
 ///      construction so the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositPool is IDepositPool {
   IOxidePortalDeposit internal immutable PORTAL;
@@ -54,7 +54,7 @@ contract MockDepositPool is IDepositPool {
     return VERSION;
   }
 
-  function tippedDeposit(
+  function relayedDeposit(
     address token,
     address,
     /* relayer */

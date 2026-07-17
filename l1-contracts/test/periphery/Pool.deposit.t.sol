@@ -91,7 +91,7 @@ contract PoolDepositTest is OxidePortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    (,, uint256 forwardedAmount) = pool.tippedDeposit(
+    (,, uint256 forwardedAmount) = pool.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(zeroFeeStore)
     );
 
@@ -107,7 +107,7 @@ contract PoolDepositTest is OxidePortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    (,, uint256 forwardedAmount) = pool.tippedDeposit(
+    (,, uint256 forwardedAmount) = pool.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
     );
 
@@ -124,7 +124,9 @@ contract PoolDepositTest is OxidePortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(funded), address(feeStore));
+    pool.relayedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(funded), address(feeStore)
+    );
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee + 3 ether);
@@ -145,7 +147,7 @@ contract PoolDepositTest is OxidePortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(sm), address(feeStore));
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(sm), address(feeStore));
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee + subsidy);
@@ -156,13 +158,13 @@ contract PoolDepositTest is OxidePortalBase {
   function test_revertsWithoutSubsidyManager() external {
     vm.expectRevert(Errors.Pool__MissingSubsidyManager.selector);
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(0), address(feeStore));
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(0), address(feeStore));
   }
 
   function test_revertsWhenAmountBelowFee() external {
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee - 1, fee));
     vm.prank(depositor);
-    pool.tippedDeposit(
+    pool.relayedDeposit(
       address(underlying), relayer, fee - 1, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
     );
   }
@@ -170,18 +172,18 @@ contract PoolDepositTest is OxidePortalBase {
   function test_revertsWhenAmountEqualsFee() external {
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee, fee));
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, fee, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
+    pool.relayedDeposit(address(underlying), relayer, fee, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
   }
 
   function test_revertsWithoutDepositFeeStore() external {
     vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
     vm.prank(depositor);
-    pool.tippedDeposit(
+    pool.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(0)
     );
   }
 
-  function test_tippedDepositRevertsForUnregisteredToken() external {
+  function test_relayedDepositRevertsForUnregisteredToken() external {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(depositor, DEPOSIT_AMOUNT);
     vm.prank(depositor);
@@ -189,7 +191,7 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
     vm.prank(depositor);
-    pool.tippedDeposit(
+    pool.relayedDeposit(
       address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
     );
   }
