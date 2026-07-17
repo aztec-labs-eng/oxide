@@ -1,7 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
@@ -18,7 +17,6 @@ export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
 
 export interface L1OperationRelayerConfig {
   node: AztecNode;
-  publicClient: ViemPublicClient;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
@@ -71,7 +69,6 @@ export class L1OperationRelayer {
       }
       submitter = new L1OperationSubmitter({
         executor: config.l1OperationsSubmission.executor,
-        publicClient: config.publicClient,
         l1TxUtils: config.l1TxUtils,
         l1TxStore: config.l1TxStore,
         store: config.store,

@@ -190,7 +190,6 @@ function startL1OperationRelayer(
 
   const relayer = L1OperationRelayer.create({
     node,
-    publicClient,
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
     rollupVersion: publicConfig.rollupVersion,

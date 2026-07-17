@@ -1,6 +1,5 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
@@ -16,7 +15,6 @@ import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, S
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
-  publicClient: ViemPublicClient;
   l1TxUtils: RelayerL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
@@ -286,7 +284,7 @@ export class L1OperationSubmitter {
 
   /** `eth_call` the exact execution with a zero floor: the return value is the payout the operation yields now. */
   private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
-    const { result } = await this.deps.publicClient.simulateContract({
+    const { result } = await this.deps.l1TxUtils.client.simulateContract({
       address: this.deps.executor.toString(),
       abi: OperationExecutorAbi,
       functionName: 'execute',

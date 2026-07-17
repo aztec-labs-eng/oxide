@@ -112,9 +112,9 @@ function buildSubmitter(
   const l1 = fakeL1TxUtilsAndStore(overrides.gasPrice);
   const quote = overrides.quote ?? (() => Promise.resolve({ result: PAYOUT }));
   const simulateContract = jest.fn((_args: unknown) => quote());
+  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract };
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
-    publicClient: { simulateContract } as any,
     l1TxUtils: l1.l1TxUtils,
     l1TxStore: l1.l1TxStore,
     store,
