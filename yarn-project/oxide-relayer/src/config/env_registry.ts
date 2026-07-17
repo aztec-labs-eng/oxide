@@ -19,6 +19,7 @@ export interface EnvRegistryPublicConfig {
   depositSubsidyManager?: EthAddress;
   /** Withdrawal-flow SubsidyManager, or undefined when the registry hasn't provisioned one (zero address). */
   withdrawalSubsidyManager?: EthAddress;
+  operationExecutor: EthAddress;
 }
 
 export interface ResolvedEnvRegistry {
@@ -47,6 +48,7 @@ interface VersionEntry {
   l2SipaBroadcaster: string;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  operationExecutor: string;
 }
 
 /** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
@@ -73,6 +75,7 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
       depositSubsidyManager: parseProvisionedAddress(current.depositSubsidyManager),
       withdrawalSubsidyManager: parseProvisionedAddress(current.withdrawalSubsidyManager),
+      operationExecutor: EthAddress.fromString(current.operationExecutor),
     },
   };
 }

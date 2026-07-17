@@ -8,6 +8,7 @@ import { Command } from 'commander';
 import {
   type CommanderRunOptions,
   type DepositSubmissionConfig,
+  type L1OperationsSubmissionConfig,
   RELAYER_MODES,
   type RelayerMode,
   type RunConfig,
@@ -78,6 +79,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
 
+  const l1OperationsSubmission =
+    modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
+
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
@@ -106,6 +110,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
+    l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
+    l1OperationsSubmission,
     withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
@@ -155,6 +161,14 @@ function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmission
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,
+  };
+}
+
+function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
+  return {
+    executor: opts.operationExecutor ? EthAddress.fromString(opts.operationExecutor) : undefined,
+    retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
+    maxRetries: opts.l1OperationsMaxRetries!,
   };
 }
 

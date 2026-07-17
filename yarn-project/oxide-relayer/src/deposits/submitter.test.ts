@@ -190,6 +190,8 @@ function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {
     getBaseFee: () => Promise.resolve(0n),
     getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
     getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
+    getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) =>
+      Promise.resolve(nativeValue),
   };
 }
 
@@ -403,6 +405,9 @@ describe('DepositSweepSubmitter', () => {
         getBaseFee: jest.fn(() => Promise.reject(new Error('unused'))),
         getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
         getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
+        getTokenAmountForNative: jest.fn((_token: EthAddress, _value: bigint, _roundUp: boolean) =>
+          Promise.reject(new Error('unused')),
+        ),
       };
 
       const summary = await makeSubmitter(store, { client, l1, priceOracle }).runOnce();

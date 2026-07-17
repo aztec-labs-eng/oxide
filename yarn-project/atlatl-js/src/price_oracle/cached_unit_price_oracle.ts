@@ -51,6 +51,16 @@ export class CachedUnitPriceOracle implements PriceOracle {
     return (await this.unitTokenPrice(token).get()) * value;
   }
 
+  /** Derived from the two cached unit prices. */
+  async getTokenAmountForNative(token: EthAddress, nativeValue: bigint, roundUp: boolean): Promise<bigint> {
+    const unitTokenPrice = await this.unitTokenPrice(token).get();
+    if (unitTokenPrice === 0n) {
+      throw new Error(`oracle prices token ${token.toString()} at zero; cannot quote a native value in it`);
+    }
+    const nativeQuote = (await this.nativeTokenPrice.get()) * nativeValue;
+    return roundUp ? (nativeQuote + unitTokenPrice - 1n) / unitTokenPrice : nativeQuote / unitTokenPrice;
+  }
+
   /** One cache per token, since each token has its own unit price. */
   private unitTokenPrice(token: EthAddress): CachedUnitPrice {
     const key = token.toString();

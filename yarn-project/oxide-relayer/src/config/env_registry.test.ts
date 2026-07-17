@@ -9,8 +9,9 @@ const PORTAL = '0x0000000000000000000000000000000000000001';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
+const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
-const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000004';
+const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -23,6 +24,7 @@ const CURRENT = {
   l2SipaBroadcaster: SIPA_BROADCASTER,
   depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
   withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
+  operationExecutor: OPERATION_EXECUTOR,
 };
 
 function document(): string {
@@ -56,6 +58,7 @@ describe('resolveEnvRegistry', () => {
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
     expect(publicConfig.depositSubsidyManager?.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
     expect(publicConfig.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
   });
 
   it('treats an unprovisioned (zero-address) subsidy manager as absent', async () => {

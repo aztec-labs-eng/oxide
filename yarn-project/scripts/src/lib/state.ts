@@ -126,6 +126,9 @@ export interface VersionDeployment {
   /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on envs
    *  whose profile has no first-party relayer. */
   relayerAddress?: string;
+  /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
+   *  versions that predate it. */
+  operationExecutor?: string;
 }
 
 /**
@@ -540,6 +543,13 @@ export class VersionState {
   setExitSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('exit-subsidy-manager'), address);
   }
+  /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
+  getOperationExecutor(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('operation-executor'));
+  }
+  setOperationExecutor(address: string): Promise<void> {
+    return this.put(this.versionParam('operation-executor'), address);
+  }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
@@ -651,6 +661,7 @@ export class VersionState {
           `--env ${this.env} --version ${this.version} --relayer-key 0x…`,
       );
     }
+    const operationExecutor = await this.getOperationExecutor();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -667,6 +678,7 @@ export class VersionState {
       enclaveUrl,
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
+      ...(operationExecutor ? { operationExecutor } : {}),
     };
   }
 }

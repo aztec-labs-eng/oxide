@@ -22,12 +22,13 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
 
-    (OxidePortal deployedPortal,, address subsidyManagerAddr,,,) = new DeployOxide().run();
+    (OxidePortal deployedPortal,, address subsidyManagerAddr,,,, address operationExecutor) = new DeployOxide().run();
 
     assertEq(address(deployedPortal.UNDERLYING()), address(underlying));
     (uint128 approximateMinProfit, uint128 max) = SubsidyManager(subsidyManagerAddr).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.5e18);
+    assertTrue(operationExecutor.code.length > 0);
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

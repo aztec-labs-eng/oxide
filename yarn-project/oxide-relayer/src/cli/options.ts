@@ -5,12 +5,15 @@ import { schemas } from '@aztec/foundation/schemas';
 import { type Command, InvalidArgumentError } from 'commander';
 
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
+import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
+const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
+const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_ENV_REGISTRY_URL',
@@ -39,6 +42,10 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
+  'OXIDE_RELAYER_OPERATION_EXECUTOR',
+  'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
+  'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
+  'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
@@ -182,6 +189,33 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal max retries'),
   },
   {
+    flags: '--operation-executor <address>',
+    description: 'OperationExecutor for broadcast L1 operations (defaults to the env registry entry)',
+    env: 'OXIDE_RELAYER_OPERATION_EXECUTOR',
+    parseVal: value => parseAddress(value, 'operation executor'),
+  },
+  {
+    flags: '--l1-operations-poll-interval-ms <ms>',
+    description: 'interval between L1 operation poll cycles',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
+    defaultValue: DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
+    parseVal: value => parsePositiveInteger(value, 'L1 operations poll interval'),
+  },
+  {
+    flags: '--l1-operations-retry-backoff-ms <ms>',
+    description: 'backoff before re-checking a deferred L1 operation',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
+    defaultValue: DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS,
+    parseVal: value => parsePositiveInteger(value, 'L1 operations retry backoff'),
+  },
+  {
+    flags: '--l1-operations-max-retries <n>',
+    description: 'failed executor simulations before an L1 operation is dropped',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
+    defaultValue: DEFAULT_L1_OPERATIONS_MAX_RETRIES,
+    parseVal: value => parsePositiveInteger(value, 'L1 operations max retries'),
+  },
+  {
     flags: '--reward-receiver <address>',
     description: 'address credited the sweep reward (defaults to the signer address)',
     env: 'OXIDE_RELAYER_REWARD_RECEIVER',
@@ -203,7 +237,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--max-fee-per-gas <wei>',
-    description: 'ceiling on maxFeePerGas in wei; sweeps above it are deferred',
+    description: 'ceiling on maxFeePerGas in wei; sweeps and L1 operations above it are deferred',
     env: 'OXIDE_RELAYER_MAX_FEE_PER_GAS',
     parseVal: value => parseNonNegativeIntString(value, 'max fee per gas'),
   },
