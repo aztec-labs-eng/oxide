@@ -76,10 +76,18 @@ describe('FirstProverTracker resume', () => {
   } as any;
 
   const node = {
-    getCheckpointsDataForEpoch: () =>
+    getCheckpointsData: ({ epoch: _epoch }: any) =>
       Promise.resolve(Array.from({ length: EPOCH_LEN }, (_, i) => ({ checkpointNumber: CheckpointNumber(i + 1) }))),
     getCheckpoints: (start: CheckpointNumber, length: number) =>
-      Promise.resolve(Array.from({ length }, (_, i) => ({ checkpoint: { number: CheckpointNumber(start + i) } }))),
+      Promise.resolve(
+        Array.from({ length }, (_, i) => ({
+          archive: undefined,
+          header: undefined,
+          blocks: [],
+          number: CheckpointNumber(start + i),
+          feeAssetPriceModifier: 0n,
+        })),
+      ),
   } as any;
 
   const makeStore = (lastProcessed?: number) => {
