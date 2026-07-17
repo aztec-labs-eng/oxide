@@ -41,10 +41,8 @@ SEED_FPC_V5="${SEED_FPC_V5:-0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d
 # Inherited by both 06-relayer stagings (relayer-stage.sh forwards it when set).
 export OXIDE_RELAYER_ALLOW_UNPROFITABLE="${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
 
-# Slow polls not to overwhelm the RPC. The L1-operation poll can afford this too: a broadcast payload
-# stays recoverable until its L2 tx finalizes (epoch scale, ~30-60 min), far above a 120s cycle.
+# Slow polls not to overwhelm the RPCs.
 export OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-120000}"
-export OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS="${OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS:-120000}"
 export OXIDE_RESOLVER_POLL_INTERVAL_MS="${OXIDE_RESOLVER_POLL_INTERVAL_MS:-120000}"
 
 # Usage-flow amounts (18-dec token units). Kept under 2^63 so bash arithmetic stays exact.

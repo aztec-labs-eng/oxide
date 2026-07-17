@@ -287,8 +287,8 @@ do_drain_v4() {
     mark_refunded "$ALIAS_ERIN"
   fi
 
-  # The v5 relayer executes each exit (30 min budget inside wait_sweep covers its 120s poll cadence),
-  # then sweeps the recovery SIPA; record what actually arrived.
+  # The v5 relayer executes each exit (wait_sweep's 30 min budget covers its poll cadence), then
+  # sweeps the recovery SIPA; record what actually arrived.
   local out swept
   for a in $(ALIASES); do
     sipa="$(jget ".drain[\"$a\"].sipa")"
