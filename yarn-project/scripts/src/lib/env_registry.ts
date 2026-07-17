@@ -66,7 +66,7 @@ export interface VersionRecord {
 }
 
 export interface EnvRegistry {
-  schemaVersion: '2';
+  schemaVersion: '3';
   shared: SharedConfig;
   versions: Record<string, VersionRecord>;
 }
@@ -118,7 +118,7 @@ function formatErrors(validate: ValidateFunction): string {
 /** Validate one deployment entry in isolation — a failure here is easier to debug than in the full doc. */
 export function validateDeploymentEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
   const wrapped: EnvRegistry = {
-    schemaVersion: '2',
+    schemaVersion: '3',
     shared: zeroShared(),
     versions: { [entry.version]: { current: entry, history: [] } },
   };
@@ -131,19 +131,19 @@ async function fetchRegistry(s3: S3Client, bucket: string, key: string): Promise
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<EnvRegistry>;
-    // A conforming v2 object is reused verbatim (preserving the other writer's keys); anything else
+    // A conforming v3 object is reused verbatim (preserving the other writer's keys); anything else
     // (a hand-seeded placeholder, an older document) seeds fresh rather than crash.
-    if (parsed && parsed.schemaVersion === '2' && parsed.versions) {
+    if (parsed && parsed.schemaVersion === '3' && parsed.versions) {
       return parsed as EnvRegistry;
     }
-    console.log('  existing object is not a v2 registry — seeding a fresh one.');
+    console.log('  existing object is not a v3 registry — seeding a fresh one.');
   } catch (err: unknown) {
     if (!(err instanceof NoSuchKey)) {
       throw err;
     }
     console.log('  no existing object — seeding a fresh registry.');
   }
-  return { schemaVersion: '2', shared: zeroShared(), versions: {} };
+  return { schemaVersion: '3', shared: zeroShared(), versions: {} };
 }
 
 /**

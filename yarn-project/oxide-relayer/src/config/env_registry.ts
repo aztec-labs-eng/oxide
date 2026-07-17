@@ -15,6 +15,10 @@ export interface EnvRegistryPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
+  /** Deposit-flow SubsidyManager, or undefined when the registry hasn't provisioned one (zero address). */
+  depositSubsidyManager?: EthAddress;
+  /** Withdrawal-flow SubsidyManager, or undefined when the registry hasn't provisioned one (zero address). */
+  withdrawalSubsidyManager?: EthAddress;
 }
 
 export interface ResolvedEnvRegistry {
@@ -41,6 +45,8 @@ interface VersionEntry {
   rollupVersion: string;
   enclaveUrl: string;
   l2SipaBroadcaster: string;
+  depositSubsidyManager?: string;
+  withdrawalSubsidyManager?: string;
 }
 
 /** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
@@ -65,8 +71,20 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.registry),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
+      depositSubsidyManager: parseProvisionedAddress(current.depositSubsidyManager),
+      withdrawalSubsidyManager: parseProvisionedAddress(current.withdrawalSubsidyManager),
     },
   };
+}
+
+/** Parse a registry address field, treating the zero-address sentinel (or an absent field, for
+ *  older/hand-built documents) as "not yet provisioned" rather than a real address. */
+function parseProvisionedAddress(value: string | undefined): EthAddress | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const address = EthAddress.fromString(value);
+  return address.isZero() ? undefined : address;
 }
 
 async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegistryDocument> {
@@ -77,9 +95,9 @@ async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegi
   } catch (err: unknown) {
     throw new Error(`env registry ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (doc?.schemaVersion !== '2') {
+  if (doc?.schemaVersion !== '3') {
     throw new Error(
-      `env registry ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "2").`,
+      `env registry ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "3").`,
     );
   }
   return doc;

@@ -113,7 +113,8 @@ export interface CachedL2Account {
 export interface VersionDeployment {
   portal: string;
   pool: string;
-  subsidyManager: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
@@ -620,18 +621,29 @@ export class VersionState {
 
   async readDeployment(opts: { requireRelayer?: boolean } = {}): Promise<VersionDeployment> {
     const requireRelayer = opts.requireRelayer ?? true;
-    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, aztecDeployment] =
-      await Promise.all([
-        this.getRequired(this.versionParam('portal')),
-        this.getRequired(this.versionParam('pool')),
-        this.getRequired(this.versionParam('subsidy-manager')),
-        this.getRequired(this.versionParam('l2-token')),
-        this.getRequired(this.versionParam('l2-sipa-broadcaster')),
-        this.getRequired(this.versionParam('verifiers')),
-        this.getRequired(this.versionParam('pcr0')),
-        this.getRequired(this.versionParam('enclave-url')),
-        this.getRequired(this.versionParam('aztec-deployment')),
-      ]);
+    const [
+      portal,
+      pool,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
+      l2Token,
+      l2SipaBroadcaster,
+      verifiers,
+      pcr0,
+      enclaveUrl,
+      aztecDeployment,
+    ] = await Promise.all([
+      this.getRequired(this.versionParam('portal')),
+      this.getRequired(this.versionParam('pool')),
+      this.getRequired(this.versionParam('subsidy-manager')),
+      this.getRequired(this.versionParam('exit-subsidy-manager')),
+      this.getRequired(this.versionParam('l2-token')),
+      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
+      this.getRequired(this.versionParam('verifiers')),
+      this.getRequired(this.versionParam('pcr0')),
+      this.getRequired(this.versionParam('enclave-url')),
+      this.getRequired(this.versionParam('aztec-deployment')),
+    ]);
     const relayerAddress = await this.getRelayerAddress();
     if (!relayerAddress && requireRelayer) {
       throw new Error(
@@ -644,7 +656,8 @@ export class VersionState {
     return {
       portal,
       pool,
-      subsidyManager,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
       l2Token,
       l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
