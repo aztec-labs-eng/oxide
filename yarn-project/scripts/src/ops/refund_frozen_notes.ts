@@ -1,9 +1,12 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { buildProcessRefundFrozenNotesRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
+import { parseStringFlag } from '../lib/aws_env.js';
+import { emitRefundL1Operation } from '../lib/l1_operation_payload.js';
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
@@ -11,8 +14,13 @@ import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 async function main() {
   const ownerAlias = process.argv[2];
   const l1RecipientStr = process.argv[3];
+  const emitPath = parseStringFlag(process.argv, 'emit-l1-op');
+  const processorTip = BigInt(parseStringFlag(process.argv, 'tip') ?? '0');
   if (!ownerAlias || !l1RecipientStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-frozen-notes <owner-alias> <l1-recipient>');
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-frozen-notes <owner-alias> <l1-recipient> ' +
+        '[--emit-l1-op <file>] [--tip <wei>]',
+    );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
@@ -52,6 +60,15 @@ async function main() {
 
   const amount = notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
   console.log(`Refunding ${notesToRefund.length} note(s), total ${amount} → L1 ${l1Recipient.toString()}`);
+
+  if (emitPath) {
+    const request = await buildProcessRefundFrozenNotesRequest(
+      { portal, node, signer: teeSigner, l2Token: l2Token.address },
+      { l1Recipient, notesToRefund, processorTip, resolveSpendMetadata },
+    );
+    await emitRefundL1Operation(portal, emitPath, [request]);
+    return;
+  }
 
   const { txHash } = await l1Ops.refundFrozenNotes(
     { portal, node, signer: teeSigner, l2Token: l2Token.address },

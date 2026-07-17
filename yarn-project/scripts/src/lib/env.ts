@@ -69,3 +69,9 @@ export function l2TokenAddress(): AztecAddress {
 export function sipaBroadcasterAddress(): AztecAddress {
   return AztecAddress.fromString(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
 }
+
+/** OxideExitFixedProfitSubsidyManager — named in emitted L1-operation payloads so the executing relayer's
+ *  batch quote clears its payout floor without a user-funded tip. */
+export function exitSubsidyManagerAddress(): Hex {
+  return requireEnv('EXIT_SUBSIDY_MANAGER_ADDRESS') as Hex;
+}

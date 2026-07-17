@@ -6,6 +6,8 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
+import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import { buildProcessRefundUnprocessedDepositRequest } from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
@@ -14,7 +16,9 @@ import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { load as loadAccount } from '../lib/account_store.js';
+import { parseStringFlag } from '../lib/aws_env.js';
 import * as env from '../lib/env.js';
+import { emitRefundL1Operation } from '../lib/l1_operation_payload.js';
 import { setupContext } from '../lib/setup.js';
 import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
@@ -35,7 +39,11 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * No claimed-filter applies: absorption and claims live in erased or pending history the portal ignores; the
  * TEE and circuit judge frozen history and reject anything invalid.
  *
- * Usage: ops:refund-unprocessed-swept-deposit <recipient-alias> <l1-recipient>
+ * `--emit-l1-op <file>` builds the same proofs but, instead of submitting, writes an L1-operation payload
+ * (a tipped `Pool.processWithdrawals` batch) for a current-version relayer to execute; `--tip <wei>` is the
+ * user-funded processor tip bound into each proof (default 0 — the exit subsidy manager pays the relayer).
+ *
+ * Usage: ops:refund-unprocessed-swept-deposit <recipient-alias> <l1-recipient> [--emit-l1-op <file>] [--tip <wei>]
  */
 
 /** Sibling path for the leaf's inbox subtree, recomputed from `MessageSent` events (lookback-capped). */
@@ -58,9 +66,12 @@ async function buildInboxSiblingPath(inbox: InboxContract, messageLeafIndex: big
 async function main() {
   const alias = process.argv[2];
   const l1RecipientStr = process.argv[3];
+  const emitPath = parseStringFlag(process.argv, 'emit-l1-op');
+  const processorTip = BigInt(parseStringFlag(process.argv, 'tip') ?? '0');
   if (!alias || !l1RecipientStr) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:refund-unprocessed-swept-deposit <recipient-alias> <l1-recipient>',
+      'Usage: yarn workspace @oxide/scripts ops:refund-unprocessed-swept-deposit <recipient-alias> <l1-recipient> ' +
+        '[--emit-l1-op <file>] [--tip <wei>]',
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
@@ -120,6 +131,7 @@ async function main() {
   const inbox = new InboxContract(l1Client, inboxAddress);
 
   let refunded = 0n;
+  const requests: ProcessWithdrawalRequest[] = [];
   for (const messageSecret of secrets) {
     const recipientHash = computeRecipientHash(messageSecret, recipient);
     const logs = await publicClient.getContractEvents({
@@ -144,26 +156,39 @@ async function main() {
       console.log(
         `Refunding unprocessed deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
-      const { txHash } = await l1Ops.refundUnprocessedDeposit(
-        { portal, node, signer: teeSigner, l2Token: l2Token.address },
-        {
-          l1Recipient,
-          amount,
-          messageSecret,
-          l2Recipient: recipient,
-          l2RecipientAddressPreimage: addressPreimage,
-          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
-          messageLeafIndex: leafIndex,
-          inboxSiblingPath,
-        },
-        { waitForReceipt: true },
-      );
-      console.log(`  L1 refundUnprocessedDeposit tx: ${txHash}`);
+      const refundArgs = {
+        l1Recipient,
+        amount,
+        messageSecret,
+        l2Recipient: recipient,
+        l2RecipientAddressPreimage: addressPreimage,
+        l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+        messageLeafIndex: leafIndex,
+        inboxSiblingPath,
+      };
+      if (emitPath) {
+        requests.push(
+          await buildProcessRefundUnprocessedDepositRequest(
+            { portal, node, signer: teeSigner, l2Token: l2Token.address },
+            { ...refundArgs, processorTip },
+          ),
+        );
+      } else {
+        const { txHash } = await l1Ops.refundUnprocessedDeposit(
+          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          refundArgs,
+          { waitForReceipt: true },
+        );
+        console.log(`  L1 refundUnprocessedDeposit tx: ${txHash}`);
+      }
       refunded += amount;
     }
   }
   if (refunded === 0n) {
     throw new Error(`no unprocessed swept deposit refunded for ${alias}.`);
+  }
+  if (emitPath) {
+    await emitRefundL1Operation(portal, emitPath, requests);
   }
   console.log(`REFUNDED_TOTAL=${refunded}`);
 }
