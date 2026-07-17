@@ -87,7 +87,7 @@ async function main() {
   const stored = loadAccount(alias);
   const { addressPreimage, masterTaggingSecretKey } = await recipientKeysFor(stored);
 
-  // Same discovery path as ops:refund-swept-deposit: the Registry record names the resolver whose L2
+  // Same discovery path as ops:refund-swept-deposit: the AccountRegistry record names the resolver whose L2
   // account published the SIPA notes; each note's message_secret identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
@@ -96,7 +96,7 @@ async function main() {
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
-    throw new Error(`${alias} has no Registry record — it can hold no SIPA deposits.`);
+    throw new Error(`${alias} has no AccountRegistry record — it can hold no SIPA deposits.`);
   }
 
   const sender =

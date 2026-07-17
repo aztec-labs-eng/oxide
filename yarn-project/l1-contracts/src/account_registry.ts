@@ -12,7 +12,7 @@ import {
 } from 'viem';
 import { namehash, packetToBytes } from 'viem/ens';
 
-import { RegistryAbi } from './artifacts.js';
+import { AccountRegistryAbi } from './artifacts.js';
 
 export type K1PointArg = { x: bigint; y: bigint };
 export type UserArg = {
@@ -36,7 +36,7 @@ export type ResolverSignupArg = {
 };
 export type NameClaimTypedDataArgs = {
   chainId: bigint | number;
-  registry: Address;
+  accountRegistry: Address;
   nameHash: Hex;
   userAddress: Address;
   nonce: bigint;
@@ -57,10 +57,11 @@ export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'N
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
     domain: {
+      // Must match the AccountRegistry's EIP-712 domain name, which does not track the contract name.
       name: 'Oxide Registry',
       version: '1',
       chainId: args.chainId,
-      verifyingContract: args.registry,
+      verifyingContract: args.accountRegistry,
     },
     primaryType: 'NameClaim',
     types: NAME_CLAIM_TYPES,
@@ -76,12 +77,12 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
 // Calldata builders for the `msg.sender`-gated user functions. The caller is the user's account, so
 // these are meant to be wrapped in an account `execute` / UserOp rather than sent directly.
 export function encodeUserSignup(user: UserArg, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'userSignup', args: [user, domainAuth] });
+  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'userSignup', args: [user, domainAuth] });
 }
 
 export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi as any,
+    abi: AccountRegistryAbi as any,
     functionName: 'updateUserL2Address',
     args: [l2Address, rollupVersion],
   });
@@ -89,7 +90,7 @@ export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint)
 
 export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthArg): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi as any,
+    abi: AccountRegistryAbi as any,
     functionName: 'updateUserNameHash',
     args: [nameHash, domainAuth],
   });
@@ -97,24 +98,28 @@ export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthAr
 
 export function encodeUpdateUserStealthPublicKey(stealthPublicKey: K1PointArg): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi as any,
+    abi: AccountRegistryAbi as any,
     functionName: 'updateUserStealthPublicKey',
     args: [stealthPublicKey],
   });
 }
 
 export function encodeUpdateUserResolver(resolver: Address): Hex {
-  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'updateUserResolver', args: [resolver] });
+  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'updateUserResolver', args: [resolver] });
 }
 
 export function encodeResolve(name: Hex, data: Hex): Hex {
-  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'resolve', args: [name, data] });
+  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'resolve', args: [name, data] });
 }
 
-export async function getUser(publicClient: PublicClient, registry: Address, userAddress: Address): Promise<UserArg> {
+export async function getUser(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  userAddress: Address,
+): Promise<UserArg> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi as any,
+    address: accountRegistry,
+    abi: AccountRegistryAbi as any,
     functionName: 'getUser',
     args: [userAddress],
   } as any)) as UserArg;
@@ -131,17 +136,22 @@ export interface SipaDeployArgs {
 
 export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi,
+    abi: AccountRegistryAbi,
     functionName: 'deploySIPAContract',
     args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
   });
 }
 
 /** Low-level ENSIP-10 `resolve(name, data)` */
-export async function callResolve(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
+export async function callResolve(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  name: Hex,
+  data: Hex,
+): Promise<Hex> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'resolve',
     args: [name, data],
   } as any)) as Hex;
@@ -151,22 +161,26 @@ export async function callResolve(publicClient: PublicClient, registry: Address,
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
 /** CCIP-resolve `name` to a SIPA address */
-export async function resolveName(publicClient: PublicClient, registry: Address, name: string): Promise<Address> {
+export async function resolveName(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  name: string,
+): Promise<Address> {
   const data = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [namehash(name)] });
-  const resolved = await callResolve(publicClient, registry, toHex(packetToBytes(name)), data);
+  const resolved = await callResolve(publicClient, accountRegistry, toHex(packetToBytes(name)), data);
   const [address] = decodeAbiParameters(parseAbiParameters('address'), resolved);
   return address;
 }
 
 export async function resolveWithProof(
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   response: Hex,
   extraData: Hex,
 ): Promise<Hex> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'resolveWithProof',
     args: [response, extraData],
   } as any)) as Hex;
@@ -174,7 +188,7 @@ export async function resolveWithProof(
 
 export async function predictSIPA(
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   recipientHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
@@ -182,18 +196,22 @@ export async function predictSIPA(
   depositFeeStore: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
     args: [recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore],
   } as any)) as Address;
 }
 
 /** `nameHash → account address`. Zero when the name is unregistered. */
-export async function readUserAddress(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Address> {
+export async function readUserAddress(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  nameHash: Hex,
+): Promise<Address> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'userByNameHash',
     args: [nameHash],
   } as any)) as Address;
@@ -201,12 +219,12 @@ export async function readUserAddress(publicClient: PublicClient, registry: Addr
 
 export async function readResolver(
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   resolver: Address,
 ): Promise<ResolverSignupArg> {
   const [stealthPublicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
   } as any)) as [K1PointArg, Hex, string, Address, Address];
@@ -216,12 +234,12 @@ export async function readResolver(
 export async function resolverSignup(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   resolver: ResolverSignupArg,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'resolverSignup',
     args: [resolver],
   } as any);
@@ -232,12 +250,12 @@ export async function resolverSignup(
 export async function updateResolverL2Address(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   l2Address: Hex,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'updateResolverL2Address',
     args: [l2Address],
   } as any);
@@ -248,57 +266,57 @@ export async function updateResolverL2Address(
 export async function updateResolverDepositPool(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   depositPool: Address,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'updateResolverDepositPool',
     args: [depositPool],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Current `Registry.domainOwner` — the EOA whose EIP-712 signature authorizes name claims.
-export async function readDomainOwner(publicClient: PublicClient, registry: Address): Promise<Address> {
+/// Current `AccountRegistry.domainOwner` — the EOA whose EIP-712 signature authorizes name claims.
+export async function readDomainOwner(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
   return (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'domainOwner',
     args: [],
   } as any)) as Address;
 }
 
-/// Hand `Registry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.
+/// Hand `AccountRegistry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.
 export async function transferDomainOwnership(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   newDomainOwner: Address,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'transferDomainOwnership',
     args: [newDomainOwner],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Direct (non-account) signup. The Registry keys the record by `msg.sender`, so this registers
+/// Direct (non-account) signup. The AccountRegistry keys the record by `msg.sender`, so this registers
 /// whatever address `walletClient` signs with. Production users sign up through their account via a
 /// UserOp; this convenience path is for a wallet that is itself the identity.
 export async function userSignup(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registry: Address,
+  accountRegistry: Address,
   user: UserArg,
   domainAuth: DomainAuthArg,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
-    address: registry,
-    abi: RegistryAbi,
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
     functionName: 'userSignup',
     args: [user, domainAuth],
   } as any);

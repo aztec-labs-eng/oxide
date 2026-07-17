@@ -23,7 +23,7 @@ export class DomainSignerService implements SubService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { registry: this.config.registry, domainOwner: this.config.domainOwner.address };
+    return { registry: this.config.accountRegistry, domainOwner: this.config.domainOwner.address };
   }
 
   /**
@@ -34,7 +34,7 @@ export class DomainSignerService implements SubService {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);
     const typedData = buildNameClaimTypedData({
       chainId: this.config.chainId,
-      registry: this.config.registry,
+      accountRegistry: this.config.accountRegistry,
       nameHash,
       userAddress,
       nonce,

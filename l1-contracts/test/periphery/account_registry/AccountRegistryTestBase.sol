@@ -3,12 +3,12 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
-import {Registry} from "@periphery/Registry.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 
-/// Shared fixture for Registry tests.
+/// Shared fixture for AccountRegistry tests.
 ///
 /// Users are account addresses: a record is keyed by the address that owns it, and updates are
 /// authorized simply by `msg.sender` being that address (the account contract enforces its own
@@ -18,8 +18,8 @@ import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 ///
 /// Only the ZK verifier (no resolver-circuit proof fixtures exist) and the deposit pool (only
 /// `rollupVersion()` is consulted) are mocked.
-abstract contract RegistryTestBase is Test {
-  // Mirrors of the Registry's private EIP-712 constants.
+abstract contract AccountRegistryTestBase is Test {
+  // Mirrors of the AccountRegistry's private EIP-712 constants.
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
@@ -44,7 +44,7 @@ abstract contract RegistryTestBase is Test {
   bytes32 internal constant RESOLVER_L2_ADDRESS = keccak256("resolver-l2-address");
   string internal constant RESOLVER_URL = "https://gateway.example.com/resolve";
 
-  Registry internal registry;
+  AccountRegistry internal registry;
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
@@ -73,7 +73,7 @@ abstract contract RegistryTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
-    registry = new Registry(verifier, domainOwner);
+    registry = new AccountRegistry(verifier, domainOwner);
   }
 
   // ---------------------------------------------------------------------------
@@ -105,15 +105,15 @@ abstract contract RegistryTestBase is Test {
     address userAddress,
     uint256 nonce,
     uint256 deadline
-  ) internal view returns (Registry.DomainAuth memory) {
+  ) internal view returns (AccountRegistry.DomainAuth memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _nameClaimDigest(nameHash, userAddress, nonce, deadline));
-    return Registry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+    return AccountRegistry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
   }
 
   function _domainAuth(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)
     internal
     view
-    returns (Registry.DomainAuth memory)
+    returns (AccountRegistry.DomainAuth memory)
   {
     return _domainAuthSignedBy(domainOwnerKey, nameHash, userAddress, nonce, deadline);
   }
@@ -122,22 +122,22 @@ abstract contract RegistryTestBase is Test {
   // Fixtures
   // ---------------------------------------------------------------------------
 
-  function _userFixture() internal view returns (Registry.User memory user) {
+  function _userFixture() internal view returns (AccountRegistry.User memory user) {
     user.nameHash = NAME_HASH;
     user.l2Address = USER_L2_ADDRESS;
     user.rollupVersion = ROLLUP_VERSION;
-    user.stealthPublicKey = Registry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
+    user.stealthPublicKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
     user.resolver = resolverAddr;
   }
 
-  function _userFixture2() internal view returns (Registry.User memory user) {
+  function _userFixture2() internal view returns (AccountRegistry.User memory user) {
     user = _userFixture();
     user.nameHash = NAME_HASH_2;
     user.l2Address = keccak256("bob-l2-address");
   }
 
-  function _signupUser(address account, Registry.User memory user) internal {
-    Registry.DomainAuth memory domainAuth =
+  function _signupUser(address account, AccountRegistry.User memory user) internal {
+    AccountRegistry.DomainAuth memory domainAuth =
       _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(account);
     registry.userSignup(user, domainAuth);
@@ -147,8 +147,8 @@ abstract contract RegistryTestBase is Test {
     _signupUser(userAddr, _userFixture());
   }
 
-  function _resolverFixture() internal view returns (Registry.Resolver memory resolver) {
-    resolver.stealthPublicKey = Registry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
+  function _resolverFixture() internal view returns (AccountRegistry.Resolver memory resolver) {
+    resolver.stealthPublicKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
     resolver.l2Address = RESOLVER_L2_ADDRESS;
     resolver.url = RESOLVER_URL;
     resolver.depositPool = depositPool;
@@ -160,7 +160,7 @@ abstract contract RegistryTestBase is Test {
     registry.resolverSignup(_resolverFixture());
   }
 
-  function _emptyDomainAuth() internal view returns (Registry.DomainAuth memory domainAuth) {
+  function _emptyDomainAuth() internal view returns (AccountRegistry.DomainAuth memory domainAuth) {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 }

@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 
-/// @dev Deposit pool stand-in: the Registry only ever calls `rollupVersion()`, which is settable
+/// @dev Deposit pool stand-in: the AccountRegistry only ever calls `rollupVersion()`, which is settable
 ///      so tests can create a version mismatch between a resolver's pool and a user record.
 contract MockDepositPool is IDepositPool {
   uint256 internal version;

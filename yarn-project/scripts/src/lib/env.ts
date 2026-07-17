@@ -46,7 +46,7 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 name Registry / CCIP resolver — the env-shared `shared.registry`. */
+/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.registry`. */
 export function registryAddress(): Hex {
   return requireEnv('REGISTRY_ADDRESS') as Hex;
 }

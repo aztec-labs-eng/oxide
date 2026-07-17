@@ -40,7 +40,7 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
 // Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the Registry directly with
+// role inline — derives the secret, generates the proof, builds the response — and drives the AccountRegistry directly with
 // ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
 // shape and public-input layout).
 //
@@ -48,7 +48,7 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
 // testing production flow and a unit test.
 describe('name resolution', () => {
-  it('resolves a registered name with the real Registry and resolver circuit proof', async () => {
+  it('resolves a registered name with the real AccountRegistry and resolver circuit proof', async () => {
     const rpcUrl = process.env.ANVIL_RPC_URL;
     if (!rpcUrl) {
       throw new Error('ANVIL_RPC_URL was not set by global setup');

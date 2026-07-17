@@ -13,7 +13,7 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
+contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -131,6 +131,8 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
 
+  // The EIP-712 domain name is part of deployed instances' domain separator and signer tooling; it does not track
+  // the contract name.
   constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide Registry", "1") {
     verifier = _verifier;
     domainOwner = _domainOwner;
@@ -142,7 +144,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   }
 
   function transferDomainOwnership(address newDomainOwner) external {
-    if (msg.sender != domainOwner) revert Errors.Registry__NotDomainOwner();
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     domainOwner = newDomainOwner;
   }
 
@@ -159,14 +161,14 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     returns (User storage user, Resolver storage resolver)
   {
     user = users[userByNameHash[nameHash]];
-    if (user.nameHash == bytes32(0)) revert Errors.Registry__UserNotFound();
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
 
     resolver = resolvers[user.resolver];
-    if (bytes(resolver.url).length == 0) revert Errors.Registry__ResolverNotFound(user.resolver);
+    if (bytes(resolver.url).length == 0) revert Errors.AccountRegistry__ResolverNotFound(user.resolver);
 
     uint256 resolverVersion = resolver.depositPool.rollupVersion();
     if (resolverVersion != user.rollupVersion) {
-      revert Errors.Registry__RollupVersionMismatch(resolverVersion, user.rollupVersion);
+      revert Errors.AccountRegistry__RollupVersionMismatch(resolverVersion, user.rollupVersion);
     }
   }
 
@@ -178,7 +180,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     string[] memory urls = new string[](1);
     urls[0] = resolver.url;
 
-    bytes memory callData = abi.encodeWithSelector(Registry.resolve.selector, name, data);
+    bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
     revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
   }
 
@@ -187,12 +189,12 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   ///      argument: `selector (4 bytes) ++ abi.encode(bytes32 node, ...)`. We only answer
   ///      `addr(bytes32)`, so any other selector reverts.
   function _extractNameHash(bytes calldata data) internal pure returns (bytes32) {
-    if (data.length != 36) revert Errors.Registry__MalformedResolveData();
+    if (data.length != 36) revert Errors.AccountRegistry__MalformedResolveData();
     // casting to 'bytes4' is safe because we only want the leading function selector and the
     // length check above guarantees at least 4 bytes are present.
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes4 selector = bytes4(data);
-    if (selector != ADDR_SELECTOR) revert Errors.Registry__UnsupportedResolverFunction(selector);
+    if (selector != ADDR_SELECTOR) revert Errors.AccountRegistry__UnsupportedResolverFunction(selector);
     return bytes32(data[4:36]);
   }
 
@@ -202,7 +204,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     (User storage user, Resolver storage resolver) = _loadResolutionRecords(nameHash);
 
     (bytes memory proof, bytes32[] memory publicInputs) = abi.decode(response, (bytes, bytes32[]));
-    if (!verifier.verify(proof, publicInputs)) revert Errors.Registry__InvalidProof();
+    if (!verifier.verify(proof, publicInputs)) revert Errors.AccountRegistry__InvalidProof();
 
     ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
 
@@ -212,20 +214,20 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     uint256 latestDay = (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
     if (resolution.day < earliestDay || resolution.day > latestDay) {
       // forge-lint: disable-next-line(unsafe-typecast)
-      revert Errors.Registry__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
+      revert Errors.AccountRegistry__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
     // Bind the proven keys / L2 address to the stored records.
     if (
       resolution.userPublicKey.x != user.stealthPublicKey.x || resolution.userPublicKey.y != user.stealthPublicKey.y
         || resolution.userL2Address != user.l2Address
-    ) revert Errors.Registry__UserRecordMismatch();
+    ) revert Errors.AccountRegistry__UserRecordMismatch();
 
     if (
       resolution.resolverPublicKey.x != resolver.stealthPublicKey.x
         || resolution.resolverPublicKey.y != resolver.stealthPublicKey.y
     ) {
-      revert Errors.Registry__ResolverRecordMismatch();
+      revert Errors.AccountRegistry__ResolverRecordMismatch();
     }
 
     return abi.encode(
@@ -305,13 +307,13 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @dev Verifies `domainAuth` is a live, unused domain-owner authorization of `nameHash` for
   ///      `userAddress`, then burns its nonce. Gates every name-hash claim (signup and name change).
   function _consumeDomainAuth(bytes32 nameHash, address userAddress, DomainAuth calldata domainAuth) internal {
-    if (block.timestamp > domainAuth.deadline) revert Errors.Registry__DomainAuthExpired();
-    if (usedDomainOwnerNonces[domainAuth.nonce]) revert Errors.Registry__DomainNonceAlreadyUsed();
+    if (block.timestamp > domainAuth.deadline) revert Errors.AccountRegistry__DomainAuthExpired();
+    if (usedDomainOwnerNonces[domainAuth.nonce]) revert Errors.AccountRegistry__DomainNonceAlreadyUsed();
 
     bytes32 structHash =
       keccak256(abi.encode(NAME_CLAIM_TYPEHASH, nameHash, userAddress, domainAuth.nonce, domainAuth.deadline));
     if (ECDSA.recover(_hashTypedDataV4(structHash), domainAuth.signature) != domainOwner) {
-      revert Errors.Registry__InvalidDomainSignature();
+      revert Errors.AccountRegistry__InvalidDomainSignature();
     }
 
     usedDomainOwnerNonces[domainAuth.nonce] = true;
@@ -320,9 +322,9 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the
   ///         domain owner must have authorized the name hash for that address.
   function userSignup(User calldata user, DomainAuth calldata domainAuth) external {
-    if (user.nameHash == bytes32(0)) revert Errors.Registry__EmptyNameHash();
-    if (users[msg.sender].nameHash != bytes32(0)) revert Errors.Registry__UserAlreadyExists();
-    if (userByNameHash[user.nameHash] != address(0)) revert Errors.Registry__NameHashAlreadyRegistered();
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
+    if (users[msg.sender].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
+    if (userByNameHash[user.nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
 
     _consumeDomainAuth(user.nameHash, msg.sender, domainAuth);
 
@@ -343,7 +345,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the caller's L2 address and rollup version (they move in tandem).
   function updateUserL2Address(bytes32 l2Address, uint256 rollupVersion) external {
     User storage user = users[msg.sender];
-    if (user.nameHash == bytes32(0)) revert Errors.Registry__UserNotFound();
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
     emit UserL2AddressChange(msg.sender, user.l2Address, l2Address, user.rollupVersion, rollupVersion);
     user.l2Address = l2Address;
     user.rollupVersion = rollupVersion;
@@ -351,12 +353,12 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @notice Updates the caller's name hash, moving the `userByNameHash` reverse mapping with it.
   function updateUserNameHash(bytes32 nameHash, DomainAuth calldata domainAuth) external {
-    if (nameHash == bytes32(0)) revert Errors.Registry__EmptyNameHash();
-    if (userByNameHash[nameHash] != address(0)) revert Errors.Registry__NameHashAlreadyRegistered();
+    if (nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
+    if (userByNameHash[nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
 
     User storage user = users[msg.sender];
     bytes32 oldNameHash = user.nameHash;
-    if (oldNameHash == bytes32(0)) revert Errors.Registry__UserNotFound();
+    if (oldNameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
 
     _consumeDomainAuth(nameHash, msg.sender, domainAuth);
 
@@ -370,7 +372,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the caller's stealth-derivation public key.
   function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external {
     User storage user = users[msg.sender];
-    if (user.nameHash == bytes32(0)) revert Errors.Registry__UserNotFound();
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
     emit UserStealthPublicKeyChange(msg.sender, user.stealthPublicKey, stealthPublicKey);
     user.stealthPublicKey = stealthPublicKey;
   }
@@ -378,7 +380,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the caller's resolver.
   function updateUserResolver(address resolver) external {
     User storage user = users[msg.sender];
-    if (user.nameHash == bytes32(0)) revert Errors.Registry__UserNotFound();
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
     emit UserResolverChange(msg.sender, user.resolver, resolver);
     user.resolver = resolver;
   }
@@ -389,23 +391,23 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   function resolverSignup(Resolver calldata resolver) external {
     if (bytes(resolver.url).length == 0) {
-      revert Errors.Registry__EmptyResolverURL();
+      revert Errors.AccountRegistry__EmptyResolverURL();
     }
 
     if (bytes(resolvers[msg.sender].url).length != 0) {
-      revert Errors.Registry__ResolverAlreadyExists(msg.sender);
+      revert Errors.AccountRegistry__ResolverAlreadyExists(msg.sender);
     }
 
     if (address(resolver.depositPool) == address(0)) {
-      revert Errors.Registry__EmptyDepositPool();
+      revert Errors.AccountRegistry__EmptyDepositPool();
     }
 
     if (address(resolver.depositFeeStore) == address(0)) {
-      revert Errors.Registry__EmptyDepositFeeStore();
+      revert Errors.AccountRegistry__EmptyDepositFeeStore();
     }
 
     if (resolver.l2Address == bytes32(0)) {
-      revert Errors.Registry__EmptyResolverL2Address();
+      revert Errors.AccountRegistry__EmptyResolverL2Address();
     }
 
     resolvers[msg.sender] = resolver;
@@ -431,7 +433,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   ///      (every signup sets one). Reverts if the caller has not signed up.
   modifier onlyRegisteredResolver() {
     if (bytes(resolvers[msg.sender].url).length == 0) {
-      revert Errors.Registry__ResolverNotFound(msg.sender);
+      revert Errors.AccountRegistry__ResolverNotFound(msg.sender);
     }
     _;
   }
@@ -439,7 +441,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the calling resolver's gateway URL.
   function updateResolverURL(string calldata url) external onlyRegisteredResolver {
     if (bytes(url).length == 0) {
-      revert Errors.Registry__EmptyResolverURL();
+      revert Errors.AccountRegistry__EmptyResolverURL();
     }
 
     Resolver storage resolver = resolvers[msg.sender];
@@ -450,7 +452,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the calling resolver's L2 broadcasting account.
   function updateResolverL2Address(bytes32 l2Address) external onlyRegisteredResolver {
     if (l2Address == bytes32(0)) {
-      revert Errors.Registry__EmptyResolverL2Address();
+      revert Errors.AccountRegistry__EmptyResolverL2Address();
     }
 
     Resolver storage resolver = resolvers[msg.sender];
@@ -461,7 +463,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the calling resolver's deposit pool.
   function updateResolverDepositPool(IDepositPool depositPool) external onlyRegisteredResolver {
     if (address(depositPool) == address(0)) {
-      revert Errors.Registry__EmptyDepositPool();
+      revert Errors.AccountRegistry__EmptyDepositPool();
     }
 
     Resolver storage resolver = resolvers[msg.sender];
@@ -472,7 +474,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Updates the calling resolver's deposit fee store.
   function updateResolverDepositFeeStore(IDepositFeeStore depositFeeStore) external onlyRegisteredResolver {
     if (address(depositFeeStore) == address(0)) {
-      revert Errors.Registry__EmptyDepositFeeStore();
+      revert Errors.AccountRegistry__EmptyDepositFeeStore();
     }
 
     Resolver storage resolver = resolvers[msg.sender];

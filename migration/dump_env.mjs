@@ -27,7 +27,7 @@ const dest = (p) =>
 const { VersionState } = await import(dest("lib/state.js"));
 const { EnvState } = await import(dest("lib/env_state.js"));
 
-// The version-correct resolver L2 address (the sender that tagged this tree's SIPA notes). The Registry
+// The version-correct resolver L2 address (the sender that tagged this tree's SIPA notes). The AccountRegistry
 // record's l2Address is rewritten by every resolver cutover, so scripts must not follow it for discovery.
 // Trees without the helper fall back to the live record.
 let resolverL2;
@@ -38,7 +38,7 @@ try {
   resolverL2 = await deriveResolverL2Address(env);
 } catch (err) {
   console.warn(
-    `RESOLVER_L2_ADDRESS not derived (${err.message.split("\n")[0]}); scripts fall back to the Registry record.`,
+    `RESOLVER_L2_ADDRESS not derived (${err.message.split("\n")[0]}); scripts fall back to the AccountRegistry record.`,
   );
 }
 const st = VersionState.forEnv(env, version);

@@ -43,7 +43,7 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
-export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
+export { AccountRegistryAbi, AccountRegistryBytecode, AccountRegistryLinkReferences } from './abis/AccountRegistry.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';

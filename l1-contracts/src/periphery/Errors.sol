@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 /**
  * @title Errors
  * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `Registry.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `Registry`.
+ * @dev `AccountRegistry.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
+ *      exact name and selector, so it stays declared inline in `AccountRegistry`.
  */
 library Errors {
   // ── OperationExecutor ──
@@ -57,28 +57,28 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
-  // ── Registry ──
-  error Registry__UnsupportedResolverFunction(bytes4 selector);
-  error Registry__MalformedResolveData();
-  error Registry__RollupVersionMismatch(uint256 resolverVersion, uint256 userVersion);
-  error Registry__InvalidProof();
-  error Registry__StaleProof(uint32 proofDay, uint32 currentDay);
-  error Registry__UserRecordMismatch();
-  error Registry__ResolverRecordMismatch();
-  error Registry__EmptyNameHash();
-  error Registry__UserAlreadyExists();
-  error Registry__NameHashAlreadyRegistered();
-  error Registry__EmptyResolverURL();
-  error Registry__EmptyDepositPool();
-  error Registry__EmptyDepositFeeStore();
-  error Registry__EmptyResolverL2Address();
-  error Registry__ResolverAlreadyExists(address resolver);
-  error Registry__ResolverNotFound(address resolver);
-  error Registry__UserNotFound();
-  error Registry__DomainAuthExpired();
-  error Registry__DomainNonceAlreadyUsed();
-  error Registry__InvalidDomainSignature();
-  error Registry__NotDomainOwner();
+  // ── AccountRegistry ──
+  error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
+  error AccountRegistry__MalformedResolveData();
+  error AccountRegistry__RollupVersionMismatch(uint256 resolverVersion, uint256 userVersion);
+  error AccountRegistry__InvalidProof();
+  error AccountRegistry__StaleProof(uint32 proofDay, uint32 currentDay);
+  error AccountRegistry__UserRecordMismatch();
+  error AccountRegistry__ResolverRecordMismatch();
+  error AccountRegistry__EmptyNameHash();
+  error AccountRegistry__UserAlreadyExists();
+  error AccountRegistry__NameHashAlreadyRegistered();
+  error AccountRegistry__EmptyResolverURL();
+  error AccountRegistry__EmptyDepositPool();
+  error AccountRegistry__EmptyDepositFeeStore();
+  error AccountRegistry__EmptyResolverL2Address();
+  error AccountRegistry__ResolverAlreadyExists(address resolver);
+  error AccountRegistry__ResolverNotFound(address resolver);
+  error AccountRegistry__UserNotFound();
+  error AccountRegistry__DomainAuthExpired();
+  error AccountRegistry__DomainNonceAlreadyUsed();
+  error AccountRegistry__InvalidDomainSignature();
+  error AccountRegistry__NotDomainOwner();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

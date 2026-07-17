@@ -40,7 +40,7 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ## Entities
 
-### Registry
+### AccountRegistry
 
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
@@ -86,7 +86,7 @@ function resolve(bytes calldata name, bytes calldata data) returns(bytes memory)
         address(this),
         urls,
         callData,
-        Registry.resolveWithProof.selector,
+        AccountRegistry.resolveWithProof.selector,
         callData
     );
 }

@@ -2,9 +2,9 @@
 pragma solidity >=0.8.27;
 
 import {SIPA} from "@periphery/SIPA.sol";
-import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 
-contract SIPAFactoryTest is RegistryTestBase {
+contract SIPAFactoryTest is AccountRegistryTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
     bytes32 recipientHash,
     address recoveryAddress,

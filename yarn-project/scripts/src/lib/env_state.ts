@@ -20,7 +20,7 @@ export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000
 /** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
 export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
 
-/** The EIP-3668 CCIP gateway URL template the Registry hands back verbatim, derived from the resolver
+/** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
 export function ccipGatewayUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
@@ -36,7 +36,7 @@ export interface EnvContracts {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries (Registry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
+  /** Linked libraries (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
    *  source verification can pass `--libraries`. Optional: envs deployed before this was captured
    *  won't have them until re-deployed (or backfilled). */
   sipaFactory?: string;
@@ -186,7 +186,7 @@ export class EnvState {
   accountServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-service-url'));
   }
-  /** Optional multisig `Registry.domainOwner` is handed to after the resolver signup. Seeded
+  /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
    *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));

@@ -135,7 +135,7 @@ jset() { # jset <jq-path-expr> <value>
 }
 jget() { [[ -f "$RUN_STATE" ]] && jq -r "$1 // empty" "$RUN_STATE" 2>/dev/null || true; }
 
-# Aliases are unique per run: the shared Registry outlives runs, and a reused name would still carry the
+# Aliases are unique per run: the shared AccountRegistry outlives runs, and a reused name would still carry the
 # previous run's record (possibly already upgraded to a prior v5), breaking version-binding assumptions.
 ensure_aliases() {
   RUN_ID="$(jget '.runId')"

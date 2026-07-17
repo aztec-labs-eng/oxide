@@ -41,7 +41,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     versionState.getL2SipaBroadcaster(),
   ]);
   if (!registry) {
-    throw new Error('no env Registry recorded — run the env deploy first.');
+    throw new Error('no env AccountRegistry recorded — run the env deploy first.');
   }
   if (!pool) {
     throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);

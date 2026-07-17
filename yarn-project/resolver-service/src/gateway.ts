@@ -59,7 +59,7 @@ function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs)` the Registry's `resolveWithProof` consumes.
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs)` the AccountRegistry's `resolveWithProof` consumes.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;

@@ -25,7 +25,7 @@ async function main() {
   const client = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
 
   const fromBlock = await client.getBlockNumber();
-  console.log(`Resolving ${name} via CCIP-Read on Registry ${env.registryAddress()}...`);
+  console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${env.registryAddress()}...`);
   const sipa = await resolveName(client, env.registryAddress(), name);
   console.log(`SIPA=${sipa}`);
   console.log(`L1_BLOCK=${fromBlock}`);
