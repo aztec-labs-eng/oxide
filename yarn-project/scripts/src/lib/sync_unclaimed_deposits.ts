@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
+import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';

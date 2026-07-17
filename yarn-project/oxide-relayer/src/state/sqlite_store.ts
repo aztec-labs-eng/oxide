@@ -14,14 +14,24 @@ import type { Hex } from 'viem';
 
 import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
 import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
-import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
+import {
+  L1_OPERATION_STATUSES,
+  PENDING_L1_OPERATION_REASONS,
+  PENDING_SIPA_SWEEP_REASONS,
+  SIPA_SWEEP_TRIGGER_SOURCES,
+} from './types.js';
 import type {
   DepositTxLink,
   DepositTxLinkTarget,
   KnownSIPA,
   L1LogCursor,
+  L1OperationStatus,
+  L1OperationTxLink,
   L2LogCursor,
   LogCursorSource,
+  PendingL1Operation,
+  PendingL1OperationFilter,
+  PendingL1OperationRetry,
   PendingSIPASweep,
   PendingSIPASweepFilter,
   PendingSIPASweepRetry,
@@ -510,6 +520,146 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
+  async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
+    const now = iso(operation.updatedAt ?? new Date());
+    await this.db.run(
+      `
+        INSERT INTO pending_l1_operations
+          (
+            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, target, payout_token, calldata,
+            status, attempts, last_checked_at, next_check_at, last_reason, created_at, updated_at
+          )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(operation_id) DO NOTHING
+      `,
+      operation.operationId.toLowerCase(),
+      normalizeL2Address(operation.sipaBroadcaster),
+      operation.l2TxHash,
+      operation.l2BlockNumber.toString(),
+      normalizeAddress(operation.target),
+      normalizeAddress(operation.payoutToken),
+      operation.calldata,
+      operation.status,
+      operation.attempts,
+      iso(operation.lastCheckedAt),
+      iso(operation.nextCheckAt),
+      operation.lastReason ?? null,
+      iso(operation.createdAt ?? new Date()),
+      now,
+    );
+  }
+
+  async getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT * FROM pending_l1_operations WHERE operation_id = ?',
+      operationId.toLowerCase(),
+    );
+    return row ? pendingL1OperationFromRow(row) : undefined;
+  }
+
+  async hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean> {
+    const row = await this.db.get<Row>(
+      'SELECT 1 AS present FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
+      normalizeL2Address(sipaBroadcaster),
+      l2TxHash,
+    );
+    return row !== undefined;
+  }
+
+  async listPendingL1Operations(filter: PendingL1OperationFilter = {}): Promise<PendingL1Operation[]> {
+    if (filter.limit !== undefined && filter.limit <= 0) {
+      return [];
+    }
+
+    const where: string[] = ["status = 'pending'"];
+    const params: Array<string | number> = [];
+    if (filter.dueAt) {
+      where.push('(next_check_at IS NULL OR next_check_at <= ?)');
+      params.push(filter.dueAt.toISOString());
+    }
+
+    const limit = filter.limit === undefined ? '' : ' LIMIT ?';
+    if (filter.limit !== undefined) {
+      params.push(filter.limit);
+    }
+
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM pending_l1_operations
+        WHERE ${where.join(' AND ')}
+        ORDER BY COALESCE(next_check_at, created_at) ASC, operation_id ASC
+        ${limit}
+      `,
+      ...params,
+    );
+    return rows.map(pendingL1OperationFromRow);
+  }
+
+  async updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean> {
+    const result = await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET last_checked_at = ?, next_check_at = ?, last_reason = ?, updated_at = ?,
+            attempts = attempts + ?
+        WHERE operation_id = ?
+      `,
+      iso(retry.lastCheckedAt ?? new Date()),
+      iso(retry.nextCheckAt),
+      retry.lastReason ?? null,
+      iso(new Date()),
+      retry.incrementAttempts ? 1 : 0,
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
+  }
+
+  async setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean> {
+    const result = await this.db.run(
+      'UPDATE pending_l1_operations SET status = ?, updated_at = ? WHERE operation_id = ?',
+      status,
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
+  }
+
+  async upsertL1OperationTxLink(link: L1OperationTxLink): Promise<void> {
+    await this.db.run(
+      `
+        INSERT INTO l1_operation_tx_link
+          (operation_id, account, state_id, tx_hash, submitted_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(operation_id) DO UPDATE SET
+          account = excluded.account,
+          state_id = excluded.state_id,
+          tx_hash = excluded.tx_hash,
+          submitted_at = excluded.submitted_at
+      `,
+      link.operationId.toLowerCase(),
+      link.account.toLowerCase(),
+      link.stateId,
+      normalizeHash(link.txHash),
+      iso(link.submittedAt),
+    );
+  }
+
+  async getL1OperationTxLink(operationId: Hex): Promise<L1OperationTxLink | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT * FROM l1_operation_tx_link WHERE operation_id = ?',
+      operationId.toLowerCase(),
+    );
+    return row ? l1OperationTxLinkFromRow(row) : undefined;
+  }
+
+  async deleteL1OperationTxLink(operationId: Hex): Promise<boolean> {
+    const result = await this.db.run(
+      'DELETE FROM l1_operation_tx_link WHERE operation_id = ?',
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
+  }
+
   private async migrate(): Promise<void> {
     await this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -609,6 +759,34 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS deposit_tx_link_state_idx
         ON deposit_tx_link(account, state_id);
+
+      CREATE TABLE IF NOT EXISTS pending_l1_operations (
+        operation_id TEXT PRIMARY KEY,
+        sipa_broadcaster TEXT NOT NULL,
+        l2_tx_hash TEXT NOT NULL,
+        l2_block_number TEXT NOT NULL,
+        target TEXT NOT NULL,
+        payout_token TEXT NOT NULL,
+        calldata BLOB NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_checked_at TEXT,
+        next_check_at TEXT,
+        last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
+        ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+
+      CREATE TABLE IF NOT EXISTS l1_operation_tx_link (
+        operation_id TEXT PRIMARY KEY,
+        account TEXT NOT NULL,
+        state_id INTEGER NOT NULL,
+        tx_hash TEXT NOT NULL,
+        submitted_at TEXT NOT NULL
+      );
     `);
   }
 }
@@ -685,6 +863,39 @@ function sipaSweepTriggerFromRow(row: Row): SIPASweepTrigger {
   };
 }
 
+function pendingL1OperationFromRow(row: Row): PendingL1Operation {
+  const calldata = row.calldata;
+  if (!Buffer.isBuffer(calldata)) {
+    throw new Error(`pending_l1_operations.calldata is not a BLOB for ${stringField(row, 'operation_id')}`);
+  }
+  return {
+    operationId: stringField(row, 'operation_id') as Hex,
+    sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
+    l2TxHash: stringField(row, 'l2_tx_hash'),
+    l2BlockNumber: BigInt(stringField(row, 'l2_block_number')),
+    target: EthAddress.fromString(stringField(row, 'target')),
+    payoutToken: EthAddress.fromString(stringField(row, 'payout_token')),
+    calldata,
+    status: stringField(row, 'status') as PendingL1Operation['status'],
+    attempts: numberField(row, 'attempts'),
+    lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
+    nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
+    lastReason: stringField(row, 'last_reason', { optional: true }) as PendingL1Operation['lastReason'],
+    createdAt: dateField(row, 'created_at'),
+    updatedAt: dateField(row, 'updated_at'),
+  };
+}
+
+function l1OperationTxLinkFromRow(row: Row): L1OperationTxLink {
+  return {
+    operationId: stringField(row, 'operation_id') as Hex,
+    account: stringField(row, 'account'),
+    stateId: numberField(row, 'state_id'),
+    txHash: stringField(row, 'tx_hash') as Hex,
+    submittedAt: dateField(row, 'submitted_at'),
+  };
+}
+
 function depositTxLinkFromRow(row: Row): DepositTxLink {
   return {
     sipa: EthAddress.fromString(stringField(row, 'deposit_address')),
@@ -738,6 +949,14 @@ function pendingSweepReasonSql(): string {
 
 function sipaSweepTriggerSourceSql(): string {
   return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
+}
+
+function pendingL1OperationReasonSql(): string {
+  return PENDING_L1_OPERATION_REASONS.map(reason => `'${reason}'`).join(', ');
+}
+
+function l1OperationStatusSql(): string {
+  return L1_OPERATION_STATUSES.map(status => `'${status}'`).join(', ');
 }
 
 function relayerDeploymentEntries(deployment: RelayerDeployment): Array<[string, string]> {
