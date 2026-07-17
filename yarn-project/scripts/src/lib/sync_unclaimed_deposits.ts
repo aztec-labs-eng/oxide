@@ -35,7 +35,7 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
   const l1RpcUrl = env.ethereumHost();
   const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the AccountRegistry
   // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.

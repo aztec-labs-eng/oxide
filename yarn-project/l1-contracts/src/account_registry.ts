@@ -57,8 +57,7 @@ export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'N
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
     domain: {
-      // Must match the AccountRegistry's EIP-712 domain name, which does not track the contract name.
-      name: 'Oxide Registry',
+      name: 'Oxide AccountRegistry',
       version: '1',
       chainId: args.chainId,
       verifyingContract: args.accountRegistry,

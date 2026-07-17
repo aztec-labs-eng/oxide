@@ -91,7 +91,7 @@ async function main() {
   // account published the SIPA notes; each note's message_secret identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);

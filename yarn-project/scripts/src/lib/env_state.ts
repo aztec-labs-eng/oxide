@@ -30,7 +30,7 @@ const DEFAULT_REGION = 'us-east-1';
 
 /** The env-level contract addresses the env deploy writes, read back by the publish + resolver steps. */
 export interface EnvContracts {
-  registry: string;
+  accountRegistry: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -224,8 +224,8 @@ export class EnvState {
 
   // ── env contract addresses (read/write) ───────────────────────────────────────
 
-  getRegistry(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('registry'));
+  getAccountRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('account-registry'));
   }
   getDepositFeeStore(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('deposit-fee-store'));
@@ -233,7 +233,7 @@ export class EnvState {
 
   async getContracts(): Promise<EnvContracts | undefined> {
     const [
-      registry,
+      accountRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -242,7 +242,7 @@ export class EnvState {
       sipaFactory,
       zkTranscriptLib,
     ] = await Promise.all([
-      this.getOptional(this.sharedParam('registry')),
+      this.getOptional(this.sharedParam('account-registry')),
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
       this.getOptional(this.sharedParam('resolver-proof-verifier')),
@@ -251,11 +251,18 @@ export class EnvState {
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
     ]);
-    if (!registry || !paymaster || !accountFactory || !resolverProofVerifier || !depositFeeStore || !entryPoint) {
+    if (
+      !accountRegistry ||
+      !paymaster ||
+      !accountFactory ||
+      !resolverProofVerifier ||
+      !depositFeeStore ||
+      !entryPoint
+    ) {
       return undefined;
     }
     return {
-      registry,
+      accountRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -267,7 +274,7 @@ export class EnvState {
   }
 
   async writeContracts(c: EnvContracts): Promise<void> {
-    await this.put(this.sharedParam('registry'), c.registry);
+    await this.put(this.sharedParam('account-registry'), c.accountRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);

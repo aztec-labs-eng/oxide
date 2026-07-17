@@ -119,7 +119,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   await state.writeContracts({
-    registry: accountRegistry,
+    accountRegistry,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -199,7 +199,7 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
   // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
   if (contracts.sipaFactory) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
-    forgeVerify(forgeEnv, chainId, contracts.registry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
+    forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
       ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
       library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
     });

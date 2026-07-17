@@ -46,9 +46,9 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.registry`. */
-export function registryAddress(): Hex {
-  return requireEnv('REGISTRY_ADDRESS') as Hex;
+/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.accountRegistry`. */
+export function accountRegistryAddress(): Hex {
+  return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;
 }
 
 /** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */

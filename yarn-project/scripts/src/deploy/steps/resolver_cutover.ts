@@ -36,7 +36,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const versionState = VersionState.forEnv(env, version);
 
   const [registry, pool, l2SipaBroadcaster] = await Promise.all([
-    envState.getRegistry(),
+    envState.getAccountRegistry(),
     versionState.getPool(),
     versionState.getL2SipaBroadcaster(),
   ]);

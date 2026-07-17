@@ -52,7 +52,7 @@ async function main() {
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
   const token = env.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────

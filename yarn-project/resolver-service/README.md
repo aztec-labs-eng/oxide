@@ -21,7 +21,7 @@ against DoS attacks.
 | env var                                                 | required | meaning                                                                                        |
 | ------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------- |
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes      | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain |
-| `OXIDE_RESOLVER_REGISTRY_ADDRESS`                       | yes      | AccountRegistry contract address                                                                      |
+| `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`                       | yes      | AccountRegistry contract address                                                                      |
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 RPC                                                                                         |
 | `OXIDE_RESOLVER_DATA_DIR`                               | yes      | LMDB data directory                                                                            |
 | `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | yes      | Aztec node the watcher broadcasts SIPAs through                                                |

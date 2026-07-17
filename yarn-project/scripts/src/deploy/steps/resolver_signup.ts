@@ -39,7 +39,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = EnvState.forEnv(env);
 
-  const [registry, depositFeeStore] = await Promise.all([state.getRegistry(), state.getDepositFeeStore()]);
+  const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
   if (!registry || !depositFeeStore) {
     throw new Error('no env AccountRegistry / DepositFeeStore recorded — run the env-contracts step first.');
   }

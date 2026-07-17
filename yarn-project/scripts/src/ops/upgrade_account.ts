@@ -71,7 +71,7 @@ export async function run(): Promise<void> {
   if (!contracts) {
     throw new Error('no env contracts recorded — run the env deploy first.');
   }
-  const registry = getAddress(contracts.registry);
+  const registry = getAddress(contracts.accountRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {

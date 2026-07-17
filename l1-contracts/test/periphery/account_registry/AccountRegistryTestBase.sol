@@ -14,7 +14,7 @@ import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 /// authorized simply by `msg.sender` being that address (the account contract enforces its own
 /// r1-key signing before driving these calls — out of scope here). Name claims additionally need a
 /// domain-owner authorization, a real secp256k1 EIP-712 signature produced with `vm.sign` against a
-/// locally recomputed "Oxide Registry"/"1" domain separator binding the name to the claiming address.
+/// locally recomputed "Oxide AccountRegistry"/"1" domain separator binding the name to the claiming address.
 ///
 /// Only the ZK verifier (no resolver-circuit proof fixtures exist) and the deposit pool (only
 /// `rollupVersion()` is consulted) are mocked.
@@ -88,7 +88,7 @@ abstract contract AccountRegistryTestBase is Test {
     bytes32 domainSeparator = keccak256(
       abi.encode(
         EIP712_DOMAIN_TYPEHASH,
-        keccak256(bytes("Oxide Registry")),
+        keccak256(bytes("Oxide AccountRegistry")),
         keccak256(bytes("1")),
         block.chainid,
         address(registry)

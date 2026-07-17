@@ -65,7 +65,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const { config, store, publicClient } = deps;
 
   const [{ userAddress, user, resolver }, block] = await Promise.all([
-    readRegistration(publicClient, config.registryAddress, nameHash),
+    readRegistration(publicClient, config.accountRegistryAddress, nameHash),
     publicClient.getBlock(),
   ]);
 
@@ -91,7 +91,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     }),
     predictSIPA(
       publicClient,
-      config.registryAddress,
+      config.accountRegistryAddress,
       recipientHash,
       recoveryAddress,
       user.rollupVersion,
@@ -167,7 +167,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   }
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender as Address, deps.config.registryAddress)) {
+    if (!isAddressEqual(sender as Address, deps.config.accountRegistryAddress)) {
       throw new GatewayError(400, `unexpected sender ${sender}`);
     }
     const nameHash = decodeNameHash(data);

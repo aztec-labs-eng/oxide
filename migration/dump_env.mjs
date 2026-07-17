@@ -91,7 +91,7 @@ const lines = [
   ["L2_TOKEN_ADDRESS", l2Token],
   ["L2_SIPA_BROADCASTER_ADDRESS", l2SipaBroadcaster],
   ["RESOLVER_L2_ADDRESS", resolverL2],
-  ["REGISTRY_ADDRESS", envContracts?.registry],
+  ["ACCOUNT_REGISTRY_ADDRESS", envContracts?.accountRegistry],
   ["ACCOUNT_FACTORY_ADDRESS", envContracts?.accountFactory],
   ["FROZEN_NOTES_REFUND_VERIFIER_ADDRESS", verifiers?.frozenNotes],
   ["FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS", verifiers?.frozenDeposit],

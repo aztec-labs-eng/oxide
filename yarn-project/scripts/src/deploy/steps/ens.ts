@@ -51,7 +51,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.writeEnsConfig(domainFlag, getAddress(registryFlag), versionFlag);
   }
 
-  const ourRegistry = await state.getRegistry();
+  const ourRegistry = await state.getAccountRegistry();
   if (!ourRegistry) {
     throw new Error('no env AccountRegistry recorded — run the env-contracts step first.');
   }

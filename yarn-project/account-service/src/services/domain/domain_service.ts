@@ -23,7 +23,7 @@ export class DomainSignerService implements SubService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { registry: this.config.accountRegistry, domainOwner: this.config.domainOwner.address };
+    return { accountRegistry: this.config.accountRegistry, domainOwner: this.config.domainOwner.address };
   }
 
   /**

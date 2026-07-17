@@ -131,9 +131,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
 
-  // The EIP-712 domain name is part of deployed instances' domain separator and signer tooling; it does not track
-  // the contract name.
-  constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide Registry", "1") {
+  constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide AccountRegistry", "1") {
     verifier = _verifier;
     domainOwner = _domainOwner;
     sipaImplementation = address(new SIPA());
