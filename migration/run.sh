@@ -21,9 +21,11 @@
 #                        the migration pivot
 #   6  upgrade-accounts  ops:upgrade-account per alias: deploy each account on v5 + repoint its
 #                        Registry record (updateUserL2Address)
-#   7  drain-v4          refund every residual category — frozen notes (op, bob), swept-unclaimed
+#   7  drain-v4          recover every residual category — frozen notes (op, bob), swept-unclaimed
 #                        (carol), claim-erased (dave), unprocessed (erin) — each paying to a freshly
-#                        resolved — now v5 — SIPA; wait for the v5 sweeps; reconcile the escrow to 0
+#                        resolved — now v5 — SIPA. The v4 tree only proves and encodes each refund;
+#                        the payload is broadcast as an L1 operation on v5 and the v5 relayer executes
+#                        it blindly. Wait for the v5 sweeps; reconcile the escrow to 0
 #   8  use-v5            recovered balances are spendable on v5: lazy-claim, transfer, summary
 #   9  teardown          (opt-in --teardown) terminate both labels' EC2 hosts
 #
@@ -215,30 +217,47 @@ do_upgrade_accounts() {
   for a in $(ALIASES); do
     opsjs "$OXIDE_V5_DIR" ops/upgrade_account.js --env "$ENV_NAME" --alias "$a"
   done
-  log "all three accounts live on v5; their names now resolve to v5 SIPAs"
+  log "all five accounts live on v5; their names now resolve to v5 SIPAs"
+}
+
+# Prove + encode one recovery in the v4 tree, then broadcast it on v5 from the alias's own v5 account.
+# The refund itself lands asynchronously when the v5 relayer executes the operation; the sweep wait in
+# do_drain_v4 is what observes it.
+drain_exit() { # drain_exit <alias> <v4-refund-script> [args...]
+  local a="$1"; shift
+  local payload="$STATE_DIR/l1op_${a}.json"
+  opsjs "$OXIDE_V4_DIR" "$@" --emit-l1-op "$payload"
+  opsjs "$OXIDE_V5_DIR" ops/broadcast_l1_operation.js "$payload" "$a"
 }
 
 do_drain_v4() {
-  step "7  drain v4 into v5: recover all four residual categories to freshly resolved v5 SIPAs"
+  step "7  drain v4 into v5: broadcast all four residual recoveries as L1 operations for the v5 relayer"
   ensure_aliases
   local domain; domain="$(ens_domain)"
   dump_env "$OXIDE_V4_DIR" v4
+  dump_env "$OXIDE_V5_DIR" v5
   build_scripts "$OXIDE_V4_DIR"
+  build_scripts "$OXIDE_V5_DIR"
 
   # Each recovery pays to a fresh SIPA of the same name — post-cutover these are v5 deposits, so the
   # exit from v4 IS the funding of v5. Resolution also makes the resolver broadcast the SIPA note on
-  # v5, which is how the recipient and the v5 relayer discover it.
+  # v5, which is how the recipient and the v5 relayer discover it. The v4 tree never submits to L1:
+  # it emits (target, payoutToken, calldata) payloads the v5 tree broadcasts, and the v5 relayer
+  # executes them through the OperationExecutor without knowing they are v4 exits (the funded v4 exit
+  # subsidy manager, named inside the payload, is what pays it). The refunded marker means "broadcast
+  # done": rebroadcasting a saved payload by hand is safe (operations are content-keyed), a re-proof
+  # of an executed refund reverts.
   local a sipa
   for a in "$ALIAS_OP" "$ALIAS_BOB"; do
     ensure_drain_sipa "$a" "$a.$domain"
-    if refund_done "$a"; then log "$a: already refunded; skipping"; else
-      opsjs "$OXIDE_V4_DIR" ops/refund_frozen_notes.js "$a" "$RESOLVED_SIPA"
+    if refund_done "$a"; then log "$a: exit already broadcast; skipping"; else
+      drain_exit "$a" ops/refund_frozen_notes.js "$a" "$RESOLVED_SIPA"
       mark_refunded "$a"
     fi
   done
   ensure_drain_sipa "$ALIAS_CAROL" "$ALIAS_CAROL.$domain"
-  if refund_done "$ALIAS_CAROL"; then log "$ALIAS_CAROL: already refunded; skipping"; else
-    opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_CAROL" "$RESOLVED_SIPA"
+  if refund_done "$ALIAS_CAROL"; then log "$ALIAS_CAROL: exit already broadcast; skipping"; else
+    drain_exit "$ALIAS_CAROL" ops/refund_swept_deposit.js "$ALIAS_CAROL" "$RESOLVED_SIPA"
     mark_refunded "$ALIAS_CAROL"
   fi
 
@@ -247,11 +266,11 @@ do_drain_v4() {
   # after all and dave holds ordinary frozen notes instead.
   local race; race="$(jget '.freeze.race')"
   ensure_drain_sipa "$ALIAS_DAVE" "$ALIAS_DAVE.$domain"
-  if refund_done "$ALIAS_DAVE"; then log "$ALIAS_DAVE: already refunded; skipping"; else
+  if refund_done "$ALIAS_DAVE"; then log "$ALIAS_DAVE: exit already broadcast; skipping"; else
     if [[ "$race" == "lost" ]]; then
-      opsjs "$OXIDE_V4_DIR" ops/refund_frozen_notes.js "$ALIAS_DAVE" "$RESOLVED_SIPA"
+      drain_exit "$ALIAS_DAVE" ops/refund_frozen_notes.js "$ALIAS_DAVE" "$RESOLVED_SIPA"
     else
-      opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_DAVE" "$RESOLVED_SIPA" --assume-unclaimed
+      drain_exit "$ALIAS_DAVE" ops/refund_swept_deposit.js "$ALIAS_DAVE" "$RESOLVED_SIPA" --assume-unclaimed
     fi
     mark_refunded "$ALIAS_DAVE"
   fi
@@ -259,16 +278,17 @@ do_drain_v4() {
   # erin: her deposit's absorption lives in erased history, so in frozen history the inbox leaf was
   # never absorbed. A lost race means the absorption got proven and she is an ordinary unclaimed deposit.
   ensure_drain_sipa "$ALIAS_ERIN" "$ALIAS_ERIN.$domain"
-  if refund_done "$ALIAS_ERIN"; then log "$ALIAS_ERIN: already refunded; skipping"; else
+  if refund_done "$ALIAS_ERIN"; then log "$ALIAS_ERIN: exit already broadcast; skipping"; else
     if [[ "$race" == "lost" ]]; then
-      opsjs "$OXIDE_V4_DIR" ops/refund_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
+      drain_exit "$ALIAS_ERIN" ops/refund_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
     else
-      opsjs "$OXIDE_V4_DIR" ops/refund_unprocessed_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
+      drain_exit "$ALIAS_ERIN" ops/refund_unprocessed_swept_deposit.js "$ALIAS_ERIN" "$RESOLVED_SIPA"
     fi
     mark_refunded "$ALIAS_ERIN"
   fi
 
-  # The v5 relayer sweeps each recovery SIPA; record what actually arrived.
+  # The v5 relayer executes each exit (30 min budget inside wait_sweep covers its 120s poll cadence),
+  # then sweeps the recovery SIPA; record what actually arrived.
   local out swept
   for a in $(ALIASES); do
     sipa="$(jget ".drain[\"$a\"].sipa")"

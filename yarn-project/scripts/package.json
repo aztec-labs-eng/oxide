@@ -36,7 +36,8 @@
     "ops:withdraw-pending-message": "yarn build && node ./dest/ops/refund_withdrawal.js",
     "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/refund_frozen_notes.js",
     "ops:refund-frozen-deposit": "yarn build && node ./dest/ops/refund_frozen_deposit.js",
-    "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js"
+    "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js",
+    "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.1045.0",
