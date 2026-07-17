@@ -41,7 +41,7 @@ SEED_FPC_V5="${SEED_FPC_V5:-0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d
 # Inherited by both 06-relayer stagings (relayer-stage.sh forwards it when set).
 export OXIDE_RELAYER_ALLOW_UNPROFITABLE="${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
 
-# Slow polls not to overwhelm the RPCs.
+# Slow polls not to overwhelm the L1 RPC.
 export OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-120000}"
 export OXIDE_RESOLVER_POLL_INTERVAL_MS="${OXIDE_RESOLVER_POLL_INTERVAL_MS:-120000}"
 
