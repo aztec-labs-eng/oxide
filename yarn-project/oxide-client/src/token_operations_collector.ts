@@ -25,7 +25,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { PermanentError } from './errors.js';
-import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
+import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
 /**
@@ -251,7 +251,7 @@ export async function buildTokenOperation(
   const spentNotes: SpendValidationData[] = await Promise.all(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i];
-      const { effects: creationEffects, hints } = await produceAncestorEffectsHints(
+      const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
         node,
         metadata.creationTxHash,
         anchorBlockHash,

@@ -6,7 +6,7 @@ import { BlockHash } from '@aztec/stdlib/block';
 import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
-import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
+import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
  * Proves that the tx at txIndexInBlock was included in the anchor block or one of its ancestors, and returns its
@@ -24,47 +24,37 @@ import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } fro
  *    txBlockHeader.spongeBlobHash.
  * 5. The tx effects are decoded from that verified stream, which must be fully consumed by the decode.
  */
-// TODO(benesjan): rename to verifyAndDecodeAncestorTxEffects (and this file to match) — the hints are the evidence,
-// not the subject, and the name should say the authenticated effects are returned.
-export async function checkAncestorEffectsHints(
-  hints: AncestorEffectsHints,
+export async function verifyAndDecodeTxEffectsAtAnchor(
+  hints: TxEffectsAtAnchorHints,
   anchorBlockHeader: BlockHeader,
 ): Promise<TxEffect> {
   const anchorBlockHash = await anchorBlockHeader.hash();
   const archiveRoot = anchorBlockHeader.lastArchive.root;
-  await verifyTxBlockMembership(hints, archiveRoot, anchorBlockHash);
-  return verifyTxEffectsFromHints(hints.txEffectsHints, archiveRoot);
-}
 
-/**
- * Verifies the tx block is either equal to the anchor block or in the provided archive.
- */
-async function verifyTxBlockMembership(
-  hints: AncestorEffectsHints,
-  archiveRoot: Fr,
-  anchorBlockHash: BlockHash,
-): Promise<void> {
+  // 1. Verify that the block in which the tx was included is either the anchor block or is one of the anchor block's
+  // ancestors
   const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
-  if (anchorBlockHash.equals(txBlockHash)) {
-    return;
+  if (!anchorBlockHash.equals(txBlockHash)) {
+    if (!hints.archiveMembershipWitness) {
+      throw new Error('Missing archive membership witness for tx block');
+    }
+    await verifyArchiveMembership({
+      blockHash: txBlockHash,
+      witness: hints.archiveMembershipWitness,
+      expectedRoot: archiveRoot,
+      label: 'tx block',
+    });
   }
-  if (!hints.archiveMembershipWitness) {
-    throw new Error('Missing archive membership witness for tx block');
-  }
-  await verifyArchiveMembership({
-    blockHash: txBlockHash,
-    witness: hints.archiveMembershipWitness,
-    expectedRoot: archiveRoot,
-    label: 'tx block',
-  });
+
+  // 2. Authenticate the blob field stream against the block's sponge blob hash and decode the tx effect from it
+  return authenticateBlobFieldsAndDecodeTxEffect(hints.txEffectsHints, archiveRoot);
 }
 
 /**
  * Proves that the tx was included in a block whose hash is a leaf of the given archive root, and returns its effects
  * decoded from the block's DA-committed blob fields.
  */
-// TODO(benesjan): rename to verifyAndDecodeArchivedTxEffects, mirroring the ArchivedTxEffectsHints input type.
-export async function checkAncestorEffectsHintsAtArchiveRoot(
+export async function verifyAndDecodeArchivedTxEffects(
   hints: ArchivedTxEffectsHints,
   archiveRoot: Fr,
 ): Promise<TxEffect> {
@@ -75,10 +65,15 @@ export async function checkAncestorEffectsHintsAtArchiveRoot(
     expectedRoot: archiveRoot,
     label: 'tx block',
   });
-  return verifyTxEffectsFromHints(hints.txEffectsHints, archiveRoot);
+  return authenticateBlobFieldsAndDecodeTxEffect(hints.txEffectsHints, archiveRoot);
 }
 
-async function verifyTxEffectsFromHints(hints: TxEffectsHints, archiveRoot: Fr): Promise<TxEffect> {
+/**
+ * Authenticates the block's blob field stream (previous-block-end sponge anchored via archive membership, then
+ * absorbed fields must squeeze to txBlockHeader.spongeBlobHash) and decodes the tx effect at txIndexInBlock from it.
+ * The caller must have already authenticated txBlockHeader against the same archive root.
+ */
+async function authenticateBlobFieldsAndDecodeTxEffect(hints: TxEffectsHints, archiveRoot: Fr): Promise<TxEffect> {
   const isFirstBlockInCheckpoint = await verifyPreviousBlockEndSponge(hints, archiveRoot);
 
   const blockBlobData = await verifyAndDecodeBlockBlobFields(

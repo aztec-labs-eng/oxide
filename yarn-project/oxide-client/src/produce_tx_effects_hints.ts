@@ -7,7 +7,7 @@ import { BlockHash, L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/oxide-lib/types.js';
+import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
 import { PermanentError } from './errors.js';
@@ -20,11 +20,11 @@ import { PermanentError } from './errors.js';
  * @param anchorBlockHash - Hash of the anchor block (the target block must be strictly before this one).
  * @returns The tx effects and the hints needed to verify ancestry.
  */
-export async function produceAncestorEffectsHints(
+export async function produceTxEffectsAtAnchorHints(
   node: AztecNode,
   txHash: TxHash,
   anchorBlockHash: BlockHash,
-): Promise<{ effects: TxEffect; hints: AncestorEffectsHints }> {
+): Promise<{ effects: TxEffect; hints: TxEffectsAtAnchorHints }> {
   // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -75,10 +75,10 @@ export async function produceAncestorEffectsHints(
 }
 
 /**
- * Produces hints that prove a effects of a tx with hash `txHash` belong to a block whose hash is in the given
- * `archive`. The witness are obtain from the provided Aztec `node`.
+ * Produces hints that prove the effects of the tx with hash `txHash` belong to a block whose hash is in the given
+ * `archive`. The witnesses are obtained from the provided Aztec `node`.
  */
-export async function produceArchivedEffectsHints(
+export async function produceArchivedTxEffectsHints(
   node: AztecNode,
   txHash: TxHash,
   archive: ArchiveRef,

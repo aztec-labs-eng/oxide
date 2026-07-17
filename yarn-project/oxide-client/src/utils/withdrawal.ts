@@ -17,7 +17,7 @@ import type {
 
 import type { ArchiveRef } from '../archive_ref.js';
 import { PermanentError } from '../errors.js';
-import { produceArchivedEffectsHints } from '../produce_ancestor_effects_hints.js';
+import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
 import { fetchSignerApprovalWitness } from '../signer_approval.js';
 import type { L1SubmitContext } from '../types.js';
@@ -300,10 +300,10 @@ export async function signWithdrawFinalization(
     throw new Error(`Operation anchor block ${args.anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  const hints = await produceArchivedEffectsHints(node, args.txHash, args.archive);
+  const hints = await produceArchivedTxEffectsHints(node, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
-  // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
+  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
   // root directly.
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,

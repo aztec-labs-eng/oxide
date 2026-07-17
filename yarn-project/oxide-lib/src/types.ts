@@ -123,14 +123,7 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
 );
 
 /** Hints for proving that a tx's effects are in a block that is an ancestor of some anchor block. */
-// TODO(bensjan): Rename to align with siblings: "Ancestor" describes the tx block, not the effects, and this type
-// drops the "Tx" that `TxEffectsHints`/`ArchivedTxEffectsHints` keep. Consider `TxEffectsAtAnchorHints`, and align the
-// produce/check function names with the types they handle. Also consider moving
-// `TxEffectsHints.previousBlockArchiveMembershipWitness` up next to `archiveMembershipWitness` here and in
-// `ArchivedTxEffectsHints`: both witnesses anchor a block into the same verifier-supplied archive root, so they belong
-// on the same layer — the wrappers would own all archive anchoring and `TxEffectsHints` would be pure DA-payload
-// hints.
-export interface AncestorEffectsHints {
+export interface TxEffectsAtAnchorHints {
   /**
    * Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. Undefined when the tx block
    * IS the anchor block.
@@ -139,7 +132,7 @@ export interface AncestorEffectsHints {
   txEffectsHints: TxEffectsHints;
 }
 
-export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+export const TxEffectsAtAnchorHintsSchema = zodFor<TxEffectsAtAnchorHints>()(
   z.object({
     archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
     txEffectsHints: TxEffectsHintsSchema,
@@ -220,7 +213,7 @@ export interface SpendValidationData {
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  hints: AncestorEffectsHints;
+  hints: TxEffectsAtAnchorHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -236,7 +229,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    hints: AncestorEffectsHintsSchema,
+    hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
@@ -368,7 +361,7 @@ export interface WithdrawalFinalizationInput {
   /**
    * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
    * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `checkAncestorEffectsHintsAtArchiveRoot` (txBlockHeader's hash is
+   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
    * proven to be a leaf of `archiveRoot`).
    */
   signerApprovalWitness: PublicDataWitness;
