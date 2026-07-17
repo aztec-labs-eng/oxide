@@ -1,5 +1,6 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { L1SignerSource, L1TxUtils, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
@@ -16,6 +17,7 @@ import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { FirstProverTracker, FirstProverTrackerOptions } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
+import { resolveStartBlock } from './start_block_resolver.js';
 import { ProverClaimStore } from './store.js';
 
 export type TrackerOptions = Pick<
@@ -32,6 +34,8 @@ export interface ProverClaimRewardCollectorCreateOptions {
   portals: ProverClaimPortalConfig[];
   priceOracle: PriceOracle;
   batchGasLimit?: bigint;
+  /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
+  startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
   store?: AztecAsyncKVStore;
   log?: Logger;
@@ -59,6 +63,7 @@ export class ProverClaimRewardCollector {
     this.publisher = new BatchPublisher({
       pool: options.pool,
       l1TxUtils: options.l1TxUtils,
+      confirmations: options.trackerOptions?.confirmations ?? config.FIRST_PROVER_TRACKER__MIN_CONFIRMATIONS,
       log: this.log,
     });
 
@@ -82,6 +87,11 @@ export class ProverClaimRewardCollector {
         minBatchReward: config.CLAIM_POLICY__MIN_BATCH_REWARD,
       },
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
+      // A background persist failure is unrecoverable: stop so an un-persisted range re-emits on restart.
+      onFatal: err => {
+        this.log.error(`Prover claim checkpoint persist failed: ${err}`);
+        void this.stop();
+      },
       log: this.log,
     });
 
@@ -133,7 +143,21 @@ export class ProverClaimRewardCollector {
 
     const store = options.store ?? (await openTmpStore('atlatl-prover-claim-collector'));
 
-    return new ProverClaimRewardCollector({ ...options, pool, rollup, binding, l1TxUtils, store });
+    const trackerFromBlock =
+      options.trackerOptions?.fromBlock ??
+      (await resolveStartBlock({
+        pool,
+        store: new ProverClaimStore(store),
+        proverId: options.proverId,
+        startCheckpoint: options.startCheckpoint,
+        log: options.log,
+      }));
+    const trackerOptions = {
+      ...options.trackerOptions,
+      fromBlock: trackerFromBlock,
+    };
+
+    return new ProverClaimRewardCollector({ ...options, pool, rollup, binding, l1TxUtils, store, trackerOptions });
   }
 
   async start(): Promise<void> {
@@ -147,5 +171,6 @@ export class ProverClaimRewardCollector {
   async stop(): Promise<void> {
     await this.tracker.stop();
     await this.publisher.stop();
+    await this.builder.stop();
   }
 }

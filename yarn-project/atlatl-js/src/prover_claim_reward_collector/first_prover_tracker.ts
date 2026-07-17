@@ -8,7 +8,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { FirstProverRecordedEvent, PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { getFullCheckpoints } from '../node_block_stream_source.js';
 import { ProverClaimStore } from './store.js';
@@ -65,8 +65,16 @@ export class FirstProverTracker {
     }
     this.handlers = handlers;
 
+    // Clamp the cursor to the confirmed head so the scan does not touch blocks a shallow reorg can still change.
+    const head = await this.options.pool.client.getBlockNumber();
+    this.cursor = minBigint(this.cursor, maxBigint(head - this.options.confirmations, -1n));
+
     const lastProcessed = await this.options.store.getLastProcessedCheckpoint();
-    if (lastProcessed !== undefined) {
+    if (lastProcessed === undefined) {
+      // Fresh start: a capture (by any prover) before fromBlock may be the boundary for the first
+      // range we emit, so seed it from the blocks below fromBlock rather than assuming none.
+      this.highestCaptured = await this.highestCapturedUpTo(0n, this.cursor, this.highestCaptured);
+    } else {
       const [capture] = await this.options.pool.getFirstProverRecordedEvents({
         prover: this.options.proverId,
         checkpointNumber: lastProcessed,
@@ -77,17 +85,20 @@ export class FirstProverTracker {
       if (this.cursor > capture.l1BlockNumber) {
         this.log.warn(
           `fromBlock ${this.options.fromBlock} is past the resume point ${capture.l1BlockNumber + 1n}; ` +
-            `scanning skipped blocks for the capture boundary`,
+            `captures in the skipped blocks only set the range boundary and their own ranges are not emitted`,
         );
-        this.highestCaptured = await this.highestCapturedUpTo(capture.l1BlockNumber + 1n, this.cursor, lastProcessed);
+        this.highestCaptured = await this.highestCapturedUpTo(capture.l1BlockNumber, this.cursor, lastProcessed);
       } else {
         this.cursor = capture.l1BlockNumber;
         this.highestCaptured = lastProcessed;
+        // The scan resumes at the next block, so replay captures recorded after ours in the same L1 block:
+        // ours emit their ranges, and any prover's advances the boundary for the next range.
+        const sameBlock = await this.options.pool.getFirstProverRecordedEvents({
+          fromBlock: this.cursor,
+          toBlock: this.cursor,
+        });
+        this.processEvents(sameBlock.filter(e => e.checkpointNumber > lastProcessed));
       }
-    } else {
-      // Fresh start: a capture (by any prover) before fromBlock may be the boundary for the first
-      // range we emit, so seed it from the blocks below fromBlock rather than assuming none.
-      this.highestCaptured = await this.highestCapturedUpTo(0n, this.cursor, this.highestCaptured);
     }
 
     // Begin emitting ranges. The first poll runs immediately.
@@ -106,7 +117,26 @@ export class FirstProverTracker {
     toBlock: bigint,
     floor: CheckpointNumber,
   ): Promise<CheckpointNumber> {
+    if (toBlock < fromBlock) {
+      return floor;
+    }
+    // A capture only sets the boundary if it can share an epoch with one we later emit, and emitRange clamps any
+    // older boundary to the epoch start. Same-epoch captures land within the epoch's proving lifetime, so stop the
+    // backward scan once a chunk's top block predates that lifetime.
+    const [epochDuration, slotDuration, proofSubmissionEpochs] = await Promise.all([
+      this.options.rollup.getEpochDuration(),
+      this.options.rollup.getSlotDuration(),
+      this.options.rollup.getProofSubmissionEpochs(),
+    ]);
+    const lifetimeSeconds = BigInt(epochDuration * slotDuration * (2 + proofSubmissionEpochs));
+    const topTs = (await this.options.pool.client.getBlock({ blockNumber: toBlock })).timestamp;
+    const floorTs = topTs - lifetimeSeconds;
+
     for (let to = toBlock; to >= fromBlock; to -= this.options.maxBlockRange) {
+      const toTs = to === toBlock ? topTs : (await this.options.pool.client.getBlock({ blockNumber: to })).timestamp;
+      if (toTs < floorTs) {
+        return floor;
+      }
       const from = maxBigint(to - this.options.maxBlockRange + 1n, fromBlock);
       const captures = await this.options.pool.getFirstProverRecordedEvents({ fromBlock: from, toBlock: to });
       if (captures.length > 0) {
@@ -131,24 +161,33 @@ export class FirstProverTracker {
     const toBlock = minBigint(this.cursor + this.options.maxBlockRange, safeHead);
 
     const events = await this.options.pool.getFirstProverRecordedEvents({ fromBlock: this.cursor + 1n, toBlock });
-    for (const { checkpointNumber, prover } of events) {
-      // Enqueue our captures for processing (the boundary is the previous capture) and keep scanning;
-      // the queue handles them serially.
-      if (prover.equals(this.options.proverId)) {
-        this.enqueueRange(checkpointNumber, this.highestCaptured);
-      }
-      if (checkpointNumber <= this.highestCaptured) {
-        throw new Error(
-          `Events not in ascending order: ${this.highestCaptured} <= ${checkpointNumber}. This should not happen.`,
-        );
-      }
-      this.highestCaptured = checkpointNumber;
-    }
+    this.processEvents(events);
     this.cursor = toBlock;
 
     // If the confirmed head is still ahead we re-run immediately to catch up.
     if (toBlock < safeHead) {
       void this.runner.trigger();
+    }
+  }
+
+  private processEvents(events: FirstProverRecordedEvent[]): void {
+    // Captures are strictly ascending on-chain. Validate the whole batch before mutating any state, so a bad
+    // batch (deep reorg, out-of-order logs from the RPC) throws with no side effects and the retry is clean.
+    let prev = this.highestCaptured;
+    for (const { checkpointNumber } of events) {
+      if (checkpointNumber <= prev) {
+        throw new Error(`Events not in ascending order: ${prev} <= ${checkpointNumber}. This should not happen.`);
+      }
+      prev = checkpointNumber;
+    }
+
+    // Enqueue our captures for processing.
+    for (const { checkpointNumber, prover } of events) {
+      if (prover.equals(this.options.proverId)) {
+        // Each range's boundary is the previous capture by any prover.
+        this.enqueueRange(checkpointNumber, this.highestCaptured);
+      }
+      this.highestCaptured = checkpointNumber;
     }
   }
 
