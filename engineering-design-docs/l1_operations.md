@@ -2,9 +2,9 @@
 
 ## Problem
 
-When a portal freezes and its rollup version is no longer canonical, its refund transactions still need someone to submit them on L1, but the rollup might no longer have sequencers and thus no way to broadcast to relayers from that a froze withdrawal can be executed.
+When a portal freezes and its rollup version is no longer canonical, its refund transactions still need someone to submit them on L1. But a non canonical rollup might not have sequencers anymore, so users can't publish the proofs necessary to execute the refund transactions on the rollup version they're trying to get refunds from. They need to publish the proof for a relayer to pick up on the current canonical version of the rollup, which is the only one guaranteed to have liveness. But relayers are specific to versions, for example, when migrating to v4 to v5, you need to refund v4 notes but there are no sequencers on v4. And if you publish your refund on the currently alive v5 rollup, then a v5 relayer needs to understand v4 refunds. That doesn't scale well, when we have many versions, since a newer relayer needs to know details about how to execute stuff on all previous versions.
 
-The L1 operation broadcast is a permissionless channel that hands an arbitrary, profitable L1 call to relayers running in the current canonical version. It exists to get previous frozen withdrawals executed, but carrying them as arbitrary l1 operations to avoid having newer versions be aware of pasts versions.
+As a solution to this problem, we introduce a new concept, L1 operation broadcast. The L1 operation broadcast is a permissionless channel that hands an arbitrary, profitable L1 call to relayers running in the current canonical version. It exists to get previous frozen withdrawals executed, but carrying them as arbitrary l1 operations to avoid having newer versions be aware of pasts versions interfaces or details.
 
 ## The channel
 
