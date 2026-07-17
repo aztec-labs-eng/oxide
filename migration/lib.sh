@@ -34,7 +34,7 @@ NODE_URL_V5="${NODE_URL_V5:-https://v5.testnet.rpc.aztec-labs.com}"
 # Each tree's pinned SponsoredFPC, already published + funded on its rollup (the pin's artifact + salt
 # are baked into the tree's deploy code; the address is only a seed input).
 SEED_FPC_V4="${SEED_FPC_V4:-0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257}"
-SEED_FPC_V5="${SEED_FPC_V5:-0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096}"
+SEED_FPC_V5="${SEED_FPC_V5:-0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01}"
 
 # Sweeps and finalizations must land regardless of relayer pricing; the deploy funds both subsidy
 # managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.

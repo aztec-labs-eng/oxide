@@ -4,7 +4,7 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01';
 export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {

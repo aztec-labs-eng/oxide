@@ -12,7 +12,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.1.json' with { type: 'json' };
 import { PINNED_SPONSORED_FPC_SALT } from '../lib/env.js';
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
