@@ -30,7 +30,9 @@ function findTaggedDaComponentIndex(effect: TxEffect, daTag: Fr): number {
   let count = 0;
   let index = -1;
   for (let i = 0; i < effect.privateLogs.length; i++) {
-    if (effect.privateLogs[i].fields[DA_TAG_INDEX].equals(daTag)) {
+    const log = effect.privateLogs[i];
+    // The tag must sit in the emitted (blob-committed) prefix; a tag in unauthenticated padding does not count.
+    if (log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(daTag)) {
       count += 1;
       index = i;
     }
@@ -71,13 +73,16 @@ export function extractWithdrawalMessageHashes(effect: TxEffect): Fr[] {
   return allWithdrawalMessageHashes.slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
 }
 
-/** Deserialises the TEEMetadata struct from its metadata DA log. Field order matches `TEEMetadata`
- *  in `types.ts` and `da::TEEMetadata` in the L2 contract: each k1 coordinate is split into a
- *  (hi, lo) pair of 128-bit-bounded fields, followed by the anchor block hash. */
 export function extractMetadata(effect: TxEffect): TEEMetadata {
   const index = findTaggedDaComponentIndex(effect, new Fr(TEE_METADATA_DA_TAG));
-  const fields = effect.privateLogs[index].fields;
-  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = fields.slice(
+  const log = effect.privateLogs[index];
+  // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
+  if (log.emittedLength < DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN) {
+    throw new Error(
+      `Metadata DA log emits ${log.emittedLength} fields, need at least ${DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN}`,
+    );
+  }
+  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = log.fields.slice(
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );

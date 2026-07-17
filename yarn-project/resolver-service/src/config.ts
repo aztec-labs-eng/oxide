@@ -11,7 +11,8 @@ export type SipaBroadcasterConfig = {
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
-  sponsoredFpcAddress: AztecAddress;
+  /** SponsoredFPC paying broadcast fees. Absent → the account pays from its own fee-juice balance. */
+  sponsoredFpcAddress?: AztecAddress;
   /** Path to the SponsoredFPC artifact, if none uses the bundled build. */
   sponsoredFpcArtifactPath?: string;
 };
@@ -62,7 +63,9 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
-    sponsoredFpcAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
+    sponsoredFpcAddress: optionalEnv('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')
+      ? AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS'))
+      : undefined,
     sponsoredFpcArtifactPath: optionalEnv('OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH'),
   };
 }

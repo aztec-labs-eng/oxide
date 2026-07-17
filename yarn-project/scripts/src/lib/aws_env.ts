@@ -1,5 +1,11 @@
 import { profileFor } from './env_profile.js';
-import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionState } from './state.js';
+import {
+  type CachedL2Account,
+  type DeployEnv,
+  type L2AccountRole,
+  type VersionDeployment,
+  VersionState,
+} from './state.js';
 
 /**
  * CLI-flag parsing plus the `process.env` hydration that lets the `env.ts` getters resolve a
@@ -12,7 +18,7 @@ import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionS
  * between the envs live in the {@link profileFor} capability table, not in env literals here.
  */
 
-export type { CachedL2Operator, DeployEnv, VersionDeployment };
+export type { CachedL2Account, DeployEnv, L2AccountRole, VersionDeployment };
 
 const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging', 'prod'];
 
@@ -153,26 +159,36 @@ function setIfUnset(name: string, value: string): void {
 // Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function devL2OperatorParam(env: DeployEnv, version: string): string {
-  return VersionState.forEnv(env, version).l2OperatorParam();
+export function devL2AccountParam(env: DeployEnv, version: string, role: L2AccountRole): string {
+  return VersionState.forEnv(env, version).l2AccountParam(role);
 }
-export function devL2OperatorSecretParam(env: DeployEnv, version: string): string {
-  return VersionState.forEnv(env, version).l2OperatorSecretParam();
-}
-
-export function readDevL2OperatorAddress(env: DeployEnv, version: string): Promise<string | undefined> {
-  return VersionState.forEnv(env, version).getL2OperatorAddress();
+export function devL2AccountSecretParam(env: DeployEnv, version: string, role: L2AccountRole): string {
+  return VersionState.forEnv(env, version).l2AccountSecretParam(role);
 }
 
-export function readDevL2OperatorSecret(
+export function readDevL2AccountAddress(
   env: DeployEnv,
   version: string,
-): Promise<{ secret: string; salt: string } | undefined> {
-  return VersionState.forEnv(env, version).getL2OperatorSecret();
+  role: L2AccountRole,
+): Promise<string | undefined> {
+  return VersionState.forEnv(env, version).getL2AccountAddress(role);
 }
 
-export function writeDevL2OperatorAccount(env: DeployEnv, version: string, operator: CachedL2Operator): Promise<void> {
-  return VersionState.forEnv(env, version).writeL2Operator(operator);
+export function readDevL2AccountSecret(
+  env: DeployEnv,
+  version: string,
+  role: L2AccountRole,
+): Promise<{ secret: string; salt: string } | undefined> {
+  return VersionState.forEnv(env, version).getL2AccountSecret(role);
+}
+
+export function writeDevL2Account(
+  env: DeployEnv,
+  version: string,
+  role: L2AccountRole,
+  account: CachedL2Account,
+): Promise<void> {
+  return VersionState.forEnv(env, version).writeL2Account(role, account);
 }
 
 export function readVersionDeployment(env: DeployEnv, version: string): Promise<VersionDeployment> {

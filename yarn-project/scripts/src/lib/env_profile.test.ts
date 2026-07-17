@@ -28,14 +28,14 @@ describe('profileFor', () => {
     }
   });
 
-  it('prod binds to a seeded token, pays with fee juice, and runs no first-party services', () => {
+  it('prod binds to a seeded token, pays with fee juice, and runs the resolver but no relayer or ERC-4337 stack', () => {
     expect(profileFor('prod')).toEqual({
       env: 'prod',
       l1Token: 'seeded',
       feePayment: 'fee-juice',
       selfDrivesL2Blocks: false,
       deploysAccountAbstraction: false,
-      stagesServices: false,
+      stagesServices: true,
       doesEns: false,
       requiresRelayer: false,
     });
@@ -51,10 +51,9 @@ describe('profileFor', () => {
     }
   });
 
-  it('only stages services where it also runs the relayer', () => {
+  it('stages services everywhere — the resolver record every env signs up needs a live gateway', () => {
     for (const env of ALL_ENVS) {
-      const p = profileFor(env);
-      expect(p.stagesServices).toBe(p.requiresRelayer);
+      expect(profileFor(env).stagesServices).toBe(true);
     }
   });
 

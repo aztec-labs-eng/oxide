@@ -12,5 +12,5 @@ export * from './spend_metadata.js';
 export * from './produce_ancestor_effects_hints.js';
 export * from './published_withdrawal.js';
 export * from './selectors.js';
-export * from './sipa.js';
+export * from './broadcaster.js';
 export * from './token_operations_collector.js';

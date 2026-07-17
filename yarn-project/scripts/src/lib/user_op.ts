@@ -55,6 +55,8 @@ export async function sponsorSignAndBundle(
   if (!receipt.success) {
     throw new Error(`userOp ${userOpHash} reverted (tx ${receipt.txHash}).`);
   }
+  // The bundler reports the op mined from its own node's view, so we check again.
+  await publicClient.waitForTransactionReceipt({ hash: receipt.txHash, timeout: RECEIPT_TIMEOUT_MS });
   return receipt.txHash;
 }
 

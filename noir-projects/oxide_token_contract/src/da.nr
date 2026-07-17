@@ -172,11 +172,6 @@ fn fill_with_tagged_da_component<let N: u32>(
     fields
 }
 
-// The TEE signer is a secp256k1 keypair, whose coordinates do not fit in a single BN254 field.
-// Each coordinate is split into a (hi, lo) pair of u128-bounded fields, big-endian: the high half
-// holds bytes [0..16] of the 32-byte coordinate, the low half holds bytes [16..32]. The same
-// layout is used in `consume_signer_registration` and in `approved_signers` keying, and it maps
-// 1:1 onto the `[u128; 2]` shape `k1_verify::safe_verify_signature` expects.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct TEEMetadata {
     pub pub_key_x_hi: Field,
@@ -210,7 +205,13 @@ pub unconstrained fn load_tee_metadata_da_capsule(
 pub fn extract_metadata_da_component(tx_effect: TxEffect) -> Option<TEEMetadata> {
     let metadata_index = find_tagged_da_component(tx_effect, TEE_METADATA_DA_TAG);
     metadata_index.map(|index| {
-        TEEMetadata::deserialize(subarray(tx_effect.private_logs[index].fields, 2))
+        let log = tx_effect.private_logs[index];
+        // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
+        assert(
+            log.length >= 2 + <TEEMetadata as Serialize>::N,
+            "Metadata DA log payload is not fully emitted",
+        );
+        TEEMetadata::deserialize(subarray(log.fields, 2))
     })
 }
 

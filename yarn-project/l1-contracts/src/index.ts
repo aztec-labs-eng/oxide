@@ -88,6 +88,10 @@ export {
   SIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
+  OperationExecutorAbi,
+  OperationExecutorBytecode,
+  MockOperationAbi,
+  MockOperationBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';
@@ -100,6 +104,7 @@ export {
   deployRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
+  deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';

@@ -197,8 +197,7 @@ The user wishes to transfer some notes. In order to do that, the user needs to s
 
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
-- All the effects of the tx hash where the note was received
-- A membership proof of those effects → sponge blob hash → block header → archive root → `anchorBlockHash` (we'll call this a tx effects ancestor proof)
+- A witness that the creation tx's effects were published in the blobs of a block preceding the anchor block or exactly in the anchor block
 - The preimage of the spender's account address
 - The spender's NHK
 - The note preimage including the signature
@@ -290,7 +289,6 @@ The user submits the L2 transaction the same way as a transfer, publishing `requ
 
 After the transaction is included, the user collects data from an L2 node to convince an enclave that the L2 operation was performed faithfully. They pick a recent `archiveRoot` and collect:
 
-- The tx effects of the L2 operation
 - An ancestor tx-effects proof relative to `archiveRoot`
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
