@@ -89,8 +89,9 @@ export class PortalJobBuilder {
         try {
           decodedMessages = adaptor.decodeMessages(tx, context);
         } catch (error) {
-          this.log.warn(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);
-          // A decode throw is swallowed per (tx, portal) so it cannot drop the rest of the checkpoint's jobs.
+          // Decoding messages shouldn't throw, so surface it to the caller but keep the pipeline running.
+          this.log.error(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);
+          await this.options.onError?.(error);
           continue;
         }
 
