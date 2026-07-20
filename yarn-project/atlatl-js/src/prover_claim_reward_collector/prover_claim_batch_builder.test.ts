@@ -76,6 +76,8 @@ describe('ProverClaimBatchBuilder', () => {
     portalPolicy: Partial<ClaimPolicy>,
     gas: bigint,
     onFatal?: (err: unknown) => void,
+    // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
+    cutOffBlocks: Set<number> = new Set(),
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -86,14 +88,21 @@ describe('ProverClaimBatchBuilder', () => {
       context,
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
-        buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<ProverClaim> =>
-          Promise.resolve({
-            claimData: '0x',
-            path: [],
-            proofLength,
-            checkpointNumber: CheckpointNumber(1),
-            subsidyContext: byBlock.get(txRef.blockNumber)!,
-          }),
+        buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
+          Promise.resolve(
+            cutOffBlocks.has(txRef.blockNumber)
+              ? { status: 'error', reason: 'cut off by freeze' }
+              : {
+                  status: 'success',
+                  proverClaim: {
+                    claimData: '0x',
+                    path: [],
+                    proofLength,
+                    checkpointNumber: CheckpointNumber(1),
+                    subsidyContext: byBlock.get(txRef.blockNumber)!,
+                  },
+                },
+          ),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,
@@ -171,6 +180,21 @@ describe('ProverClaimBatchBuilder', () => {
       Promise.resolve(leafId === 1n),
     );
     const builder = build(claims, {}, 50_000n);
+
+    await builder.onRange(range);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
+  it('excludes a claim the adaptor reports as cut off, still persisting the checkpoint', async () => {
+    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
+    // The block-1 claim is cut off by a freeze; only the block-2 claim reaches the batch.
+    const builder = build(claims, {}, 50_000n, undefined, new Set([1]));
 
     await builder.onRange(range);
 

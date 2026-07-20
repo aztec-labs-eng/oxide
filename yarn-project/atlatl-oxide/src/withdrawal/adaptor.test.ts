@@ -139,7 +139,12 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
 
     // Portal freezes mid-flight in the burn's epoch but at an earlier checkpoint, cutting the burn off.
     expect(onFrozen).toBeDefined();
-    onFrozen!({ checkpointNumber: CheckpointNumber(4), epochNumber: EpochNumber(2), archive: Fr.random() });
+    onFrozen!({
+      checkpointNumber: CheckpointNumber(4),
+      epochNumber: EpochNumber(2),
+      archive: Fr.random(),
+      freezeCheckpointCount: 4n,
+    });
     rollup.archiveAt.mockClear();
 
     const cutOff = await adaptor.buildProcessData(tx, message(), await makePortalContext());
@@ -158,7 +163,12 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
       // even though this read still returns false. (With the old subscribe-after-read order, `onFrozen` would be
       // undefined here and the freeze would be missed.)
       isFrozen: () => {
-        onFrozen!({ checkpointNumber: CheckpointNumber(5), epochNumber: EpochNumber(2), archive: Fr.random() });
+        onFrozen!({
+          checkpointNumber: CheckpointNumber(5),
+          epochNumber: EpochNumber(2),
+          archive: Fr.random(),
+          freezeCheckpointCount: 5n,
+        });
         return Promise.resolve(false);
       },
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
