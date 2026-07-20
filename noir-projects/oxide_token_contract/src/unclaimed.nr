@@ -92,7 +92,13 @@ pub unconstrained fn store_unclaimed_deposit(
     );
 
     unclaimed_deposits(contract_address, recipient).push(
-        UnclaimedDeposit { inbox_index, amount, note, message_hash, claim_nullifier: inner_nullifier },
+        UnclaimedDeposit {
+            inbox_index,
+            amount,
+            note,
+            message_hash,
+            claim_nullifier: inner_nullifier,
+        },
     );
 }
 

@@ -297,7 +297,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   /**
    * Validates spent deposits are legitimate and returns the resulting nullifiers and deposit amount.
-   * 
+   *
    * @dev The returned nullifiers are then checked to actually exist in the corresponding tx effect.
    * @dev The returned amount feeds the operation's balance invariant:
    *      sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
