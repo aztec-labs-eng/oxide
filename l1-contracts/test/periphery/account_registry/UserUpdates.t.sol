@@ -44,6 +44,8 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
 
     vm.expectEmit(address(registry));
+    emit AccountRegistry.NameClaimed(userAddr, newNameHash, 1);
+    vm.expectEmit(address(registry));
     emit AccountRegistry.UserNameHashChange(userAddr, NAME_HASH, newNameHash);
     vm.prank(userAddr);
     registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days));

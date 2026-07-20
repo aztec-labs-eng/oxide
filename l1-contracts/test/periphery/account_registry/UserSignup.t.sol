@@ -30,6 +30,8 @@ contract UserSignupTest is AccountRegistryTestBase {
     AccountRegistry.User memory user = _userFixture();
 
     vm.expectEmit(address(registry));
+    emit AccountRegistry.NameClaimed(userAddr, NAME_HASH, nextDomainNonce);
+    vm.expectEmit(address(registry));
     emit AccountRegistry.UserSignup(userAddr);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserNameHashChange(userAddr, 0, NAME_HASH);
