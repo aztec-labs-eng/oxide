@@ -28,9 +28,11 @@ contract UserSignupTest is AccountRegistryTestBase {
   // per field.
   function test_signup_emitsAllCreationEvents() public {
     AccountRegistry.User memory user = _userFixture();
+    AccountRegistry.DomainAuth memory domainAuth =
+      _domainAuth(NAME_HASH, userAddr, nextDomainNonce, block.timestamp + 1 days);
 
     vm.expectEmit(address(registry));
-    emit AccountRegistry.NameClaimed(userAddr, NAME_HASH, nextDomainNonce);
+    emit AccountRegistry.NameClaimed(userAddr, NAME_HASH, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserSignup(userAddr);
     vm.expectEmit(address(registry));
@@ -42,7 +44,8 @@ contract UserSignupTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserResolverChange(userAddr, address(0), resolverAddr);
 
-    _signupUser(userAddr, user);
+    vm.prank(userAddr);
+    registry.userSignup(user, domainAuth);
   }
 
   function test_signup_burnsDomainOwnerNonce() public {

@@ -29,7 +29,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // logs alone. At creation the "old" value is the zero value for that field.
 
   event UserSignup(address indexed userAddress);
-  event NameClaimed(address indexed userAddress, bytes32 indexed nameHash, uint256 nonce);
+  event NameClaimed(
+    address indexed userAddress, bytes32 indexed nameHash, uint256 nonce, uint256 deadline, bytes signature
+  );
   event UserNameHashChange(address indexed userAddress, bytes32 oldNameHash, bytes32 newNameHash);
   event UserL2AddressChange(
     address indexed userAddress,
@@ -317,7 +319,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
     usedDomainOwnerNonces[domainAuth.nonce] = true;
 
-    emit NameClaimed(userAddress, nameHash, domainAuth.nonce);
+    emit NameClaimed(userAddress, nameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the
