@@ -11,7 +11,7 @@ async function main() {
   await syncUnclaimedDeposits(ctx, alias);
   const account = ctx.accounts[alias];
 
-  const { result } = await ctx.l2Token.methods.balance_of_private(account.address).simulate({ from: account.address });
+  const { result } = await ctx.l2Token.methods.balance_of(account.address).simulate({ from: account.address });
   console.log(`${alias} (${account.address.toString()}): ${result}`);
 }
 
