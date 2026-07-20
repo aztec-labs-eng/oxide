@@ -47,7 +47,7 @@ describe('proof_validation frozen-deposit refund', () => {
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     // An unclaimed deposit for Bob (no store/transfer). The circuit needs its message in the proven
-    // message tree with Bob's claim nullifier absent, so prove past the message before freezing.
+    // message tree with Bob's deposit-message nullifier absent, so prove past the message before freezing.
     depositSecret = Fr.random();
     depositHandle = await portal.deposit(bob, DEPOSIT_AMOUNT, depositSecret);
     await rollupSetup.makeInboxMessageConsumable(depositHandle.event!.messageKey);
@@ -63,7 +63,10 @@ describe('proof_validation frozen-deposit refund', () => {
     'FrozenDepositRefundVerifier accepts a real proof',
     async () => {
       const archive = await portal.getFrozenArchive();
-      const { addressPreimage, masterTaggingSecretKey } = await recipientPreimageAndTsk(rollupSetup, bob);
+      const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientPreimageAndTsk(
+        rollupSetup,
+        bob,
+      );
 
       const { proof, publicInputs } = await buildFrozenDepositRefundProof(portal.portal, {
         node: rollupSetup.context.aztecNode,
@@ -73,10 +76,11 @@ describe('proof_validation frozen-deposit refund', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: 0n,
-        messageSecret: depositSecret,
+        sharedSecretSalt: depositSecret,
         l2Recipient: bob,
         l2RecipientAddressPreimage: addressPreimage,
         l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
         messageKey: depositHandle.event!.messageKey,
         messageLeafIndex: depositHandle.event!.leafIndex,
       });

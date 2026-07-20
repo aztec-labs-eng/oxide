@@ -5,7 +5,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { resolveArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -31,17 +31,17 @@ export type DepositResult = {
   event: DepositEvent | undefined;
 } & ContractWriteResult;
 
-export function deposit(
+export async function deposit(
   portal: OxidePortalContract,
   args: {
     recipient: AztecAddress;
     amount: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
   },
   options: WriteOptions = {},
 ): Promise<DepositResult> {
-  const recipientHash = computeRecipientHash(args.messageSecret, args.recipient);
-  return portal.deposit(recipientHash, args.amount, options);
+  const recipientCommitment = await computeRecipientCommitment(args.sharedSecretSalt, args.recipient);
+  return portal.deposit(recipientCommitment, args.amount, options);
 }
 
 /**
@@ -190,23 +190,15 @@ export async function refundFrozenNotes(
 export async function refundFrozenDeposit(
   ctx: L1SubmitContext,
   args: {
-    /** L1 address that will be refunded. */
     l1Recipient: EthAddress;
-    /** Original deposit's locked amount. */
     amount: bigint;
-    /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
     processorTip?: bigint;
-    /** Stealth secret the depositor passed at deposit time. */
-    messageSecret: Fr;
-    /** L2 recipient bound into the deposit's recipient hash. */
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
-    /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
     l2RecipientAddressPreimage: CompleteAddress;
-    /** `l2Recipient`'s master tagging secret key (`tsk_m`). Used to sign the second-factor digest. */
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
-    /** `messageKey` from the deposit's `Deposit` event. */
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
-    /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
   options: WriteOptions = {},
@@ -221,10 +213,11 @@ export async function refundFrozenDeposit(
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
   });
@@ -246,10 +239,11 @@ export async function refundUnprocessedDeposit(
     amount: bigint;
     /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
   },
@@ -265,10 +259,11 @@ export async function refundUnprocessedDeposit(
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });
   return await ctx.portal.refundUnprocessedDeposit(

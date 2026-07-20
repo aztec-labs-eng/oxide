@@ -141,7 +141,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address token,
     address relayer,
     uint256 amount,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
@@ -158,7 +158,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     erc20.safeTransferFrom(msg.sender, address(this), amount);
 
     forwardedAmount = amount - fee;
-    (key, index) = portal.deposit(recipientHash, forwardedAmount);
+    (key, index) = portal.deposit(recipientCommitment, forwardedAmount);
 
     // Reward the relayer with the sender-funded fee plus a subsidy
     uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);

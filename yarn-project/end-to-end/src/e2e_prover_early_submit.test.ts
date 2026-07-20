@@ -70,10 +70,10 @@ describe('e2e_prover_early_submit', () => {
     });
 
     logger.info('Alice deposits so she has a private balance to withdraw');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
     // Serve the in-process node (root, `node` namespace) and prover node (`prover` namespace, at `/prover`)
     // over one HTTP endpoint so the publisher can reach them the way it does in production.

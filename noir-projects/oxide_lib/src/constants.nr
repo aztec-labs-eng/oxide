@@ -12,6 +12,8 @@ pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
 
+pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
+
 // Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
 pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
@@ -30,9 +32,8 @@ pub global CLAIM_EFFECT_TYPE: u8 = 4;
 pub global BALANCES_STORAGE_SLOT: Field = 3;
 pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 
-// TODO(GK-759): Restore nullifier unlinkability.
-// Oxide L1 -> L2 messages use a constant zero secret because we don't use standard message derivation (in oxide's case
-// message is owned by "recipient" and not by "secret")
+// Signer-registration L1 -> L2 messages use a constant zero secret: registration is public, so there is nothing to
+// hide.
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
@@ -63,10 +64,6 @@ pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
 pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
-// Recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
-pub global DOMAIN_MAGIC: [u8; 16] = [
-    0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
-];
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;

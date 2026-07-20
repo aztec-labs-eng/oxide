@@ -26,8 +26,8 @@ import {
   deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -161,14 +161,14 @@ describe('e2e_deposit_relayer_submission', () => {
         });
 
         const recipient = accounts[1];
-        const messageSecret = Fr.random();
+        const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
-        const expectedRecipientHash = computeRecipientHash(messageSecret, recipient);
+        const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
 
         await broadcaster.methods
           .broadcast_sipa(
             recipient,
-            messageSecret,
+            sharedSecretSalt,
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
             EthAddress.fromString(l1.depositFeeStore),
@@ -186,7 +186,7 @@ describe('e2e_deposit_relayer_submission', () => {
           1,
         );
 
-        expect(known.recipientHash.toString()).toBe(expectedRecipientHash.toString());
+        expect(known.recipientCommitment.toString()).toBe(expectedRecipientCommitment.toString());
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);

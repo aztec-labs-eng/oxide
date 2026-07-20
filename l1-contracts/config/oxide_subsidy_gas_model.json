@@ -5,9 +5,9 @@
   "proverPerItemGas": 44804,
   "opGas_withdraw": 95005,
   "opGas_refundWithdrawal": 112219,
-  "opGas_refundFrozenNotes": 2429716,
-  "opGas_refundFrozenDeposit": 2115968,
-  "opGas_refundUnprocessedDeposit": 2139634,
+  "opGas_refundFrozenNotes": 2429596,
+  "opGas_refundFrozenDeposit": 2115992,
+  "opGas_refundUnprocessedDeposit": 2139538,
   "opGas_proverWithdraw": 58552,
   "opGas_proverRefundWithdrawal": 75971
 }

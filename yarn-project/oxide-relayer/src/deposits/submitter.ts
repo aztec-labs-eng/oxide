@@ -430,7 +430,7 @@ export class DepositSweepSubmitter {
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
-        recipientHash: known.recipientHash.toString(),
+        recipientCommitment: known.recipientCommitment.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),

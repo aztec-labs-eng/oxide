@@ -27,7 +27,7 @@ const KNOWN_SIPA: KnownSIPA = {
   sipaBroadcaster: SIPA_BROADCASTER,
   l2LogId: '12:3:0',
   resolver: EthAddress.fromString('0x0000000000000000000000000000000000000005'),
-  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
   rollupVersion: 4n,
   depositPool: DEPOSIT_POOL,

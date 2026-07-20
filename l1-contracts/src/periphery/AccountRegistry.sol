@@ -69,7 +69,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   ///      just after it (and vice versa).
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   /// @dev Number of public inputs the resolver circuit exposes (see resolver_circuit `ResolutionPublicInputs`).
-  ///      recipient_hash(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
+  ///      recipient_commitment(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
   /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
@@ -98,7 +98,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
   struct ResolutionPublicInputs {
-    bytes32 recipientHash;
+    bytes32 recipientCommitment;
     address recoveryAddress;
     K1Point userPublicKey;
     bytes32 userL2Address;
@@ -231,7 +231,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return abi.encode(
       SIPAFactory.computeSIPA(
         sipaImplementation,
-        resolution.recipientHash,
+        resolution.recipientCommitment,
         resolution.recoveryAddress,
         user.rollupVersion,
         address(resolver.depositPool),
@@ -247,7 +247,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   {
     assert(publicInputs.length == PUBLIC_INPUTS_LENGTH);
 
-    resolution.recipientHash = publicInputs[0];
+    resolution.recipientCommitment = publicInputs[0];
     // casting to 'address' is safe because the circuit derives `recovery_address` as a 160-bit
     // Ethereum address, so the high bits are zero.
     // forge-lint: disable-next-line(unsafe-typecast)
@@ -275,26 +275,26 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
 
   function predictSIPA(
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore
     );
   }
 
   function deploySIPAContract(
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) external returns (address) {
     return SIPAFactory.deploy(
-      sipaImplementation, recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore
     );
   }
 

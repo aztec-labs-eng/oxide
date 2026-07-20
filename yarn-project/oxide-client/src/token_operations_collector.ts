@@ -65,7 +65,7 @@ const WITHDRAWAL_EFFECT_LEN = 6;
 
 // ClaimEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
 const CLAIM_EFFECT_LEN = 6;
 
 export interface NullificationEffectData {
@@ -96,7 +96,7 @@ export interface InsertionEffectData {
 export interface ClaimEffectData {
   recipient: AztecAddress;
   amount: bigint;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   inboxIndex: bigint;
   messageHash: Fr;
 }
@@ -135,6 +135,10 @@ export interface SpendMetadata {
 
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
+
+/** Key material the TEE needs per deposit claim: the claimant's address preimage and the master nullifier hiding
+ *  key that derives the nhk_app keying the deposit-message nullifier. */
+export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
 
 /**
  * Parses offchain effects for the given token contract into nullified and created note data.
@@ -360,7 +364,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]),
     amount: data[2].toBigInt(),
-    messageSecret: data[3],
+    sharedSecretSalt: data[3],
     inboxIndex: data[4].toBigInt(),
     messageHash: data[5],
   };

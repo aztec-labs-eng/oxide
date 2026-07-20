@@ -32,7 +32,7 @@ const KNOWN_SIPA: KnownSIPA = {
   registry: REGISTRY,
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
-  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,

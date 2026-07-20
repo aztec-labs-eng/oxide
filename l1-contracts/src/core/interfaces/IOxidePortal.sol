@@ -170,23 +170,16 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
 
   /**
    * @notice Refund directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` should be padded to `OxideConstants.MAX_FROZEN_NOTES_PER_REFUND`
-   *      public input slots before proof verification.
    */
   function refundFrozenNotes(RefundFrozenNotesArgs calldata _args) external;
 
   /**
-   * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
-   * @dev The Noir proof shows the deposit's message is in the inbox at the frozen archive but its
-   *      claim nullifier is NOT in the L2 nullifier tree. `_siloedNullifier` is the value the L2
-   *      contract's `consume_l1_to_l2_message` would have emitted; it's marked spent so the same
-   *      deposit can't be refunded twice (reuses `$isRefundNullifierSpent` — same "funds have
-   *      now escaped" semantic as `refundFrozenNotes`).
+   * @notice Refund an L1 deposit that was not spent before the portal froze.
    */
   function refundFrozenDeposit(RefundFrozenDepositArgs calldata _args) external;
 
   /**
-   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * @notice Refund an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
    * block before the rollup got frozen.
    */
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;

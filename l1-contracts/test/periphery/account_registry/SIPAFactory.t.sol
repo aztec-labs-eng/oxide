@@ -6,20 +6,20 @@ import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 
 contract SIPAFactoryTest is AccountRegistryTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address pool,
     address feeStore
   ) public {
-    address predicted = registry.predictSIPA(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
-    address deployed = registry.deploySIPAContract(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
+    address predicted = registry.predictSIPA(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore);
+    address deployed = registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore);
 
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
 
     SIPA deposit = SIPA(deployed);
-    assertEq(deposit.recipientHash(), recipientHash);
+    assertEq(deposit.recipientCommitment(), recipientCommitment);
     assertEq(deposit.recoveryAddress(), recoveryAddress);
     assertEq(deposit.rollupVersion(), rollupVersion);
     assertEq(address(deposit.depositPool()), pool);
@@ -29,21 +29,26 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
   // Salt is constant zero, so the same parameters always map to one address; a second deployment
   // is a CREATE2 collision and must revert (the deposit for a given resolution already exists).
   function test_deployTwiceWithSameParamsReverts() public {
-    bytes32 recipientHash = keccak256("recipient-hash");
+    bytes32 recipientCommitment = keccak256("recipient-commitment");
     address recovery = makeAddr("recovery");
 
-    registry.deploySIPAContract(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    registry.deploySIPAContract(
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+    );
 
     vm.expectRevert();
-    registry.deploySIPAContract(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    registry.deploySIPAContract(
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+    );
   }
 
   // Every immutable arg feeds the init-code hash, so changing any one must move the address.
   function test_eachParamChangesAddress() public {
-    bytes32 recipientHash = keccak256("recipient-hash");
+    bytes32 recipientCommitment = keccak256("recipient-commitment");
     address recovery = makeAddr("recovery");
-    address base =
-      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address base = registry.predictSIPA(
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+    );
 
     assertNotEq(
       registry.predictSIPA(
@@ -52,16 +57,22 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientHash, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore)),
+      registry.predictSIPA(
+        recipientCommitment, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+      ),
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore)),
+      registry.predictSIPA(
+        recipientCommitment, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore)
+      ),
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore)), base
+      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore)), base
     );
-    assertNotEq(registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(1)), base);
+    assertNotEq(
+      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(1)), base
+    );
   }
 }

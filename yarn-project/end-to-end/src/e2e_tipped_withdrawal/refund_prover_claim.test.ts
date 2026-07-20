@@ -45,10 +45,10 @@ describe('Refund prover claim', () => {
       await rollupSetup.context.cheatCodes.rollup.markAsProven();
 
       logger.info('Alice deposits and withdraws');
-      const messageSecret = Fr.random();
-      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+      const sharedSecretSalt = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
       await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       const receipt = initiation.receipt;
