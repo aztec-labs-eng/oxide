@@ -38,6 +38,7 @@ COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-serv
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
@@ -47,6 +48,7 @@ COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
 COPY yarn-project/resolver-lib /repo/yarn-project/resolver-lib
 COPY yarn-project/resolver-proof /repo/yarn-project/resolver-proof
 COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
+COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
 COPY noir-projects /repo/noir-projects
 
@@ -66,6 +68,7 @@ RUN cd yarn-project && \
     yarn workspace @oxide/oxide-client build && \
     yarn workspace @oxide/resolver-lib build && \
     yarn workspace @oxide/resolver-proof build && \
+    yarn workspace @oxide/watcher-lib build && \
     yarn workspace @oxide/resolver-service build && \
     yarn workspaces focus @oxide/resolver-service --production
 

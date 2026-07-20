@@ -50,6 +50,7 @@ COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 COPY yarn-project/tee-proxy /repo/yarn-project/tee-proxy
 
 RUN cd yarn-project && \

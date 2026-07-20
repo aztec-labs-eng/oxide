@@ -35,6 +35,7 @@ COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-serv
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
