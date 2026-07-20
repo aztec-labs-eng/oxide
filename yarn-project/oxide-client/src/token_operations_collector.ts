@@ -141,6 +141,9 @@ export type SpendMetadataResolver = (nullified: NullificationEffectData) => Prom
  *  key that derives the nhk_app keying the deposit-message nullifier. */
 export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
 
+/** Callback that maps a deposit claim's recipient to the claimant metadata the TEE needs to sign it. */
+export type ClaimantMetadataResolver = (recipient: AztecAddress) => Promise<ClaimantMetadata>;
+
 /**
  * Parses offchain effects for the given token contract, then squashes transient create+nullify pairs so downstream we
  * don't look up creation effects for a note that never landed.

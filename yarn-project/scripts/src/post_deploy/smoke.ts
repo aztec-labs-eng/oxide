@@ -209,7 +209,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
-    claimantMetadata: await buildSpendMetadataFor(alias, TxHash.zero()),
+    resolveClaimantMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
   });
   console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);
 

@@ -26,7 +26,7 @@ import {
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import {
-  type ClaimantMetadata,
+  type ClaimantMetadataResolver,
   type SpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
@@ -101,10 +101,10 @@ export async function submit(
     signer: TeeSigner;
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
-    claimantMetadata?: ClaimantMetadata;
+    resolveClaimantMetadata?: ClaimantMetadataResolver;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata, claimantMetadata } = args;
+  const { contract, signer, operations, resolveSpendMetadata, resolveClaimantMetadata } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
@@ -148,9 +148,9 @@ export async function submit(
   const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: DepositClaim[] = [];
-  if (collected.claims.length > 0 && !claimantMetadata) {
+  if (collected.claims.length > 0 && !resolveClaimantMetadata) {
     throw new Error(
-      `submit: produced ${collected.claims.length} deposit claim(s) but no claimantMetadata was supplied`,
+      `submit: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
     );
   }
   for (const claim of collected.claims) {
@@ -164,10 +164,11 @@ export async function submit(
         `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
       );
     }
+    const claimant = await resolveClaimantMetadata!(claim.recipient);
     deposits.push({
       recipient: claim.recipient,
-      recipientAddressPreimage: claimantMetadata!.ownerAddressPreimage,
-      masterNullifierHidingKey: claimantMetadata!.masterNullifierHidingKey,
+      recipientAddressPreimage: claimant.ownerAddressPreimage,
+      masterNullifierHidingKey: claimant.masterNullifierHidingKey,
       amount: claim.amount,
       sharedSecretSalt: claim.sharedSecretSalt,
       messageLeafIndex: claim.inboxIndex,
