@@ -1,8 +1,7 @@
 # Oxide v5 mainnet deployment runbook
 
-v5 deploys as an additional version onto the live prod environment. Everything version-independent — the AWS account bootstrap, secrets and env signing keys, the shared L1 contracts (CertManager, NitroValidator, the token / price-feed handles), and the env-level services stack (`deploy/deploy-env`) — is already live from the v4 deploy and is not touched here. This runbook covers only the version-scoped work: the version seed plus the `deploy/deploy` pipeline, which reads the shared handles from SSM and writes only under `/oxide/prod/versions/v5/` and the `versions.v5` key of the env-registry document (the v4 entry is preserved).
+v5 deploys as an additional version onto the live prod environment. Everything version-independent — the AWS account bootstrap, secrets and env signing keys, the shared L1 contracts (CertManager, NitroValidator, the token / price-feed handles), and the env-level services stack (`deploy/deploy-env`) — is already live from the v4 deploy and is not touched here.
 
-Note: `infra/modules/deploy-role/main.tf` gained IAM perms on this branch (`ssm:DeleteParameter`, KMS grant ops). They matter only for CI-driven deploys, not this laptop run — re-apply the prod bootstrap at leisure, not as part of this deploy.
 
 ## 0. One-time machine setup
 
@@ -16,25 +15,18 @@ Clone the repo and build:
 
 ## 1. Version seed
 
-Discover the live rollup version — v5 targets the 5.0.x canonical rollup, whose version differs from v4's pin:
-
-```bash
-AZTEC_NODE_URL=https://v5.mainnet.rpc.aztec-labs.com/b37edd1b155ab285dced26787c618331 node yarn-project/scripts/dest/deploy/resolve_aztec_deployment.js
-```
-
-Seed with the printed `OXIDE_ROLLUP_VERSION`:
-
 ```bash
 deploy/deploy seed --env prod --version v5 \
   --aztec-node-url https://v5.mainnet.rpc.aztec-labs.com/b37edd1b155ab285dced26787c618331 \
   --rollup-version 4248422647
 ```
 
-No `--relayer-key`: prod runs no first-party relayer, and the seed rejects the flag there.
+## 2. Get $AZTEC for Fee Juice
 
-## 2. The version deploy (stops before go-live)
+The deployer EOA needs to hold >= 200 $AZTEC for Fee Juice.
 
-Precondition: the deployer EOA holds >= 200 $AZTEC for Fee Juice (fee-juice bridges for the operator + resolver L2 accounts).
+
+## 3. The version deploy (stops before go-live)
 
 ```bash
 deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json --plan             # build + forge fork-simulation of the L1 tuple, zero txs
@@ -49,7 +41,7 @@ Verify the published entry before go-live — the v5 tuple (portal, pool, operat
 aws s3 cp s3://oxide-env-registry-prod/prod.json - | jq '(.versions | keys), .versions.v5.current'
 ```
 
-## 3. Go-live: resolver cutover + smoke
+## 4. Go-live: resolver cutover + smoke
 
 `07-resolver-cutover` is the flip: it repoints the shared resolver record (deposit pool + resolver L2 address) from v4 to v5, so new deposits resolve to v5 from this moment. The v4 enclave, portal, and relayers keep serving existing v4 users.
 
