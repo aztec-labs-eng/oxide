@@ -196,8 +196,6 @@ See the next section for how the TEE signs over the resulting notes.
 
 The user wishes to transfer some notes. In order to do that, the user needs to spend previously produced and signed notes, and produce new ones. To know what will happen before asking the TEE, the user **simulates** the operation first: the contract reports off-chain effects detailing which notes were nullified and which were created.
 
-A transfer or withdrawal may be submitted by a delegate rather than the note owner: the L2 entry points validate, via Aztec's standard account-abstraction authwit scheme, that the owner authorized the exact call. Delegation is purely L2 authorization; the enclave's spend authorization still comes from knowledge of the NHK.
-
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
 - A witness that the creation tx's effects were published in the blobs of a block preceding the anchor block or exactly in the anchor block
