@@ -43,7 +43,7 @@ export async function getRefundableFrozenNotes(
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
   // To get the notes we simulate withdrawal of full balance and return the nullification effects.
-  const balance: bigint = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
+  const balance: bigint = (await contract.methods.balance_of(owner).simulate({ from: owner })).result;
   if (balance === 0n) {
     return [];
   }

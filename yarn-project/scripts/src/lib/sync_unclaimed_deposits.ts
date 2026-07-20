@@ -17,7 +17,7 @@ import type { ScriptContext } from './setup.js';
 
 /**
  * Rebuild `alias`'s unclaimed-deposit capsules from chain state. The wallet's PXE is ephemeral, so the
- * lazy-claiming hints the token reads (`balance_of_private` counts notes + unclaimed deposits) are gone
+ * lazy-claiming hints the token reads (`balance_of` counts notes + unclaimed deposits) are gone
  * on every boot. This re-derives them:
  *
  *   1. Read the account's Registry record (keyed by its L1 account) to learn its resolver.
