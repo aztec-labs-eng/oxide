@@ -15,9 +15,11 @@ describe('ProfitableJobManager', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
   let gasMultiplier: bigint;
+  let maxGasPriceWei: bigint | undefined;
   let estimateGas: jest.Mock<() => Promise<bigint>>;
-  let quoteBatch: jest.Mock<() => Promise<{ subsidy: bigint }>>;
+  let quoteBatch: jest.Mock<any>;
   let getGasCost: jest.Mock<(gas: bigint) => Promise<bigint>>;
+  let getNativeTokenPrice: jest.Mock<(value: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let onProfitableBatch: jest.Mock<(jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void>;
   let onError: jest.Mock<(error: unknown) => void>;
@@ -63,7 +65,10 @@ describe('ProfitableJobManager', () => {
   const portalConfig = (policy: Partial<BatchingPolicy>): PortalConfig => ({
     context,
     adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
-    subsidyModel: { quoteBatch: () => quoteBatch() },
+    subsidyModel: {
+      quoteBatch: (...args: any[]) => quoteBatch(...args),
+      getMaxGasPriceWei: () => Promise.resolve(maxGasPriceWei),
+    },
     policy,
   });
 
@@ -82,7 +87,7 @@ describe('ProfitableJobManager', () => {
       senderAddress: EthAddress.random(),
       priceOracle: {
         getGasCost,
-        getNativeTokenPrice: (v: bigint) => Promise.resolve(v),
+        getNativeTokenPrice,
         getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
       } as any,
       transactionPolicy: { allowSkip: true, maxBatchGas: L1_TRANSACTION_GAS_CAP },
@@ -138,15 +143,41 @@ describe('ProfitableJobManager', () => {
       subsidyManager: EthAddress.random(),
     };
     gasMultiplier = 1n;
+    maxGasPriceWei = undefined;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
     getGasCost = jest.fn((gas: bigint) => Promise.resolve(gas * gasMultiplier));
+    getNativeTokenPrice = jest.fn((value: bigint) => Promise.resolve(value));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onProfitableBatch = jest.fn();
     onError = jest.fn();
   });
 
   describe('findProfitableJobs', () => {
+    it('quotes and prices at the subsidy model ceiling when it exceeds the network estimate', async () => {
+      maxGasPriceWei = 5n;
+      const manager = makeManager();
+
+      await (manager as any).findProfitableJobs(portalConfig({ allowUnprofitable: false }), [
+        provenJob('a', { tip: 2_000_000n }),
+      ]);
+
+      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 5n, allowingSkip: true });
+      expect(getNativeTokenPrice).toHaveBeenCalledWith(1_000_000n);
+    });
+
+    it('never quotes below the network estimate when the model ceiling is lower', async () => {
+      gasMultiplier = 10n;
+      maxGasPriceWei = 5n;
+      const manager = makeManager();
+
+      await (manager as any).findProfitableJobs(portalConfig({ allowUnprofitable: false }), [
+        provenJob('a', { tip: 3_000_000n }),
+      ]);
+
+      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 10n, allowingSkip: true });
+    });
+
     it('with allowUnprofitable, skips all price and subsidy queries during selection and reassessment', async () => {
       const manager = makeManager();
       const { batch, reassess } = await (manager as any).findProfitableJobs(portalConfig({ allowUnprofitable: true }), [

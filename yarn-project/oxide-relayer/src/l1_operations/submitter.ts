@@ -6,16 +6,16 @@ import { DateProvider } from '@aztec/foundation/timer';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
-  l1TxUtils: RelayerL1TxUtils;
+  l1TxUtils: QueuedL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
   priceOracle: PriceOracle;

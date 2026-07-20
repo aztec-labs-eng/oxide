@@ -6,9 +6,10 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { L1OperationSubmitter } from './submitter.js';
@@ -25,7 +26,7 @@ export interface L1OperationRelayerConfig {
    * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
    */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
-  l1TxUtils?: RelayerL1TxUtils;
+  l1TxUtils?: QueuedL1TxUtils;
   l1TxStore?: IL1TxStore;
   priceOracle?: PriceOracle;
   allowUnprofitable: boolean;
