@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -88,7 +89,8 @@ contract DeployOxide is Script {
       address subsidyManager,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
-      address unprocessedDepositVerifier
+      address unprocessedDepositVerifier,
+      address operationExecutor
     )
   {
     PortalInputs memory i = _readInputs();
@@ -98,6 +100,7 @@ contract DeployOxide is Script {
     vm.startBroadcast();
 
     Pool poolContract = new Pool(rollup, i.owner);
+    operationExecutor = address(new OperationExecutor());
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
@@ -140,10 +143,17 @@ contract DeployOxide is Script {
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
+    console.log("OperationExecutor                ", operationExecutor);
     console.log("OxidePortal                        ", address(portal));
 
     _writeManifest(
-      address(portal), pool, subsidyManager, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier
+      address(portal),
+      pool,
+      subsidyManager,
+      frozenNotesVerifier,
+      frozenDepositVerifier,
+      unprocessedDepositVerifier,
+      operationExecutor
     );
   }
 
@@ -153,7 +163,8 @@ contract DeployOxide is Script {
     address _subsidyManager,
     address _frozenNotes,
     address _frozenDeposit,
-    address _unprocessedDeposit
+    address _unprocessedDeposit,
+    address _operationExecutor
   ) internal {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
@@ -162,7 +173,8 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "subsidyManager", _subsidyManager);
     vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
-    string memory json = vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);
+    vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);
+    string memory json = vm.serializeAddress(obj, "operationExecutor", _operationExecutor);
     vm.writeJson(json, manifestPath);
   }
 }

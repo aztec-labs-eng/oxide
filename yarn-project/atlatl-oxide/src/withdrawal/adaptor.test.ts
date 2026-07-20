@@ -160,16 +160,16 @@ describe('WithdrawalAdaptor.decodeMessages', () => {
     expect(decoded[0].withdrawalIndex).toBe(0);
   });
 
-  it('returns [] without throwing when tips exceed the amount', async () => {
+  it('throws when tips exceed the amount', async () => {
     const adaptor = await liveAdaptor();
     // amount - processorTip - proverTip underflows, so policy encoding throws mid-map.
-    expect(adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toEqual([]);
+    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toThrow();
   });
 
-  it('returns [] when more tagged logs than a tx can carry L2-to-L1 messages', async () => {
+  it('throws a PermanentError when more tagged logs than a tx can carry L2-to-L1 messages', async () => {
     const adaptor = await liveAdaptor();
     const logs = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, () => withdrawalLog(1000n, 100n, 10n));
-    expect(adaptor.decodeMessages(observedTx(logs))).toEqual([]);
+    expect(() => adaptor.decodeMessages(observedTx(logs))).toThrow(PermanentError);
   });
 });
 

@@ -13,8 +13,8 @@ import {
   isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
-  readDevL2OperatorAddress,
-  readDevL2OperatorSecret,
+  readDevL2AccountAddress,
+  readDevL2AccountSecret,
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
@@ -28,7 +28,7 @@ import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
  *
  *   1. `GET /health` on the TEE proxy returns 200.
  *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
- *      `balance_of_private` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
+ *      `balance_of` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
  *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
@@ -228,7 +228,7 @@ async function balanceOf(
   l2Token: Awaited<ReturnType<typeof setupContext>>['l2Token'],
   owner: AztecAddress,
 ): Promise<bigint> {
-  const { result } = await l2Token.methods.balance_of_private(owner).simulate({ from: owner });
+  const { result } = await l2Token.methods.balance_of(owner).simulate({ from: owner });
   return result as bigint;
 }
 
@@ -311,8 +311,8 @@ async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple>
 
 async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: string): Promise<void> {
   const [address, secret] = await Promise.all([
-    readDevL2OperatorAddress(env, version),
-    readDevL2OperatorSecret(env, version),
+    readDevL2AccountAddress(env, version, 'operator'),
+    readDevL2AccountSecret(env, version, 'operator'),
   ]);
   if (!address || !secret) {
     throw new Error(

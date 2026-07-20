@@ -122,6 +122,7 @@ jobs:
         suite:
           - account
           - e2e_deposit_relayer_submission
+          - e2e_l1_operation_relayer_submission
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals
           - e2e_oxide_portal/lazy_claiming

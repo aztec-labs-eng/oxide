@@ -1,5 +1,3 @@
-import { Fr } from '@aztec/aztec.js/fields';
-
 import {
   CreateSecretCommand,
   DescribeSecretCommand,
@@ -55,11 +53,6 @@ export async function run(): Promise<void> {
     const addr = privateKeyToAccount(key).address;
     console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${env}/${slot}  (address ${addr})`);
   }
-
-  // Resolver L2 account: an Aztec keypair (Fr secret + salt) the resolver service publishes with.
-  const l2 = JSON.stringify({ secret: Fr.random().toString(), salt: Fr.random().toString() });
-  const wrote = await seedIfEmpty(secrets, `oxide/${env}/resolver-l2-account`, l2);
-  console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${env}/resolver-l2-account  (Fr secret+salt)`);
 
   console.log(
     '\nFund the deployer and resolver record-owner EOAs. Fund the bundler and Paymaster stake only for self mode.',

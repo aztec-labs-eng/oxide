@@ -15,6 +15,7 @@ export interface EnvRegistryPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
+  operationExecutor: EthAddress;
 }
 
 export interface ResolvedEnvRegistry {
@@ -41,6 +42,7 @@ interface VersionEntry {
   rollupVersion: string;
   enclaveUrl: string;
   l2SipaBroadcaster: string;
+  operationExecutor: string;
 }
 
 /** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
@@ -65,6 +67,7 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.registry),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
+      operationExecutor: EthAddress.fromString(current.operationExecutor),
     },
   };
 }

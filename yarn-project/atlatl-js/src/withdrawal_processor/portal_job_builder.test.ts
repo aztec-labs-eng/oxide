@@ -234,7 +234,7 @@ describe('PortalJobBuilder', () => {
     expect(jobs).toHaveLength(1);
     expect(jobs[0].tx.blockNumber).toBe(6);
     expect(await store.getCursor()).toMatchObject({ checkpointNumber: 6 });
-    expect(onError).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('retries a job whose membership witness is not yet available, tombstoning it once the budget is exhausted', async () => {

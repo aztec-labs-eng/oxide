@@ -19,7 +19,7 @@ import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
 
@@ -46,17 +46,20 @@ const buffer32Schema = z
 
 const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
 
-// Length-checks an array before validating its elements.
+// Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
 //
-// A crafted request with a huge array of invalid entries would otherwise make Zod build one issue per element — an
-// amplification vector that can crash the enclave.
-function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string) {
-  return z.preprocess(value => {
-    if (Array.isArray(value) && value.length > max) {
-      throw new Error(`${field} has ${value.length} entries, exceeds max ${max}`);
-    }
-    return value;
-  }, z.array(element));
+// Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
+// element — an amplification vector that could crash the enclave.
+function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string, opts?: { exact?: boolean }) {
+  return z.preprocess(
+    value => {
+      if (Array.isArray(value) && value.length > max) {
+        throw new Error(`${field} has ${value.length} entries, exceeds max ${max}`);
+      }
+      return value;
+    },
+    opts?.exact ? z.array(element).length(max) : z.array(element),
+  );
 }
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
@@ -92,26 +95,18 @@ const completeAddressSchema = z
 // Types + their schemas.
 // ---------------------------------------------------------------------------
 
-/**
- * Shared core hints for proving a specific tx effect lives at a given index in a target block.
- * Does NOT have data to authenticate the tx block itself — outer hint types (`AncestorEffectsHints`,
- * `ArchivedTxEffectsHints`) provide that authentication via their own anchor block / archive root.
- */
+/** Hints proving a specific tx effect lives at a given index in a target block. */
 export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
-  /**
-   * Sponge state absorbed into by the target block. Authenticated by the checker via one of:
-   * - squeeze check against previousBlockHeader.spongeBlobHash (when prev is in the same checkpoint)
-   * - structural equality with SpongeBlob.init() (when prev is in a different checkpoint)
-   */
+  /**  Sponge state absorbed into by the target block. */
   previousBlockEndSpongeBlob: SpongeBlob;
-  /** Header of the block immediately preceding the target in block order. */
+  /** Header of the block immediately preceding the tx block. */
   previousBlockHeader: BlockHeader;
-  /** Merkle proof that previousBlockHeader's hash is a leaf in anchorBlockHeader.lastArchive. */
+  /** Merkle proof that previousBlockHeader's hash is a leaf under the verifier-supplied archive root. */
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** All tx effects in the target block's body, in order. */
-  blockTxEffects: TxEffect[];
+  /** The target block's full blob field stream. */
+  blockBlobFields: Fr[];
   /** Index of the target tx within the block's body. */
   txIndexInBlock: number;
 }
@@ -122,27 +117,35 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
     previousBlockEndSpongeBlob: spongeBlobSchema,
     previousBlockHeader: BlockHeader.schema,
     previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    blockTxEffects: z.array(TxEffect.schema),
+    blockBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'blockBlobFields'),
     txIndexInBlock: schemas.Integer,
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block.
- *  The anchor block header itself is supplied by the consumer (it's a top-level field on the
- *  enclosing operation / finalization input); the witness here is checked against its archive. */
-export interface AncestorEffectsHints {
-  /**
-   * Merkle proof that the tx block's hash is a leaf in the consumer-supplied anchor block's
-   * `lastArchive`. Undefined when the tx block IS the anchor block (equality check replaces
-   * archive membership).
-   */
-  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
+/** Relation of the tx block to the anchor block, carrying the proof material that relation requires. */
+export type TxBlockAnchorRelation =
+  | { kind: 'txBlockIsAnchor' }
+  | {
+      kind: 'txBlockIsAncestorOfAnchor';
+      /** Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. */
+      archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+    };
+
+/** Hints for proving that a tx's effects are in the anchor block or one of its ancestors. */
+export interface TxEffectsAtAnchorHints {
+  anchorRelation: TxBlockAnchorRelation;
   txEffectsHints: TxEffectsHints;
 }
 
-export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+export const TxEffectsAtAnchorHintsSchema = zodFor<TxEffectsAtAnchorHints>()(
   z.object({
-    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
+    anchorRelation: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('txBlockIsAnchor') }),
+      z.object({
+        kind: z.literal('txBlockIsAncestorOfAnchor'),
+        archiveMembershipWitness: archiveMembershipWitnessSchema,
+      }),
+    ]),
     txEffectsHints: TxEffectsHintsSchema,
   }),
 );
@@ -221,8 +224,7 @@ export interface SpendValidationData {
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  creationEffects: TxEffect;
-  hints: AncestorEffectsHints;
+  hints: TxEffectsAtAnchorHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -238,8 +240,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    creationEffects: TxEffect.schema,
-    hints: AncestorEffectsHintsSchema,
+    hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
@@ -268,10 +269,9 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
     amount: schemas.BigInt,
     messageSecret: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
-    siblingPath: z
-      .array(schemas.Fr)
-      .length(L1_TO_L2_MSG_TREE_HEIGHT)
-      .transform(arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>),
+    siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
+      arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>,
+    ),
   }),
 );
 
@@ -364,7 +364,6 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 
 export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
-  creationEffects: TxEffect;
   hints: ArchivedTxEffectsHints;
   signature: K1NoteSignature;
   withdrawal: OutboxWithdrawal;
@@ -373,7 +372,7 @@ export interface WithdrawalFinalizationInput {
   /**
    * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
    * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `checkAncestorEffectsHintsAtArchiveRoot` (txBlockHeader's hash is
+   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
    * proven to be a leaf of `archiveRoot`).
    */
   signerApprovalWitness: PublicDataWitness;
@@ -382,7 +381,6 @@ export interface WithdrawalFinalizationInput {
 export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
-    creationEffects: TxEffect.schema,
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,

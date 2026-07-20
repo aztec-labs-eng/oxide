@@ -12,8 +12,9 @@
 # does not already exist — it accumulates per-version deploy data and must never
 # be clobbered.
 #
-# ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts and the resolver L2
-# account — its deploy provisions no ERC-4337 stack or first-party resolver service.
+# ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts — its deploy provisions
+# no ERC-4337 stack. The resolver's L2 account is not seeded here on any env — the
+# resolver cutover generates it into version-scoped SSM, like the operator account.
 #
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
@@ -39,7 +40,6 @@ tfvar() {
 # ---------- Preflight ----------
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
-command -v jq  >/dev/null 2>&1 || die "jq not found on PATH (needed for the resolver L2 account JSON)."
 [ -f "$TFVARS" ]              || die "tfvars not found: $TFVARS (set ENV_NAME)."
 
 ACCOUNT_ID="$(tfvar account_id)"
@@ -62,7 +62,6 @@ PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
 BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
-RESOLVER_L2_ACCOUNT_SECRET="oxide/${ENV_NAME}/resolver-l2-account"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
 REGISTRY_KEY="${ENV_NAME}.json"
 KMS_ALIAS="alias/oxide-${ENV_NAME}"
@@ -167,23 +166,10 @@ fi
 prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
 prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
-# ---------- 6. resolver-service keys + L2 account ----------
+# ---------- 6. resolver-service keys ----------
 
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
 prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
-
-# L2 publishing account: JSON {secret,salt}, each 32-byte hex. Both halves are
-# prompted; a blank secret skips the whole slot.
-read -rsp "Resolver L2 account secret for ${RESOLVER_L2_ACCOUNT_SECRET} (0x + 64 hex): " l2_secret; echo
-if [ -n "$l2_secret" ]; then
-  [[ "$l2_secret" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "L2 account secret must be 0x followed by 64 hex chars (32 bytes)."
-  read -rsp "Resolver L2 account salt (0x + 64 hex): " l2_salt; echo
-  [[ "$l2_salt" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "L2 account salt must be 0x followed by 64 hex chars (32 bytes)."
-  put_secret "$RESOLVER_L2_ACCOUNT_SECRET" "$(jq -nc --arg s "$l2_secret" --arg t "$l2_salt" '{secret:$s,salt:$t}')"
-  echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: new version written"
-else
-  echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: skipped"
-fi
 
 # ---------- 7. Env-registry seed object (create only; never clobber) ----------
 

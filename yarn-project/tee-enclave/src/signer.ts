@@ -63,7 +63,6 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
-import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } from './check_ancestor_effects_hints.js';
 import {
   buildFrozenDepositRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
@@ -73,6 +72,7 @@ import {
   buildWithdrawalOperationDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
  * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
@@ -393,26 +393,26 @@ export class LocalTeeSigner implements TeeSigner {
 
       const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
 
-      // Check that the effects passed in existed
-      await checkAncestorEffectsHints(spend.creationEffects, spend.hints, anchorBlockHeader);
+      // Authenticate the note's creation tx and decode its effects from the committed block blob fields.
+      const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
 
-      const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, spend.creationEffects);
+      const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
-      const creationTeeNotes = extractTeeNotes(spend.creationEffects);
+      const creationTeeNotes = extractTeeNotes(creationEffects);
       this.validateSiloedNoteHashInTeeNotes(siloedNoteHash, creationTeeNotes);
 
-      const creationRequiredNullifiers = extractRequiredNullifiers(spend.creationEffects);
-      this.validateRequiredNullifiers(creationRequiredNullifiers, spend.creationEffects);
+      const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+      this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
-      const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(spend.creationEffects);
+      const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
       // We do the whole TEE dance because we can't fully trust the outbox - it inherits
       // trust from circuits that may be buggy. So independently verify that every withdrawal
       // the TEE attested in the creation preimage actually shows up as an L2->L1 message
       // in the creation tx's effects. A rogue-or-broken TEE that signed a phantom withdrawal
       // gets caught here, at the first spend of any note produced by that tx.
-      this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, spend.creationEffects);
+      this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-      const creationMetadata = extractMetadata(spend.creationEffects);
+      const creationMetadata = extractMetadata(creationEffects);
       await this.validateSignerApproval(
         creationMetadata,
         spend.signerApprovalWitness,
@@ -612,22 +612,22 @@ export class LocalTeeSigner implements TeeSigner {
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
-    await checkAncestorEffectsHintsAtArchiveRoot(input.creationEffects, input.hints, input.archiveRoot);
+    const creationEffects = await verifyAndDecodeArchivedTxEffects(input.hints, input.archiveRoot);
 
-    const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(input.creationEffects);
+    const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
 
-    const creationRequiredNullifiers = extractRequiredNullifiers(input.creationEffects);
-    this.validateRequiredNullifiers(creationRequiredNullifiers, input.creationEffects);
+    const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+    this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
-    this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, input.creationEffects);
+    this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-    const creationTeeNotes = extractTeeNotes(input.creationEffects);
+    const creationTeeNotes = extractTeeNotes(creationEffects);
 
-    const creationMetadata = extractMetadata(input.creationEffects);
+    const creationMetadata = extractMetadata(creationEffects);
 
     // input.hints.txBlockHeader is already authenticated against archiveRoot by
-    // checkAncestorEffectsHintsAtArchiveRoot above, so we can trust its public data tree root.
+    // verifyAndDecodeArchivedTxEffects above, so we can trust its public data tree root.
     await this.validateSignerApproval(
       creationMetadata,
       input.signerApprovalWitness,
@@ -657,7 +657,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // L1 stores this opaque id in `$isWithdrawalSpent` to prevent replay of the same withdrawal.
     const withdrawalId = new Buffer32(
-      sha256(Buffer.concat([input.creationEffects.txHash, messageHash].map(f => f.toBuffer()))),
+      sha256(Buffer.concat([creationEffects.txHash, messageHash].map(f => f.toBuffer()))),
     );
 
     const finalDigest = buildWithdrawalFinalDigest({

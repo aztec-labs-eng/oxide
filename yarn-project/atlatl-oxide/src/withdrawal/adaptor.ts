@@ -1,5 +1,4 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
-import { createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -26,7 +25,6 @@ import {
 import type { Hex, WatchContractEventReturnType } from 'viem';
 
 export class WithdrawalAdaptor implements PortalAdaptor {
-  private readonly log = createLogger('atlatl:withdrawal-adaptor');
   private unwatch?: WatchContractEventReturnType;
 
   private constructor(
@@ -77,31 +75,25 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     if (operationSelector === undefined) {
       return [];
     }
-    try {
-      const withdrawals = extractWithdrawalMessages(tx.txEffect);
-      return withdrawals.map((withdrawal, withdrawalIndex) => ({
-        operationSelector,
-        content: getWithdrawContentHash(
-          withdrawal.l1Recipient,
-          withdrawal.amount,
-          withdrawal.processorTip,
-          withdrawal.proverTip,
-          withdrawal.randomness,
-        ),
-        l1Recipient: withdrawal.l1Recipient,
-        processorTip: withdrawal.processorTip,
-        proverTip: withdrawal.proverTip,
-        policyData: encodeWithdrawPolicyData(
-          withdrawal.l1Recipient,
-          withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
-        ),
-        withdrawalIndex,
-      }));
-    } catch (error) {
-      // Any error decoding the withdrawal messages is permanent; ignore the tx.
-      this.log.warn(`Ignoring tx ${tx.txEffect.txHash}: failed to decode withdrawal messages: ${error}`);
-      return [];
-    }
+    const withdrawals = extractWithdrawalMessages(tx.txEffect);
+    return withdrawals.map((withdrawal, withdrawalIndex) => ({
+      operationSelector,
+      content: getWithdrawContentHash(
+        withdrawal.l1Recipient,
+        withdrawal.amount,
+        withdrawal.processorTip,
+        withdrawal.proverTip,
+        withdrawal.randomness,
+      ),
+      l1Recipient: withdrawal.l1Recipient,
+      processorTip: withdrawal.processorTip,
+      proverTip: withdrawal.proverTip,
+      policyData: encodeWithdrawPolicyData(
+        withdrawal.l1Recipient,
+        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
+      ),
+      withdrawalIndex,
+    }));
   }
 
   async buildProcessData(

@@ -16,7 +16,8 @@ export interface EnvProfile {
   selfDrivesL2Blocks: boolean;
   /** Whether the env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
   deploysAccountAbstraction: boolean;
-  /** Whether the env deploy stages the off-chain services (account-service / resolver-service). */
+  /** Whether the env deploy stages the off-chain services and the version deploy cuts the resolver
+   *  over. account-service is staged only where `deploysAccountAbstraction` also holds. */
   stagesServices: boolean;
   /** Whether the env deploy wires ENS. */
   doesEns: boolean;
@@ -61,7 +62,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     feePayment: 'fee-juice',
     selfDrivesL2Blocks: false,
     deploysAccountAbstraction: false,
-    stagesServices: false,
+    stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
   },
