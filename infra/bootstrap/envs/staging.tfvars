@@ -15,4 +15,4 @@ region       = "us-east-1"
 ec2_key_name = "oxide-tee-staging"
 l1_chain_id  = "11155111" # Sepolia
 
-svc_host_instance_type = "t3.large"
+svc_host_instance_type = "t3.xlarge"
