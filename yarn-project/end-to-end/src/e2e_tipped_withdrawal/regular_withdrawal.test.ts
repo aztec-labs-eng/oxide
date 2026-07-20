@@ -38,6 +38,8 @@ describe('Regular withdrawal', () => {
     [alice] = rollupSetup.context.accounts;
     processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    // Must precede proving: first-prover capture happens inside the proof-submission tx.
+    await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
     logger.info('Alice deposits');
     const messageSecret = Fr.random();
@@ -107,11 +109,6 @@ describe('Regular withdrawal', () => {
           l2Token: portal.contract.address,
         },
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
-      );
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
       );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(

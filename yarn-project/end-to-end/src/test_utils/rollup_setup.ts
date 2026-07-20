@@ -22,17 +22,9 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
-import { PoolContract } from '@oxide/l1-contracts';
+import { PoolContract, deployFirstProverProofSubmitter } from '@oxide/l1-contracts';
 
-import {
-  type Hex,
-  createWalletClient,
-  custom,
-  encodeAbiParameters,
-  keccak256,
-  parseAbiItem,
-  publicActions,
-} from 'viem';
+import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 export interface RollupSetupCreateOptions {
@@ -303,24 +295,54 @@ export class RollupSetup {
   }
 
   /**
-   * Seed a first-prover capture directly into the Pool's `$firstProver` mapping (slot 4) so `prover`
-   * is the eligible claimant for messages at `checkpointNumber`.
+   * Point the bundled prover node's `submitEpochRootProof` txs at `target` (e.g. a deployed
+   * `FirstProverProofSubmitter`) instead of the rollup. Back-port of the prover node's
+   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config, which is on aztec-packages `next` but not in
+   * the pinned release: the publisher factory's rollup handle is swapped for a proxy that reports
+   * `target` as its address (the tx destination) while every read still hits the real rollup.
+   * Publishers are created per proof job, so all submissions after this call go through `target`.
    *
-   * A real capture runs `prepareFirstProver` -> proof -> `recordFirstProver` atomically inside the
-   * proof-submission tx. The bundled prover node posts `submitEpochRootProof` straight to the rollup,
-   * which the test cannot wrap, so we write the capture state directly. The capture flow itself is
-   * covered by Pool.firstProver.t.sol; here we only need the eligibility state for the claim release.
-   *
-   * TODO(aztec-packages v5): deploy FirstProverProofSubmitter and set it as the prover node's
-   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` so proofs capture first-prover status for real,
-   * dropping this storage write.
+   * TODO: remove this once the pinned release is updated to allow setting the
+   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config.
    */
-  async seedFirstProverCapture(pool: EthAddress, checkpointNumber: bigint, prover: EthAddress): Promise<void> {
-    const FIRST_PROVER_SLOT = 4n;
-    const slot = BigInt(
-      keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [checkpointNumber, FIRST_PROVER_SLOT])),
+  setProofSubmissionTarget(target: EthAddress): void {
+    const proverNode = this.context.proverNode?.getProverNode();
+    if (!proverNode) {
+      throw new Error('Prover node is required (startProverNode must be enabled)');
+    }
+    const factory = (proverNode as unknown as { publisherFactory?: { deps?: { rollupContract?: RollupContract } } })
+      .publisherFactory;
+    const deps = factory?.deps;
+    const rollupContract = deps?.rollupContract;
+    if (!deps || !rollupContract) {
+      throw new Error(
+        'Prover node publisher internals changed; set proofSubmissionTargetAddress in the prover node config instead',
+      );
+    }
+    deps.rollupContract = new Proxy(rollupContract, {
+      get: (contract, prop) => {
+        if (prop === 'address') {
+          return target.toString();
+        }
+        const value = Reflect.get(contract, prop);
+        return typeof value === 'function' ? value.bind(contract) : value;
+      },
+    });
+  }
+
+  /**
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup and `pool` and route the prover node's
+   * proof submissions through it, so every proof captures first-prover status in the Pool. Returns
+   * the submitter address.
+   */
+  async routeProofsThroughSubmitter(pool: EthAddress): Promise<EthAddress> {
+    const submitter = await deployFirstProverProofSubmitter(
+      this.context.deployL1ContractsValues.l1Client,
+      EthAddress.fromString(this.rollup.address),
+      pool,
     );
-    await this.context.cheatCodes.eth.store(pool, slot, BigInt(prover.toString()));
+    this.setProofSubmissionTarget(submitter);
+    return submitter;
   }
 
   /** Tears down the upstream Aztec environment. */
