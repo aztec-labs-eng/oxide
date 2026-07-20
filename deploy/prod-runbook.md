@@ -19,22 +19,22 @@ Clone the repo and build:
 Discover the live rollup version — v5 targets the 5.0.x canonical rollup, whose version differs from v4's pin:
 
 ```bash
-AZTEC_NODE_URL=https://aztec-mainnet.drpc.org node yarn-project/scripts/dest/deploy/resolve_aztec_deployment.js
+AZTEC_NODE_URL=https://v5.mainnet.rpc.aztec-labs.com/b37edd1b155ab285dced26787c618331 node yarn-project/scripts/dest/deploy/resolve_aztec_deployment.js
 ```
 
 Seed with the printed `OXIDE_ROLLUP_VERSION`:
 
 ```bash
 deploy/deploy seed --env prod --version v5 \
-  --aztec-node-url https://aztec-mainnet.drpc.org \
-  --rollup-version <OXIDE_ROLLUP_VERSION>
+  --aztec-node-url https://v5.mainnet.rpc.aztec-labs.com/b37edd1b155ab285dced26787c618331 \
+  --rollup-version 4248422647
 ```
 
 No `--relayer-key`: prod runs no first-party relayer, and the seed rejects the flag there.
 
 ## 2. The version deploy (stops before go-live)
 
-Precondition: the deployer EOA holds ≥ 2 × 1e20 base units of the L1 fee asset (fee-juice bridges for the operator + resolver L2 accounts).
+Precondition: the deployer EOA holds >= 200 $AZTEC for Fee Juice (fee-juice bridges for the operator + resolver L2 accounts).
 
 ```bash
 deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json --plan             # build + forge fork-simulation of the L1 tuple, zero txs
