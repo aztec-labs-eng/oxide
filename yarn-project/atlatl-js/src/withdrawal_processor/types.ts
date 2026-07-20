@@ -29,12 +29,6 @@ export type BuildProcessDataResult =
   | {
       status: 'success';
       processData: Hex;
-      // Reward-context fields the finalised operation carries when they differ from the values captured at
-      // discovery. Merged onto the proven job so the submitted reward context matches what the portal
-      // returns on-chain. (e.g., a frozen-withdrawal refund resolved only at build time reports the refund
-      // operation selector and attributes the reward to the freeze checkpoint.)
-      operationSelector?: Hex;
-      rewardCheckpointNumber?: CheckpointNumber;
     }
   | {
       status: 'error';
@@ -107,8 +101,6 @@ export type BuiltMessage = DecodedMessage & {
   messageHash: Fr;
   leafId: bigint;
   membershipWitness: L2ToL1MembershipWitness;
-  // Reward-attribution checkpoint override from `buildProcessData`; falls back to `tx.checkpointNumber`.
-  rewardCheckpointNumber?: CheckpointNumber;
 };
 
 interface WithdrawalJobBase {

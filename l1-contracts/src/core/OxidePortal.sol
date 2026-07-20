@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {CheckpointLog, IRollup} from "@aztec/core/interfaces/IRollup.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
-import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {IOutbox, MAX_CHECKPOINTS_PER_EPOCH} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
@@ -76,14 +76,14 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;
 
-  /// @notice Membership proofs for messages from the freeze epoch are verified against this out hash, accumulated
-  ///         up to the freeze checkpoint.
-  bytes32 public $epochOutHashAtFreezeTime;
+  /// @notice Freeze-epoch checkpoints covered by proofs at freeze time; the outbox root slot that commits only to
+  ///         pre-freeze checkpoints, capping freeze-epoch withdrawal consume depth and prover-claim membership.
+  uint256 public $freezeCheckpointCount;
 
   event Initialized(bytes32 l2Portal);
 
   event Frozen(
-    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
 
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
@@ -278,10 +278,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   /**
    * @notice Consume an L2 -> L1 withdrawal message and release escrowed tokens.
-   * @dev The TEE finalization digest binds an archive root containing the L2
-   *      operation anchor. L1 derives that root from `_checkpointNumber`, so callers
-   *      cannot choose an uncommitted root. The outbox path is intentionally excluded:
-   *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
+   * @dev The TEE finalization digest binds an archive root containing the L2 operation anchor. The root is derived
+   *      from `_checkpointNumber` via `archiveAt`, which must be a proven checkpoint whose archive contains the burn.
+   *      Membership and leaf consumption rest on `OUTBOX.consume`, which requires the burn epoch to be proven.
    */
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) {
     _enforceDirectCallRule(_args.content.processorTip);
@@ -293,8 +292,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   ///      this helper only after the rule has been checked or bypassed by the Pool.
   function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 recipientAmount) {
     require($initialized, Errors.OxidePortal__Uninitialized());
-    // Pre-freeze epochs stay claimable through the normal outbox even after freeze.
-    require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.OxidePortal__EpochNotBeforeFreeze());
+    _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
     _enforceTxCap(_args.content.amount);
@@ -303,7 +301,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
-    // If not proven we should be failing at the OUTBOX anyway, but fails earlier and more explicit here.
+    // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
     require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
 
     bytes32 messageHash = Hash.sha256ToField(message);
@@ -315,6 +313,22 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
+  }
+
+  /// @dev Freeze boundary for withdrawal finalization and prover claims.
+  ///      `_anchorCheckpoint` is the checkpoint whose archive root the TEE signature is verified against.
+  ///      `_numCheckpointsInEpoch` is the outbox proof depth for the given `epochNumber`.
+  function _enforceFreezeGate(uint256 _anchorCheckpoint, uint256 _epochNumber, uint256 _numCheckpointsInEpoch)
+    internal
+    view
+  {
+    if ($frozen) {
+      require(_anchorCheckpoint <= $freezeCheckpointNumber, Errors.OxidePortal__CheckpointPastFreeze());
+      require(_epochNumber <= $freezeEpochNumber, Errors.OxidePortal__EpochPastFreeze());
+      if (_epochNumber == $freezeEpochNumber) {
+        require(_numCheckpointsInEpoch <= $freezeCheckpointCount, Errors.OxidePortal__ProofDepthPastFreeze());
+      }
+    }
   }
 
   /**
@@ -334,16 +348,25 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     bytes32 archiveRoot = ROLLUP.archiveAt(checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
 
-    CheckpointLog memory checkpoint = ROLLUP.getCheckpoint(checkpointNumber);
     uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(checkpointNumber));
+
+    // Deepest non-zero outbox slot for the freeze epoch is the number of checkpoints proven at freeze.
+    bytes32[MAX_CHECKPOINTS_PER_EPOCH] memory roots = OUTBOX.getRoots(Epoch.wrap(epochNumber));
+    uint256 freezeCheckpointCount = 0;
+    for (uint256 i = MAX_CHECKPOINTS_PER_EPOCH; i > 0; i--) {
+      if (roots[i - 1] != bytes32(0)) {
+        freezeCheckpointCount = i;
+        break;
+      }
+    }
 
     $frozen = true;
     $freezeCheckpointNumber = checkpointNumber;
     $freezeEpochNumber = epochNumber;
     $freezeArchive = archiveRoot;
-    $epochOutHashAtFreezeTime = checkpoint.outHash;
+    $freezeCheckpointCount = freezeCheckpointCount;
 
-    emit Frozen(checkpointNumber, epochNumber, archiveRoot, checkpoint.outHash);
+    emit Frozen(checkpointNumber, epochNumber, archiveRoot, freezeCheckpointCount);
   }
 
   /**
@@ -533,48 +556,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  /**
-   * @notice Refund a freeze-epoch L2 -> L1 withdrawal after the rollup got frozen.
-   */
-  function refundWithdrawal(IOxidePortal.RefundWithdrawalArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.content.processorTip);
-    _runRefundWithdrawal(_args);
-  }
-
-  /// @dev Body shared by the public `refundWithdrawal` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundWithdrawal(IOxidePortal.RefundWithdrawalArgs calldata _args)
-    internal
-    returns (uint256 recipientAmount)
-  {
-    require($initialized, Errors.OxidePortal__Uninitialized());
-    require($frozen, Errors.OxidePortal__NotFrozen());
-    require(_args.epochNumber == $freezeEpochNumber, Errors.OxidePortal__NotFreezeEpoch());
-    require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_args.withdrawalId] = true;
-    _enforceTxCap(_args.content.amount);
-
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
-    bytes32 messageHash = Hash.sha256ToField(message);
-
-    _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
-
-    // Prove membership against the out hash pinned at freeze, so post-freeze messages cannot be
-    // refunded (`numCheckpointsInEpoch` is caller-supplied). TODO: pin the freeze checkpoint count
-    // instead and consume at that depth — then this check, `$epochOutHashAtFreezeTime`, and
-    // `frozenPath` can all be dropped.
-    require(_args.frozenPath.length == _args.currentPath.length, Errors.OxidePortal__FrozenPathLengthMismatch());
-    MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
-
-    OUTBOX.consume(
-      message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.currentPath
-    );
-
-    recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
-    UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
-
-    emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
-  }
-
   /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
   function processWithdrawal(bytes calldata _processData)
     external
@@ -590,7 +571,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
-        checkpointNumber: args.checkpointNumber,
         messageLeafIndex: args.leafIndex,
         pathLength: args.path.length,
         tip: args.content.processorTip,
@@ -602,29 +582,8 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       });
     }
 
-    if (selector == IOxidePortal.refundWithdrawal.selector) {
-      IOxidePortal.RefundWithdrawalArgs calldata args = Decoder.parseRefundWithdrawal(_processData);
-      uint256 recipientAmount = _runRefundWithdrawal(args);
-      // The refund path is anchored to the freeze snapshot, so the proven checkpoint the Pool
-      // attributes the processor reward to is the freeze checkpoint.
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
-        messageLeafIndex: args.leafIndex,
-        pathLength: args.currentPath.length,
-        tip: args.content.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: args.content.recipient, recipientAmount: recipientAmount
-          })
-        )
-      });
-    }
-
     // The noir-proof refund paths share the same shape from the Pool's perspective: they all run
-    // post-freeze and verify against the freeze snapshot, so they all report the freeze epoch /
-    // checkpoint.
+    // post-freeze and verify against the freeze snapshot, so they all report the freeze epoch.
 
     if (selector == IOxidePortal.refundFrozenNotes.selector) {
       IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
@@ -632,7 +591,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
         // Both are zero as membership check is not required for frozen notes refunds.
         messageLeafIndex: 0,
         pathLength: 0,
@@ -651,7 +609,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
         // Both are zero as membership check is not required for frozen deposit refunds.
         messageLeafIndex: 0,
         pathLength: 0,
@@ -668,7 +625,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: args.messageLeafIndex,
         pathLength: args.inboxSiblingPath.length,
         tip: args.processorTip,
@@ -683,7 +639,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   /// @notice Validate Portal-specific prover-claim data and return the message content plus the
   ///         Portal-authoritative reward fields.
-  function consumeProverClaimContext(bytes calldata _claimData)
+  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
     external
     override(ITippedPortal)
     returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
@@ -693,23 +649,21 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     if (operationSelector == IOxidePortal.withdraw.selector) {
       IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args);
-    } else if (operationSelector == IOxidePortal.refundWithdrawal.selector) {
-      IOxidePortal.ProverClaimRefundWithdrawalArgs calldata args = Decoder.parseProverClaimRefundWithdrawal(_claimData);
-      (messageContent, tip, policyData) = _consumeRefundWithdrawalProverClaim(args);
+      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
     } else {
       revert Errors.OxidePortal__UnsupportedOperation(operationSelector);
     }
   }
 
-  function _consumeWithdrawProverClaim(IOxidePortal.ProverClaimArgs calldata _args)
-    internal
-    returns (bytes32 messageContent, uint256 tip, bytes memory policyData)
-  {
-    // The withdraw branch covers messages whose TEE signature is over the per-checkpoint archive.
-    // After freeze, freeze-epoch messages have to go through `refundWithdrawal` so the snapshot
-    // membership check can run, hence strict `<`.
-    require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.OxidePortal__EpochNotBeforeFreeze());
+  function _consumeWithdrawProverClaim(
+    IOxidePortal.ProverClaimArgs calldata _args,
+    uint256 _epochNumber,
+    uint256 _proofLength
+  ) internal returns (bytes32 messageContent, uint256 tip, bytes memory policyData) {
+    bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
+    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the Pool verifies membership
+    // under the outbox root at `_proofLength`.
+    _enforceFreezeGate(_args.checkpointNumber, _epochNumber, _proofLength);
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],
@@ -719,38 +673,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
-    bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
+    // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
+    require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
-
-    messageContent = _withdrawalContentHash(_args.content);
-    tip = _args.content.proverTip;
-    policyData = abi.encode(
-      IOxidePortal.OxidePortalProverClaimPolicyData({
-        recipient: _args.content.recipient,
-        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
-      })
-    );
-  }
-
-  function _consumeRefundWithdrawalProverClaim(IOxidePortal.ProverClaimRefundWithdrawalArgs calldata _args)
-    internal
-    returns (bytes32 messageContent, uint256 tip, bytes memory policyData)
-  {
-    require($frozen, Errors.OxidePortal__NotFrozen());
-    // For epoch < freeze epoch, the check in _consumeWithdrawProverClaim path is sufficient.
-    require(_args.epochNumber == $freezeEpochNumber, Errors.OxidePortal__NotFreezeEpoch());
-
-    require(
-      !$isWithdrawalProverClaimSpent[_args.withdrawalId],
-      Errors.OxidePortal__WithdrawalProverClaimAlreadyMade(_args.withdrawalId)
-    );
-    $isWithdrawalProverClaimSpent[_args.withdrawalId] = true;
-
-    bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
-
-    // Prove that the message sits under the out-hash captured at freeze time.
-    MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
 
     messageContent = _withdrawalContentHash(_args.content);
     tip = _args.content.proverTip;

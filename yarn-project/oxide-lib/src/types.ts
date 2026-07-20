@@ -658,10 +658,6 @@ export interface TeeSigner {
   readonly encryptionPublicKey: P256PublicKey;
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
-  /** Sign the L1 finalization digest for a withdrawal. Drives both `OxidePortal.withdraw` (when
-   *  `archiveRoot` is the rollup's current proven archive) and `OxidePortal.refundWithdrawal`
-   *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
-   *  changes which archive root they bind. */
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,

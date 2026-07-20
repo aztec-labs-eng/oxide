@@ -52,7 +52,7 @@ export const OxidePortalEventsAbi = [
       { name: 'checkpointNumber', type: 'uint256', indexed: true },
       { name: 'epochNumber', type: 'uint256', indexed: true },
       { name: 'archive', type: 'bytes32', indexed: false },
-      { name: 'epochOutHashAtFreezeTime', type: 'bytes32', indexed: false },
+      { name: 'freezeCheckpointCount', type: 'uint256', indexed: false },
     ],
   },
 ] as const;

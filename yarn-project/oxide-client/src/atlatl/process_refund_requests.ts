@@ -62,7 +62,6 @@ export async function buildProcessRefundFrozenNotesRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_FROZEN_NOTES_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
     pathLength: 0n,
     tip: args.processorTip,
@@ -126,7 +125,6 @@ export async function buildProcessRefundFrozenDepositRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_FROZEN_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
     pathLength: 0n,
     tip: args.processorTip,
@@ -188,7 +186,6 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: args.messageLeafIndex,
     pathLength: BigInt(args.inboxSiblingPath.length),
     tip: args.processorTip,

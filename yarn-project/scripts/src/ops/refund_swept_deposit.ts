@@ -13,7 +13,6 @@ import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { load as loadAccount } from '../lib/account_store.js';
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**
@@ -41,7 +40,7 @@ async function main() {
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
-  const { accounts, node, wallet, paymentMethod, teeSigner, portal, l2Token } = await setupContext({
+  const { accounts, node, wallet, teeSigner, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -53,10 +52,6 @@ async function main() {
       `Portal ${portal.address} is not frozen; the frozen-deposit refund is only available after freeze.`,
     );
   }
-
-  // refundFrozenDeposit resolves the freeze archive, which needs the witness-reference block (freeze
-  // checkpoint end + 1); wait for the tip to get there.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
 
   const recipient = accounts[alias].address;
   const stored = loadAccount(alias);

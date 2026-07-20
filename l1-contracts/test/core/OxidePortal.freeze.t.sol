@@ -15,13 +15,13 @@ contract OxidePortalFreezeTest is OxidePortalBase {
   }
 
   function test_GivenCallerIsOwner_WhenFreezeIsCalled() external givenPortalIsInitialized {
-    // it should snapshot the proven checkpoint
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 outHash = _messageHash(p);
-    _setCheckpoint(4, outHash);
+    // it should snapshot the proven checkpoint and the deepest proven outbox slot for the epoch
+    _setCheckpoint(4);
+    outbox.setRoot(4, 1, bytes32(uint256(0xAA)));
+    outbox.setRoot(4, 3, bytes32(uint256(0xBB)));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit Frozen(DEFAULT_CHECKPOINT_NUMBER, 4, DEFAULT_ARCHIVE_ROOT, outHash);
+    emit Frozen(DEFAULT_CHECKPOINT_NUMBER, 4, DEFAULT_ARCHIVE_ROOT, 3);
 
     vm.prank(OWNER);
     portal.freeze();
@@ -30,7 +30,7 @@ contract OxidePortalFreezeTest is OxidePortalBase {
     assertEq(portal.$freezeCheckpointNumber(), DEFAULT_CHECKPOINT_NUMBER);
     assertEq(portal.$freezeEpochNumber(), 4);
     assertEq(portal.$freezeArchive(), DEFAULT_ARCHIVE_ROOT);
-    assertEq(portal.$epochOutHashAtFreezeTime(), outHash);
+    assertEq(portal.$freezeCheckpointCount(), 3);
   }
 
   function test_GivenCallerIsNotOwnerAndRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {

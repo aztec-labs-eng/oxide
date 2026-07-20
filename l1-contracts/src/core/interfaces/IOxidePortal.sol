@@ -37,25 +37,10 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   struct WithdrawArgs {
     WithdrawContent content;
     uint256 epochNumber;
-    // v5 outbox: the partial-proof depth the sibling path was built against
-    // (the epoch tree padded to this many real checkpoints). Sourced from the
-    // node's L2ToL1MembershipWitness.
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
     bytes32[] path;
     uint256 checkpointNumber;
-    bytes32 withdrawalId;
-    bytes teeSignature;
-  }
-
-  struct RefundWithdrawalArgs {
-    WithdrawContent content;
-    uint256 epochNumber;
-    // v5 outbox partial-proof depth for `currentPath` (see WithdrawArgs).
-    uint256 numCheckpointsInEpoch;
-    uint256 leafIndex;
-    bytes32[] frozenPath;
-    bytes32[] currentPath;
     bytes32 withdrawalId;
     bytes teeSignature;
   }
@@ -90,29 +75,12 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for a withdraw-shape prover claim. The TEE signed over the archive at
-  ///         `checkpointNumber`, so the Portal looks that archive up from the rollup to validate
-  ///         the signature.
+  /// @notice Arguments for a withdraw-shape prover claim. `checkpointNumber` is the archive anchor
+  ///         of the TEE finalization signature — can be different from the message's own
+  ///         checkpoint, which the Pool carries as `ProverClaim.checkpointNumber`.
   struct ProverClaimArgs {
     WithdrawContent content;
-    uint256 epochNumber;
-    uint256 leafIndex;
     uint256 checkpointNumber;
-    bytes32 withdrawalId;
-    bytes teeSignature;
-  }
-
-  /// @notice Arguments for a refundWithdrawal-shape prover claim. The TEE signed over the freeze
-  ///         archive (set when the portal froze). `frozenPath` proves membership against the
-  ///         epoch out-hash pinned at freeze time, used only when the claimed `epochNumber`
-  ///         equals the freeze epoch — earlier epochs were sealed before freeze and the Pool's
-  ///         current-outbox membership check is sufficient.
-  struct ProverClaimRefundWithdrawalArgs {
-    WithdrawContent content;
-    uint256 epochNumber;
-    uint256 leafIndex;
-    uint256 checkpointNumber;
-    bytes32[] frozenPath;
     bytes32 withdrawalId;
     bytes teeSignature;
   }
@@ -165,8 +133,6 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   function freeze() external;
 
   function withdraw(WithdrawArgs calldata _args) external;
-
-  function refundWithdrawal(RefundWithdrawalArgs calldata _args) external;
 
   /**
    * @notice Refund directly from notes proven against a frozen archive.

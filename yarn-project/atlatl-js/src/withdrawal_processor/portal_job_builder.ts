@@ -198,8 +198,6 @@ export class PortalJobBuilder {
 
     const message = {
       ...job.message,
-      operationSelector: buildResult.operationSelector ?? job.message.operationSelector,
-      rewardCheckpointNumber: buildResult.rewardCheckpointNumber,
       leafId,
       membershipWitness,
     };

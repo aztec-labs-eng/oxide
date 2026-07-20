@@ -203,13 +203,11 @@ describe('PortalJobBuilder', () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it("promotes a discovered job to proven and applies buildProcessData's overrides", async () => {
+  it('promotes a discovered job to proven, preserving the discovered operation selector', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = {
       status: 'success',
       processData: '0xabcd',
-      operationSelector: '0xdeadbeef',
-      rewardCheckpointNumber: CheckpointNumber(5),
     };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
@@ -217,8 +215,7 @@ describe('PortalJobBuilder', () => {
     const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
     expect(job.status).toBe('proven');
     expect(job.processData).toBe('0xabcd');
-    expect(job.message.operationSelector).toBe('0xdeadbeef');
-    expect(job.message.rewardCheckpointNumber).toBe(5);
+    expect(job.message.operationSelector).toBe('0x12345678');
     expect(job.message.membershipWitness).toBeDefined();
     expect(job.message.leafId).toBeDefined();
   });

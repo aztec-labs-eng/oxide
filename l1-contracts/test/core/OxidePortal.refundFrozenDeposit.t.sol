@@ -295,7 +295,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
     assertEq(ctx.operationSelector, IOxidePortal.refundFrozenDeposit.selector);
     assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
-    assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
     assertEq(ctx.messageLeafIndex, 0);
     assertEq(ctx.tip, 0);
 

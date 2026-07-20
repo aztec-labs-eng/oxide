@@ -1,13 +1,11 @@
 {
-  "processorBatchBaseGas": 79510,
-  "processorPerItemGas": 32097,
-  "proverBatchBaseGas": 84466,
-  "proverPerItemGas": 44804,
-  "opGas_withdraw": 95005,
-  "opGas_refundWithdrawal": 112219,
-  "opGas_refundFrozenNotes": 2429716,
-  "opGas_refundFrozenDeposit": 2115968,
-  "opGas_refundUnprocessedDeposit": 2139634,
-  "opGas_proverWithdraw": 58552,
-  "opGas_proverRefundWithdrawal": 75971
+  "processorBatchBaseGas": 79744,
+  "processorPerItemGas": 9899,
+  "proverBatchBaseGas": 86842,
+  "proverPerItemGas": 44686,
+  "opGas_withdraw": 86266,
+  "opGas_refundFrozenNotes": 2429441,
+  "opGas_refundFrozenDeposit": 2115717,
+  "opGas_refundUnprocessedDeposit": 2130733,
+  "opGas_proverWithdraw": 50202
 }

@@ -52,31 +52,30 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     expect(node.getBlockData).toHaveBeenCalledWith({ archive: archiveRoot });
   });
 
-  it('routes a freeze-epoch withdrawal to the refund path, deferring until the freeze archive block exists', async () => {
-    const freezeArchive = Fr.random();
+  it('anchors an in-boundary freeze-epoch withdrawal on the burn checkpoint, deferring until its block exists', async () => {
+    const burnArchive = Fr.random();
     const portal = {
       isFrozen: () => Promise.resolve(true),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
-      getFreezeArchive: () => Promise.resolve(freezeArchive),
     } as any;
-    // The refund rebuild first resolves the freeze archive block; return none so it defers with 'retry'.
+    // Resolves the burn checkpoint's archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
-    const rollup = { archiveAt: jest.fn() } as any;
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(burnArchive)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
-    const result = await adaptor.buildProcessData(txRef(2, 5), message(), await makePortalContext());
+    // Freeze epoch (2), checkpoint 3 at or before the freeze checkpoint (5): within the boundary.
+    const result = await adaptor.buildProcessData(txRef(2, 3), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
-    expect(node.getBlockData).toHaveBeenCalledWith({ archive: freezeArchive });
-    // The refund path anchors on the freeze archive from the portal, never the tx's own checkpoint archive.
-    expect(rollup.archiveAt).not.toHaveBeenCalled();
+    expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(3));
+    expect(node.getBlockData).toHaveBeenCalledWith({ archive: burnArchive });
   });
 
-  it('re-derives the operation on each call: a live withdrawal is rebuilt onto the refund path after the freeze', async () => {
+  it('cuts off a withdrawal past the freeze boundary, re-derived on each call', async () => {
     // The processor discovers the withdrawal while the portal is live and builds it as an ordinary withdraw. When
     // its settlement reverts on the now-frozen portal the job is rebuilt, and this second `buildProcessData` must
-    // re-derive the operation from the freeze snapshot and route the same tx to the refund path.
+    // re-check the freeze boundary and drop the burn now past it.
     let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
     const portal = {
       isFrozen: () => Promise.resolve(false),
@@ -86,10 +85,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
       },
     } as any;
     const ordinaryArchive = Fr.random();
-    const freezeArchive = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(ordinaryArchive)) } as any;
-    // Both paths defer at the archive-block lookup, so neither reaches the request builder; the routing is
-    // observable from which archive root each attempt resolves.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
@@ -100,14 +96,13 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(5));
     expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: ordinaryArchive });
 
-    // Portal freezes mid-flight, in the burn's epoch and at/after its checkpoint.
+    // Portal freezes mid-flight in the burn's epoch but at an earlier checkpoint, cutting the burn off.
     expect(onFrozen).toBeDefined();
-    onFrozen!({ checkpointNumber: CheckpointNumber(5), epochNumber: EpochNumber(2), archive: freezeArchive });
+    onFrozen!({ checkpointNumber: CheckpointNumber(4), epochNumber: EpochNumber(2), archive: Fr.random() });
     rollup.archiveAt.mockClear();
 
-    const frozen = await adaptor.buildProcessData(tx, message(), await makePortalContext());
-    expect(frozen.status).toBe('retry');
+    const cutOff = await adaptor.buildProcessData(tx, message(), await makePortalContext());
+    expect(cutOff.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
-    expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: freezeArchive });
   });
 });
