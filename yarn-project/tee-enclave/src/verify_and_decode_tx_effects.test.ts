@@ -4,7 +4,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { verifyAndDecodeBlockBlobFields } from './check_ancestor_effects_hints.js';
+import { verifyAndDecodeBlockBlobFields } from './verify_and_decode_tx_effects.js';
 
 async function spongeHash(fields: Fr[]): Promise<Fr> {
   const sponge = SpongeBlob.init();

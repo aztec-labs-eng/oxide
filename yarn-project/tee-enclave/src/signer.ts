@@ -63,7 +63,6 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
-import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } from './check_ancestor_effects_hints.js';
 import {
   buildFrozenDepositRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
@@ -73,6 +72,7 @@ import {
   buildWithdrawalOperationDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
  * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
@@ -394,7 +394,7 @@ export class LocalTeeSigner implements TeeSigner {
       const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
 
       // Authenticate the note's creation tx and decode its effects from the committed block blob fields.
-      const creationEffects = await checkAncestorEffectsHints(spend.hints, anchorBlockHeader);
+      const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
 
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
@@ -612,7 +612,7 @@ export class LocalTeeSigner implements TeeSigner {
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
-    const creationEffects = await checkAncestorEffectsHintsAtArchiveRoot(input.hints, input.archiveRoot);
+    const creationEffects = await verifyAndDecodeArchivedTxEffects(input.hints, input.archiveRoot);
 
     const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
@@ -627,7 +627,7 @@ export class LocalTeeSigner implements TeeSigner {
     const creationMetadata = extractMetadata(creationEffects);
 
     // input.hints.txBlockHeader is already authenticated against archiveRoot by
-    // checkAncestorEffectsHintsAtArchiveRoot above, so we can trust its public data tree root.
+    // verifyAndDecodeArchivedTxEffects above, so we can trust its public data tree root.
     await this.validateSignerApproval(
       creationMetadata,
       input.signerApprovalWitness,
