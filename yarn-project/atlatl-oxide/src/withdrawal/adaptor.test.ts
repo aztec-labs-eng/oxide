@@ -98,6 +98,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
       isFrozen: () => Promise.resolve(true),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
+      listenToFrozen: () => () => {},
     } as any;
     // Resolves the burn checkpoint's archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
@@ -143,6 +144,33 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
 
     const cutOff = await adaptor.buildProcessData(tx, message(), await makePortalContext());
     expect(cutOff.status).toBe('error');
+    expect(rollup.archiveAt).not.toHaveBeenCalled();
+  });
+
+  it('catches a freeze that lands during startup, between subscribing and the isFrozen read', async () => {
+    let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
+    const portal = {
+      listenToFrozen: (cb: (event: FrozenEvent) => unknown) => {
+        onFrozen = cb;
+        return () => {};
+      },
+      // The Frozen event fires while `isFrozen()` is being awaited; the listener attached first must capture it,
+      // even though this read still returns false. (With the old subscribe-after-read order, `onFrozen` would be
+      // undefined here and the freeze would be missed.)
+      isFrozen: () => {
+        onFrozen!({ checkpointNumber: CheckpointNumber(5), epochNumber: EpochNumber(2), archive: Fr.random() });
+        return Promise.resolve(false);
+      },
+      getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
+      getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
+    } as any;
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
+    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+
+    // A burn past the freeze boundary is cut off, proving the freeze registered despite `isFrozen()` returning false.
+    const result = await adaptor.buildProcessData(txRef(2, 6), message(), await makePortalContext());
+    expect(result.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
   });
 });

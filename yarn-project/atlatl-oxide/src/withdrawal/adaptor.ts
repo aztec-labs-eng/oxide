@@ -42,23 +42,23 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     rollup: RollupContract,
     signer: TeeSigner,
   ): Promise<WithdrawalAdaptor> {
-    let freeze;
+    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, undefined);
+    // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
+    adaptor.unwatch = portal.listenToFrozen(event => {
+      adaptor.freeze = event;
+      adaptor.unwatch?.();
+      adaptor.unwatch = undefined;
+    });
+    // The event only fires for freezes observed after subscribing, so a portal already frozen at startup is
+    // caught here.
     if (await portal.isFrozen()) {
       const [checkpointNumber, epochNumber] = await Promise.all([
         portal.getFreezeCheckpointNumber(),
         portal.getFreezeEpochNumber(),
       ]);
-      freeze = { checkpointNumber, epochNumber };
-    }
-
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze);
-    if (!freeze) {
-      // Subscribes to its one-shot `Frozen` event so later withdrawals are gated against the freeze boundary.
-      adaptor.unwatch = portal.listenToFrozen(event => {
-        adaptor.freeze = event;
-        adaptor.unwatch?.();
-        adaptor.unwatch = undefined;
-      });
+      adaptor.freeze = { checkpointNumber, epochNumber };
+      adaptor.unwatch?.();
+      adaptor.unwatch = undefined;
     }
     return adaptor;
   }
