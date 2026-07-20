@@ -41,8 +41,8 @@ export async function buildUnprocessedDepositRefundProof(
     );
   }
 
-  const anchorBlock = args.frozenArchive.checkpointEndBlock;
-  const anchorBlockHash = await anchorBlock.hash();
+  const anchorBlockHeader = args.frozenArchive.checkpointEndBlockHeader;
+  const anchorBlockHash = await anchorBlockHeader.hash();
 
   logger.info(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
@@ -89,7 +89,7 @@ export async function buildUnprocessedDepositRefundProof(
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientTpkM,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    blockHeader: anchorBlock.header,
+    blockHeader: anchorBlockHeader,
     blockHeaderArchiveMembershipWitness,
     authSignature,
   });
@@ -106,7 +106,7 @@ export async function buildUnprocessedDepositRefundProof(
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
-      blockHeader: anchorBlock.header,
+      blockHeader: anchorBlockHeader,
       blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
         Fr,
         typeof ARCHIVE_HEIGHT
