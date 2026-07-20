@@ -4,8 +4,9 @@ import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
+
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';

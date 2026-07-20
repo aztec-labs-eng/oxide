@@ -3,10 +3,10 @@ import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } f
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
