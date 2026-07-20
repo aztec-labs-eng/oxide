@@ -66,6 +66,6 @@ describe('Lazy claiming behavior', () => {
     // so this fails on the nullifier check rather than on membership.
     await expect(
       portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
-    ).rejects.toThrow(/deposit already claimed/);
+    ).rejects.toThrow(/deposit already spent/);
   });
 });
