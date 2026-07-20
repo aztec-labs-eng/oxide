@@ -1,3 +1,4 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
@@ -5,7 +6,7 @@ import type { TransferEventStore } from '@oxide/watcher-lib/transfer_event_store
 import type { TransferIngester } from '@oxide/watcher-lib/transfer_ingester.js';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Address, Hex, PublicClient } from 'viem';
+import type { Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY } from './day.js';
@@ -14,7 +15,7 @@ import type { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
 
-const TOKEN = '0x000000000000000000000000000000000000aaaa' as Address;
+const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 
 /** A client that only reports the chain tip; the watcher's L1 log scanning lives in the mocked transfer ingester. */
 function fakeClient(opts: { tip: () => bigint; day?: number }): PublicClient {
@@ -30,12 +31,12 @@ function fakeClient(opts: { tip: () => bigint; day?: number }): PublicClient {
 
 /** Records `findRecipients`/prune calls; `funded` controls which candidates `findRecipients` reports as matched. */
 function fakeTransferStore(funded: Set<string> = new Set()) {
-  const findRecipientsCalls: Address[][] = [];
+  const findRecipientsCalls: EthAddress[][] = [];
   const pruneCalls: Date[] = [];
   const store = {
-    findRecipients: jest.fn((_tokens: Address[], candidates: Address[]) => {
+    findRecipients: jest.fn((_tokens: EthAddress[], candidates: EthAddress[]) => {
       findRecipientsCalls.push(candidates);
-      return Promise.resolve(candidates.filter(c => funded.has(c.toLowerCase())));
+      return Promise.resolve(candidates.filter(c => funded.has(c.toString())));
     }),
     pruneObservedBefore: jest.fn((cutoff: Date) => {
       pruneCalls.push(cutoff);
@@ -72,8 +73,8 @@ class MockSipaBroadcaster {
   }
 }
 
-const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
-const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
+const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 describe('SIPAWatcher', () => {
   let store: ResolverStore;
@@ -126,7 +127,7 @@ describe('SIPAWatcher', () => {
 
   it('flips a matched SIPA to funded and broadcasts it', async () => {
     await seed(store, record(SIPA_A));
-    const { store: transferStore } = fakeTransferStore(new Set([SIPA_A.toLowerCase()]));
+    const { store: transferStore } = fakeTransferStore(new Set([SIPA_A.toString()]));
     const { ingester } = fakeTransferIngester();
 
     await watcher({

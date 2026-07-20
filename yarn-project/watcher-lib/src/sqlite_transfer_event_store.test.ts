@@ -1,20 +1,22 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Address, Hex } from 'viem';
+import type { Hex } from 'viem';
 
 import { MAX_CANDIDATES_PER_QUERY, SqliteTransferEventStore } from './sqlite_transfer_event_store.js';
 import type { TransferEvent } from './transfer_event_store.js';
 
-const TOKEN_A = '0x000000000000000000000000000000000000aaaa' as Address;
-const TOKEN_B = '0x000000000000000000000000000000000000bbbb' as Address;
-const RECIPIENT_A = '0x0000000000000000000000000000000000000001' as Address;
-const RECIPIENT_B = '0x0000000000000000000000000000000000000002' as Address;
+const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
+const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
+const RECIPIENT_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+const RECIPIENT_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 /** A distinct, deterministic address for index `i`, used to build large candidate lists. */
-function addressAt(i: number): Address {
-  return `0x${i.toString(16).padStart(40, '0')}` as Address;
+function addressAt(i: number): EthAddress {
+  return EthAddress.fromString(`0x${i.toString(16).padStart(40, '0')}`);
 }
 
 function event(override: Partial<TransferEvent> = {}): TransferEvent {
@@ -62,16 +64,6 @@ describe('SqliteTransferEventStore', () => {
       await store.insert([event({ token: TOKEN_B, recipient: RECIPIENT_A })]);
 
       await expect(store.findRecipients([TOKEN_A], [RECIPIENT_A])).resolves.toEqual([]);
-    });
-  });
-
-  it('matches case-insensitively', async () => {
-    await withStore(async store => {
-      await store.insert([event({ recipient: RECIPIENT_A })]);
-
-      await expect(
-        store.findRecipients([TOKEN_A.toUpperCase() as Address], [RECIPIENT_A.toUpperCase() as Address]),
-      ).resolves.toHaveLength(1);
     });
   });
 

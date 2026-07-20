@@ -1,17 +1,18 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAsyncMap } from '@aztec/kv-store';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import type { Address, Hex } from 'viem';
+import type { Hex } from 'viem';
 
 import { ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
 
-const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
-const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
+const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 /**
  * A handle that llows direct access to the store's private nonce counters. Used for seeding exhaustion and asserting
@@ -94,7 +95,7 @@ describe('ResolverStore prune', () => {
     await seed(store, record(SIPA_B, { sipaState: SIPAState.UNFUNDED }));
     await expect(store.revertToFunded(SIPA_B)).rejects.toThrow(/not in BROADCASTED state/);
 
-    const unknown = '0x0000000000000000000000000000000000000009' as Address;
+    const unknown = EthAddress.fromString('0x0000000000000000000000000000000000000009');
     await expect(store.revertToFunded(unknown)).rejects.toThrow(/not in BROADCASTED state/);
   });
 
@@ -108,7 +109,7 @@ describe('ResolverStore prune', () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
     await expect(store.pruneFinalized(SIPA_A)).rejects.toThrow(/not in BROADCASTED state/);
 
-    const unknown = '0x0000000000000000000000000000000000000009' as Address;
+    const unknown = EthAddress.fromString('0x0000000000000000000000000000000000000009');
     await expect(store.pruneFinalized(unknown)).rejects.toThrow(/not in BROADCASTED state/);
   });
 
@@ -116,7 +117,7 @@ describe('ResolverStore prune', () => {
     await seed(store, record(SIPA_A, { day: 90 }));
     await seed(store, record(SIPA_B, { day: 100 }));
     // Funded-but-unbroadcast is mid-flight: kept regardless of age.
-    const stuck = '0x0000000000000000000000000000000000000003' as Address;
+    const stuck = EthAddress.fromString('0x0000000000000000000000000000000000000003');
     await seed(store, record(stuck, { day: 90, sipaState: SIPAState.FUNDED }));
 
     expect(await store.pruneExpired(100)).toBe(1);

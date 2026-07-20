@@ -1,4 +1,5 @@
 // CCIP http service that is exposed by the ResolverService
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
@@ -10,7 +11,6 @@ import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {
-  type Address,
   type Hex,
   type PublicClient,
   bytesToHex,
@@ -65,7 +65,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const { config, store, publicClient } = deps;
 
   const [{ userAddress, user, resolver }, block] = await Promise.all([
-    readRegistration(publicClient, config.registryAddress, nameHash),
+    readRegistration(publicClient, config.registryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
 
@@ -76,7 +76,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
   const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, userL2Address).toBuffer());
-  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;
+  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret);
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
   // the gateway. See https://linear.app/aztec-labs/issue/GK-740
@@ -91,9 +91,9 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     }),
     predictSIPA(
       publicClient,
-      config.registryAddress,
+      config.registryAddress.toString(),
       recipientHash,
-      recoveryAddress,
+      recoveryAddress.toString(),
       user.rollupVersion,
       resolver.depositPool,
       resolver.depositFeeStore,
@@ -106,9 +106,9 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     recoveryAddress,
     recipientL2Address: user.l2Address,
     rollupVersion: user.rollupVersion,
-    depositPool: resolver.depositPool,
-    depositFeeStore: resolver.depositFeeStore,
-    sipa,
+    depositPool: EthAddress.fromString(resolver.depositPool),
+    depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+    sipa: EthAddress.fromString(sipa),
     day,
     nonce,
   });
@@ -167,7 +167,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   }
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender as Address, deps.config.registryAddress)) {
+    if (!isAddressEqual(sender, deps.config.registryAddress.toString())) {
       throw new GatewayError(400, `unexpected sender ${sender}`);
     }
     const nameHash = decodeNameHash(data);

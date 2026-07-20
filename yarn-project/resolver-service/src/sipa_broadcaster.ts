@@ -1,5 +1,5 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
@@ -86,9 +86,9 @@ export class SipaBroadcaster {
       .broadcast_sipa(
         AztecAddress.fromStringUnsafe(record.recipientL2Address),
         Fr.fromString(record.sharedSecret),
-        EthAddress.fromString(record.recoveryAddress),
-        EthAddress.fromString(record.depositPool),
-        EthAddress.fromString(record.depositFeeStore),
+        record.recoveryAddress,
+        record.depositPool,
+        record.depositFeeStore,
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod } });
     this.log.info(`broadcast sipa ${record.sipa}`);

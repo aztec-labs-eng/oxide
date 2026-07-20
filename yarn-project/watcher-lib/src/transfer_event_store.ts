@@ -1,8 +1,10 @@
-import type { Address, Hex } from 'viem';
+import { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { Hex } from 'viem';
 
 export interface TransferEvent {
-  token: Address;
-  recipient: Address;
+  token: EthAddress;
+  recipient: EthAddress;
   value: bigint;
   block: bigint;
   txHash: Hex;
@@ -18,7 +20,7 @@ export interface TransferEventStore {
   /** Idempotent: re-inserting an already-stored `(txHash, logIndex)` is a no-op. */
   insert(events: TransferEvent[]): Promise<void>;
   /** Recipients among `candidates` that ever received a transfer of one of `tokens`. */
-  findRecipients(tokens: Address[], candidates: Address[]): Promise<Address[]>;
+  findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]>;
   /**
    * Purges rows at or above `block`. Called before rescanning a rewound reorg range, so a transfer that got reorged
    * out cannot be mistaken for a still-valid match.

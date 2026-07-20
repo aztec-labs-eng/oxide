@@ -1,8 +1,9 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
-import type { Address } from 'viem';
 
 import type { TransferEvent, TransferEventStore } from './transfer_event_store.js';
 
@@ -67,8 +68,8 @@ export class SqliteTransferEventStore implements TransferEventStore {
         `,
         event.txHash.toLowerCase(),
         event.logIndex,
-        event.token.toLowerCase(),
-        event.recipient.toLowerCase(),
+        event.token.toString(),
+        event.recipient.toString(),
         event.value.toString(),
         event.block.toString(),
         observedAt,
@@ -76,13 +77,13 @@ export class SqliteTransferEventStore implements TransferEventStore {
     }
   }
 
-  async findRecipients(tokens: Address[], candidates: Address[]): Promise<Address[]> {
+  async findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]> {
     if (tokens.length === 0 || candidates.length === 0) {
       return [];
     }
-    const loweredTokens = tokens.map(t => t.toLowerCase());
+    const tokenStrings = tokens.map(t => t.toString());
     const tokenPlaceholders = tokens.map(() => '?').join(', ');
-    const matched = new Set<Address>();
+    const matched = new Set<string>();
     for (let i = 0; i < candidates.length; i += MAX_CANDIDATES_PER_QUERY) {
       const chunk = candidates.slice(i, i + MAX_CANDIDATES_PER_QUERY);
       const candidatePlaceholders = chunk.map(() => '?').join(', ');
@@ -92,12 +93,12 @@ export class SqliteTransferEventStore implements TransferEventStore {
           FROM l1_transfer_events
           WHERE token IN (${tokenPlaceholders}) AND recipient IN (${candidatePlaceholders})
         `,
-        ...loweredTokens,
-        ...chunk.map(c => c.toLowerCase()),
+        ...tokenStrings,
+        ...chunk.map(c => c.toString()),
       );
-      rows.forEach(row => matched.add(row.recipient as Address));
+      rows.forEach(row => matched.add(String(row.recipient)));
     }
-    return [...matched];
+    return [...matched].map(r => EthAddress.fromString(r));
   }
 
   async deleteFromBlock(block: bigint): Promise<void> {

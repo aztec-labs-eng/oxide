@@ -1,7 +1,8 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import { createLogger } from '@aztec/foundation/log';
 
-import type { Address, Hex, PublicClient } from 'viem';
+import type { GetContractEventsReturnType, Hex, PublicClient } from 'viem';
 import { parseAbi } from 'viem';
 
 import { scanLogsInWindows } from './log_scan.js';
@@ -10,19 +11,12 @@ import type { TransferEvent, TransferEventStore } from './transfer_event_store.j
 
 const ERC20_TRANSFER_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
 
-interface TransferLog {
-  transactionHash: Hex | null;
-  blockNumber: bigint | null;
-  logIndex: number | null;
-  args: { to?: Address; value?: bigint };
-}
-
 export interface TransferIngesterOptions {
   publicClient: PublicClient;
   store: TransferEventStore;
   cursorStore: CursorStore;
   /** ERC20s whose Transfer events are ingested, unfiltered by recipient. */
-  tokens: Address[];
+  tokens: EthAddress[];
   /** Max blocks per `eth_getLogs` call. */
   window: bigint;
   maxReorgDepth?: bigint;
@@ -54,17 +48,16 @@ export class TransferIngester {
 
     if (from <= chainTip) {
       for (const token of this.options.tokens) {
-        await scanLogsInWindows<TransferLog>(
-          this.options.publicClient,
-          {
-            address: token,
-            abi: ERC20_TRANSFER_ABI,
-            eventName: 'Transfer',
-            fromBlock: from,
-            toBlock: chainTip,
-            window: this.options.window,
-          },
-          async logs => {
+        await scanLogsInWindows(
+          { fromBlock: from, toBlock: chainTip, window: this.options.window },
+          async (fromBlock, toBlock) => {
+            const logs = await this.options.publicClient.getContractEvents({
+              address: token.toString(),
+              abi: ERC20_TRANSFER_ABI,
+              eventName: 'Transfer',
+              fromBlock,
+              toBlock,
+            });
             const events = this.#toTransferEvents(token, logs);
             if (events.length > 0) {
               await this.options.store.insert(events);
@@ -77,12 +70,15 @@ export class TransferIngester {
     await this.cursor.advance(chainTip, chainTipHash);
   }
 
-  #toTransferEvents(token: Address, logs: TransferLog[]): TransferEvent[] {
+  #toTransferEvents(
+    token: EthAddress,
+    logs: GetContractEventsReturnType<typeof ERC20_TRANSFER_ABI, 'Transfer'>,
+  ): TransferEvent[] {
     return logs
       .filter(l => l.transactionHash !== null && l.blockNumber !== null && l.logIndex !== null && l.args.to)
       .map(l => ({
         token,
-        recipient: l.args.to!,
+        recipient: EthAddress.fromString(l.args.to!),
         value: l.args.value ?? 0n,
         block: l.blockNumber!,
         txHash: l.transactionHash!,

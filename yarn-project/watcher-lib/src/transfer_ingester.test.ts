@@ -1,3 +1,5 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { describe, expect, it } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
 
@@ -5,9 +7,9 @@ import type { BlockRef, CursorStore } from './reorg_cursor.js';
 import type { TransferEvent, TransferEventStore } from './transfer_event_store.js';
 import { TransferIngester } from './transfer_ingester.js';
 
-const TOKEN_A = '0x000000000000000000000000000000000000aaaa' as Address;
-const TOKEN_B = '0x000000000000000000000000000000000000bbbb' as Address;
-const RECIPIENT = '0x0000000000000000000000000000000000000001' as Address;
+const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
+const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
+const RECIPIENT = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
@@ -53,7 +55,7 @@ function transferLog(to: Address, block: bigint, logIndex = 0) {
 
 function fakeClient(opts: {
   hashAt?: (n: bigint) => Hex;
-  logsByToken: Record<Address, ReturnType<typeof transferLog>[]>;
+  logsByToken: Record<string, ReturnType<typeof transferLog>[]>;
   onScan?: (params: { address: Address; fromBlock: bigint; toBlock: bigint }) => void;
 }): PublicClient {
   const hashAt = opts.hashAt ?? defaultHash;
@@ -74,8 +76,8 @@ describe('TransferIngester', () => {
     const cursorStore = inMemoryCursorStore({ block: 10n, hash: defaultHash(10n) });
     const client = fakeClient({
       logsByToken: {
-        [TOKEN_A]: [transferLog(RECIPIENT, 11n)],
-        [TOKEN_B]: [transferLog(RECIPIENT, 12n)],
+        [TOKEN_A.toString()]: [transferLog(RECIPIENT.toString(), 11n)],
+        [TOKEN_B.toString()]: [transferLog(RECIPIENT.toString(), 12n)],
       },
     });
     const ingester = new TransferIngester({
@@ -109,16 +111,16 @@ describe('TransferIngester', () => {
     await ingester.ingestUpTo(12n, defaultHash(12n));
 
     expect(scans).toEqual([
-      { address: TOKEN_A, fromBlock: 1n, toBlock: 5n },
-      { address: TOKEN_A, fromBlock: 6n, toBlock: 10n },
-      { address: TOKEN_A, fromBlock: 11n, toBlock: 12n },
+      { address: TOKEN_A.toString(), fromBlock: 1n, toBlock: 5n },
+      { address: TOKEN_A.toString(), fromBlock: 6n, toBlock: 10n },
+      { address: TOKEN_A.toString(), fromBlock: 11n, toBlock: 12n },
     ]);
   });
 
   it('starts a fresh cursor near the tip and advances without scanning nothing twice', async () => {
     const { store, inserted } = fakeTransferEventStore();
     const cursorStore = inMemoryCursorStore();
-    const client = fakeClient({ logsByToken: { [TOKEN_A]: [transferLog(RECIPIENT, 990n)] } });
+    const client = fakeClient({ logsByToken: { [TOKEN_A.toString()]: [transferLog(RECIPIENT.toString(), 990n)] } });
     const ingester = new TransferIngester({
       publicClient: client,
       store,

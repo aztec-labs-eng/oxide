@@ -1,9 +1,10 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { type Address, type Hex, getAddress, hexToBytes, isHex } from 'viem';
+import { type Hex, hexToBytes, isHex } from 'viem';
 
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
@@ -21,10 +22,10 @@ export type ResolverConfig = {
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
   resolverPrivateKey: Uint8Array;
   resolverPublicKey: Secp256k1Point;
-  registryAddress: Address;
+  registryAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
-  depositTokens: Address[];
+  depositTokens: EthAddress[];
   /** Max blocks per `eth_getLogs` request when scanning Transfer events. */
   logScanWindow: bigint;
   httpHost: string;
@@ -81,12 +82,12 @@ export function loadConfig(): ResolverConfig {
     .split(',')
     .map(t => t.trim())
     .filter(t => t.length > 0)
-    .map(t => getAddress(t));
+    .map(t => EthAddress.fromString(t));
 
   return {
     resolverPrivateKey,
     resolverPublicKey,
-    registryAddress: getAddress(requireEnv('OXIDE_RESOLVER_REGISTRY_ADDRESS')),
+    registryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_REGISTRY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
