@@ -1,5 +1,6 @@
 export * from './archive_ref.js';
 export * from './capsules.js';
+export * from './errors.js';
 export * from './frozen_notes.js';
 export * from './frozen_deposit.js';
 export * from './unprocessed_deposit.js';

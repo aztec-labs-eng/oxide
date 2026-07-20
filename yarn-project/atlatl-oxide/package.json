@@ -16,6 +16,7 @@
   "dependencies": {
     "@atlatl/atlatl-js": "workspace:^",
     "@aztec/aztec.js": "5.0.1",
+    "@aztec/constants": "5.0.1",
     "@aztec/ethereum": "5.0.1",
     "@aztec/foundation": "5.0.1",
     "@aztec/kv-store": "5.0.1",

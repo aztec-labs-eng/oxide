@@ -10,6 +10,7 @@ import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
+import { PermanentError } from './errors.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -136,7 +137,7 @@ async function computePreviousBlockHints(
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }> {
   if (txBlock.number === 0) {
-    throw new Error('Target block is genesis block, which is not supported as a target.');
+    throw new PermanentError('Target block is genesis block, which is not supported as a target.');
   }
 
   // Compute the sponge state at the start of the target block

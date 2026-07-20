@@ -5246,6 +5246,7 @@ __metadata:
   dependencies:
     "@atlatl/atlatl-js": "workspace:^"
     "@aztec/aztec.js": "npm:5.0.1"
+    "@aztec/constants": "npm:5.0.1"
     "@aztec/ethereum": "npm:5.0.1"
     "@aztec/foundation": "npm:5.0.1"
     "@aztec/kv-store": "npm:5.0.1"
