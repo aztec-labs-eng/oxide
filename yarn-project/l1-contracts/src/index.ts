@@ -78,9 +78,9 @@ export {
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
-  RegistryAbi,
-  RegistryBytecode,
-  RegistryLinkReferences,
+  AccountRegistryAbi,
+  AccountRegistryBytecode,
+  AccountRegistryLinkReferences,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
@@ -101,7 +101,7 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployRegistryAndSIPAFactory,
+  deployAccountRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -130,7 +130,7 @@ export {
   updateResolverDepositPool,
   updateResolverL2Address,
   userSignup,
-} from './registry.js';
+} from './account_registry.js';
 export type {
   DomainAuthArg,
   K1PointArg,
@@ -139,7 +139,7 @@ export type {
   ResolverSignupArg,
   SipaDeployArgs,
   UserArg,
-} from './registry.js';
+} from './account_registry.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,

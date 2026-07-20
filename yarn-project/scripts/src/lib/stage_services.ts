@@ -59,7 +59,7 @@ export async function stageServices(
     EIP_ALLOCATION_ID: eipAllocationId,
     // resolver-service env (version-independent half).
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
-    OXIDE_RESOLVER_REGISTRY_ADDRESS: contracts.registry,
+    OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositToken,
   };
@@ -74,7 +74,7 @@ export async function stageServices(
     env.ACCOUNT_SERVICE_URI = accountUri;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
-    env.OXIDE_ACCOUNT_REGISTRY = contracts.registry;
+    env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
     env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = domainOwnerKey;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
     if (pimlicoApiKey) {

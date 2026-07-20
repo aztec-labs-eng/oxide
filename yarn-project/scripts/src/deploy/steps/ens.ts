@@ -10,9 +10,9 @@ import { EnvState } from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Points the env's ENS name at our Registry, as the name owner (the deployer key), then relies on
+ * Points the env's ENS name at our AccountRegistry, as the name owner (the deployer key), then relies on
  * ENSIP-10 wildcard resolution for every subname. Idempotent: a no-op once the name already resolves
- * to our Registry.
+ * to our AccountRegistry.
  *
  * `--ens-version` selects the ENS generation:
  *   v1 (default): the classic flat ENS registry / NameWrapper. `setResolver(bytes32 node, address)`
@@ -51,9 +51,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.writeEnsConfig(domainFlag, getAddress(registryFlag), versionFlag);
   }
 
-  const ourRegistry = await state.getRegistry();
+  const ourRegistry = await state.getAccountRegistry();
   if (!ourRegistry) {
-    throw new Error('no env Registry recorded — run the env-contracts step first.');
+    throw new Error('no env AccountRegistry recorded — run the env-contracts step first.');
   }
   const [domain, ensRegistry, chainId, l1RpcUrl, deployerKey] = await Promise.all([
     state.ensDomain(),

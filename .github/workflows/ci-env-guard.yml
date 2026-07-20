@@ -50,7 +50,7 @@ jobs:
               'l1-contracts/src/periphery/OxideAccount.sol',
               'l1-contracts/src/periphery/OxideAccountFactory.sol',
               'l1-contracts/src/periphery/OxidePaymaster.sol',
-              'l1-contracts/src/periphery/Registry.sol',
+              'l1-contracts/src/periphery/AccountRegistry.sol',
               'l1-contracts/src/periphery/SIPA.sol',
               'l1-contracts/src/periphery/SIPAFactory.sol',
               'l1-contracts/src/periphery/interfaces/IDepositFeeStore.sol',

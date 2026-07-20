@@ -11,18 +11,18 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  AccountRegistryAbi,
   DepositFeeStoreAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  RegistryAbi,
   SubsidyManagerAbi,
+  deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
   deployOxidePortal,
   deployPool,
-  deployRegistryAndSIPAFactory,
   deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
@@ -341,7 +341,7 @@ async function writeRelayerEnvRegistry(
       {
         schemaVersion: '2',
         shared: {
-          registry: args.registry,
+          accountRegistry: args.registry,
         },
         versions: {
           local: {
@@ -424,7 +424,12 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const { registry } = await deployRegistryAndSIPAFactory(l1Client, publicClient, verifier, l1Client.account.address);
+  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+    l1Client,
+    publicClient,
+    verifier,
+    l1Client.account.address,
+  );
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
@@ -472,7 +477,7 @@ async function deployDepositL1(
     l1Client,
     await l1Client.writeContract({
       address: registry,
-      abi: RegistryAbi,
+      abi: AccountRegistryAbi,
       functionName: 'resolverSignup',
       args: [
         {

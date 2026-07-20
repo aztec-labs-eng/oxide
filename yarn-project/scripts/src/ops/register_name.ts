@@ -36,7 +36,7 @@ import { webAuthnSign } from '../lib/webauthn.js';
  *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
  *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
  *      signs (which retires that key),
- *   3. get the domain owner's NameClaim, build the Registry `userSignup` as an `account.execute`
+ *   3. get the domain owner's NameClaim, build the AccountRegistry `userSignup` as an `account.execute`
  *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
  *
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
@@ -62,7 +62,7 @@ export async function run(): Promise<void> {
   if (!contracts) {
     throw new Error('no env contracts recorded — run the env deploy first.');
   }
-  const registry = getAddress(contracts.registry);
+  const registry = getAddress(contracts.accountRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
@@ -150,7 +150,7 @@ export async function run(): Promise<void> {
   };
   log(`  domain owner authorized the claim (deadline=${claim.deadline}).`);
 
-  // 6. Build the Registry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
+  // 6. Build the AccountRegistry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
   const userArg: UserArg = {
     nameHash,
     l2Address: stored.address.toString() as Hex,

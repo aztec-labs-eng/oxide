@@ -25,7 +25,7 @@ const CURRENT = {
 function document(): string {
   return JSON.stringify({
     schemaVersion: '2',
-    shared: { registry: REGISTRY },
+    shared: { accountRegistry: REGISTRY },
     versions: { v4: { current: CURRENT, history: [] } },
   });
 }
@@ -57,7 +57,7 @@ describe('resolveEnvRegistry', () => {
   it('throws when the requested version is absent', async () => {
     const body = JSON.stringify({
       schemaVersion: '2',
-      shared: { registry: REGISTRY },
+      shared: { accountRegistry: REGISTRY },
       versions: { v3: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/no versions\.v4/);
@@ -66,7 +66,7 @@ describe('resolveEnvRegistry', () => {
   it('reads only the selected version, ignoring unrelated records', async () => {
     const body = JSON.stringify({
       schemaVersion: '2',
-      shared: { registry: REGISTRY },
+      shared: { accountRegistry: REGISTRY },
       versions: {
         v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read
         v4: { current: CURRENT, history: [] },
@@ -78,7 +78,7 @@ describe('resolveEnvRegistry', () => {
   it('rejects an unsupported schemaVersion', async () => {
     const body = JSON.stringify({
       schemaVersion: '1',
-      shared: { registry: REGISTRY },
+      shared: { accountRegistry: REGISTRY },
       versions: { v4: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/schemaVersion/);

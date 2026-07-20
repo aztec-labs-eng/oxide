@@ -29,7 +29,7 @@ async function buildSharedConfig(state: EnvState): Promise<SharedConfig> {
   );
   return {
     chainId,
-    registry: contracts.registry,
+    accountRegistry: contracts.accountRegistry,
     paymaster: contracts.paymaster,
     accountFactory: contracts.accountFactory,
     resolverProofVerifier: contracts.resolverProofVerifier,
