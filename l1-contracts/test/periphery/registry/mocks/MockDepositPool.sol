@@ -20,12 +20,12 @@ contract MockDepositPool is IDepositPool {
     return version;
   }
 
-  function tippedDeposit(address, address, uint256, bytes32, address, address)
+  function relayedDeposit(address, address, uint256, bytes32, address, address)
     external
     pure
     override
     returns (bytes32, uint256, uint256)
   {
-    revert("MockDepositPool: tippedDeposit unused");
+    revert("MockDepositPool: relayedDeposit unused");
   }
 }

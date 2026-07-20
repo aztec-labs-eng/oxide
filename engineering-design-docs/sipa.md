@@ -231,14 +231,14 @@ The subsidy is computed based on gas price, estimated gas costs and a Chainlink 
 
 For more details on how the subsidy is computed see `depositSubsidy` function of [`SubsidyManager`](../l1-contracts/src/periphery/SubsidyManager.sol).
 
-A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
+A SIPA contract hands its entire balance to the pool's `relayedDeposit`:
 
 ```solidity
 interface IDepositPool {
     // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
     // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
     // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
-    function tippedDeposit(
+    function relayedDeposit(
         address token,
         address relayer,
         uint256 amount,
@@ -256,7 +256,7 @@ interface IDepositFeeStore {
 }
 ```
 
-Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
+Since zk.money will not accept all the stablecoins the `relayedDeposit` function is then expected to handle swap to the target one (DAI).
 This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than a counterfactual SIPA, and keeping it out of SIPA keeps SIPA's bytecode lean and stable.
 
 ```solidity
@@ -343,7 +343,7 @@ contract SIPA {
         assert(balance > 0);
 
         ERC20(token).approve(address(args.depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = args.depositPool.tippedDeposit(
+        (, uint256 index, uint256 forwardedAmount) = args.depositPool.relayedDeposit(
             token,
             relayer,
             balance,

@@ -137,7 +137,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // TODO(GK-746): swap the swept stablecoin into the portal token here before forwarding; this path
   // forwards the swept token directly. Deferred — not needed for the initial release.
   // https://linear.app/aztec-labs/issue/GK-746
-  function tippedDeposit(
+  function relayedDeposit(
     address token,
     address relayer,
     uint256 amount,

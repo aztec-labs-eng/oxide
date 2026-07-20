@@ -70,7 +70,7 @@ contract SIPA {
 
     IERC20(token).forceApprove(address(args.depositPool), balance);
     (, uint256 index, uint256 forwardedAmount) =
-      args.depositPool.tippedDeposit(token, relayer, balance, args.recipientHash, subsidyManager, args.depositFeeStore);
+      args.depositPool.relayedDeposit(token, relayer, balance, args.recipientHash, subsidyManager, args.depositFeeStore);
 
     emit Sweep(index, forwardedAmount);
   }
