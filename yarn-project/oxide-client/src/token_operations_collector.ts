@@ -1,3 +1,4 @@
+import { CallAuthorizationRequest } from '@aztec/aztec.js/authorization';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
@@ -141,32 +142,21 @@ export type SpendMetadataResolver = (nullified: NullificationEffectData) => Prom
 export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
 
 /**
- * Parses offchain effects for the given token contract into nullified and created note data.
- * Pure parsing — no node access, no hints — followed by transient-pair squashing.
- *
- * A create+nullify pair is squashed (dropped from both sides) when:
- *   1. The nullification effect's `creationTxHash` is `TxHash.ZERO` — i.e. the note was
- *      created in this same tx (the recipient's `note_handler` hasn't synced it yet, so
- *      there's no creation tx hash to record).
- *   2. The nullification effect's `metadataStage` is `PENDING_SAME_PHASE` — same execution
- *      phase as the nullification, so the kernel will make the note transient.
- *   3. An insertion effect with matching `(owner, randomness)` exists.
- *
- * The result has matching pairs cancelled out, which makes downstream hydration safe (no
- * attempt to look up creation effects for a `TxHash.ZERO` note that never landed).
+ * Parses offchain effects for the given token contract, then squashes transient create+nullify pairs so downstream we
+ * don't look up creation effects for a note that never landed.
  */
-export function collectTokenEffects(
+export async function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): CollectedTokenEffects {
-  // Offchain messages (events delivered via `self.emit(...).deliver_to(_, OFFCHAIN)` and
-  // notes delivered via `deliver_offchain_message`) go through the same `emit_offchain_effect`
-  // oracle as the token-effect serializations parsed here, but their payload is
-  // `[OFFCHAIN_MESSAGE_IDENTIFIER, recipient, ...ciphertext]` — the identifier is a poseidon
-  // hash that overflows `Fr.toNumber()` if treated as a u8 effect type. Skip them; they're
-  // consumed by the recipient's `process_message` flow, not by the token-effect collector.
+): Promise<CollectedTokenEffects> {
+  // Offchain messages or call authorization requests go through the same `emit_offchain_effect` oracle as
+  // the token-effect serializations parsed here so we need to filter them out.
+  const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField();
   const tokenOffchainEffects = offchainEffects.filter(
-    e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
+    e =>
+      e.contractAddress.equals(tokenAddress) &&
+      !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER) &&
+      !e.data[0]?.equals(callAuthwitSelector),
   );
   if (tokenOffchainEffects.length === 0) {
     throw new PermanentError(`No offchain effects found for contract ${tokenAddress}`);
