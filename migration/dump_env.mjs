@@ -59,6 +59,7 @@ const [
   enclaveUrl,
   verifiers,
   envContracts,
+  exitSubsidyManager,
 ] = await Promise.all([
   st.l1RpcUrl(),
   st.chainId(),
@@ -74,6 +75,7 @@ const [
   st.getEnclaveUrl(),
   st.getVerifiers(),
   envState.getContracts(),
+  st.getExitSubsidyManager(),
 ]);
 
 const lines = [
@@ -98,6 +100,7 @@ const lines = [
     verifiers?.unprocessedDeposit,
   ],
   ["TEE_ENCLAVE_HTTP_URL", enclaveUrl],
+  ["EXIT_SUBSIDY_MANAGER_ADDRESS", exitSubsidyManager],
 ].filter(([, v]) => v !== undefined && v !== null && v !== "");
 
 const out = join(repoRoot, "yarn-project/scripts/.env");

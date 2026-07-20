@@ -8,8 +8,8 @@ import { Hex } from 'viem';
 import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export { SubsidyModel } from '../subsidy_model.js';
-export { ObservedTx, PortalContext, TxRef } from '../types.js';
+export type { SubsidyModel } from '../subsidy_model.js';
+export type { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export interface ProverClaimResult {
   content: Fr;

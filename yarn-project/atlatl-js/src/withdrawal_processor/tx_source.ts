@@ -115,8 +115,10 @@ export class TxSource implements L2BlockStreamEventHandler {
         await this.processProvenBlocks(event.block.number);
         break;
       case 'chain-pruned':
-        // `event.block` is the last block local and source agree on; everything above it may have been replaced.
-        await this.processChainPruned(event.block);
+        // `event.block` is the last block in a checkpoint (reorgs replace whole checkpoints) that local and
+        //  source agree on; everything above it may have been replaced.
+        // `event.proven` is the source's final tip — a reorg can never reach below it.
+        await this.processChainPruned(event.block, event.proven.checkpoint.number);
         break;
     }
   }
@@ -196,15 +198,27 @@ export class TxSource implements L2BlockStreamEventHandler {
     this.lastProcessedProvenBlock = provenTip;
   }
 
-  private async processChainPruned(agreedBlock: L2BlockId): Promise<void> {
+  private async processChainPruned(agreedBlock: L2BlockId, provenCheckpoint: CheckpointNumber): Promise<void> {
     await this.handlers!.onChainPruned(agreedBlock);
     this.lastProcessedProvenBlock = BlockNumber(Math.min(agreedBlock.number, this.lastProcessedProvenBlock));
-    // If the prune replaced blocks we already observed, our checkpoint-number cursor can no longer be trusted:
-    // the same numbers may return with different content. Restart the walk; downstream discovery dedupes the
-    // checkpoints that survived via its own (block-anchored) cursor history.
+    // If the prune replaced blocks we already observed, the checkpoint numbers above the fork can no longer be
+    // trusted: Rewind the discovery walk to the fork's checkpoint.
     if (agreedBlock.number < this.lastProcessedBlock) {
-      this.lastProcessedCheckpoint = CheckpointNumber(0);
-      this.lastProcessedBlock = BlockNumber(0);
+      let rewindToCheckpoint: number = provenCheckpoint;
+      try {
+        // `onChainPruned` has already pruned the store, so a throw here would leave a pruned store with a stale
+        // cursor and silently skip the replacements: swallow the error (network or missing block) and fall back
+        // to the proven checkpoint.
+        rewindToCheckpoint =
+          (await this.options.node.getBlock(agreedBlock.number))?.checkpointNumber ?? provenCheckpoint;
+      } catch (err) {
+        this.log.warn(
+          `Failed to resolve fork block ${agreedBlock.number} after prune; rewinding to proven checkpoint ${provenCheckpoint}`,
+          err,
+        );
+      }
+      this.lastProcessedCheckpoint = CheckpointNumber(rewindToCheckpoint);
+      this.lastProcessedBlock = agreedBlock.number;
     }
   }
 }

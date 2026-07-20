@@ -9,6 +9,7 @@ import { L2ToL1MembershipWitness, getL2ToL1MessageLeafId } from '@aztec/stdlib/m
 import {
   Binding,
   BuildProcessDataResult,
+  DecodedMessage,
   DiscoveryCursor,
   FailedWithdrawalJob,
   ObservedTx,
@@ -79,10 +80,22 @@ export class PortalJobBuilder {
 
     const jobs: NewWithdrawalJob[] = [];
     for (const tx of txs) {
+      const msgs = tx.txEffect.l2ToL1Msgs;
+      // Each real L2-to-L1 message backs at most one job: `used` pairs the k-th identical log with the k-th
+      // identical backing message
+      const used = new Set<number>();
       for (const { context, adaptor } of this.options.portals) {
-        // Assumes `decodeMessages` will not throw. Adaptors should swallow their own decode errors, which is most
-        // likely caused by a malicious tx.
-        for (const decoded of adaptor.decodeMessages(tx, context)) {
+        let decodedMessages: DecodedMessage[];
+        try {
+          decodedMessages = adaptor.decodeMessages(tx, context);
+        } catch (error) {
+          // Decoding messages shouldn't throw, so surface it to the caller but keep the pipeline running.
+          this.log.error(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);
+          await this.options.onError?.(error);
+          continue;
+        }
+
+        for (const decoded of decodedMessages) {
           const messageHash = computeL2ToL1MessageHash({
             l2Sender: context.l2Portal,
             l1Recipient: context.l1Portal,
@@ -91,12 +104,18 @@ export class PortalJobBuilder {
             chainId: this.options.binding.chainId,
           });
 
-          // Adaptors decode by payload shape, so a tx aimed at another portal can still decode here. The tx's
-          // on-chain messages are the ground truth for which portal a withdrawal binds to: a hash absent from
-          // them can never be proven, and a job for it would only burn its retry budget.
-          if (!tx.txEffect.l2ToL1Msgs.some(msg => msg.equals(messageHash))) {
+          // Adaptors decode by log tag/shape, so a tx aimed at another portal (or a forged log) can decode here
+          // too. The tx's on-chain L2-to-L1 messages are the ground truth for which portal a withdrawal binds to:
+          // a hash absent from them can never be proven, so skip it rather than create a job that only burns its
+          // retry budget.
+          const messageIndexInTx = msgs.findIndex((m, i) => !used.has(i) && m.equals(messageHash));
+          if (messageIndexInTx === -1) {
+            this.log.warn(
+              `No L2-to-L1 message backs the log for tx ${tx.txEffect.txHash}, withdrawal index ${decoded.withdrawalIndex}`,
+            );
             continue;
           }
+          used.add(messageIndexInTx);
 
           jobs.push({
             portal: context,
@@ -109,6 +128,7 @@ export class PortalJobBuilder {
             message: {
               ...decoded,
               messageHash,
+              messageIndexInTx,
             },
           });
         }
@@ -170,10 +190,15 @@ export class PortalJobBuilder {
     let membershipWitness: L2ToL1MembershipWitness | undefined;
     let buildResult: BuildProcessDataResult;
     try {
-      membershipWitness = await this.options.node.getL2ToL1MembershipWitness(job.tx.txHash, job.message.messageHash);
+      membershipWitness = await this.options.node.getL2ToL1MembershipWitness(
+        job.tx.txHash,
+        job.message.messageHash,
+        job.message.messageIndexInTx,
+      );
 
       if (!membershipWitness) {
-        // No witness means the node has no covering Outbox root for the tx's checkpoint yet, so retry.
+        // The message provably exists (validated at discovery), so an absent witness means no covering Outbox
+        // root has landed for the tx's checkpoint yet, or the node's block/epoch data is still lagging. Retry.
         return this.retryOrFail(
           job,
           `membership witness not available for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
@@ -182,8 +207,9 @@ export class PortalJobBuilder {
 
       buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
     } catch (error) {
-      // A throw computing the witness or inside the adaptor is most likely transient (network/unexpected), so
-      // keep the job for a retry until it exhausts its budget.
+      // A witness throw means the node's epoch data disagrees with the discovery-validated message index
+      // (node inconsistency or a mid-reorg read); an adaptor throw is network/unexpected. Both are transient,
+      // so keep the job for a retry until it exhausts its budget.
       return this.retryOrFail(job, `error creating proven job: ${error}`);
     }
 

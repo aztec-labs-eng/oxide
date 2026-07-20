@@ -6,19 +6,20 @@
   "scripts": {
     "build": "rm -rf dest && tsc -p tsconfig.json",
     "lint": "../node_modules/.bin/eslint --cache ./src",
-    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "exports": {
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/accounts": "5.0.0",
-    "@aztec/aztec.js": "5.0.0",
-    "@aztec/blob-lib": "5.0.0",
-    "@aztec/constants": "5.0.0",
-    "@aztec/ethereum": "5.0.0",
-    "@aztec/foundation": "5.0.0",
-    "@aztec/stdlib": "5.0.0",
+    "@aztec/accounts": "5.0.1",
+    "@aztec/aztec.js": "5.0.1",
+    "@aztec/blob-lib": "5.0.1",
+    "@aztec/constants": "5.0.1",
+    "@aztec/ethereum": "5.0.1",
+    "@aztec/foundation": "5.0.1",
+    "@aztec/stdlib": "5.0.1",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",

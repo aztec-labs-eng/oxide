@@ -47,6 +47,7 @@ const priceOracle: PriceOracle = {
   getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: value => Promise.resolve(value),
   getTokenPrice: (_token, value) => Promise.resolve(value),
+  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
 };
 
 describe('e2e_atlatl_oxide_processor', () => {

@@ -45,6 +45,7 @@ describe('SqliteWithdrawalJobStore', () => {
       proverTip: 10n,
       policyData: '0x',
       withdrawalIndex: 0,
+      messageIndexInTx: 0,
       messageHash: Fr.random(),
     },
   });
@@ -83,6 +84,7 @@ describe('SqliteWithdrawalJobStore', () => {
     expect(after.status).toBe('discovered');
     expect(after.message.content.equals(before.message.content)).toBe(true);
     expect(after.message.messageHash.equals(before.message.messageHash)).toBe(true);
+    expect(after.message.messageIndexInTx).toBe(before.message.messageIndexInTx);
     expect(after.tx.txHash.equals(txHash)).toBe(true);
     expect(after.portal.l1Portal.equals(portal.l1Portal)).toBe(true);
     expect(await reloaded.getCursor()).toMatchObject({ checkpointNumber: 5, blockNumber: 10 });
@@ -177,6 +179,24 @@ describe('SqliteWithdrawalJobStore', () => {
 
     const store = await SqliteWithdrawalJobStore.create(db, [portal]);
     // The old row is gone and the new schema accepts a real job.
+    expect(await store.getJobs()).toHaveLength(0);
+    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
+    expect(await store.getJobs()).toHaveLength(1);
+    await db.close();
+  });
+
+  it('drops a withdrawal_jobs table missing the message_index_in_tx column on open', async () => {
+    const db = await openDb();
+    // A prior shape on this branch that predates the message_index_in_tx column.
+    await db.exec(`
+      CREATE TABLE withdrawal_jobs (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL
+      );
+      INSERT INTO withdrawal_jobs (id, status) VALUES ('stale', 'discovered');
+    `);
+
+    const store = await SqliteWithdrawalJobStore.create(db, [portal]);
     expect(await store.getJobs()).toHaveLength(0);
     await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
     expect(await store.getJobs()).toHaveLength(1);

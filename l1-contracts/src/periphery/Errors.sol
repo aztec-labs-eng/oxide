@@ -8,6 +8,9 @@ pragma solidity >=0.8.27;
  *      exact name and selector, so it stays declared inline in `Registry`.
  */
 library Errors {
+  // ── OperationExecutor ──
+  error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
+
   // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();

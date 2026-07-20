@@ -10,6 +10,8 @@ import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
+import { PermanentError } from './errors.js';
+
 const TAG_INDEX = 1;
 
 export interface PublishedWithdrawal {
@@ -23,24 +25,35 @@ export interface PublishedWithdrawal {
 
 export function extractWithdrawalMessages(effect: TxEffect): PublishedWithdrawal[] {
   const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(new Fr(WITHDRAWAL_PUBLISHING_TAG)));
-  return matches.map(log => {
-    const reader = new FieldReader(log.fields);
-    // Skip the tag to read the rest of the log.
-    reader.skip(TAG_INDEX + 1);
-    return {
-      l1Recipient: reader.readObject(EthAddress),
-      amount: reader.readField().toBigInt(),
-      processorTip: reader.readField().toBigInt(),
-      proverTip: reader.readField().toBigInt(),
-      randomness: reader.readField(),
-      signature: {
-        sLo: reader.readField(),
-        sHi: reader.readField(),
-        rLo: reader.readField(),
-        rHi: reader.readField(),
-      },
-    };
-  });
+  if (matches.length > MAX_L2_TO_L1_MSGS_PER_TX) {
+    // More tagged logs than a tx can carry L2-to-L1 messages: malformed by construction.
+    throw new PermanentError(
+      `Found ${matches.length} withdrawalPublishing logs in tx ${effect.txHash}; max ${MAX_L2_TO_L1_MSGS_PER_TX}`,
+    );
+  }
+  try {
+    return matches.map(log => {
+      const reader = new FieldReader(log.fields);
+      // Skip the tag to read the rest of the log.
+      reader.skip(TAG_INDEX + 1);
+      return {
+        l1Recipient: reader.readObject(EthAddress),
+        amount: reader.readField().toBigInt(),
+        processorTip: reader.readField().toBigInt(),
+        proverTip: reader.readField().toBigInt(),
+        randomness: reader.readField(),
+        signature: {
+          sLo: reader.readField(),
+          sHi: reader.readField(),
+          rLo: reader.readField(),
+          rHi: reader.readField(),
+        },
+      };
+    });
+  } catch (error) {
+    // A tagged log with a malformed payload is malformed forever; tx effects are immutable.
+    throw new PermanentError(`Failed to decode withdrawalPublishing log in tx ${effect.txHash}: ${error}`);
+  }
 }
 
 /**
@@ -61,13 +74,13 @@ export async function fetchPublishedWithdrawals(
   const effect = indexedTxEffect.data;
 
   const withdrawals = extractWithdrawalMessages(effect);
-  if (withdrawals.length > MAX_L2_TO_L1_MSGS_PER_TX) {
-    throw new Error(
-      `Found ${withdrawals.length} withdrawalPublishing logs in tx ${txHash}; max ${MAX_L2_TO_L1_MSGS_PER_TX}`,
-    );
+  let metadata;
+  try {
+    metadata = extractMetadata(effect);
+  } catch (error) {
+    // The metadata DA log is part of the immutable tx effect; failing to decode it can never become valid.
+    throw new PermanentError(`Failed to extract metadata from tx ${txHash}: ${error}`);
   }
-
-  const metadata = extractMetadata(effect);
 
   return { withdrawals, anchorBlockHash: metadata.anchorBlockHash };
 }

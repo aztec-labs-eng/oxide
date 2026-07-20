@@ -43,7 +43,7 @@ export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
   buildProcessData(
     tx: TxRef,
-    message: DecodedMessage,
+    message: DiscoveredMessage,
     portal: PortalContext,
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
@@ -96,9 +96,14 @@ export interface DiscoveryCursor {
   blockHash: string;
 }
 
-/** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
-export type BuiltMessage = DecodedMessage & {
+/** A decoded message paired with its hash and its index in the tx's L2-to-L1 messages, validated at discovery. */
+export type DiscoveredMessage = DecodedMessage & {
   messageHash: Fr;
+  messageIndexInTx: number;
+};
+
+/** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
+export type BuiltMessage = DiscoveredMessage & {
   leafId: bigint;
   membershipWitness: L2ToL1MembershipWitness;
 };
@@ -112,13 +117,13 @@ interface WithdrawalJobBase {
 }
 
 export type WithdrawalJob =
-  | (WithdrawalJobBase & { status: 'discovered'; message: DecodedMessage & { messageHash: Fr } })
+  | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & {
       status: 'failed';
-      message: DecodedMessage & { messageHash: Fr };
+      message: DiscoveredMessage;
       failureReason?: string;
     });
 

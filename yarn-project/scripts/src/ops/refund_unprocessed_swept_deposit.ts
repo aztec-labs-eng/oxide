@@ -6,8 +6,8 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
+import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';

@@ -54,6 +54,8 @@ interface DeployManifest {
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
+  /** The permissionless executor relayers submit broadcast L1 operations through. */
+  operationExecutor: string;
 }
 
 /** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed exit subsidy manager. */
@@ -217,6 +219,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setPool(manifest.pool);
     await state.setSubsidyManager(manifest.subsidyManager);
     await state.setExitSubsidyManager(exitSubsidyManager);
+    await state.setOperationExecutor(manifest.operationExecutor);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -229,7 +232,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${manifest.subsidyManager} ` +
         `exitSubsidyManager=${exitSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
-        `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit}`,
+        `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
+        `operationExecutor=${manifest.operationExecutor}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
@@ -267,6 +271,7 @@ function readManifest(): DeployManifest {
     'frozenNotes',
     'frozenDeposit',
     'unprocessedDeposit',
+    'operationExecutor',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
@@ -292,17 +297,27 @@ function readExitSubsidyManager(): string {
 
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
 async function verifyRecorded(state: VersionState, version: string): Promise<void> {
-  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, exitSubsidyManager, verifiers] =
-    await Promise.all([
-      state.chainId(),
-      state.l1RpcUrl(),
-      state.etherscanApiKey(),
-      state.getPortal(),
-      state.getPool(),
-      state.getSubsidyManager(),
-      state.getExitSubsidyManager(),
-      state.getVerifiers(),
-    ]);
+  const [
+    chainId,
+    l1RpcUrl,
+    etherscanKey,
+    portal,
+    pool,
+    subsidyManager,
+    exitSubsidyManager,
+    operationExecutor,
+    verifiers,
+  ] = await Promise.all([
+    state.chainId(),
+    state.l1RpcUrl(),
+    state.etherscanApiKey(),
+    state.getPortal(),
+    state.getPool(),
+    state.getSubsidyManager(),
+    state.getExitSubsidyManager(),
+    state.getOperationExecutor(),
+    state.getVerifiers(),
+  ]);
   if (!portal) {
     throw new Error(`no portal recorded for '${version}' — deploy first.`);
   }
@@ -314,7 +329,14 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, exitSubsidyManager, ...verifiers });
+  verifyContracts(forgeEnv, chainId, {
+    portal,
+    pool,
+    subsidyManager,
+    exitSubsidyManager,
+    operationExecutor,
+    ...verifiers,
+  });
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
@@ -325,6 +347,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['pool', 'src/periphery/Pool.sol:Pool'],
     ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
     ['exitSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
+    ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

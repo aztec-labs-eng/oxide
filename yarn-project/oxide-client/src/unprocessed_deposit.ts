@@ -13,6 +13,7 @@ import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxi
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { PermanentError } from './errors.js';
 import { signUnprocessedDepositRefundAuth } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:unprocessed_deposit');
@@ -35,7 +36,7 @@ export async function buildUnprocessedDepositRefundProof(
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
-    throw new Error(
+    throw new PermanentError(
       `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
     );
   }

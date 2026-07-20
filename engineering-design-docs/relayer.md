@@ -4,6 +4,7 @@ This document defines the Oxide relayer: permissionless software that watches pu
 
 - **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
 - **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
+- **L1 operations**: execute arbitrary self-profitable L1 calls broadcast on L2 (see [l1_operations.md](./l1_operations.md)) through the `OperationExecutor`.
 
 Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and broadcasts information for relayers on L2.
 
@@ -39,6 +40,8 @@ The relayer has two required functionalities:
 
 - `deposits`: fulfill SIPA deposits.
 - `withdrawals`: process tipped withdrawals.
+
+A third optional mode, `l1-operations`, executes L1 operations broadcast on the SIPA broadcaster (primarily old-version frozen withdrawals, but the channel is generic). The relayer never interprets an operation: it quotes the execution through the `OperationExecutor` and submits only if the payout clears its profit policy.
 
 The withdrawal mode covers withdrawals both before and after a portal freeze. All are backed by a published L2 withdrawal log, so they share the same discovery path; a freeze only changes how requests are built (see Freeze Handling).
 
@@ -100,11 +103,12 @@ l2Token
 rollupVersion
 enclaveUrl
 l2SipaBroadcaster
+operationExecutor
 ```
 
 The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
@@ -116,6 +120,7 @@ Operator-local runtime config includes:
 - prover rewards: the Pool pays prover-claim rewards to the claim transaction's sender, which must be the prover credited by the proof — claims cannot be relayed for a distinct prover, so that prover's own key must submit them. The relayer's early-proof mode only quotes subsidies (against the signer address) to decide whether a partial proof is worth submitting; it never claims.
 - deposit policy: resolver scope and resolver allowlist
 - SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
+- `OperationExecutor` address: the l1-operations mode defaults to the version's published `operationExecutor`; `--operation-executor` overrides it. The executor pays whoever calls it, so an operator that does not trust the published deployment substitutes its own.
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the SubsidyManager tops the relayer reward if needed.
@@ -133,6 +138,7 @@ Watchers are running promises. They maintain chain cursors and persist the minim
 
 - Deposit watcher reads configured SIPA broadcaster logs into a list of known SIPAs, then checks for balance / monitors future transfers.
 - Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawalsAllowingSkip`.
+- L1 operation watcher reads `L1Operation` public logs from the SIPA broadcaster and recovers each operation's payload from the broadcast tx's public call arguments (fetched from the node, which holds the tx until finalization).
 
 ### Submitter
 
@@ -150,10 +156,10 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // sipaBroadcaster, l1TransferDiscovery
+  source              // sipaBroadcaster, l1TransferDiscovery, l1OperationBroadcaster
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
-  blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
+  blockNumber         // last fully-processed block; for the L2 streams this is the proven tip
   updatedAt
 }
 
@@ -251,16 +257,40 @@ DepositTxLink {
   txHash
   submittedAt
 }
+
+PendingL1Operation {
+  operationId         // keccak(target, payoutToken, calldata): rebroadcasts collapse into one row
+  sipaBroadcaster
+  l2TxHash            // broadcast tx; provenance only
+  l2BlockNumber
+  target
+  payoutToken
+  calldata            // recovered payload bytes
+  status              // pending, executed, dropped; terminal rows block re-discovery
+  attempts            // failed executor simulations; drop past the retry budget
+  lastCheckedAt
+  nextCheckAt
+  lastReason          // unprofitable, gas_too_high, simulation_reverted
+}
+
+L1OperationTxLink {
+  operationId
+  account             // EOA the L1TxState is filed under
+  stateId             // L1TxState id of the in-flight execution
+  txHash
+  submittedAt
+}
 ```
 
 `KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(sipa, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 `L1TxState` keeps record of every L1 transaction the relayer submits. On restart we reload rows that are still in flight and resume watching them until they settle. `DepositTxLink` pairs a sweep target with its in-flight `L1TxState`, so each poll can check the target against the row's status.
 
-Deposit log cursors:
+Log cursors:
 
 - `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the proven cursor through the L2 head, anchored to the head block hash. The node applies the block range and handles cursor pagination within it. The stored cursor is the proven tip, capped at that poll's head.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
+- `l1OperationBroadcaster`: `L1Operation` public logs. Same proven-tip cursor discipline as `sipaBroadcaster`: the unproven window is re-scanned every poll, which is idempotent because operations are content-keyed and terminal rows are never resurrected.
 
 Withdrawal discovery does not use a `LogCursor`; it tracks its own `DiscoveryCursor` history (see Withdrawal Job Persistence).
 
@@ -479,6 +509,20 @@ Withdrawal finalization requires a TEE finalization signature after the withdraw
 - the finalization output's message hash matches the expected withdrawal message
 
 Labs can publish a public TEE endpoint through the env registry. Third-party relayers need access to that endpoint, public L2 data, and the Portal registration state.
+
+---
+
+## L1 Operation Flow
+
+The L1 operation broadcast channel is specified in [l1_operations.md](./l1_operations.md); the relayer side is a discovery loop plus an execution loop over the same poll cycle.
+
+Discovery. The watcher scans `L1Operation` public logs from the configured SIPA broadcaster through the _pending_ L2 head, the payload only exists while the node still holds the broadcast tx (checkpointed but not finalized), so waiting for proven would forfeit most of the window. For each new log it fetches the tx from the node, locates the `l1_operation_event()` calldata among the tx's public call arguments, decodes `(target, payoutToken, calldata)`, and persists a `PendingL1Operation` keyed by content hash. A tx the node no longer holds is logged and skipped: the payload is unrecoverable and the operation needs a rebroadcast.
+
+Execution. For each due pending operation the submitter `eth_call`s `OperationExecutor.execute(target, calldata, payoutToken, 0)` from the signer address; the returned payout is what the operation yields right now. The floor is the transaction's own break-even: the estimated gas limit times the `maxFeePerGas` it will be sent with, converted into the payout token through the price oracle's inverse quote. A quote below the floor defers the operation; otherwise the transaction is submitted with the floor pinned as `minPayout`, so it only ever executes at break-even or better. Losing a race or any payout-lowering state change reverts instead of executing at a loss. The `--max-fee-per-gas` cap applies as everywhere else. Operators can point the relayer's L1 RPC at a private mempool (e.g. Flashbots Protect) so those reverts never land on-chain and cost nothing.
+
+Lifecycle. An unprofitable quote defers with backoff and costs nothing. A _reverting_ quote burns one attempt, since it usually means the operation was executed by someone else or was never valid. The operation is dropped once `--l1-operations-max-retries` attempts are spent. A successful execution by the relayer's own tx marks the row `executed`. Terminal rows (`executed`, `dropped`) stay in the table so re-scanning the unproven window cannot resurrect them.
+
+The channel is spam-exposed by construction (broadcasting is permissionless), but the cost of a garbage operation is one `eth_call` per retry, bounded by the retry budget.
 
 ---
 

@@ -6,13 +6,28 @@ pub mod sipa_note;
 pub contract SIPABroadcaster {
     use crate::sipa_note::SIPANote;
     use aztec::{
-        macros::{functions::{external, internal}, storage::storage},
+        context::PrivateContext,
+        macros::{events::event, functions::{external, internal}, storage::storage},
         messages::delivery::MessageDelivery,
         note::{constants::MAX_NOTES_PER_PAGE, note_viewer_options::NoteViewerOptions},
-        protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
+        protocol::{
+            abis::function_selector::FunctionSelector,
+            address::{AztecAddress, EthAddress},
+            traits::{Serialize, ToField},
+        },
         state_vars::{Owned, PrivateSet},
     };
-    use oxide_lib::{constants::SIPA_BROADCAST_TAG, recipient_hash::compute_recipient_hash};
+    use oxide_lib::{
+        constants::{
+            L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K,
+            L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_64K,
+            L1_OPERATION_METADATA_FIELDS, SIPA_BROADCAST_TAG,
+        },
+        recipient_hash::compute_recipient_hash,
+    };
+
+    #[event]
+    struct L1Operation {}
 
     #[storage]
     struct Storage<Context> {
@@ -54,5 +69,98 @@ pub contract SIPABroadcaster {
     ) -> BoundedVec<SIPANote, MAX_NOTES_PER_PAGE> {
         let options = NoteViewerOptions::new().set_offset(offset);
         self.storage.notes.at(recipient).view_notes(options)
+    }
+
+    // L1 operation broadcasts come in size tiers so a broadcast only proves the capacity it needs;
+    // tier sizes live in oxide_lib::constants and are mirrored to TS for the relayer decoder.
+
+    #[external("private")]
+    fn broadcast_l1_operation_16k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_16K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_32k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_32K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_64k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_64K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_128k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_128K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
+
+    #[contract_library_method]
+    fn enqueue_l1_operation<let N: u32>(
+        context: &mut PrivateContext,
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; N],
+    ) {
+        let metadata: [Field; L1_OPERATION_METADATA_FIELDS] =
+            [target.to_field(), payout_token.to_field(), l1_calldata_bytes_len as Field];
+        context.call_public_function(
+            context.this_address(),
+            comptime { FunctionSelector::from_signature("l1_operation_event()") },
+            metadata.concat(l1_calldata.serialize()),
+            false,
+        );
+    }
+
+    // We don't declare here target, payout_token and l1_calldata so we can save on gas
+    // We won't emit it anyway, as we don't need long lived DA, just the window while
+    // this tx is submitted -> finalized
+    #[external("public")]
+    fn l1_operation_event() {
+        self.emit(L1Operation {});
     }
 }
