@@ -2,7 +2,6 @@ import { SpongeBlob } from '@aztec/blob-lib';
 import { type BlockBlobData, decodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { FieldReader } from '@aztec/foundation/serialize';
-import { BlockHash } from '@aztec/stdlib/block';
 import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
@@ -32,18 +31,22 @@ export async function verifyAndDecodeTxEffectsAtAnchor(
   const archiveRoot = anchorBlockHeader.lastArchive.root;
 
   // 1. Verify that the block in which the tx was included is either the anchor block or is one of the anchor block's
-  // ancestors
+  // ancestors.
   const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
-  if (!anchorBlockHash.equals(txBlockHash)) {
-    if (!hints.archiveMembershipWitness) {
-      throw new Error('Missing archive membership witness for tx block');
-    }
-    await verifyArchiveMembership({
-      blockHash: txBlockHash,
-      witness: hints.archiveMembershipWitness,
-      expectedRoot: archiveRoot,
-      label: 'tx block',
-    });
+  switch (hints.anchorRelation.kind) {
+    case 'txBlockIsAnchor':
+      if (!anchorBlockHash.equals(txBlockHash)) {
+        throw new Error('Tx block claims to be the anchor block but its hash differs from the anchor block hash');
+      }
+      break;
+    case 'txBlockIsAncestorOfAnchor':
+      await verifyArchiveMembership({
+        blockHash: txBlockHash,
+        witness: hints.anchorRelation.archiveMembershipWitness,
+        expectedRoot: archiveRoot,
+        label: 'tx block',
+      });
+      break;
   }
 
   // 2. Authenticate the blob field stream against the block's sponge blob hash and decode the tx effect from it

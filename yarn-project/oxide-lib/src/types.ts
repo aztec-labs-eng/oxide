@@ -122,19 +122,30 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of some anchor block. */
+/** Relation of the tx block to the anchor block, carrying the proof material that relation requires. */
+export type TxBlockAnchorRelation =
+  | { kind: 'txBlockIsAnchor' }
+  | {
+      kind: 'txBlockIsAncestorOfAnchor';
+      /** Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. */
+      archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+    };
+
+/** Hints for proving that a tx's effects are in the anchor block or one of its ancestors. */
 export interface TxEffectsAtAnchorHints {
-  /**
-   * Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. Undefined when the tx block
-   * IS the anchor block.
-   */
-  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
+  anchorRelation: TxBlockAnchorRelation;
   txEffectsHints: TxEffectsHints;
 }
 
 export const TxEffectsAtAnchorHintsSchema = zodFor<TxEffectsAtAnchorHints>()(
   z.object({
-    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
+    anchorRelation: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('txBlockIsAnchor') }),
+      z.object({
+        kind: z.literal('txBlockIsAncestorOfAnchor'),
+        archiveMembershipWitness: archiveMembershipWitnessSchema,
+      }),
+    ]),
     txEffectsHints: TxEffectsHintsSchema,
   }),
 );

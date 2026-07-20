@@ -7,7 +7,7 @@ import { BlockHash, L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
+import type { ArchivedTxEffectsHints, TxBlockAnchorRelation, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
 import { PermanentError } from './errors.js';
@@ -38,20 +38,20 @@ export async function produceTxEffectsAtAnchorHints(
   }
   const txBlock = blockResponseToL2Block(txBlockResp);
 
-  // 3. Get archive membership witness proving txBlock is in the anchor block's archive.
-  // Special case: if the tx block IS the anchor block, archive membership is trivial — a block's
-  // own hash isn't in its own archive, so we skip fetching a witness. The checker verifies this
-  // case via header-hash equality instead.
+  // 3. If the tx block is not the anchor block we will get a witness that it's some of the ancestors.
   const txBlockHash = await txBlock.hash();
-  let archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
-  if (!txBlockHash.equals(anchorBlockHash)) {
-    archiveMembershipWitness = await node.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
+  let anchorRelation: TxBlockAnchorRelation;
+  if (txBlockHash.equals(anchorBlockHash)) {
+    anchorRelation = { kind: 'txBlockIsAnchor' };
+  } else {
+    const archiveMembershipWitness = await node.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
     if (!archiveMembershipWitness) {
       throw new Error(
         `Tx block ${txBlock.number} is not an ancestor of anchor block (hash ${anchorBlockHash}). ` +
           `The anchor block's lastArchive does not contain the tx block's hash.`,
       );
     }
+    anchorRelation = { kind: 'txBlockIsAncestorOfAnchor', archiveMembershipWitness };
   }
 
   // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
@@ -61,7 +61,7 @@ export async function produceTxEffectsAtAnchorHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      archiveMembershipWitness,
+      anchorRelation,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
         previousBlockEndSpongeBlob,
