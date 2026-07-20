@@ -107,19 +107,19 @@ export class Portal {
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
-  async deposit(recipient: AztecAddress, amount: bigint, messageSecret: Fr): Promise<l1Ops.DepositResult> {
-    return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
+  async deposit(recipient: AztecAddress, amount: bigint, sharedSecretSalt: Fr): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecretSalt }, { waitForReceipt: true });
   }
 
   async storeUnclaimedDeposit(
     recipient: AztecAddress,
     amount: bigint,
-    messageSecret: Fr,
+    sharedSecretSalt: Fr,
     inboxIndex: bigint,
   ): Promise<void> {
     await this.contract.methods
       // eslint-disable-next-line camelcase
-      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { message_secret: messageSecret })
+      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { shared_secret_salt: sharedSecretSalt })
       .simulate({ from: recipient });
   }
 
@@ -176,11 +176,13 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
+    const { addressPreimage, masterNullifierHidingKey } = await this.getFundedAccountsCompleteAddressAndTsk(from);
     return await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
       resolveSpendMetadata: this.resolveSpendMetadata,
+      claimantMetadata: { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey },
     });
   }
 
@@ -282,7 +284,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -294,6 +296,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       },
       { waitForReceipt: true },
     );
@@ -303,7 +306,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -316,6 +319,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
         inboxSiblingPath,
       },
       { waitForReceipt: true },
@@ -351,7 +355,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -361,6 +365,7 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
     await this.pool.processWithdrawals(
       this.portal.address,
@@ -378,7 +383,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -388,6 +393,7 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
     await this.pool.processWithdrawals(
@@ -413,9 +419,11 @@ export class Portal {
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
-  private async getFundedAccountsCompleteAddressAndTsk(
-    l2Recipient: AztecAddress,
-  ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
+  private async getFundedAccountsCompleteAddressAndTsk(l2Recipient: AztecAddress): Promise<{
+    addressPreimage: CompleteAddress;
+    masterTaggingSecretKey: GrumpkinScalar;
+    masterNullifierHidingKey: GrumpkinScalar;
+  }> {
     const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
@@ -430,6 +438,7 @@ export class Portal {
     return {
       addressPreimage: meta.ownerAddressPreimage,
       masterTaggingSecretKey: meta.masterTaggingSecretKey,
+      masterNullifierHidingKey: meta.masterNullifierHidingKey,
     };
   }
 

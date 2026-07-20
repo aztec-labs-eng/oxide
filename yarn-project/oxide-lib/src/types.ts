@@ -247,18 +247,12 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
   }),
 );
 
-/**
- * An L1 -> L2 deposit the TEE is asked to credit into a created note.
- *
- * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
- * recipient hash + claim content hash from them and proves the resulting
- * message hash was inserted into the inbox via membership in the L1->L2 message tree
- * rooted in the operation's anchor block header.
- */
 export interface DepositClaim {
   recipient: AztecAddress;
+  recipientAddressPreimage: CompleteAddress;
+  masterNullifierHidingKey: GrumpkinScalar;
   amount: bigint;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   messageLeafIndex: bigint;
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
@@ -266,8 +260,10 @@ export interface DepositClaim {
 export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
     recipient: AztecAddress.schema,
+    recipientAddressPreimage: completeAddressSchema,
+    masterNullifierHidingKey: GrumpkinScalar.schema,
     amount: schemas.BigInt,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
       arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>,
@@ -497,10 +493,11 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
   l2RecipientTpkM: PublicKey;
+  l2RecipientNhkM: GrumpkinScalar;
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierMembershipWitness: NullifierMembershipWitness;
   authSignature: GrumpkinPoseidonSignature;
@@ -512,10 +509,11 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientNhkM: GrumpkinScalar.schema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
     authSignature: GrumpkinPoseidonSignatureSchema,
@@ -523,7 +521,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
 );
 
 export interface FrozenDepositRefundFinalizationOutput {
-  /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
+  /** The siloed deposit-message nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
@@ -547,10 +545,11 @@ export interface UnprocessedDepositRefundFinalizationInput {
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
   l2RecipientTpkM: PublicKey;
+  l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
   blockHeader: BlockHeader;
   blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -563,10 +562,11 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
     blockHeader: BlockHeader.schema,
     blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,

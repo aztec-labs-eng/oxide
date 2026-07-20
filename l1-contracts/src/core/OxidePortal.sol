@@ -86,7 +86,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
   );
 
-  event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+  event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
 
   /// @notice `amount` is net — gross withdrawal minus `processorTip` and `proverTip`.
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
@@ -246,34 +246,29 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /**
-   * @notice Escrow underlying and enqueue an L1 -> L2 claim message.
-   * @dev The claim content hash is `claim(bytes32,uint256)`. The recipient hash hides the
-   *      L2 recipient until claim time; the amount remains public and must fit the L2 `u128`.
+   * @notice Deposit `amount` to aztec for a recipient hidden in `_recipientCommitment`.
    */
-  function deposit(bytes32 _recipientHash, uint256 _amount)
+  function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
     override(IOxidePortalDeposit)
     returns (bytes32 key, uint256 index)
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__FrozenPortal());
-    require(_recipientHash != bytes32(0), Errors.OxidePortal__ZeroRecipientHash());
+    require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
     require(_amount > 0, Errors.OxidePortal__ZeroAmount());
     require(_amount <= type(uint128).max, Errors.OxidePortal__AmountTooLarge());
     _markUsage(_amount);
 
-    // TODO(GK-759): Restore nullifier unlinkability.
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", _recipientHash, _amount));
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(uint256)", _amount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
-      contentHash,
-      OxideConstants.PORTAL_CONSTANT_SECRET_HASH
+      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
 
-    emit Deposit(_recipientHash, _amount, key, index);
+    emit Deposit(_recipientCommitment, _amount, key, index);
   }
 
   /**

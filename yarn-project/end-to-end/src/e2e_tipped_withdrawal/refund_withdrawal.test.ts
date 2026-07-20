@@ -40,11 +40,11 @@ describe('Refund withdrawal', () => {
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
     processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);

@@ -218,7 +218,7 @@ describe('resolver service e2e', () => {
       const predicted = await predictSIPA(
         publicClient,
         registryAddress,
-        broadcast.recipientHash.toString(),
+        broadcast.recipientCommitment.toString(),
         broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
         broadcast.depositPool.toString(),

@@ -45,7 +45,7 @@ contract ResolutionTest is AccountRegistryTestBase {
     returns (bytes32[] memory)
   {
     bytes32[] memory inputs = new bytes32[](12);
-    inputs[0] = resolution.recipientHash;
+    inputs[0] = resolution.recipientCommitment;
     inputs[1] = bytes32(uint256(uint160(resolution.recoveryAddress)));
     _writeK1(inputs, 2, resolution.userPublicKey);
     inputs[6] = resolution.userL2Address;
@@ -56,7 +56,7 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev Public inputs matching the canonical user + resolver records, dated today.
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
-    resolution.recipientHash = keccak256("recipient-hash");
+    resolution.recipientCommitment = keccak256("recipient-commitment");
     resolution.recoveryAddress = recoveryAddr;
     resolution.userPublicKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
     resolution.userL2Address = USER_L2_ADDRESS;
@@ -153,14 +153,14 @@ contract ResolutionTest is AccountRegistryTestBase {
     assertEq(
       sipa,
       registry.predictSIPA(
-        resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        resolution.recipientCommitment, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
       )
     );
 
     // The returned address is where the deposit actually lands.
     assertEq(
       registry.deploySIPAContract(
-        resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        resolution.recipientCommitment, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
       ),
       sipa
     );

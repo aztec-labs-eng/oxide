@@ -8,6 +8,7 @@ mod validation;
 mod delivery;
 mod da;
 mod balance;
+mod deposit_claim;
 mod withdrawal;
 mod strict_mode;
 mod unclaimed;
@@ -26,6 +27,7 @@ pub contract OxideToken {
             prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
+        deposit_claim::consume_deposit_message,
         effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
         unclaimed::next_claimable_deposits,
@@ -33,6 +35,7 @@ pub contract OxideToken {
     };
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
+        keys::getters::get_public_keys,
         macros::{
             events::event,
             functions::{external, initializer, internal, only_self, view},
@@ -56,7 +59,7 @@ pub contract OxideToken {
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
     use oxide_token_lib::content_hash::{
-        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
+        get_register_signer_content_hash, get_withdraw_content_hash,
     };
     use sipa_broadcaster_contract::sipa_note::SIPANote;
 
@@ -328,24 +331,26 @@ pub contract OxideToken {
         let deposits = unsafe {
             next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
         };
+
+        let nhk_app = self.context.request_nhk_app(get_public_keys(account).npk_m_hash);
         for i in 0..max_deposits {
             if i < deposits.len() {
                 let deposit = deposits.get_unchecked(i);
-                let content_hash =
-                    get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
-                // TODO(GK-759): Restore nullifier unlinkability.
-                self.context.consume_l1_to_l2_message(
-                    content_hash,
-                    [PORTAL_CONSTANT_SECRET],
+                consume_deposit_message(
+                    self.context,
                     portal,
+                    deposit.note.shared_secret_salt,
+                    account,
+                    deposit.amount,
                     deposit.inbox_index,
+                    nhk_app,
                 );
                 // Safety: Offchain effects are by definition unconstrained.
                 unsafe {
                     emit_claim_effect(
                         account,
                         deposit.amount,
-                        deposit.note.message_secret,
+                        deposit.note.shared_secret_salt,
                         deposit.inbox_index,
                         deposit.message_hash,
                     )

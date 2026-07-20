@@ -23,7 +23,7 @@ describe('Lazy claiming behavior', () => {
   const FIRST_TRANSFER = 120n;
 
   // Captured by the first test so the store-after-consume test can replay the exact same deposit.
-  let firstDepositMessageSecret: Fr;
+  let firstDepositSharedSecretSalt: Fr;
   let firstDepositLeafIndex: bigint;
 
   beforeAll(async () => {
@@ -35,12 +35,12 @@ describe('Lazy claiming behavior', () => {
   afterAll(() => rollupSetup.teardown());
 
   it('stores an unclaimed deposit', async () => {
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, FIRST_DEPOSIT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, FIRST_DEPOSIT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, messageSecret, event!.leafIndex);
+    await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, sharedSecretSalt, event!.leafIndex);
 
-    firstDepositMessageSecret = messageSecret;
+    firstDepositSharedSecretSalt = sharedSecretSalt;
     firstDepositLeafIndex = event!.leafIndex;
 
     expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT);
@@ -48,7 +48,7 @@ describe('Lazy claiming behavior', () => {
 
   it('rejects storing the same deposit twice', async () => {
     await expect(
-      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositMessageSecret, firstDepositLeafIndex),
+      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
     ).rejects.toThrow(/deposit already stored/);
   });
 
@@ -65,7 +65,7 @@ describe('Lazy claiming behavior', () => {
     // The message is still in the L1 -> L2 message tree (consumption only emits its nullifier),
     // so this fails on the nullifier check rather than on membership.
     await expect(
-      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositMessageSecret, firstDepositLeafIndex),
-    ).rejects.toThrow(/deposit already claimed/);
+      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
+    ).rejects.toThrow(/deposit already spent/);
   });
 });

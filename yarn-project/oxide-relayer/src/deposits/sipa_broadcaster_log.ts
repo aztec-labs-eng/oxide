@@ -11,7 +11,7 @@ import { SIPA_BROADCAST_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 class SipaBroadcastLog {
   constructor(
-    public readonly recipientHash: Fr,
+    public readonly recipientCommitment: Fr,
     public readonly recoveryAddress: EthAddress,
     public readonly depositPool: EthAddress,
     public readonly depositFeeStore: EthAddress,

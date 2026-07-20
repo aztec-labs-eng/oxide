@@ -145,11 +145,11 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     logger.info('Alice deposits into both portals');
     for (const p of [portal, profitPortal]) {
-      const messageSecret = Fr.random();
-      const { event } = await p.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+      const sharedSecretSalt = Fr.random();
+      const { event } = await p.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await p.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+      await p.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
     }
   }, TIMEOUT);
 

@@ -26,7 +26,7 @@ export const OxidePortalEventsAbi = [
     type: 'event',
     name: 'Deposit',
     inputs: [
-      { name: 'recipientHash', type: 'bytes32', indexed: true },
+      { name: 'recipientCommitment', type: 'bytes32', indexed: true },
       { name: 'amount', type: 'uint256', indexed: false },
       { name: 'key', type: 'bytes32', indexed: false },
       { name: 'index', type: 'uint256', indexed: false },

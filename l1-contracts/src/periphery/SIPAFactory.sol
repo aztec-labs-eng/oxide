@@ -12,33 +12,37 @@ import {SIPA} from "./SIPA.sol";
 library SIPAFactory {
   function computeSIPA(
     address implementation,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) public view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      implementation, _args(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore), bytes32(0)
+      implementation,
+      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore),
+      bytes32(0)
     );
   }
 
   function deploy(
     address implementation,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) public returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      implementation, _args(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore), bytes32(0)
+      implementation,
+      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore),
+      bytes32(0)
     );
   }
 
   /// @dev Immutable-args blob appended to each clone's bytecode; `SIPA.Args` is the layout both sides share.
   function _args(
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -46,7 +50,7 @@ library SIPAFactory {
   ) private pure returns (bytes memory) {
     return abi.encode(
       SIPA.Args({
-        recipientHash: recipientHash,
+        recipientCommitment: recipientCommitment,
         recoveryAddress: recoveryAddress,
         rollupVersion: rollupVersion,
         depositPool: IDepositPool(depositPool),

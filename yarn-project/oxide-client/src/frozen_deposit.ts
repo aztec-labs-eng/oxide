@@ -17,7 +17,10 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeClaimMessageHash, computeClaimMessageNullifier } from '@oxide/oxide-lib/hash.js';
+import {
+  computeDepositMessageHash,
+  computeSiloedDepositMessageNullifier,
+} from '@oxide/oxide-lib/deposit_message_hashing.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
@@ -27,46 +30,22 @@ import { signFrozenDepositRefundAuth } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
-/**
- * Build the TEE-signed `finalization` and the real frozen-deposit-refund Noir proof against
- * `archive` (the freeze archive). Pure client-side — no L1 calls. Pair with
- * `portal.refundFrozenDeposit(...)` (or `l1Ops.refundFrozenDeposit`) to submit.
- *
- * The caller supplies the original deposit's `(messageSecret, l2Recipient, amount, messageKey,
- * messageLeafIndex)`; the helper looks up the inbox membership witness and the low-nullifier
- * non-inclusion witness at the freeze archive's anchor block, then signs and proves.
- */
 export async function buildFrozenDepositRefundProof(
   portal: OxidePortalContract,
   args: {
     node: AztecNode;
     signer: TeeSigner;
     l2Token: AztecAddress;
-    /** Pinned freeze archive the proof + signature verify against. */
     archive: ArchiveRef;
-    /** L1 address that will be refunded. Prover-chosen; same trust model as the frozen-notes route. */
     l1Recipient: EthAddress;
-    /** Original deposit's locked amount. Must equal what the L1 portal escrowed. */
     amount: bigint;
-    /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
     processorTip: bigint;
-    /** Stealth secret the depositor passed at deposit time. */
-    messageSecret: Fr;
-    /** L2 recipient bound into the deposit's recipient hash. */
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
-    /**
-     * `l2Recipient`'s full address preimage (publicKeys + partialAddress). The circuit asserts
-     * `compute(publicKeys, partialAddress) == l2Recipient`. Must match `l2Recipient`.
-     */
     l2RecipientAddressPreimage: CompleteAddress;
-    /**
-     * `l2Recipient`'s master tagging secret key (`tsk_m`). Used to produce the second-factor
-     * Schnorr signature the circuit verifies under `tpk_m`.
-     */
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
-    /** `messageKey` from the deposit's `Deposit` event. */
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
-    /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
@@ -101,12 +80,8 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  // 2. Recompute the L1->L2 message hash (used both for the siloed claim nullifier and for the
-  //    second-factor signature), then query the low-leaf non-inclusion witness for the nullifier
-  //    at the anchor block. If the deposit was already claimed on L2 before freeze, this query
-  //    fails (the nullifier IS in the tree) and the refund correctly can't proceed.
   const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const messageHash = computeClaimMessageHash(
+  const messageHash = await computeDepositMessageHash(
     {
       l1Portal: portal.address,
       l1ChainId: portal.getChainId(),
@@ -114,20 +89,24 @@ export async function buildFrozenDepositRefundProof(
       rollupVersion,
     },
     {
-      messageSecret: args.messageSecret,
+      sharedSecretSalt: args.sharedSecretSalt,
       recipient: args.l2Recipient,
       amount: args.amount,
       messageLeafIndex: new Fr(args.messageLeafIndex),
     },
   );
-  const claimNullifier = await computeClaimMessageNullifier(l2Portal, messageHash);
+  const siloedNullifier = await computeSiloedDepositMessageNullifier(
+    l2Portal,
+    messageHash,
+    args.l2RecipientMasterNullifierHidingKey,
+  );
   const lowNullifierMembershipWitness = await args.node.getLowNullifierMembershipWitness(
     anchorBlockHash,
-    claimNullifier,
+    siloedNullifier,
   );
   if (!lowNullifierMembershipWitness) {
     throw new Error(
-      `Could not compute low-nullifier witness for claim nullifier ${claimNullifier} - the deposit may have already been claimed on L2.`,
+      `Could not compute low-nullifier witness for deposit-message nullifier ${siloedNullifier} - the deposit may have already been claimed on L2.`,
     );
   }
 
@@ -160,10 +139,11 @@ export async function buildFrozenDepositRefundProof(
     amount: args.amount,
     processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientTpkM,
+    l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,
@@ -185,7 +165,7 @@ export async function buildFrozenDepositRefundProof(
       blockHeader: anchorBlock.header,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
-      messageSecret: args.messageSecret,
+      sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
       messageLeafIndex: new Fr(args.messageLeafIndex),
@@ -193,6 +173,7 @@ export async function buildFrozenDepositRefundProof(
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
       l2RecipientTpkM,
+      l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       authSignature,
     },
     { logger },

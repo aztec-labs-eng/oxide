@@ -1,5 +1,5 @@
 import { encodeResolve, predictSIPA, resolveWithProof } from '@oxide/l1-contracts';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -92,7 +92,9 @@ describe('name resolution', () => {
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
     const sharedSecret = computeSharedSecret(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, USER_L2_ADDRESS).toBuffer());
+    const recipientCommitment = bytesToHex(
+      (await computeRecipientCommitment(sharedSecret, USER_L2_ADDRESS)).toBuffer(),
+    );
     const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecret).toString() as Address;
     const generated = await generateResolutionProof({
       day,
@@ -104,7 +106,7 @@ describe('name resolution', () => {
     });
 
     expect(generated.publicInputs).toHaveLength(12);
-    expect(generated.publicInputs[0]).toBe(recipientHash);
+    expect(generated.publicInputs[0]).toBe(recipientCommitment);
     expect(generated.publicInputs[1]).toBe(bytes32(BigInt(recoveryAddress)));
     expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
@@ -118,7 +120,7 @@ describe('name resolution', () => {
     const predictedSipa = await predictSIPA(
       publicClient,
       registryAddress,
-      recipientHash,
+      recipientCommitment,
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,

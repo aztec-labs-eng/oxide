@@ -24,7 +24,12 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
-import { type SpendMetadataResolver, buildTokenOperation, collectTokenEffects } from './token_operations_collector.js';
+import {
+  type ClaimantMetadata,
+  type SpendMetadataResolver,
+  buildTokenOperation,
+  collectTokenEffects,
+} from './token_operations_collector.js';
 
 /**
  * Wallet + node + fee context shared across submissions.
@@ -103,13 +108,11 @@ export async function submit(
     contract: Contract;
     signer: TeeSigner;
     operations: Operation[];
-    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only required when
-     * the simulated batch spends at least one note. A batch funded entirely by deposits can omit it.
-     */
     resolveSpendMetadata?: SpendMetadataResolver;
+    claimantMetadata?: ClaimantMetadata;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata } = args;
+  const { contract, signer, operations, resolveSpendMetadata, claimantMetadata } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
@@ -140,6 +143,11 @@ export async function submit(
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: DepositClaim[] = [];
+  if (collected.claims.length > 0 && !claimantMetadata) {
+    throw new Error(
+      `submit: produced ${collected.claims.length} deposit claim(s) but no claimantMetadata was supplied`,
+    );
+  }
   for (const claim of collected.claims) {
     const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash);
     if (!witness) {
@@ -153,8 +161,10 @@ export async function submit(
     }
     deposits.push({
       recipient: claim.recipient,
+      recipientAddressPreimage: claimantMetadata!.ownerAddressPreimage,
+      masterNullifierHidingKey: claimantMetadata!.masterNullifierHidingKey,
       amount: claim.amount,
-      messageSecret: claim.messageSecret,
+      sharedSecretSalt: claim.sharedSecretSalt,
       messageLeafIndex: claim.inboxIndex,
       siblingPath: siblingPath.toTuple(),
     });
