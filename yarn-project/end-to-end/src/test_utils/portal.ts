@@ -176,13 +176,16 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
-    const { addressPreimage, masterNullifierHidingKey } = await this.getFundedAccountsCompleteAddressAndTsk(from);
     return await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
       resolveSpendMetadata: this.resolveSpendMetadata,
-      claimantMetadata: { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey },
+      resolveClaimantMetadata: async recipient => {
+        const { addressPreimage, masterNullifierHidingKey } =
+          await this.getFundedAccountsCompleteAddressAndTsk(recipient);
+        return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
+      },
     });
   }
 
