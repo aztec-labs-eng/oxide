@@ -1,8 +1,7 @@
 import { createLogger } from '@aztec/foundation/log';
-import type { RunningPromise } from '@aztec/foundation/running-promise';
+import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import { startPollLoop } from '@oxide/watcher-lib/poll_loop.js';
 import type { TransferEventStore } from '@oxide/watcher-lib/transfer_event_store.js';
 import type { TransferIngester } from '@oxide/watcher-lib/transfer_ingester.js';
 
@@ -117,10 +116,8 @@ export class SIPAWatcher {
     if (this.runner) {
       return;
     }
-    this.runner = startPollLoop(() => this.pollOnce(), {
-      pollIntervalMs: this.deps.config.pollIntervalMs,
-      log: this.deps.log,
-    });
+    this.runner = new RunningPromise(() => this.pollOnce(), this.deps.log, this.deps.config.pollIntervalMs);
+    this.runner.start();
   }
 
   async stop(): Promise<void> {
