@@ -10,7 +10,7 @@ Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=5.0
 Clone the repo and build:
 
 `git clone https://github.com/aztec-labs-eng/oxide.git`
-`cd oxide && git fetch origin v5 && git checkout v5`
+`cd oxide && git fetch origin v5_throwaway && git checkout v5_throwaway`
 `./bootstrap.sh`
 
 ## 1. Version seed
