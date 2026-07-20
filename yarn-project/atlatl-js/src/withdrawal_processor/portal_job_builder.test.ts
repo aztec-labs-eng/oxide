@@ -72,25 +72,24 @@ describe('PortalJobBuilder', () => {
     withdrawalIndex,
   });
 
-  // The tx carries the on-chain L2→L1 message hashes matching the decoded messages, as a real withdrawal
-  // tx would; discovery drops decoded messages absent from them.
-  const observedTx = (blockNumber: number, checkpointNumber = 1000): ObservedTx => ({
+  // The message hash discovery derives from a decoded message and the portal binding.
+  const hashOf = (m: DecodedMessage): Fr =>
+    computeL2ToL1MessageHash({
+      l2Sender: context.l2Portal,
+      l1Recipient: context.l1Portal,
+      content: m.content,
+      rollupVersion: binding.rollupVersion,
+      chainId: binding.chainId,
+    });
+
+  // The tx carries the on-chain L2-to-L1 messages discovery validates decoded logs against; defaults to the hashes
+  // of the current `decoded` set so every decoded log has a backing message. Pass `msgs` to override.
+  const observedTx = (blockNumber: number, checkpointNumber = 1000, msgs: Fr[] = decoded.map(hashOf)): ObservedTx => ({
     epochNumber: EpochNumber(1),
     checkpointNumber: CheckpointNumber(checkpointNumber),
     blockNumber: BlockNumber(blockNumber),
     txIndexInBlock: 0,
-    txEffect: {
-      txHash: TxHash.random(),
-      l2ToL1Msgs: decoded.map(d =>
-        computeL2ToL1MessageHash({
-          l2Sender: context.l2Portal,
-          l1Recipient: context.l1Portal,
-          content: d.content,
-          rollupVersion: binding.rollupVersion,
-          chainId: binding.chainId,
-        }),
-      ),
-    } as any,
+    txEffect: { txHash: TxHash.random(), l2ToL1Msgs: msgs } as any,
   });
 
   // A discovery cursor keyed to the block; its checkpoint number tracks the block so successive cursors advance.
@@ -184,6 +183,58 @@ describe('PortalJobBuilder', () => {
     decoded = [message(0)];
     await builder.discoverJobs(cursor(6), [observedTx(6)]);
     expect(await store.getJobs()).toHaveLength(1);
+  });
+
+  it('skips a decoded log with no backing L2-to-L1 message but keeps a valid sibling in the same tx', async () => {
+    // The first log is forged (no backing message); the second is real.
+    decoded = [message(0), message(1)];
+    const tx = observedTx(5, 1000, [hashOf(decoded[1])]);
+
+    await builder.discoverJobs(cursor(5), [tx]);
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].message.withdrawalIndex).toBe(1);
+    expect(jobs[0].message.messageIndexInTx).toBe(0);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('pairs duplicate-content logs with distinct message indices', async () => {
+    // Two logs with identical content (hence identical hashes) but distinct withdrawal indices.
+    const content = Fr.random();
+    decoded = [
+      { ...message(0), content },
+      { ...message(1), content },
+    ];
+    const hash = hashOf(decoded[0]);
+    const tx = observedTx(5, 1000, [hash, hash]);
+
+    await builder.discoverJobs(cursor(5), [tx]);
+
+    const jobs = (await store.getJobs()).sort((a, b) => a.message.withdrawalIndex - b.message.withdrawalIndex);
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0].message.messageIndexInTx).toBe(0);
+    expect(jobs[1].message.messageIndexInTx).toBe(1);
+  });
+
+  it('isolates a decode throw to its tx: other txs in the batch still discover and the cursor advances', async () => {
+    const good = message(0);
+    const bad = observedTx(5);
+    const ok = observedTx(6, 6, [hashOf(good)]);
+    decodeMessages.mockImplementation((tx: ObservedTx) => {
+      if (tx.txEffect.txHash.toString() === bad.txEffect.txHash.toString()) {
+        throw new Error('malformed log');
+      }
+      return [good];
+    });
+
+    await builder.discoverJobs(cursor(6), [bad, ok]);
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].tx.blockNumber).toBe(6);
+    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 6 });
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('retries a job whose membership witness is not yet available, tombstoning it once the budget is exhausted', async () => {

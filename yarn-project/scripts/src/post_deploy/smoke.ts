@@ -28,7 +28,7 @@ import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
  *
  *   1. `GET /health` on the TEE proxy returns 200.
  *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
- *      `balance_of_private` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
+ *      `balance_of` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
  *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
@@ -228,7 +228,7 @@ async function balanceOf(
   l2Token: Awaited<ReturnType<typeof setupContext>>['l2Token'],
   owner: AztecAddress,
 ): Promise<bigint> {
-  const { result } = await l2Token.methods.balance_of_private(owner).simulate({ from: owner });
+  const { result } = await l2Token.methods.balance_of(owner).simulate({ from: owner });
   return result as bigint;
 }
 

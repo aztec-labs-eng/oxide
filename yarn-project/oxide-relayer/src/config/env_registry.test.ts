@@ -9,6 +9,7 @@ const PORTAL = '0x0000000000000000000000000000000000000001';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
+const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 
 const CURRENT = {
@@ -18,6 +19,7 @@ const CURRENT = {
   rollupVersion: '4',
   enclaveUrl: ENCLAVE_URL,
   l2SipaBroadcaster: SIPA_BROADCASTER,
+  operationExecutor: OPERATION_EXECUTOR,
 };
 
 function document(): string {
@@ -49,6 +51,7 @@ describe('resolveEnvRegistry', () => {
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
+    expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
   });
 
   it('throws when the requested version is absent', async () => {

@@ -49,6 +49,7 @@ describe('BatchPublisher', () => {
       policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
+      messageIndexInTx: 0,
       leafId,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
@@ -72,6 +73,7 @@ describe('BatchPublisher', () => {
           policyData: '0x',
           withdrawalIndex: 0,
           messageHash: Fr.random(),
+          messageIndexInTx: 0,
         },
       },
     ]);

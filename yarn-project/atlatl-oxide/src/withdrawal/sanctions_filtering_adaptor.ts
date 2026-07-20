@@ -3,6 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import {
   BuildProcessDataResult,
   DecodedMessage,
+  DiscoveredMessage,
   ObservedTx,
   PortalAdaptor,
   PortalContext,
@@ -21,7 +22,7 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
 
   async buildProcessData(
     tx: TxRef,
-    message: DecodedMessage,
+    message: DiscoveredMessage,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     let compliant: boolean;

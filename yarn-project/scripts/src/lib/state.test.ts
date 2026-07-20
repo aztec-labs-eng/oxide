@@ -388,6 +388,7 @@ describe('VersionState.readDeployment', () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
     ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
+    ssm.seed(st.versionParam('operation-executor'), '0xexecutor');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -402,6 +403,7 @@ describe('VersionState.readDeployment', () => {
       enclaveUrl: 'http://h/rpc',
       rollupVersion: '42',
       relayerAddress: '0xrelayer',
+      operationExecutor: '0xexecutor',
     });
   });
 
@@ -417,6 +419,7 @@ describe('VersionState.readDeployment', () => {
     const tuple = await st.readDeployment({ requireRelayer: false });
     expect(tuple.portal).toBe('0xportal');
     expect('relayerAddress' in tuple).toBe(false);
+    expect('operationExecutor' in tuple).toBe(false);
   });
 });
 
