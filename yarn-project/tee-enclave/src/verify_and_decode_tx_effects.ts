@@ -8,20 +8,8 @@ import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
 import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
- * Proves that the tx at txIndexInBlock was included in the anchor block or one of its ancestors, and returns its
- * effects decoded from the block's DA-committed blob fields — so the result is exactly what the chain committed as
- * of the anchor block's state. Throws if any verification step fails.
- *
- * The verification chain:
- * 1. anchorBlockHeader hashes to anchorBlockHash
- * 2. txBlockHeader's hash is in the archive tree (rooted at anchorBlockHeader.lastArchive.root)
- * 3. previousBlockHeader is authenticated (archive membership against the same anchor) and is the immediate
- *    predecessor of the target (blockNumber + 1 == target). Then "is first in checkpoint" is derived by comparing
- *    slotNumbers — same slot ⇒ same checkpoint (squeeze the sponge clone and check against prev.spongeBlobHash);
- *    different slot ⇒ different checkpoint (require prevSponge == SpongeBlob.init()).
- * 4. Absorbing the supplied blob fields into the authenticated previousBlockEndSpongeBlob and squeezing yields
- *    txBlockHeader.spongeBlobHash.
- * 5. The tx effects are decoded from that verified stream, which must be fully consumed by the decode.
+ * Proves that the tx was included in the chain at anchor block or one of its ancestors, and returns its effects
+ * decoded from the block's DA-committed blob fields.
  */
 export async function verifyAndDecodeTxEffectsAtAnchor(
   hints: TxEffectsAtAnchorHints,
@@ -47,6 +35,11 @@ export async function verifyAndDecodeTxEffectsAtAnchor(
         label: 'tx block',
       });
       break;
+    default: {
+      // Just to be sure we don't accidentally introduce a typo which would result in the check being skipped.
+      const unknownRelation: never = hints.anchorRelation;
+      throw new Error(`Unknown anchor relation kind: ${JSON.stringify(unknownRelation)}`);
+    }
   }
 
   // 2. Authenticate the blob field stream against the block's sponge blob hash and decode the tx effect from it
@@ -72,8 +65,7 @@ export async function verifyAndDecodeArchivedTxEffects(
 }
 
 /**
- * Authenticates the block's blob field stream (previous-block-end sponge anchored via archive membership, then
- * absorbed fields must squeeze to txBlockHeader.spongeBlobHash) and decodes the tx effect at txIndexInBlock from it.
+ * Authenticates the block's blob field stream and decodes the tx effect at txIndexInBlock from it.
  * The caller must have already authenticated txBlockHeader against the same archive root.
  */
 async function authenticateBlobFieldsAndDecodeTxEffect(hints: TxEffectsHints, archiveRoot: Fr): Promise<TxEffect> {
@@ -121,10 +113,7 @@ export async function verifyAndDecodeBlockBlobFields(
   return blockBlobData;
 }
 
-/**
- * Authenticates the previous-block-end sponge state and returns whether the target is first in its checkpoint
- * (derived from slot comparison, to avoid trusting an attacker-provided flag).
- */
+/** Authenticates the previous-block-end sponge state and returns whether the target is first in its checkpoint */
 async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: Fr): Promise<boolean> {
   // Authenticate the previous block header via archive membership against the same anchor.
   const previousBlockHash = await hints.previousBlockHeader.hash();
@@ -135,7 +124,8 @@ async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: 
     label: 'previous block',
   });
 
-  // Previous block must be the immediate predecessor by block number.
+  // Previous block must be the immediate predecessor by block number (derived from slot comparison, to avoid trusting
+  // an attacker-provided flag)
   const prevBlockNumber = hints.previousBlockHeader.getBlockNumber();
   const txBlockNumber = hints.txBlockHeader.getBlockNumber();
   if (prevBlockNumber + 1 !== txBlockNumber) {
