@@ -46,6 +46,8 @@ export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggr
 export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
+export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
+export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
 export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';

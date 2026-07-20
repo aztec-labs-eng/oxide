@@ -45,14 +45,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [depositSubsidyManager, withdrawalSubsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
-    versionState.getSubsidyManager(),
-    versionState.getExitSubsidyManager(),
-    versionState.relayerKey(),
-    versionState.aztecNodeUrl(),
-  ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager) {
-    throw new Error(`no subsidy managers for '${version}' — run the 01-l1 step first.`);
+  const [depositSubsidyManager, withdrawalSubsidyManager, operationExecutor, relayerKey, aztecNodeUrl] =
+    await Promise.all([
+      versionState.getSubsidyManager(),
+      versionState.getExitSubsidyManager(),
+      versionState.getOperationExecutor(),
+      versionState.relayerKey(),
+      versionState.aztecNodeUrl(),
+    ]);
+  if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
+    throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
@@ -60,7 +62,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(
       `--plan: would launch-or-reuse oxide-relayer-${env}-${version}-host and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, signer=${relayerAddress}). No service changes.`,
+        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
+        `signer=${relayerAddress}). No service changes.`,
     );
     return;
   }
@@ -86,7 +89,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
-      `withdrawalSubsidyManager=${withdrawalSubsidyManager} node=${aztecNodeUrl} registry=${envRegistryUrl}`,
+      `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
+      `node=${aztecNodeUrl} registry=${envRegistryUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -99,8 +103,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
+    OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations',
     OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
     OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
+    OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;

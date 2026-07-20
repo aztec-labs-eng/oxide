@@ -23,6 +23,7 @@ import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-p
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';
+import { PermanentError } from './errors.js';
 import { signFrozenNotesRefundAuth } from './refund_signature.js';
 import {
   type NullificationEffectData,
@@ -43,7 +44,7 @@ export async function getRefundableFrozenNotes(
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
   // To get the notes we simulate withdrawal of full balance and return the nullification effects.
-  const balance: bigint = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
+  const balance: bigint = (await contract.methods.balance_of(owner).simulate({ from: owner })).result;
   if (balance === 0n) {
     return [];
   }
@@ -89,10 +90,10 @@ export async function buildFrozenNotesRefundProof(
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
-    throw new Error(`Cannot spend notes with amount 0`);
+    throw new PermanentError(`Cannot spend notes with amount 0`);
   }
   if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
-    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
+    throw new PermanentError(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);

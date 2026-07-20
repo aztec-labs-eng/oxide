@@ -1,9 +1,12 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
@@ -22,6 +25,22 @@ export async function registerSipaBroadcaster(
   }
   await wallet.registerContract(instance, SIPABroadcasterContract.artifact);
   return SIPABroadcasterContract.at(broadcaster, wallet);
+}
+
+/**
+ * Publish an L1 operation for relayers to execute through the OperationExecutor: `target` is called with
+ * `calldata` and the execution must pay out in `payoutToken`. Dispatches to the smallest broadcast size
+ * tier the calldata fits (up to 128 KiB). The payload rides as public call arguments, so it is only
+ * recoverable while the node holds the tx (until finalization).
+ */
+export function broadcastL1Operation(
+  broadcaster: SIPABroadcasterContract,
+  target: EthAddress,
+  payoutToken: EthAddress,
+  calldata: Buffer,
+): ContractFunctionInteraction {
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata);
+  return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
 }
 
 /**

@@ -7,9 +7,10 @@ import { BlockHash, L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/oxide-lib/types.js';
+import type { ArchivedTxEffectsHints, TxBlockAnchorRelation, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
+import { PermanentError } from './errors.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -19,11 +20,11 @@ import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
  * @param anchorBlockHash - Hash of the anchor block (the target block must be strictly before this one).
  * @returns The tx effects and the hints needed to verify ancestry.
  */
-export async function produceAncestorEffectsHints(
+export async function produceTxEffectsAtAnchorHints(
   node: AztecNode,
   txHash: TxHash,
   anchorBlockHash: BlockHash,
-): Promise<{ effects: TxEffect; hints: AncestorEffectsHints }> {
+): Promise<{ effects: TxEffect; hints: TxEffectsAtAnchorHints }> {
   // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -37,20 +38,20 @@ export async function produceAncestorEffectsHints(
   }
   const txBlock = blockResponseToL2Block(txBlockResp);
 
-  // 3. Get archive membership witness proving txBlock is in the anchor block's archive.
-  // Special case: if the tx block IS the anchor block, archive membership is trivial — a block's
-  // own hash isn't in its own archive, so we skip fetching a witness. The checker verifies this
-  // case via header-hash equality instead.
+  // 3. If the tx block is not the anchor block we will get a witness that it's some of the ancestors.
   const txBlockHash = await txBlock.hash();
-  let archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
-  if (!txBlockHash.equals(anchorBlockHash)) {
-    archiveMembershipWitness = await node.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
+  let anchorRelation: TxBlockAnchorRelation;
+  if (txBlockHash.equals(anchorBlockHash)) {
+    anchorRelation = { kind: 'txBlockIsAnchor' };
+  } else {
+    const archiveMembershipWitness = await node.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
     if (!archiveMembershipWitness) {
       throw new Error(
         `Tx block ${txBlock.number} is not an ancestor of anchor block (hash ${anchorBlockHash}). ` +
           `The anchor block's lastArchive does not contain the tx block's hash.`,
       );
     }
+    anchorRelation = { kind: 'txBlockIsAncestorOfAnchor', archiveMembershipWitness };
   }
 
   // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
@@ -60,13 +61,13 @@ export async function produceAncestorEffectsHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      archiveMembershipWitness,
+      anchorRelation,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
         previousBlockEndSpongeBlob,
         previousBlockHeader,
         previousBlockArchiveMembershipWitness,
-        blockTxEffects: txBlock.body.txEffects,
+        blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
         txIndexInBlock: indexedTxEffect.txIndexInBlock,
       },
     },
@@ -74,18 +75,14 @@ export async function produceAncestorEffectsHints(
 }
 
 /**
- * Produces hints that prove a transaction's effects belong to a block whose hash is in the given archive.
- *
- * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
- * @param txHash - Hash of the transaction whose effects we want to prove.
- * @param archive - Archive the tx block's hash must be a leaf of.
- * @returns The tx effects and the hints needed to verify membership in the archive.
+ * Produces hints that prove the effects of the tx with hash `txHash` belong to a block whose hash is in the given
+ * `archive`. The witnesses are obtained from the provided Aztec `node`.
  */
-export async function produceArchivedEffectsHints(
+export async function produceArchivedTxEffectsHints(
   node: AztecNode,
   txHash: TxHash,
   archive: ArchiveRef,
-): Promise<{ effects: TxEffect; hints: ArchivedTxEffectsHints }> {
+): Promise<ArchivedTxEffectsHints> {
   // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -114,17 +111,14 @@ export async function produceArchivedEffectsHints(
     await computePreviousBlockHints(node, txBlock, archive.witnessReferenceBlockNumber);
 
   return {
-    effects: indexedTxEffect.data,
-    hints: {
-      archiveMembershipWitness,
-      txEffectsHints: {
-        txBlockHeader: txBlock.header,
-        previousBlockEndSpongeBlob,
-        previousBlockHeader,
-        previousBlockArchiveMembershipWitness,
-        blockTxEffects: txBlock.body.txEffects,
-        txIndexInBlock: indexedTxEffect.txIndexInBlock,
-      },
+    archiveMembershipWitness,
+    txEffectsHints: {
+      txBlockHeader: txBlock.header,
+      previousBlockEndSpongeBlob,
+      previousBlockHeader,
+      previousBlockArchiveMembershipWitness,
+      blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
+      txIndexInBlock: indexedTxEffect.txIndexInBlock,
     },
   };
 }
@@ -143,7 +137,7 @@ async function computePreviousBlockHints(
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }> {
   if (txBlock.number === 0) {
-    throw new Error('Target block is genesis block, which is not supported as a target.');
+    throw new PermanentError('Target block is genesis block, which is not supported as a target.');
   }
 
   // Compute the sponge state at the start of the target block

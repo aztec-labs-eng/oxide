@@ -22,6 +22,7 @@ import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/ox
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { PermanentError } from './errors.js';
 import { signFrozenDepositRefundAuth } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
@@ -70,7 +71,7 @@ export async function buildFrozenDepositRefundProof(
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
-    throw new Error(
+    throw new PermanentError(
       `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
     );
   }
@@ -89,7 +90,7 @@ export async function buildFrozenDepositRefundProof(
   }
   const [witnessLeafIndex, msgSiblingPath] = msgWitness;
   if (witnessLeafIndex !== args.messageLeafIndex) {
-    throw new Error(
+    throw new PermanentError(
       `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${args.messageLeafIndex}`,
     );
   }

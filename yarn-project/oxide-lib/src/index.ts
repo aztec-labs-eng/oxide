@@ -1,1 +1,1 @@
-export { type AncestorEffectsHints, type ArchivedTxEffectsHints } from './types.js';
+export { type ArchivedTxEffectsHints, type TxBlockAnchorRelation, type TxEffectsAtAnchorHints } from './types.js';

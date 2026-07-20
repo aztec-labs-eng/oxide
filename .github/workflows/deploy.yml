@@ -45,7 +45,7 @@ concurrency:
 env:
   AWS_REGION: us-east-1
   # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
-  AZTEC_VERSION: "5.0.0"
+  AZTEC_VERSION: "5.0.1"
 
 jobs:
   deploy:

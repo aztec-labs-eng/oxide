@@ -30,10 +30,7 @@ unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecA
 #[test(should_fail_with = "amount exceeds per-tx cap")]
 unconstrained fn transfer_over_cap_is_rejected() {
     let (env, token, alice, bob) = setup();
-    let _ = env.call_private(
-        alice,
-        OxideToken::at(token).transfer_private_to_private(alice, bob, OVER_CAP, 0),
-    );
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, OVER_CAP, 0));
 }
 
 #[test(should_fail_with = "amount exceeds cap")]

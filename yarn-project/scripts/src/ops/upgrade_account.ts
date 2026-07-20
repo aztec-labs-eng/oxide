@@ -19,6 +19,7 @@ import * as accountStore from '../lib/account_store.js';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { EnvState } from '../lib/env_state.js';
+import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { ensureAccountDeployed, setupContext } from '../lib/setup.js';
 import { getJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
 import { webAuthnSign } from '../lib/webauthn.js';
@@ -131,11 +132,12 @@ export async function run(): Promise<void> {
     dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
-  // Verify the record actually landed on-chain rather than trusting the bundler's receipt.
-  const after = await getUser(publicClient, registry, account);
-  if (after.l2Address.toLowerCase() !== l2Address.toLowerCase() || after.rollupVersion !== rollupVersion) {
-    throw new Error(`tx ${txHash} landed but the Registry record did not update.`);
-  }
+  await retryUntilConsistent(async () => {
+    const after = await getUser(publicClient, registry, account);
+    if (after.l2Address.toLowerCase() !== l2Address.toLowerCase() || after.rollupVersion !== rollupVersion) {
+      throw new Error(`tx ${txHash} landed but the Registry record did not update.`);
+    }
+  });
   log(`upgraded '${alias}' → l2=${l2Address} rollupVersion=${rollupVersion} (tx ${txHash}).`);
 }
 

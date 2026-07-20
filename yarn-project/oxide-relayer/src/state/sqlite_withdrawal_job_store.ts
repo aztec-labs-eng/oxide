@@ -224,10 +224,10 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
         INSERT INTO withdrawal_jobs
           (
             id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content, operation_selector,
-            l1_recipient, processor_tip, prover_tip, policy_data, withdrawal_index, message_hash, status, retries,
-            failure_reason, updated_at
+            l1_recipient, processor_tip, prover_tip, policy_data, withdrawal_index, message_index_in_tx, message_hash,
+            status, retries, failure_reason, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           operation_selector = excluded.operation_selector,
           message_hash = excluded.message_hash,
@@ -249,6 +249,7 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       job.message.proverTip.toString(),
       job.message.policyData,
       job.message.withdrawalIndex,
+      job.message.messageIndexInTx,
       job.message.messageHash.toString(),
       job.status,
       job.retries,
@@ -314,6 +315,7 @@ function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
     proverTip: BigInt(stringField(row, 'prover_tip')),
     policyData: stringField(row, 'policy_data') as Hex,
     withdrawalIndex: numberField(row, 'withdrawal_index'),
+    messageIndexInTx: numberField(row, 'message_index_in_tx'),
     messageHash: Fr.fromString(stringField(row, 'message_hash')),
   };
   const base = {
@@ -343,12 +345,13 @@ function cursorFromRow(row: Row): DiscoveryCursor {
 }
 
 /**
- * Create the withdrawal tables. An earlier lease-based `withdrawal_jobs` schema (detectable by its
- * `lease_expires_at` column) is dropped first — its rows carry none of the fields this store needs.
+ * Create the withdrawal tables. A stale `withdrawal_jobs` schema — any shape lacking the `message_index_in_tx`
+ * column — is unreleased, so it is dropped and recreated rather than migrated.
  */
 async function ensureSchema(db: SqliteDatabase): Promise<void> {
   const columns = await db.all<Row[]>('PRAGMA table_info(withdrawal_jobs)');
-  if (columns.some(col => col.name === 'lease_expires_at')) {
+  // An empty PRAGMA result means the table does not exist yet — do not drop in that case.
+  if (columns.length > 0 && !columns.some(col => col.name === 'message_index_in_tx')) {
     await db.exec('DROP TABLE IF EXISTS withdrawal_jobs');
   }
   await db.exec(`
@@ -366,6 +369,7 @@ async function ensureSchema(db: SqliteDatabase): Promise<void> {
       prover_tip TEXT NOT NULL,
       policy_data TEXT NOT NULL,
       withdrawal_index INTEGER NOT NULL,
+      message_index_in_tx INTEGER NOT NULL,
       message_hash TEXT NOT NULL,
       status TEXT NOT NULL,
       retries INTEGER NOT NULL,

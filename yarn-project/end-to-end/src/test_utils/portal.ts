@@ -433,9 +433,9 @@ export class Portal {
     };
   }
 
-  /** Read `owner`'s private portal-token balance by simulating `balance_of_private` as `owner`. */
+  /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
   async getPrivateBalance(owner: AztecAddress): Promise<bigint> {
-    return (await this.contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
+    return (await this.contract.methods.balance_of(owner).simulate({ from: owner })).result;
   }
 
   /** Read the public ERC20 balance of an L1 address. */

@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
+import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -17,7 +17,7 @@ import type { ScriptContext } from './setup.js';
 
 /**
  * Rebuild `alias`'s unclaimed-deposit capsules from chain state. The wallet's PXE is ephemeral, so the
- * lazy-claiming hints the token reads (`balance_of_private` counts notes + unclaimed deposits) are gone
+ * lazy-claiming hints the token reads (`balance_of` counts notes + unclaimed deposits) are gone
  * on every boot. This re-derives them:
  *
  *   1. Read the account's Registry record (keyed by its L1 account) to learn its resolver.

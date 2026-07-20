@@ -20,8 +20,20 @@ export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number]
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
+  l1OperationBroadcaster: 'l1OperationBroadcaster',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
+
+/** Last observed reason an L1 operation stayed pending after a retry check. */
+export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'gas_too_high', 'simulation_reverted'] as const;
+export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
+
+/**
+ * Terminal statuses stay in the table so a re-scan of the L2 broadcast log cannot resurrect an operation that was
+ * already executed or given up on.
+ */
+export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped'] as const;
+export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
 /**
  * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
@@ -153,6 +165,50 @@ export interface DepositTxLinkTarget {
   token: EthAddress;
 }
 
+/**
+ * An L1 operation recovered from a broadcast tx's public call arguments. Keyed by the content hash of
+ * `(target, payoutToken, calldata)` so rebroadcasts collapse into one work item.
+ */
+export interface PendingL1Operation {
+  operationId: Hex;
+  sipaBroadcaster: AztecAddress;
+  l2TxHash: string;
+  l2BlockNumber: bigint;
+  target: EthAddress;
+  payoutToken: EthAddress;
+  calldata: Buffer;
+  status: L1OperationStatus;
+  /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
+  attempts: number;
+  lastCheckedAt?: Date;
+  nextCheckAt?: Date;
+  lastReason?: PendingL1OperationReason;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface PendingL1OperationRetry {
+  lastCheckedAt?: Date;
+  nextCheckAt?: Date;
+  lastReason?: PendingL1OperationReason;
+  incrementAttempts?: boolean;
+}
+
+export interface PendingL1OperationFilter {
+  dueAt?: Date;
+  limit?: number;
+}
+
+/** Per-operation link to the in-flight L1TxState. */
+export interface L1OperationTxLink {
+  operationId: Hex;
+  account: string;
+  /** L1TxState.id assigned at send time. */
+  stateId: number;
+  txHash: Hex;
+  submittedAt: Date;
+}
+
 /** Env-registry Oxide deployment coordinates persisted with relayer state. */
 export interface RelayerDeployment {
   chainId: bigint;
@@ -186,6 +242,16 @@ export interface StateStore extends IL1TxStore {
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
   deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;
+  /** Insert-if-absent: terminal rows are never resurrected by a re-scan. */
+  upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
+  getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
+  hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean>;
+  listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
+  updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
+  setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
+  upsertL1OperationTxLink(link: L1OperationTxLink): Promise<void>;
+  getL1OperationTxLink(operationId: Hex): Promise<L1OperationTxLink | undefined>;
+  deleteL1OperationTxLink(operationId: Hex): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
   createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }

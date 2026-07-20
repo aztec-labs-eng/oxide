@@ -1,5 +1,6 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { L1SignerSource, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger } from '@aztec/foundation/log';
 import { AztecAsyncKVStore } from '@aztec/kv-store';
@@ -33,6 +34,8 @@ export interface OxideProverClaimRewardCollectorConfig {
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
   claimPolicies?: Partial<ClaimPolicy>[];
   batchGasLimit?: bigint;
+  /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
+  startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
   store?: AztecAsyncKVStore;
   log?: Logger;
@@ -85,6 +88,7 @@ export class OxideProverClaimRewardCollector {
       portals,
       priceOracle: config.priceOracle,
       batchGasLimit: config.batchGasLimit,
+      startCheckpoint: config.startCheckpoint,
       trackerOptions: config.trackerOptions,
       store: config.store,
       log: config.log,

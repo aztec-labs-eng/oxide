@@ -5,7 +5,7 @@
 # non-canonical, v5 canonical, both producing blocks) and the standing `dev` AWS env:
 #   - this checkout (the driver): only the orchestrator itself runs here; it needs no yarn install
 #   - the v4 tree (a worktree of the v4 branch, Aztec 4.3.0 deps): deploys, uses, freezes, drains v4
-#   - the v5 tree (a worktree of ch/v5, Aztec 5.0.0 deps): deploys + uses v5 oxide
+#   - the v5 tree (a worktree of main, Aztec 5.0.1 deps): deploys + uses v5 oxide
 # v4 and v5 Aztec deps cannot coexist in one node_modules, so each tree has its own install; the
 # orchestrator changes directory between them per step. See SETUP.md for creating the worktrees.
 #
@@ -34,12 +34,16 @@ NODE_URL_V5="${NODE_URL_V5:-https://v5.testnet.rpc.aztec-labs.com}"
 # Each tree's pinned SponsoredFPC, already published + funded on its rollup (the pin's artifact + salt
 # are baked into the tree's deploy code; the address is only a seed input).
 SEED_FPC_V4="${SEED_FPC_V4:-0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257}"
-SEED_FPC_V5="${SEED_FPC_V5:-0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096}"
+SEED_FPC_V5="${SEED_FPC_V5:-0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01}"
 
 # Sweeps and finalizations must land regardless of relayer pricing; the deploy funds both subsidy
 # managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.
 # Inherited by both 06-relayer stagings (relayer-stage.sh forwards it when set).
 export OXIDE_RELAYER_ALLOW_UNPROFITABLE="${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
+
+# Slow polls not to overwhelm the L1 RPC.
+export OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-120000}"
+export OXIDE_RESOLVER_POLL_INTERVAL_MS="${OXIDE_RESOLVER_POLL_INTERVAL_MS:-120000}"
 
 # Usage-flow amounts (18-dec token units). Kept under 2^63 so bash arithmetic stays exact.
 DEPOSIT_OP="${DEPOSIT_OP:-5000000000000000000}"        # 5 TST SIPA-deposited to op
@@ -53,9 +57,8 @@ TRANSFER_V5="${TRANSFER_V5:-1000000000000000000}"      # 1 TST transferred op �
 # Aztec-bundled forge/cast for L1 reads + the deploys.
 export PATH="$HOME/.aztec/current/internal-bin:$PATH"
 
-# The v4 (Aztec 4.3.0) noir builds must compile with the nargo whose ACIR wire format bb 4.3.0 can
-# transpile; the ambient nargo is the v5 one. See SETUP.md for the symlink.
-NARGO_V4="${NARGO_V4:-$HOME/bin/nargo}"
+AZTEC_V4_BIN="${AZTEC_V4_BIN:-$HOME/.aztec/versions/4.3.0/internal-bin}"
+NARGO_V4="${NARGO_V4:-$AZTEC_V4_BIN/nargo}"
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 log()  { printf '\033[36m[migrate %s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*" >&2; }

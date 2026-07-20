@@ -451,7 +451,7 @@ contract Token {
 ```
 
 4. `balance_of` returns the sum of actual notes and unclaimed deposits.
-5. `transfer_private_to_private` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
+5. `transfer` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
 
 #### Recovery kit
 
