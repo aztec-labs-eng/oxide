@@ -46,7 +46,7 @@ export type BuildProcessDataResult =
     };
 
 export interface PortalAdaptor {
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]>;
   buildProcessData(
     tx: TxRef,
     message: DiscoveredMessage,

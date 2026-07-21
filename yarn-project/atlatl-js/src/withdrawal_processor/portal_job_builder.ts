@@ -87,7 +87,7 @@ export class PortalJobBuilder {
       for (const { context, adaptor } of this.options.portals) {
         let decodedMessages: DecodedMessage[];
         try {
-          decodedMessages = adaptor.decodeMessages(tx, context);
+          decodedMessages = await adaptor.decodeMessages(tx, context);
         } catch (error) {
           // Decoding messages shouldn't throw, so surface it to the caller but keep the pipeline running.
           this.log.error(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);

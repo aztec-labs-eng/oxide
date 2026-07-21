@@ -1,5 +1,5 @@
-import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -9,7 +9,7 @@ import {
   buildProcessWithdrawalRequest,
 } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -35,8 +35,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly signer: TeeSigner,
     /** Freeze snapshot the adaptor routes against. Undefined until the portal freezes. */
     private freeze: FrozenEvent | undefined,
-    /** Siloed tag identifying this portal's withdrawal logs. */
-    private readonly siloedWithdrawalTag: Fr,
+    /** L2 portal whose withdrawal logs this adaptor decodes. */
+    private readonly l2Portal: AztecAddress,
   ) {}
 
   static async create(
@@ -56,8 +56,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       freeze = { checkpointNumber, epochNumber, archive };
     }
 
-    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze, siloedWithdrawalTag);
+    const l2Portal = await portal.getL2Portal();
+    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze, l2Portal);
     if (!freeze) {
       // Subscribes to its one-shot `Frozen` event so freeze-epoch withdrawals route to the refund path.
       adaptor.unwatch = portal.listenToFrozen(event => {
@@ -74,12 +74,12 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     this.unwatch = undefined;
   }
 
-  decodeMessages(tx: ObservedTx): DecodedMessage[] {
+  async decodeMessages(tx: ObservedTx): Promise<DecodedMessage[]> {
     const operationSelector = this.operationSelectorFor(tx);
     if (operationSelector === undefined) {
       return [];
     }
-    const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
+    const withdrawals = await extractWithdrawalMessages(tx.txEffect, this.l2Portal);
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
       operationSelector,
       content: getWithdrawContentHash(
