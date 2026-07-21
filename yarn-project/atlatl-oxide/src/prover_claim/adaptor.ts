@@ -1,5 +1,3 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -31,9 +29,6 @@ export interface ProverClaimAdaptorDeps {
 
 /** Discovery-only adaptor for the early-submit policy: finds prover-claimable messages; no signer needed. */
 export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAdaptor {
-  /** Siloed withdrawal tag per portal; depends only on the L2 portal address, so computed once and reused. */
-  private readonly siloedTags = new Map<string, Promise<Fr>>();
-
   async buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
     const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({

@@ -45,11 +45,13 @@ struct DAComponents {
 }
 
 impl DAComponents {
-    fn from_effect(effect: TxEffect) -> Option<DAComponents> {
-        let tee_notes = extract_tee_notes_da_component(effect);
-        let metadata = extract_metadata_da_component(effect);
-        let required_nullifiers = extract_tee_required_nullifiers_da_component(effect);
-        let withdrawal_message_hashes = extract_tee_withdrawal_message_hashes_da_component(effect);
+    fn from_effect(effect: TxEffect, contract_address: AztecAddress) -> Option<DAComponents> {
+        let tee_notes = extract_tee_notes_da_component(effect, contract_address);
+        let metadata = extract_metadata_da_component(effect, contract_address);
+        let required_nullifiers =
+            extract_tee_required_nullifiers_da_component(effect, contract_address);
+        let withdrawal_message_hashes =
+            extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
 
         if metadata.is_none() {
             Option::none()
@@ -225,7 +227,7 @@ pub unconstrained fn validate_note(
             ],
         );
 
-        let da_components = DAComponents::from_effect(effect);
+        let da_components = DAComponents::from_effect(effect, contract_address);
 
         // ugly indentation because we don't have early returns ):
         if da_components.is_none() {

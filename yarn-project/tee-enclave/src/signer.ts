@@ -398,13 +398,13 @@ export class LocalTeeSigner implements TeeSigner {
 
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
-      const creationTeeNotes = extractTeeNotes(creationEffects);
+      const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
       this.validateSiloedNoteHashInTeeNotes(siloedNoteHash, creationTeeNotes);
 
-      const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+      const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
       this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
-      const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
+      const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
       // We do the whole TEE dance because we can't fully trust the outbox - it inherits
       // trust from circuits that may be buggy. So independently verify that every withdrawal
       // the TEE attested in the creation preimage actually shows up as an L2->L1 message
@@ -412,7 +412,7 @@ export class LocalTeeSigner implements TeeSigner {
       // gets caught here, at the first spend of any note produced by that tx.
       this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-      const creationMetadata = extractMetadata(creationEffects);
+      const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
       await this.validateSignerApproval(
         creationMetadata,
         spend.signerApprovalWitness,
@@ -614,17 +614,17 @@ export class LocalTeeSigner implements TeeSigner {
 
     const creationEffects = await checkAncestorEffectsHintsAtArchiveRoot(input.hints, input.archiveRoot);
 
-    const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
+    const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
 
-    const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+    const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
     this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
     this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-    const creationTeeNotes = extractTeeNotes(creationEffects);
+    const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
 
-    const creationMetadata = extractMetadata(creationEffects);
+    const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
 
     // input.hints.txBlockHeader is already authenticated against archiveRoot by
     // checkAncestorEffectsHintsAtArchiveRoot above, so we can trust its public data tree root.

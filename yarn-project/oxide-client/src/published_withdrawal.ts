@@ -89,7 +89,7 @@ export async function fetchPublishedWithdrawals(
   const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Portal));
   let metadata;
   try {
-    metadata = extractMetadata(effect);
+    metadata = await extractMetadata(effect, l2Portal);
   } catch (error) {
     // The metadata DA log is part of the immutable tx effect; failing to decode it can never become valid.
     throw new PermanentError(`Failed to extract metadata from tx ${txHash}: ${error}`);

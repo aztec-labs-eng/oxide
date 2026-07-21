@@ -257,7 +257,7 @@ export async function buildTokenOperation(
         anchorBlockHash,
       );
 
-      const creationMetadata = extractMetadata(creationEffects);
+      const creationMetadata = await extractMetadata(creationEffects, tokenAddress);
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
