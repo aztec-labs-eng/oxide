@@ -35,7 +35,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
   private readonly siloedTags = new Map<string, Promise<Fr>>();
 
   async buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
-    const siloedTag = await this.siloedWithdrawalTag(portal.l2Portal);
+    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
         withdrawal.l1Recipient,
@@ -52,17 +52,6 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
       ),
       withdrawalIndex,
     }));
-  }
-
-  private siloedWithdrawalTag(l2Portal: AztecAddress): Promise<Fr> {
-    const key = l2Portal.toString();
-    const existing = this.siloedTags.get(key);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const tag = computeSiloedWithdrawalTag(l2Portal);
-    this.siloedTags.set(key, tag);
-    return tag;
   }
 }
 
