@@ -6,9 +6,9 @@ emitted for relayers.
 
 Two legs run from one process (`node dest/main.js`):
 
-- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the Registry,
-  allocates a fresh `(user, day)` nonce, derives `recipientHash`/`recoveryAddress`, generates the resolver-circuit honk
-  proof, and returns the `(proof, publicInputs)` blob that the Registry's `resolveWithProof` consumes to yieldthe SIPA.
+- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the AccountRegistry,
+  allocates a fresh `(user, day)` nonce, derives `recipientCommitment`/`recoveryAddress`, generates the resolver-circuit honk
+  proof, and returns the `(proof, publicInputs)` blob that the AccountRegistry's `resolveWithProof` consumes to yieldthe SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
   them to L2 via a `SipaBroadcaster`.
 
@@ -21,7 +21,7 @@ against DoS attacks.
 | env var                                                 | required | meaning                                                                                        |
 | ------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------- |
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes      | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain |
-| `OXIDE_RESOLVER_REGISTRY_ADDRESS`                       | yes      | Registry contract address                                                                      |
+| `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`                       | yes      | AccountRegistry contract address                                                                      |
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 RPC                                                                                         |
 | `OXIDE_RESOLVER_DATA_DIR`                               | yes      | LMDB data directory                                                                            |
 | `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | yes      | Aztec node the watcher broadcasts SIPAs through                                                |

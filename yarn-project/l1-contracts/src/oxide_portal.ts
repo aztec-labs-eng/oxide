@@ -50,7 +50,7 @@ export interface FrozenEvent {
 }
 
 export interface DepositEvent {
-  recipientHash: Fr;
+  recipientCommitment: Fr;
   amount: bigint;
   messageKey: Fr;
   leafIndex: bigint;
@@ -361,14 +361,14 @@ export class OxidePortalContract {
   }
 
   async deposit(
-    recipientHash: Fr,
+    recipientCommitment: Fr,
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
     // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
     // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
     // tx out of gas — pad the estimate by half.
-    const args = [recipientHash.toString(), amount] as const;
+    const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
     const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
@@ -564,7 +564,7 @@ export class OxidePortalContract {
         data: log.data,
       });
       return {
-        recipientHash: Fr.fromHexString(decoded.args.recipientHash),
+        recipientCommitment: Fr.fromHexString(decoded.args.recipientCommitment),
         amount: decoded.args.amount,
         messageKey: Fr.fromHexString(decoded.args.key),
         leafIndex: decoded.args.index,

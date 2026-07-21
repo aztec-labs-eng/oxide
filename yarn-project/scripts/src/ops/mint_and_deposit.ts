@@ -11,7 +11,7 @@ import { withResilientReads } from '../lib/resilient_node.js';
 
 /**
  * Deposit to a registered name end-to-end (the stealth/SIPA path):
- *   1. CCIP-read-resolve the name on the Registry → a stealth deposit address (SIPA).
+ *   1. CCIP-read-resolve the name on the AccountRegistry → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
  *   3. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
@@ -52,11 +52,11 @@ async function main() {
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
   const token = env.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
-  console.log(`Resolving ${name} via CCIP-Read on Registry ${registry}...`);
+  console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${registry}...`);
   const sipa = await resolveName(l1Public, registry, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 

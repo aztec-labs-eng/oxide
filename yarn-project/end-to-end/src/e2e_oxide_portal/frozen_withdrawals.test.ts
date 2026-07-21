@@ -37,11 +37,11 @@ describe('frozen withdrawals after the outbox has progressed', () => {
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
     // Hand the deposit to Bob so he has the balance to withdraw.
     await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
 

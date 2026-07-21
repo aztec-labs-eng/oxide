@@ -78,7 +78,7 @@ abstract contract OxidePortalBase is Test {
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
-  event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+  event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TipReleased(address indexed to, uint256 amount);
   event TEEAdded(

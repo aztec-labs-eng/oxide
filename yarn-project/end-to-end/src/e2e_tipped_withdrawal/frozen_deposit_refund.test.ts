@@ -65,7 +65,7 @@ describe('tipped frozen-deposit refund', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: PROCESSOR_TIP,
-        messageSecret: bobSecret,
+        sharedSecretSalt: bobSecret,
         l2Recipient: bob,
         messageKey: bobDeposit.event!.messageKey,
         messageLeafIndex: bobDeposit.event!.leafIndex,

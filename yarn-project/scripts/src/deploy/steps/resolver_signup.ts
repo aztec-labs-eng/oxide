@@ -29,7 +29,7 @@ import type { StepOpts } from '../cli_args.js';
  * exists for the owner.
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
- * `domain-owner-multisig` SSM param), the step then hands `Registry.domainOwner` from the hot
+ * `domain-owner-multisig` SSM param), the step then hands `AccountRegistry.domainOwner` from the hot
  * signing EOA to it. Idempotent on the current domainOwner.
  */
 export async function run(opts?: StepOpts): Promise<void> {
@@ -39,9 +39,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = EnvState.forEnv(env);
 
-  const [registry, depositFeeStore] = await Promise.all([state.getRegistry(), state.getDepositFeeStore()]);
+  const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
   if (!registry || !depositFeeStore) {
-    throw new Error('no env Registry / DepositFeeStore recorded — run the env-contracts step first.');
+    throw new Error('no env AccountRegistry / DepositFeeStore recorded — run the env-contracts step first.');
   }
   const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
@@ -83,15 +83,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     const currentOwner = await readDomainOwner(publicClient, registry as Address);
     const hotOwner = privateKeyToAccount((await state.domainOwnerKey()) as Hex);
     if (currentOwner.toLowerCase() === multisig.toLowerCase()) {
-      console.log(`Registry.domainOwner already at the multisig (${multisig}); skipping transfer.`);
+      console.log(`AccountRegistry.domainOwner already at the multisig (${multisig}); skipping transfer.`);
     } else if (currentOwner.toLowerCase() !== hotOwner.address.toLowerCase()) {
       throw new Error(
-        `Registry.domainOwner is ${currentOwner}, neither the hot signing EOA (${hotOwner.address}) nor the ` +
+        `AccountRegistry.domainOwner is ${currentOwner}, neither the hot signing EOA (${hotOwner.address}) nor the ` +
           `configured multisig (${multisig}) — refusing to guess; transfer it by hand.`,
       );
     } else {
       const hotWallet = createWalletClient({ account: hotOwner, chain, transport: http(l1RpcUrl) });
-      console.error(`Transferring Registry.domainOwner ${hotOwner.address} → ${multisig}...`);
+      console.error(`Transferring AccountRegistry.domainOwner ${hotOwner.address} → ${multisig}...`);
       await transferDomainOwnership(hotWallet, publicClient, registry as Address, multisig as Address);
       console.error('Domain ownership transferred.');
     }

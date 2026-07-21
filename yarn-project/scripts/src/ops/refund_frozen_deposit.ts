@@ -47,7 +47,7 @@ async function main() {
     throw new Error(`Residual recipient ${residual.recipient} != loaded ${alias} address ${l2Recipient.toString()}`);
   }
   const stored = loadAccount(alias);
-  const { addressPreimage, masterTaggingSecretKey } = await recipientKeysFor(stored);
+  const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
   const amount = BigInt(residual.amount);
   console.log(`Refunding frozen deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
@@ -57,10 +57,11 @@ async function main() {
     {
       l1Recipient,
       amount,
-      messageSecret: Fr.fromString(residual.messageSecret),
+      sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       l2Recipient,
       l2RecipientAddressPreimage: addressPreimage,
       l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
       messageKey: Fr.fromString(residual.messageKey),
       messageLeafIndex: BigInt(residual.messageLeafIndex),
     },

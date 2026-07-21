@@ -26,10 +26,9 @@ contract OxidePortalDepositTest is OxidePortalBase {
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
     // it should escrow tokens
     // it should enqueue a claim message
-    bytes32 recipientHash = bytes32(uint256(0xDEADBEEF));
+    bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
     uint256 amount = 100 ether;
-    bytes32 expectedContentHash =
-      Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount));
+    bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(uint256)", amount));
     bytes32 primedKey = bytes32(uint256(0x1234));
     uint256 primedIndex = 42;
     inbox.primeNext(primedKey, primedIndex);
@@ -37,10 +36,10 @@ contract OxidePortalDepositTest is OxidePortalBase {
     uint256 userBalanceBefore = underlying.balanceOf(USER);
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit Deposit(recipientHash, amount, primedKey, primedIndex);
+    emit Deposit(recipientCommitment, amount, primedKey, primedIndex);
 
     vm.prank(USER);
-    (bytes32 key, uint256 index) = portal.deposit(recipientHash, amount);
+    (bytes32 key, uint256 index) = portal.deposit(recipientCommitment, amount);
 
     assertEq(key, primedKey);
     assertEq(index, primedIndex);
@@ -52,7 +51,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
     assertEq(recipientActor, L2_PORTAL);
     assertEq(recipientVersion, ROLLUP_VERSION);
     assertEq(contentHash, expectedContentHash);
-    assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
+    assertEq(secretHash, recipientCommitment);
     assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - amount);
   }
 
@@ -63,9 +62,9 @@ contract OxidePortalDepositTest is OxidePortalBase {
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
-  function test_GivenZeroRecipientHash_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert - a zero recipientHash escrows funds against an unclaimable claim hash
-    vm.expectRevert(Errors.OxidePortal__ZeroRecipientHash.selector);
+  function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external givenPortalIsInitialized {
+    // it should revert - a zero recipientCommitment escrows funds against an unclaimable claim hash
+    vm.expectRevert(Errors.OxidePortal__ZeroRecipientCommitment.selector);
     vm.prank(USER);
     portal.deposit(bytes32(0), 10 ether);
   }

@@ -23,6 +23,13 @@ export interface SubsidyQuoteOptions {
   gasPrice?: bigint;
 }
 
+/** gas-pricing knobs read from `WithdrawalSubsidyManager.getPricing()`. */
+interface WithdrawalSubsidyPricing {
+  gasPriceCeilingWei: bigint;
+  maxPriorityFeeWei: bigint;
+  tokenWeiPerEth: bigint;
+}
+
 export class WithdrawalSubsidyManagerContract {
   public readonly address: EthAddress;
   private readonly manager: GetContractReturnType<typeof WithdrawalSubsidyManagerAbi, ViemClient>;
@@ -58,6 +65,16 @@ export class WithdrawalSubsidyManagerContract {
   /** The manager's own balance of the portal token — its available budget to pay subsidy from. */
   getBalance(): Promise<bigint> {
     return this.balanceOf(this.address.toString());
+  }
+
+  /** Not memoized: governance can update these via `setPricing`. */
+  async getPricing(): Promise<WithdrawalSubsidyPricing> {
+    const pricing = await this.manager.read.getPricing();
+    return {
+      gasPriceCeilingWei: pricing.gasPriceCeilingWei,
+      maxPriorityFeeWei: pricing.maxPriorityFeeWei,
+      tokenWeiPerEth: pricing.tokenWeiPerEth,
+    };
   }
 
   batchWithdrawalSubsidy(

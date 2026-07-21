@@ -38,13 +38,15 @@ describe('Refund withdrawal', () => {
     [alice] = rollupSetup.context.accounts;
     processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    // Must precede proving: first-prover capture happens inside the proof-submission tx.
+    await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
     logger.info('Alice deposits');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
     processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
@@ -110,7 +112,6 @@ describe('Refund withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      await rollupSetup.seedFirstProverCapture(portal.pool.address, BigInt(proverClaim.checkpointNumber), prover);
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,

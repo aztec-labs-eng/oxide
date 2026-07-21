@@ -44,7 +44,7 @@ export function broadcastL1Operation(
 }
 
 /**
- * Page `recipient`'s SIPA notes off the broadcaster, returning each note's `message_secret` (all a
+ * Page `recipient`'s SIPA notes off the broadcaster, returning each note's `shared_secret_salt` (all a
  * `SIPANote` carries).
  */
 export async function fetchSipaNoteSecrets(
@@ -56,7 +56,7 @@ export async function fetchSipaNoteSecrets(
     const { result } = await broadcaster.methods.get_sipa_notes(recipient, offset).simulate({ from: recipient });
     const len = Number(result.len);
     for (let i = 0; i < len; i++) {
-      const secret = result.storage[i].message_secret;
+      const secret = result.storage[i].shared_secret_salt;
       secrets.push(secret instanceof Fr ? secret : new Fr(BigInt(secret)));
     }
     if (len < MAX_NOTES_PER_PAGE) {

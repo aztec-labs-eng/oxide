@@ -1,5 +1,5 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
@@ -8,6 +8,8 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
+import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -28,14 +30,16 @@ export interface BatchPublisherOptions {
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
   private readonly floorsByPortal = new Map<string, { perOp: bigint; batch: bigint }>();
+  private readonly subsidyModelByPortal = new Map<string, PortalConfig['subsidyModel']>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
-    for (const { context, policy } of options.portals) {
+    for (const { context, policy, subsidyModel } of options.portals) {
       this.floorsByPortal.set(portalId(context.l1Portal), {
         perOp: policy?.minWithdrawalReward ?? options.defaultMinWithdrawalReward,
         batch: policy?.minBatchReward ?? options.defaultMinBatchReward,
       });
+      this.subsidyModelByPortal.set(portalId(context.l1Portal), subsidyModel);
     }
 
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
@@ -94,7 +98,7 @@ export class BatchPublisher {
         return;
       }
 
-      await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
+      await this.send({ to: this.options.pool.address.toString(), data }, l1Portal);
     } catch (error) {
       this.log.error(`Error publishing batch: ${error}`);
       await this.options.onError?.(error);
@@ -125,6 +129,29 @@ export class BatchPublisher {
       await this.options.store.deleteJobs(toDelete);
       await this.options.store.updateJobs(toUpdate);
     }
+  }
+
+  /**
+   * Reads the subsidy model's gas-price ceiling and tip reimbursement cap, and sends the batch at the highest `maxFeePerGas`
+   * that still clears the model's profit floor. The priority fee is clamped to the model's tip reimbursement cap.
+   */
+  private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<void> {
+    const { l1TxUtils } = this.options;
+    if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
+      await l1TxUtils.sendAndMonitorTransaction(request);
+      return;
+    }
+
+    const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
+    const network = await l1TxUtils.getGasPrice();
+    const maxFeePerGas = computeSafeGasPriceWei({
+      networkGasPriceWei: network.maxFeePerGas,
+      maxGasPriceWei: await subsidyModel?.getMaxGasPriceWei?.(),
+    });
+    const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
+    const maxPriorityFeePerGas =
+      tipCap !== undefined && tipCap < network.maxPriorityFeePerGas ? tipCap : network.maxPriorityFeePerGas;
+    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, undefined, { maxFeePerGas, maxPriorityFeePerGas });
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).

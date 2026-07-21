@@ -6,6 +6,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch } from '../batch_selection.js';
+import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import {
   BatchingPolicy,
@@ -152,24 +153,33 @@ export class ProfitableJobManager {
       return { totalGas, subsidy };
     };
 
-    const isBatchProfitable = (gas: bigint, reward: bigint): Promise<boolean> =>
+    const isBatchProfitable = (gas: bigint, reward: bigint, gasPriceWei: bigint): Promise<boolean> =>
       policy.allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
             token: context.token,
             gas,
+            gasPriceWei,
             reward,
             minProfit: policy.minBatchProfit,
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
+    // The price a batch is quoted, checked, and pinned at: the network estimate raised to the model's
+    // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
+    const safeGasPrice = async (): Promise<bigint> =>
+      computeSafeGasPriceWei({
+        networkGasPriceWei: await this.options.priceOracle.getGasCost(1n),
+        maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
+      });
+
     // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
-    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await this.options.priceOracle.getGasCost(1n);
+    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await safeGasPrice();
     const batch = await selectProfitableBatch(candidates, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
       maxBatchGas: this.options.transactionPolicy.maxBatchGas,
-      isBatchProfitable,
+      isBatchProfitable: (gas, reward) => isBatchProfitable(gas, reward, gasPriceAtSelection),
     });
 
     // Called before submission to reassess profitability.
@@ -180,14 +190,15 @@ export class ProfitableJobManager {
       }
       // Gas price is the dominant, effectively monotonic driver of a fixed batch's profit — if it has not risen
       // since selection, the batch is at least as profitable as when it cleared, so we skip the re-quote.
-      // A prompt submission within oracle's TTL reads the same cached gas price and short-circuits.
-      const gasPriceNow = await this.options.priceOracle.getGasCost(1n);
+      // Quoting at the model's ceiling already covers any network move below it, and a prompt submission within
+      // the oracle's TTL reads the same cached gas price, so both short-circuit here.
+      const gasPriceNow = await safeGasPrice();
       if (gasPriceNow <= gasPriceAtSelection) {
         return true;
       }
       const { totalGas, subsidy } = await quote(batch, gasPriceNow);
       const reward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + subsidy;
-      return isBatchProfitable(totalGas, reward);
+      return isBatchProfitable(totalGas, reward, gasPriceNow);
     };
 
     return { batch, reassess };
@@ -196,20 +207,22 @@ export class ProfitableJobManager {
   private async isProfitable({
     token,
     gas,
+    gasPriceWei,
     reward,
     minProfit,
     minProfitMarginBps,
   }: {
     token: EthAddress;
     gas: bigint;
+    /** Same price the batch was quoted and will be pinned at; keeps this check consistent with the quote. */
+    gasPriceWei: bigint;
     reward: bigint;
     minProfit: bigint;
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
-    const gasCost = await this.options.priceOracle.getGasCost(gas);
-    const gasPrice = await this.options.priceOracle.getNativeTokenPrice(gasCost);
+    const gasCostValue = await this.options.priceOracle.getNativeTokenPrice(gas * gasPriceWei);
     const rewardPrice = await this.options.priceOracle.getTokenPrice(token, reward);
-    const profit = rewardPrice - gasPrice;
+    const profit = rewardPrice - gasCostValue;
 
     if (profit < minProfit) {
       return false;

@@ -4,12 +4,12 @@ pragma solidity >=0.8.27;
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {Registry} from "@periphery/Registry.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
-import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract ResolverManagementTest is RegistryTestBase {
+contract ResolverManagementTest is AccountRegistryTestBase {
   // ---------------------------------------------------------------------------
   // resolverSignup
   // ---------------------------------------------------------------------------
@@ -17,7 +17,7 @@ contract ResolverManagementTest is RegistryTestBase {
   function test_resolverSignup_storesRecordKeyedBySender() public {
     _signupDefaultResolver();
 
-    Registry.Resolver memory stored = registry.getResolver(resolverAddr);
+    AccountRegistry.Resolver memory stored = registry.getResolver(resolverAddr);
     assertEq(stored.url, RESOLVER_URL);
     assertEq(address(stored.depositPool), address(depositPool));
     assertEq(address(stored.depositFeeStore), address(depositFeeStore));
@@ -30,20 +30,22 @@ contract ResolverManagementTest is RegistryTestBase {
   }
 
   function test_resolverSignup_emitsAllCreationEvents() public {
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverSignup(resolverAddr);
+    emit AccountRegistry.ResolverSignup(resolverAddr);
     vm.expectEmit(address(registry));
-    emit Registry.ResolverL2AddressChange(resolverAddr, 0, RESOLVER_L2_ADDRESS);
+    emit AccountRegistry.ResolverL2AddressChange(resolverAddr, 0, RESOLVER_L2_ADDRESS);
     vm.expectEmit(address(registry));
-    emit Registry.ResolverURLChange(resolverAddr, "", RESOLVER_URL);
+    emit AccountRegistry.ResolverURLChange(resolverAddr, "", RESOLVER_URL);
     vm.expectEmit(address(registry));
-    emit Registry.ResolverDepositPoolChange(resolverAddr, IDepositPool(address(0)), depositPool);
+    emit AccountRegistry.ResolverDepositPoolChange(resolverAddr, IDepositPool(address(0)), depositPool);
     vm.expectEmit(address(registry));
-    emit Registry.ResolverDepositFeeStoreChange(resolverAddr, IDepositFeeStore(address(0)), depositFeeStore);
+    emit AccountRegistry.ResolverDepositFeeStoreChange(resolverAddr, IDepositFeeStore(address(0)), depositFeeStore);
     vm.expectEmit(address(registry));
-    emit Registry.ResolverStealthPublicKeyChange(resolverAddr, Registry.K1Point(0, 0), resolver.stealthPublicKey);
+    emit AccountRegistry.ResolverStealthPublicKeyChange(
+      resolverAddr, AccountRegistry.K1Point(0, 0), resolver.stealthPublicKey
+    );
 
     vm.prank(resolverAddr);
     registry.resolverSignup(resolver);
@@ -53,7 +55,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     address second = makeAddr("secondResolver");
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.url = "https://second.example.com";
     vm.prank(second);
     registry.resolverSignup(resolver);
@@ -69,7 +71,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     address second = makeAddr("secondResolver");
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.url = "https://second.example.com";
     vm.prank(second);
     registry.resolverSignup(resolver);
@@ -81,11 +83,11 @@ contract ResolverManagementTest is RegistryTestBase {
   }
 
   function test_resolverSignup_revertsOnEmptyURL() public {
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.url = "";
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyResolverURL.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyResolverURL.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -93,34 +95,34 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverAlreadyExists.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverAlreadyExists.selector, resolverAddr));
     registry.resolverSignup(_resolverFixture());
   }
 
   function test_resolverSignup_revertsOnEmptyDepositPool() public {
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.depositPool = IDepositPool(address(0));
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyDepositPool.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyDepositPool.selector);
     registry.resolverSignup(resolver);
   }
 
   function test_resolverSignup_revertsOnEmptyDepositFeeStore() public {
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.depositFeeStore = IDepositFeeStore(address(0));
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyDepositFeeStore.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyDepositFeeStore.selector);
     registry.resolverSignup(resolver);
   }
 
   function test_resolverSignup_revertsOnEmptyL2Address() public {
-    Registry.Resolver memory resolver = _resolverFixture();
+    AccountRegistry.Resolver memory resolver = _resolverFixture();
     resolver.l2Address = bytes32(0);
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyResolverL2Address.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyResolverL2Address.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -132,7 +134,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverURLChange(resolverAddr, RESOLVER_URL, "https://new.example.com");
+    emit AccountRegistry.ResolverURLChange(resolverAddr, RESOLVER_URL, "https://new.example.com");
     vm.prank(resolverAddr);
     registry.updateResolverURL("https://new.example.com");
 
@@ -141,7 +143,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateURL_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverURL("https://new.example.com");
   }
 
@@ -149,7 +151,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyResolverURL.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyResolverURL.selector);
     registry.updateResolverURL("");
   }
 
@@ -158,7 +160,7 @@ contract ResolverManagementTest is RegistryTestBase {
     bytes32 newL2Address = keccak256("resolver-l2-address-2");
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverL2AddressChange(resolverAddr, RESOLVER_L2_ADDRESS, newL2Address);
+    emit AccountRegistry.ResolverL2AddressChange(resolverAddr, RESOLVER_L2_ADDRESS, newL2Address);
     vm.prank(resolverAddr);
     registry.updateResolverL2Address(newL2Address);
 
@@ -167,7 +169,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateL2Address_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverL2Address(RESOLVER_L2_ADDRESS);
   }
 
@@ -175,7 +177,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyResolverL2Address.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyResolverL2Address.selector);
     registry.updateResolverL2Address(bytes32(0));
   }
 
@@ -184,7 +186,7 @@ contract ResolverManagementTest is RegistryTestBase {
     MockDepositPool newPool = new MockDepositPool(ROLLUP_VERSION + 1);
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverDepositPoolChange(resolverAddr, depositPool, newPool);
+    emit AccountRegistry.ResolverDepositPoolChange(resolverAddr, depositPool, newPool);
     vm.prank(resolverAddr);
     registry.updateResolverDepositPool(newPool);
 
@@ -193,7 +195,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateDepositPool_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverDepositPool(depositPool);
   }
 
@@ -201,7 +203,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyDepositPool.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyDepositPool.selector);
     registry.updateResolverDepositPool(IDepositPool(address(0)));
   }
 
@@ -210,7 +212,7 @@ contract ResolverManagementTest is RegistryTestBase {
     DepositFeeStore newStore = new DepositFeeStore();
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverDepositFeeStoreChange(resolverAddr, depositFeeStore, newStore);
+    emit AccountRegistry.ResolverDepositFeeStoreChange(resolverAddr, depositFeeStore, newStore);
     vm.prank(resolverAddr);
     registry.updateResolverDepositFeeStore(newStore);
 
@@ -219,7 +221,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateDepositFeeStore_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverDepositFeeStore(depositFeeStore);
   }
 
@@ -227,17 +229,18 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Errors.Registry__EmptyDepositFeeStore.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyDepositFeeStore.selector);
     registry.updateResolverDepositFeeStore(IDepositFeeStore(address(0)));
   }
 
   function test_updateStealthPublicKey_updatesStateAndEmits() public {
     _signupDefaultResolver();
-    Registry.K1Point memory oldKey = Registry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
-    Registry.K1Point memory newKey = Registry.K1Point(uint256(keccak256("new-rx")), uint256(keccak256("new-ry")));
+    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
+    AccountRegistry.K1Point memory newKey =
+      AccountRegistry.K1Point(uint256(keccak256("new-rx")), uint256(keccak256("new-ry")));
 
     vm.expectEmit(address(registry));
-    emit Registry.ResolverStealthPublicKeyChange(resolverAddr, oldKey, newKey);
+    emit AccountRegistry.ResolverStealthPublicKeyChange(resolverAddr, oldKey, newKey);
     vm.prank(resolverAddr);
     registry.updateResolverStealthPublicKey(newKey);
 
@@ -247,7 +250,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateStealthPublicKey_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
-    registry.updateResolverStealthPublicKey(Registry.K1Point(1, 2));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
+    registry.updateResolverStealthPublicKey(AccountRegistry.K1Point(1, 2));
   }
 }

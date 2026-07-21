@@ -122,26 +122,30 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of some anchor block. */
-// TODO(bensjan): Rename to align with siblings: "Ancestor" describes the tx block, not the effects, and this type
-// drops the "Tx" that `TxEffectsHints`/`ArchivedTxEffectsHints` keep. Consider `TxEffectsAtAnchorHints`, and align the
-// produce/check function names with the types they handle. Also consider moving
-// `TxEffectsHints.previousBlockArchiveMembershipWitness` up next to `archiveMembershipWitness` here and in
-// `ArchivedTxEffectsHints`: both witnesses anchor a block into the same verifier-supplied archive root, so they belong
-// on the same layer — the wrappers would own all archive anchoring and `TxEffectsHints` would be pure DA-payload
-// hints.
-export interface AncestorEffectsHints {
-  /**
-   * Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. Undefined when the tx block
-   * IS the anchor block.
-   */
-  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
+/** Relation of the tx block to the anchor block, carrying the proof material that relation requires. */
+export type TxBlockAnchorRelation =
+  | { kind: 'txBlockIsAnchor' }
+  | {
+      kind: 'txBlockIsAncestorOfAnchor';
+      /** Merkle proof that the tx block's hash is a leaf in the anchor block's `lastArchive`. */
+      archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+    };
+
+/** Hints for proving that a tx's effects are in the anchor block or one of its ancestors. */
+export interface TxEffectsAtAnchorHints {
+  anchorRelation: TxBlockAnchorRelation;
   txEffectsHints: TxEffectsHints;
 }
 
-export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+export const TxEffectsAtAnchorHintsSchema = zodFor<TxEffectsAtAnchorHints>()(
   z.object({
-    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
+    anchorRelation: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('txBlockIsAnchor') }),
+      z.object({
+        kind: z.literal('txBlockIsAncestorOfAnchor'),
+        archiveMembershipWitness: archiveMembershipWitnessSchema,
+      }),
+    ]),
     txEffectsHints: TxEffectsHintsSchema,
   }),
 );
@@ -220,7 +224,7 @@ export interface SpendValidationData {
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  hints: AncestorEffectsHints;
+  hints: TxEffectsAtAnchorHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -236,25 +240,19 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    hints: AncestorEffectsHintsSchema,
+    hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
   }),
 );
 
-/**
- * An L1 -> L2 deposit the TEE is asked to credit into a created note.
- *
- * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
- * recipient hash + claim content hash from them and proves the resulting
- * message hash was inserted into the inbox via membership in the L1->L2 message tree
- * rooted in the operation's anchor block header.
- */
 export interface DepositClaim {
   recipient: AztecAddress;
+  recipientAddressPreimage: CompleteAddress;
+  masterNullifierHidingKey: GrumpkinScalar;
   amount: bigint;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   messageLeafIndex: bigint;
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
@@ -262,8 +260,10 @@ export interface DepositClaim {
 export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
     recipient: AztecAddress.schema,
+    recipientAddressPreimage: completeAddressSchema,
+    masterNullifierHidingKey: GrumpkinScalar.schema,
     amount: schemas.BigInt,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
       arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>,
@@ -368,7 +368,7 @@ export interface WithdrawalFinalizationInput {
   /**
    * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
    * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `checkAncestorEffectsHintsAtArchiveRoot` (txBlockHeader's hash is
+   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
    * proven to be a leaf of `archiveRoot`).
    */
   signerApprovalWitness: PublicDataWitness;
@@ -493,10 +493,11 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
   l2RecipientTpkM: PublicKey;
+  l2RecipientNhkM: GrumpkinScalar;
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierMembershipWitness: NullifierMembershipWitness;
   authSignature: GrumpkinPoseidonSignature;
@@ -508,10 +509,11 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientNhkM: GrumpkinScalar.schema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
     authSignature: GrumpkinPoseidonSignatureSchema,
@@ -519,7 +521,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
 );
 
 export interface FrozenDepositRefundFinalizationOutput {
-  /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
+  /** The siloed deposit-message nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
@@ -543,10 +545,11 @@ export interface UnprocessedDepositRefundFinalizationInput {
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
   l2RecipientTpkM: PublicKey;
+  l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
   blockHeader: BlockHeader;
   blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -559,10 +562,11 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    messageSecret: schemas.Fr,
+    sharedSecretSalt: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
     blockHeader: BlockHeader.schema,
     blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
