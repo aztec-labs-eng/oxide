@@ -107,7 +107,7 @@ export async function buildFrozenNotesRefundProof(
   const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
     args.node,
     args.l2Token,
-    args.archive.checkpointEndBlock.header,
+    args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
     spendMetadata,
   );

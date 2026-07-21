@@ -55,8 +55,8 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  const anchorBlock = args.archive.checkpointEndBlock;
-  const anchorBlockHash = await anchorBlock.hash();
+  const anchorBlockHeader = args.archive.checkpointEndBlockHeader;
+  const anchorBlockHash = await anchorBlockHeader.hash();
 
   logger.info(
     `Building frozen-deposit-refund witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
@@ -144,7 +144,7 @@ export async function buildFrozenDepositRefundProof(
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientTpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
-    anchorBlockHeader: anchorBlock.header,
+    anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
@@ -162,7 +162,7 @@ export async function buildFrozenDepositRefundProof(
       amount: args.amount,
       processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
-      blockHeader: anchorBlock.header,
+      blockHeader: anchorBlockHeader,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
