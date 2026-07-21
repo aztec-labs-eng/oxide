@@ -126,21 +126,21 @@ unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
     logs
 }
 
-pub fn extract_tee_notes_da_component(
+pub unconstrained fn extract_tee_notes_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> {
     fill_with_tagged_da_component(tx_effect, contract_address, TEE_NOTES_DA_TAG)
 }
 
-pub fn extract_tee_required_nullifiers_da_component(
+pub unconstrained fn extract_tee_required_nullifiers_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_NULLIFIERS_PER_TX> {
     fill_with_tagged_da_component(tx_effect, contract_address, TEE_REQUIRED_NULLIFIERS_DA_TAG)
 }
 
-pub fn extract_tee_withdrawal_message_hashes_da_component(
+pub unconstrained fn extract_tee_withdrawal_message_hashes_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
@@ -151,7 +151,7 @@ pub fn extract_tee_withdrawal_message_hashes_da_component(
     )
 }
 
-fn fill_with_tagged_da_component<let N: u32>(
+unconstrained fn fill_with_tagged_da_component<let N: u32>(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
     da_tag: Field,
@@ -205,7 +205,7 @@ pub unconstrained fn load_tee_metadata_da_capsule(
     metadata
 }
 
-pub fn extract_metadata_da_component(
+pub unconstrained fn extract_metadata_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
 ) -> Option<TEEMetadata> {
@@ -222,7 +222,7 @@ pub fn extract_metadata_da_component(
     })
 }
 
-fn find_tagged_da_component(
+unconstrained fn find_tagged_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
     da_tag: Field,
