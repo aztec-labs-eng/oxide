@@ -15,10 +15,10 @@ export interface EnvRegistryPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
-  /** Deposit-flow SubsidyManager, or undefined when the registry hasn't provisioned one (zero address). */
-  depositSubsidyManager?: EthAddress;
-  /** Withdrawal-flow SubsidyManager, or undefined when the registry hasn't provisioned one (zero address). */
-  withdrawalSubsidyManager?: EthAddress;
+  /** Deposit-flow SubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  depositSubsidyManager: EthAddress;
+  /** Withdrawal-flow SubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
 }
 
@@ -73,21 +73,17 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.accountRegistry),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
-      depositSubsidyManager: parseProvisionedAddress(current.depositSubsidyManager),
-      withdrawalSubsidyManager: parseProvisionedAddress(current.withdrawalSubsidyManager),
+      depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
+      withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
       operationExecutor: EthAddress.fromString(current.operationExecutor),
     },
   };
 }
 
-/** Parse a registry address field, treating the zero-address sentinel (or an absent field, for
- *  older/hand-built documents) as "not yet provisioned" rather than a real address. */
-function parseProvisionedAddress(value: string | undefined): EthAddress | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const address = EthAddress.fromString(value);
-  return address.isZero() ? undefined : address;
+/** Parse a registry address field, defaulting an absent field (older/hand-built documents predating it) to the
+ *  same zero-address sentinel the schema uses for "not yet provisioned". */
+function parseAddressOrZero(value: string | undefined): EthAddress {
+  return value ? EthAddress.fromString(value) : EthAddress.ZERO;
 }
 
 async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegistryDocument> {

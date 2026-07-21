@@ -56,12 +56,12 @@ describe('resolveEnvRegistry', () => {
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
-    expect(publicConfig.depositSubsidyManager?.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
-    expect(publicConfig.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
+    expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
   });
 
-  it('treats an unprovisioned (zero-address) subsidy manager as absent', async () => {
+  it('reads an unprovisioned subsidy manager as the zero address', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
       shared: { accountRegistry: REGISTRY },
@@ -73,11 +73,11 @@ describe('resolveEnvRegistry', () => {
       },
     });
     const { publicConfig } = await resolve(body);
-    expect(publicConfig.depositSubsidyManager).toBeUndefined();
-    expect(publicConfig.withdrawalSubsidyManager).toBeUndefined();
+    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
+    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
 
-  it('treats a missing subsidy manager field as absent', async () => {
+  it('defaults a missing subsidy manager field to the zero address', async () => {
     const {
       depositSubsidyManager: _deposit,
       withdrawalSubsidyManager: _withdrawal,
@@ -89,8 +89,8 @@ describe('resolveEnvRegistry', () => {
       versions: { v4: { current: currentWithoutSubsidy, history: [] } },
     });
     const { publicConfig } = await resolve(body);
-    expect(publicConfig.depositSubsidyManager).toBeUndefined();
-    expect(publicConfig.withdrawalSubsidyManager).toBeUndefined();
+    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
+    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
 
   it('throws when the requested version is absent', async () => {

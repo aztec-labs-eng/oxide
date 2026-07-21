@@ -28,14 +28,24 @@ describe('resolveSubsidyManager', () => {
     expect(resolved).toEqual(REGISTRY_ADDRESS);
   });
 
-  it('throws a pointed error when neither source provides a value', () => {
+  it('throws a pointed error when the registry value is the zero address and no CLI/env value is set', () => {
     expect(() =>
       resolveSubsidyManager({
         cliValue: undefined,
-        registryValue: undefined,
+        registryValue: EthAddress.ZERO,
         flag: '--withdrawal-subsidy-manager',
         envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
       }),
     ).toThrow(/--withdrawal-subsidy-manager.*OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER/);
+  });
+
+  it('prefers the CLI/env value even when the registry has not provisioned a manager', () => {
+    const resolved = resolveSubsidyManager({
+      cliValue: CLI_ADDRESS,
+      registryValue: EthAddress.ZERO,
+      flag: '--deposit-subsidy-manager',
+      envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
+    });
+    expect(resolved).toEqual(CLI_ADDRESS);
   });
 });
