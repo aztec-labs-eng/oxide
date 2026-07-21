@@ -23,31 +23,27 @@ const DA_PAYLOAD_OFFSET = 1;
 // TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash — see types.ts.
 const METADATA_SERIALIZED_LEN = 5;
 
-/**
- * Siloed first-field tag under which `contractAddress` publishes DA component `daTag`. Matching it proves the
- * log was emitted by that contract, so a co-executing contract's log can't be read as this one's DA.
- */
-function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
-  return SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress).then(siloed => siloed.value);
+async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
+  return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
 }
 
 /**
- * Finds the unique private log in `effect` carrying `siloedTag`. Throws if zero or more than one match is
+ * Finds the unique private log in `effect` carrying `siloedDaTag`. Throws if zero or more than one match is
  * found, since we mirror the Noir contract's "exactly one" invariant.
  */
-function findTaggedDaComponentIndex(effect: TxEffect, siloedTag: Fr): number {
+function findTaggedDaComponentIndex(effect: TxEffect, siloedDaTag: Fr): number {
   let count = 0;
   let index = -1;
   for (let i = 0; i < effect.privateLogs.length; i++) {
     const log = effect.privateLogs[i];
     // The tag must sit in the emitted (blob-committed) prefix; a tag in unauthenticated padding does not count.
-    if (log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag)) {
+    if (log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedDaTag)) {
       count += 1;
       index = i;
     }
   }
   if (count !== 1) {
-    throw new Error(`Expected exactly one DA component tagged ${siloedTag}, found ${count}`);
+    throw new Error(`Expected exactly one DA component tagged ${siloedDaTag}, found ${count}`);
   }
   return index;
 }
@@ -83,8 +79,8 @@ export async function extractWithdrawalMessageHashes(effect: TxEffect, l2Token: 
 }
 
 export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): Promise<TEEMetadata> {
-  const siloedTag = await computeSiloedDaTag(l2Token, TEE_METADATA_DA_TAG);
-  const index = findTaggedDaComponentIndex(effect, siloedTag);
+  const siloedDaTag = await computeSiloedDaTag(l2Token, TEE_METADATA_DA_TAG);
+  const index = findTaggedDaComponentIndex(effect, siloedDaTag);
   const log = effect.privateLogs[index];
   // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
   if (log.emittedLength < DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN) {

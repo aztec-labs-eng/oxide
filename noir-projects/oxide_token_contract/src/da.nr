@@ -19,8 +19,6 @@ use oxide_lib::constants::{
     TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 };
 
-// The DA tag is the siloed private-log first field (prepended by the protocol), not part of the payload, so a
-// log's whole ciphertext carries items.
 global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN;
 global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
     MAX_NOTE_HASHES_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1
@@ -153,20 +151,20 @@ pub fn extract_tee_withdrawal_message_hashes_da_component(
     )
 }
 
-// A DA log is tagged by its siloed first field (Poseidon2 over the emitting contract + the component tag), so
-// only logs actually emitted by `contract_address` match; the payload starts at index 1.
 fn fill_with_tagged_da_component<let N: u32>(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
     da_tag: Field,
 ) -> BoundedVec<Field, N> {
+    let TAG_OFFSET: u32 = 0;
+    let PAYLOAD_OFFSET: u32 = 1;
     let siloed_tag = compute_siloed_private_log_first_field(contract_address, da_tag);
     let mut fields: BoundedVec<Field, N> = BoundedVec::new();
 
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        if (log.length >= 1) & (log.fields[0] == siloed_tag) {
-            for j in 1..log.length {
+        if (log.length >= TAG_OFFSET + 1) & (log.fields[TAG_OFFSET] == siloed_tag) {
+            for j in PAYLOAD_OFFSET..log.length {
                 if (fields.len() < fields.max_len()) {
                     fields.push(log.fields[j]);
                 }
@@ -212,14 +210,15 @@ pub fn extract_metadata_da_component(
     contract_address: AztecAddress,
 ) -> Option<TEEMetadata> {
     let metadata_index = find_tagged_da_component(tx_effect, contract_address, TEE_METADATA_DA_TAG);
+    let RESERVED_SIZE_FOR_TAG: u32 = 1;
     metadata_index.map(|index| {
         let log = tx_effect.private_logs[index];
         // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
         assert(
-            log.length >= 1 + <TEEMetadata as Serialize>::N,
+            log.length >= RESERVED_SIZE_FOR_TAG + <TEEMetadata as Serialize>::N,
             "Metadata DA log payload is not fully emitted",
         );
-        TEEMetadata::deserialize(subarray(log.fields, 1))
+        TEEMetadata::deserialize(subarray(log.fields, RESERVED_SIZE_FOR_TAG))
     })
 }
 
@@ -228,13 +227,15 @@ fn find_tagged_da_component(
     contract_address: AztecAddress,
     da_tag: Field,
 ) -> Option<u32> {
+    let TAG_OFFSET: u32 = 0;
+
     let siloed_tag = compute_siloed_private_log_first_field(contract_address, da_tag);
     aztec::protocol::logging::debug_log_format("Finding tagged DA component: {0}", [da_tag]);
     let mut count = 0;
     let mut index = 0;
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        if (log.length >= 1) & (log.fields[0] == siloed_tag) {
+        if (log.length >= TAG_OFFSET + 1) & (log.fields[TAG_OFFSET] == siloed_tag) {
             count += 1;
             index = i;
         }

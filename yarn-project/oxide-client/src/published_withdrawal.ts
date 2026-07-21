@@ -24,12 +24,6 @@ export interface PublishedWithdrawal {
   signature: K1NoteSignature;
 }
 
-/**
- * Siloed first-field tag under which `l2Portal` publishes its withdrawal logs. The protocol siloes a private
- * log's first field with its emitting contract, so this value only appears on logs actually emitted by
- * `l2Portal` — a match guarantees the payload layout `extractWithdrawalMessages` decodes. Async (Poseidon), so
- * compute it once per portal and reuse.
- */
 export async function computeSiloedWithdrawalTag(l2Portal: AztecAddress): Promise<Fr> {
   const siloedTag = await SiloedTag.computeFromTagAndApp(new Tag(new Fr(WITHDRAWAL_PUBLISHING_TAG)), l2Portal);
   return siloedTag.value;
