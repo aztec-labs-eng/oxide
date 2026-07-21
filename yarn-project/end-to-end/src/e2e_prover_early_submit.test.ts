@@ -69,6 +69,11 @@ describe('e2e_prover_early_submit', () => {
       subsidyBudget: SUBSIDY_BUDGET,
     });
 
+    // Route the prover node's proof submissions through the wrapper so a partial proof atomically
+    // captures first-prover status in the Pool.
+    logger.info('Deploying FirstProverProofSubmitter and pointing the prover node at it');
+    await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
+
     logger.info('Alice deposits so she has a private balance to withdraw');
     const sharedSecretSalt = Fr.random();
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
@@ -124,7 +129,7 @@ describe('e2e_prover_early_submit', () => {
   });
 
   it(
-    'submits a partial epoch proof once a tipped withdrawal is checkpointed',
+    'submits a partial epoch proof through the FirstProverProofSubmitter once a tipped withdrawal is checkpointed',
     async () => {
       // Nothing else proves the in-progress epoch (no epoch advance / waitForReceiptProven), so a rise
       // in the proven checkpoint can only come from the publisher's partial proof.
@@ -142,6 +147,15 @@ describe('e2e_prover_early_submit', () => {
         300,
         2,
       );
+
+      // The proof went through the FirstProverProofSubmitter, so the Pool must have captured the
+      // prover node as first prover of the newly proven checkpoint.
+      logger.info('Verifying the Pool captured first-prover status for the proven checkpoint');
+      const proverId = rollupSetup.context.proverNode!.getProverNode()!.getProverId();
+      const provenAfter = await rollupSetup.rollup.getProvenCheckpointNumber();
+      const captures = await portal.pool.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
+      expect(captures).toHaveLength(1);
+      expect(captures[0].prover.toString()).toBe(proverId.toString());
     },
     TIMEOUT,
   );
