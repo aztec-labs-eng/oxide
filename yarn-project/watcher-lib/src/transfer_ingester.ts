@@ -5,7 +5,7 @@ import { createLogger } from '@aztec/foundation/log';
 import type { GetContractEventsReturnType, Hex, PublicClient } from 'viem';
 import { parseAbi } from 'viem';
 
-import { scanLogsInWindows } from './log_scan.js';
+import { l1BlockWindows } from './block_windows.js';
 import { type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
 import type { TransferEvent, TransferEventStore } from './transfer_event_store.js';
 
@@ -48,22 +48,23 @@ export class TransferIngester {
 
     if (from <= chainTip) {
       for (const token of this.options.tokens) {
-        await scanLogsInWindows(
-          { fromBlock: from, toBlock: chainTip, window: this.options.window },
-          async (fromBlock, toBlock) => {
-            const logs = await this.options.publicClient.getContractEvents({
-              address: token.toString(),
-              abi: ERC20_TRANSFER_ABI,
-              eventName: 'Transfer',
-              fromBlock,
-              toBlock,
-            });
-            const events = this.#toTransferEvents(token, logs);
-            if (events.length > 0) {
-              await this.options.store.insert(events);
-            }
-          },
-        );
+        for (const { fromBlock, toBlock } of l1BlockWindows({
+          fromBlock: from,
+          toBlock: chainTip,
+          window: this.options.window,
+        })) {
+          const logs = await this.options.publicClient.getContractEvents({
+            address: token.toString(),
+            abi: ERC20_TRANSFER_ABI,
+            eventName: 'Transfer',
+            fromBlock,
+            toBlock,
+          });
+          const events = this.#toTransferEvents(token, logs);
+          if (events.length > 0) {
+            await this.options.store.insert(events);
+          }
+        }
       }
     }
 

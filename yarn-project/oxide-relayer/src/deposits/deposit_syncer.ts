@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
+import { l1BlockWindows } from '@oxide/watcher-lib/block_windows.js';
 
 import type { Address, PublicClient } from 'viem';
 
@@ -121,8 +122,7 @@ export class DepositSyncer {
     // TODO(GK-738): match transfer recipients via an indexed DB lookup instead of holding every SIPA in memory.
     const watched = new Set(toAddresses.map(a => a.toLowerCase()));
     let inserted = 0;
-    for (let lo = fromBlock; lo <= toBlock; lo += window) {
-      const hi = lo + window - 1n > toBlock ? toBlock : lo + window - 1n;
+    for (const { fromBlock: lo, toBlock: hi } of l1BlockWindows({ fromBlock, toBlock, window })) {
       inserted += await this.scanWindow(watched, lo, hi);
     }
     return inserted;
