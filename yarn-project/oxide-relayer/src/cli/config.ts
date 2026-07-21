@@ -89,6 +89,8 @@ export interface RunConfig {
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
   withdrawalMaxRetries?: number;
+  /** How long an unprofitable withdrawal batch is held out of re-pricing. */
+  withdrawalDeferralBackoffMs?: number;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -133,6 +135,7 @@ export interface CommanderRunOptions {
   withdrawalSubsidyManager?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
+  withdrawalDeferralBackoffMs?: number;
   operationExecutor?: string;
   l1OperationsPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

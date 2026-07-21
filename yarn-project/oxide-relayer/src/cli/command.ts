@@ -128,6 +128,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
+    withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }

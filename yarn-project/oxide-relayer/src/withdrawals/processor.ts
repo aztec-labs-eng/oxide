@@ -54,6 +54,7 @@ export async function startWithdrawals(
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
     sanctionsScreening: config.sanctionsScreening,
     maxRetries: config.withdrawalMaxRetries,
+    deferralBackoffMs: config.withdrawalDeferralBackoffMs,
     createStore: portal => state.createWithdrawalJobStore([portal]),
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);

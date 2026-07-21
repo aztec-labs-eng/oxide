@@ -18,6 +18,9 @@ export const BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS = 0n;
 export const BATCHING_POLICY__ALLOW_UNPROFITABLE = false;
 
 export const PROFIT_MANAGER__POLLING_INTERVAL_MS = 5_000;
+// How long an unprofitable batch is held out of re-pricing. Set above the price-oracle TTLs so the next
+// attempt re-prices against genuinely refreshed gas/token quotes.
+export const PROFIT_MANAGER__DEFERRAL_BACKOFF_MS = 30_000;
 
 // Times a job may be re-queued after a failed build or submission before it is dropped.
 export const JOB__MAX_RETRIES = 50;

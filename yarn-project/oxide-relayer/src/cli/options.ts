@@ -42,6 +42,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
+  'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
   'OXIDE_RELAYER_OPERATION_EXECUTOR',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -185,6 +186,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'times a withdrawal job may be re-queued after a failed build or submission before it is dropped',
     env: 'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal max retries'),
+  },
+  {
+    flags: '--withdrawal-deferral-backoff-ms <ms>',
+    description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
+    parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
   },
   {
     flags: '--operation-executor <address>',

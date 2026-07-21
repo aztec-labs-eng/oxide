@@ -122,6 +122,8 @@ interface WithdrawalJobBase {
   tx: TxRef;
   updatedAt: number;
   retries: number;
+  // In-memory backoff marker.
+  deferredUntil?: number;
 }
 
 export type WithdrawalJob =

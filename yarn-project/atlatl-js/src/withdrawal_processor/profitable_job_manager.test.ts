@@ -11,6 +11,8 @@ import { ProfitableJobManager } from './profitable_job_manager.js';
 import { BatchingPolicy, CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
+const DEFERRAL_BACKOFF_MS = 30_000;
+
 describe('ProfitableJobManager', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
@@ -88,6 +90,7 @@ describe('ProfitableJobManager', () => {
       transactionPolicy: { allowSkip: true, maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
       intervalMs: 1_000_000,
+      deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       onProfitableBatch,
       onError,
     });
@@ -219,6 +222,23 @@ describe('ProfitableJobManager', () => {
       expect(remaining[0].status).toBe('candidate');
     });
 
+    it('defers the evaluated jobs when no profitable batch can be formed', async () => {
+      const manager = makeManager();
+      // Gas cost dwarfs the tip, so even the highest-tip candidate misses the profit floor and the batch is empty.
+      gasMultiplier = 100n;
+      const job = await seed('proven', { leafId: 1n, tip: 300_000n });
+
+      const before = Date.now();
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: false }), [job]);
+
+      expect(onProfitableBatch).not.toHaveBeenCalled();
+      // The job stays proven with its budget intact but is backed off, so it is not re-priced every poll.
+      const [deferred] = await store.getJobs();
+      expect(deferred.status).toBe('proven');
+      expect(deferred.retries).toBe(0);
+      expect(deferred.deferredUntil).toBeGreaterThanOrEqual(before + DEFERRAL_BACKOFF_MS);
+    });
+
     it('emits nothing when every job has already been consumed', async () => {
       const manager = makeManager();
       const a = await seed('proven', { leafId: 1n });
@@ -241,6 +261,64 @@ describe('ProfitableJobManager', () => {
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
 
       expect(evalSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips a proven job still inside its deferral backoff window', async () => {
+      const manager = makeManager();
+      const evalSpy = jest.spyOn(manager as any, 'evaluatePortal').mockResolvedValue(undefined);
+      const job = await seed('proven', { leafId: 1n });
+      await store.updateJobs([{ ...job, deferredUntil: Date.now() + 60_000 }]);
+
+      await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
+
+      expect(evalSpy).not.toHaveBeenCalled();
+    });
+
+    it('evaluates a proven job once its deferral backoff has elapsed', async () => {
+      const manager = makeManager();
+      const evalSpy = jest.spyOn(manager as any, 'evaluatePortal').mockResolvedValue(undefined);
+      const job = await seed('proven', { leafId: 1n });
+      await store.updateJobs([{ ...job, deferredUntil: Date.now() - 1 }]);
+
+      await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
+
+      expect(evalSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-prices the whole proven set — deferred jobs included — when a fresh job triggers a poll', async () => {
+      const manager = makeManager();
+      const evalSpy = jest.spyOn(manager as any, 'evaluatePortal').mockResolvedValue(undefined);
+      const deferred = await seed('proven', { leafId: 1n });
+      await store.updateJobs([{ ...deferred, deferredUntil: Date.now() + 60_000 }]);
+      const fresh = await seed('proven', { leafId: 2n });
+
+      await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
+
+      // The still-deferred job is priced alongside the fresh one, not filtered out: a set that clears the floor
+      // only in aggregate must never be split into groups that never meet.
+      expect(evalSpy).toHaveBeenCalledTimes(1);
+      const evaluated = (evalSpy.mock.calls[0][1] as ProvenWithdrawalJob[]).map(j => j.id).sort();
+      expect(evaluated).toEqual([deferred.id, fresh.id].sort());
+    });
+
+    it('batches two jobs unprofitable alone but profitable together, across a deferral', async () => {
+      const manager = makeManager();
+      // Constant 200k per-batch gas: a lone 150k tip misses the floor, but two together clear it.
+      estimateGas.mockResolvedValue(200_000n);
+      await seed('proven', { leafId: 1n, tip: 150_000n });
+
+      // Poll 1: group 1 alone is unprofitable and is deferred.
+      await (manager as any).pollPortal(portalConfig({ allowUnprofitable: false }));
+      expect(onProfitableBatch).not.toHaveBeenCalled();
+
+      // Group 2 arrives while group 1 is still inside its backoff window.
+      await seed('proven', { leafId: 2n, tip: 150_000n });
+
+      // Poll 2: the fresh job re-prices the whole set, so the two combine into a profitable batch rather than
+      // leapfrogging on offset backoffs and starving forever.
+      await (manager as any).pollPortal(portalConfig({ allowUnprofitable: false }));
+      expect(onProfitableBatch).toHaveBeenCalledTimes(1);
+      expect(onProfitableBatch.mock.calls[0][0]).toHaveLength(2);
     });
 
     it('waits (skips evaluation) while any candidate is still in flight', async () => {

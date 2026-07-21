@@ -49,6 +49,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   sanctionsScreening?: PredicateScreenerConfig;
   // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
+  // How long an unprofitable batch is held out of re-pricing before the next selection attempt.
+  deferralBackoffMs?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
@@ -107,6 +109,7 @@ export class OxideTippedWithdrawalProcessor {
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,
       maxRetries: config.maxRetries,
+      deferralBackoffMs: config.deferralBackoffMs,
       store: await config.createStore?.(context),
       onError: config.onError,
     });

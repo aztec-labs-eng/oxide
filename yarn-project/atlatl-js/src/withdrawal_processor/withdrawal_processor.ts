@@ -36,6 +36,8 @@ export interface WithdrawalProcessorCreateOptions {
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
+  // How long an unprofitable batch is held out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
@@ -78,6 +80,7 @@ export class WithdrawalProcessor {
     };
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
+    const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
 
     this.publisher = new BatchPublisher({
       store,
@@ -89,6 +92,7 @@ export class WithdrawalProcessor {
       defaultMinWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
       defaultMinBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
       maxRetries,
+      deferralBackoffMs,
       onError: options.onError,
     });
 
@@ -109,6 +113,7 @@ export class WithdrawalProcessor {
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle,
+      deferralBackoffMs,
       defaultBatchingPolicy: {
         minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
         minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,

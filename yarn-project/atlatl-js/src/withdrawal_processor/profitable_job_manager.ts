@@ -27,6 +27,7 @@ export interface ProfitableJobManagerOptions {
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   intervalMs: number;
+  deferralBackoffMs: number;
   onProfitableBatch: (jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
@@ -65,12 +66,19 @@ export class ProfitableJobManager {
         portal: portal.context.l1Portal,
         statuses: ['proven', 'candidate'],
       });
-      const provenJobs = jobs.filter(job => job.status === 'proven');
-      // If some jobs are candidates, wait for the publisher to publish them before evaluating the portal to create
-      // another batch.
-      const hasCandidates = provenJobs.length !== jobs.length;
-      if (provenJobs.length > 0 && !hasCandidates) {
-        await this.evaluatePortal(portal, provenJobs);
+      // A candidate is a batch already handed to the publisher; wait for it to settle before selecting another.
+      if (jobs.some(job => job.status === 'candidate')) {
+        return;
+      }
+      const proven = jobs.filter((job): job is ProvenWithdrawalJob => job.status === 'proven');
+      // Only one job needs to be ready (no backoff or its backoff expired) to trigger re-pricing. Always evaluate all
+      // proven jobs together, even if some are currently deferred — sometimes a batch is only profitable if combined,
+      // while the jobs alone would not meet the profit threshold. Splitting them up by backoff timing could stop
+      // profitable batches from ever forming.
+      const now = Date.now();
+      const ready = proven.some(job => job.deferredUntil === undefined || job.deferredUntil <= now);
+      if (ready) {
+        await this.evaluatePortal(portal, proven);
       }
     } catch (error) {
       this.log.error(`Error polling portal: ${error}`);
@@ -101,16 +109,28 @@ export class ProfitableJobManager {
     }
 
     const { batch, reassess } = await this.findProfitableJobs(portal, candidates);
-    if (batch.length > 0) {
-      const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
-      try {
-        // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
-        await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
-        this.options.onProfitableBatch(candidateJobs, reassess);
-      } catch (error: any) {
-        this.log.debug(`Error updating candidate jobs: ${error}`);
-      }
+    if (batch.length === 0) {
+      // An empty batch means even the highest-tip candidate misses the floor, so the whole set is unprofitable: hold
+      // the evaluated jobs out of re-pricing until quotes could have moved. A non-empty batch's unselected remainder
+      // is left alone (it may just not have fit).
+      await this.deferJobs(candidates);
+      return;
     }
+
+    const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
+    try {
+      // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
+      await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
+      this.options.onProfitableBatch(candidateJobs, reassess);
+    } catch (error: any) {
+      this.log.debug(`Error updating candidate jobs: ${error}`);
+    }
+  }
+
+  // Stamp a backoff on jobs the profit manager declined so they are not re-priced until quotes could have changed.
+  private async deferJobs(jobs: ProvenWithdrawalJob[]): Promise<void> {
+    const deferredUntil = Date.now() + this.options.deferralBackoffMs;
+    await this.options.store.updateJobs(jobs.map(job => ({ ...job, deferredUntil })));
   }
 
   private async findProfitableJobs(

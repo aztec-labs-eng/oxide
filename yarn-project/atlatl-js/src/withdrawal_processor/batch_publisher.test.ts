@@ -11,6 +11,7 @@ import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } 
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
+const DEFERRAL_BACKOFF_MS = 30_000;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
   checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -132,6 +133,7 @@ describe('BatchPublisher', () => {
       defaultMinWithdrawalReward: 0n,
       defaultMinBatchReward: 0n,
       maxRetries: MAX_RETRIES,
+      deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       onError,
     });
   });
@@ -141,6 +143,20 @@ describe('BatchPublisher', () => {
 
     expect(simulateAllowingSkip).not.toHaveBeenCalled();
     expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+  });
+
+  it('returns a stale batch survivor to proven with no backoff, ready for the next poll', async () => {
+    const survivor = await seedCandidate(1n);
+    // The batch also carries a job no longer in the store (dropped by a re-org), so the batch reads as stale.
+    await publish([survivor, detachedCandidate(2n)]);
+
+    expect(simulateAllowingSkip).not.toHaveBeenCalled();
+    // Staleness is structural, not a price decline: the survivor is immediately eligible, not backed off.
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('simulates and sends a current, profitable batch', async () => {
@@ -155,7 +171,7 @@ describe('BatchPublisher', () => {
     expect(await store.getJobs()).toHaveLength(0);
   });
 
-  it('does not send when the pre-submission reassessment rejects the batch', async () => {
+  it('re-defers without spending the retry budget when the pre-submission reassessment rejects the batch', async () => {
     const job = await seedCandidate(1n);
 
     await publish([job], () => Promise.resolve(false));
@@ -163,18 +179,40 @@ describe('BatchPublisher', () => {
     expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
     expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
 
+    // A deliberate profitability skip is not a failure: the job returns to 'proven' with its budget intact and a
+    // backoff stamped, so it is re-priced later rather than counted toward the give-up budget.
     const [reconciled] = await store.getJobs();
-    expect(reconciled.status).toBe('retrying');
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeGreaterThan(0);
+    expect(onError).not.toHaveBeenCalled();
   });
 
-  it('tombstones a job that has exhausted its submission retry budget instead of marking it retrying', async () => {
+  it('does not tombstone a reassessment-rejected job even at the retry cap', async () => {
     const seeded = await seedCandidate(1n);
-    // Present the job already at the retry cap; the next failed submission must tombstone it, not re-queue it.
+    // Present the job already at the retry cap: a profitability skip must still re-defer it, never tombstone it.
     const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
+    await store.updateJobs([job]);
 
     await publish([job], () => Promise.resolve(false));
 
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(MAX_RETRIES);
+  });
+
+  it('tombstones a job that has exhausted its submission retry budget on a genuine send failure', async () => {
+    const seeded = await seedCandidate(1n);
+    // At the retry cap; a real send failure (not a profitability skip) is what spends the last of the budget.
+    const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
+    await store.updateJobs([job]);
+    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
+
+    await publish([job]);
+
+    // Reported twice: once for the send failure, once for the resulting tombstone.
+    expect(onError).toHaveBeenCalledTimes(2);
     const [reconciled] = await store.getJobs();
     expect(reconciled.status).toBe('failed');
     expect((reconciled as any).failureReason).toMatch(/submission retries/);

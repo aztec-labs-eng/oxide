@@ -503,6 +503,8 @@ Batch size is bounded by:
 
 `processWithdrawalsAllowingSkip` is the default because another relayer may process some entries first. The relayer should cap stale entries per batch so skipped work does not dominate gas.
 
+When selection finds a batch unprofitable, the jobs are held in the proven pool under a short backoff (default set above the price-oracle TTLs, tunable with `--withdrawal-deferral-backoff-ms`); a batch that cleared at selection but not at the submission-time re-price is deferred the same way. The backoff only throttles how often an unchanged set is re-priced; it never removes jobs from selection. The backoff applies only to price declines; a batch declined because it went stale (a re-org dropped one of its entries) returns to the pool with no backoff and is reselected on the next poll.
+
 ### TEE Dependency
 
 Withdrawal finalization requires a TEE finalization signature after the withdrawal tx is included and a suitable archive root is known. The relayer constructs the finalization witness from public L2 data and calls a configured enclave endpoint to obtain the signature. It validates:
