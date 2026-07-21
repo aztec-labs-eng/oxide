@@ -13,17 +13,17 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
+  DepositSubsidyManagerAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  SubsidyManagerAbi,
   deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
+  deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
-  deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
@@ -67,7 +67,7 @@ interface DeployedDepositL1 {
   depositFeeStore: Address;
   portal: Address;
   resolver: Address;
-  subsidyManager: Address;
+  depositSubsidyManager: Address;
 }
 
 describe('e2e_deposit_relayer_submission', () => {
@@ -150,7 +150,7 @@ describe('e2e_deposit_relayer_submission', () => {
           gasSafetyMultiplier: 1.2,
           allowUnprofitable: true,
           depositSubmission: {
-            depositSubsidyManager: EthAddress.fromString(l1.subsidyManager),
+            depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
             minProfit: 0n,
             retryBackoffMs: 0,
           },
@@ -269,7 +269,7 @@ describe('e2e_deposit_relayer_submission', () => {
         // The relayer earns the sender fee plus the manager's grant.
         const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
         expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
-        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1);
+        expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
         // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
         // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
@@ -287,7 +287,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
         expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
-        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
+        expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
         // Drift guard: the warm sweep's marginal gas (intrinsic excluded, proxying the attacker's batched cost)
         // must stay at or above CHEAPEST_SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
@@ -460,19 +460,24 @@ async function deployDepositL1(
     Number(FEED_DECIMALS),
     FEED_ANSWER,
   ]);
-  const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), EthAddress.fromString(priceFeed))
+  const depositSubsidyManager = (
+    await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      EthAddress.fromString(priceFeed),
+    )
   ).toString() as Address;
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
-      address: subsidyManager,
-      abi: SubsidyManagerAbi,
+      address: depositSubsidyManager,
+      abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
       args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
     }),
   );
-  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_BUDGET]));
+  await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
@@ -499,7 +504,7 @@ async function deployDepositL1(
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
     resolver: l1Client.account.address,
-    subsidyManager,
+    depositSubsidyManager,
   };
 }
 

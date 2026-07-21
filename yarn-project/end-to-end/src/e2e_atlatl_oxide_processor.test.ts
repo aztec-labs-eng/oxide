@@ -81,7 +81,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       node: aztecNode,
       poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
-      subsidyManagerAddress: portalUnderTest.subsidyManagerAddress,
+      subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
       teeSigner: portalUnderTest.signer,
       l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
       priceOracle,
@@ -103,7 +103,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, subsidyManager: 'withdrawal' });
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     // Two independent processors, each with its own funded L1 reward address.
     const l1Signers = PROCESSOR_ADDRESS_INDICES.map(addressIndex =>
@@ -125,7 +125,6 @@ describe('e2e_atlatl_oxide_processor', () => {
     // with a single processor.
     profitPortal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      subsidyManager: 'withdrawal',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,

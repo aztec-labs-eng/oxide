@@ -8,7 +8,8 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
@@ -51,7 +52,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   event PortalRegistered(address indexed portal, address indexed token);
-  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the SubsidyManager.
+  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the subsidy manager.
   event WithdrawalsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -60,7 +61,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 totalProcessorTip,
     uint256 totalProcessorSubsidy
   );
-  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the SubsidyManager.
+  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the subsidy manager.
   event ProverClaimsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -161,12 +162,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     (key, index) = portal.deposit(recipientCommitment, forwardedAmount);
 
     // Reward the relayer with the sender-funded fee plus a subsidy
-    uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
+    uint256 subsidy = IDepositSubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
     if (fee > 0) {
       erc20.safeTransfer(relayer, fee);
     }
     if (subsidy > 0) {
-      ISubsidyManager(subsidyManager).release(erc20, subsidy, relayer);
+      IDepositSubsidyManager(subsidyManager).release(erc20, subsidy, relayer);
     }
   }
 
@@ -177,15 +178,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    *         and the context-match check. The batch must also clear the batch reward floor. Any
    *         failure reverts the whole batch.
    *         Settlement then ships accumulated processor tips out of the Portal's escrow and
-   *         accumulated subsidy out of the SubsidyManager, both to `msg.sender`.
+   *         accumulated subsidy out of the subsidy manager, both to `msg.sender`.
    * @param _portal Portal handling these withdrawals. Must be registered.
-   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
+   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
    * @param _withdrawals Per-withdrawal opaque payload + processor-supplied subsidy context.
    * @param _floors Per-op and batch reward floors the processor demands.
    */
   function processWithdrawals(
     address _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     RewardFloors calldata _floors
   ) external {
@@ -232,7 +233,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    */
   function processWithdrawalsAllowingSkip(
     address _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     RewardFloors calldata _floors
   ) external returns (ProcessResult[] memory results) {
@@ -281,14 +282,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /**
    * @notice Batch of prover claims against `_portal`. `msg.sender` must be the prover.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
-   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
+   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
    *        context (operation selector, per-epoch anchor, advertised prover tip).
    * @param _floors Per-claim and batch reward floors the prover demands.
    */
   function processProverClaims(
     ITippedPortal _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProverClaimLib.ProverClaim[] calldata _claims,
     RewardFloors calldata _floors
   ) external {
@@ -401,7 +402,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   function _settleTo(
     ITippedPortal _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     IERC20 _token,
     address _recipient,
     uint256 _totalTip,

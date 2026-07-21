@@ -39,7 +39,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 200 ether - 10 ether - 3 ether);
@@ -64,7 +64,9 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0}));
+    pool.processWithdrawals(
+      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
+    );
   }
 
   function test_GivenUnregisteredPortal_WhenStrictProcess_ThenReverts()
@@ -79,7 +81,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    fresh.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenEmptyBatch_WhenStrictProcess_ThenNoopAndNoSettlement()
@@ -87,7 +89,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-empty")
   {
-    // No withdrawals → no portal/SubsidyManager release calls and no balance changes.
+    // No withdrawals → no portal/subsidy-manager release calls and no balance changes.
     underlying.mint(address(portal), 1 ether);
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
@@ -95,7 +97,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
     assertEq(underlying.balanceOf(PROCESSOR), processorBefore);
@@ -123,7 +125,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(Errors.OxidePortal__WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -152,7 +154,9 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0}));
+    pool.processWithdrawals(
+      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
+    );
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -185,7 +189,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.prank(PROCESSOR);
     Pool.ProcessResult[] memory results = pool.processWithdrawalsAllowingSkip(
-      address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
+      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
     );
 
     assertEq(results.length, 3);

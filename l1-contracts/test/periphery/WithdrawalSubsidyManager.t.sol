@@ -163,10 +163,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.proverSubsidy(address(portal), _ctx(SELECTOR_A, 0), 0), 0);
   }
 
-  function test_GivenDepositSubsidyQueried_ThenZero() external view {
-    assertEq(fm.depositSubsidy(address(portal), IERC20(address(underlying)), 100), 0);
-  }
-
   // ─── batch quoting: static gas breakdown ───
 
   function test_GivenZeroConfig_WhenBatchWithdrawalQueried_ThenZero() external view {

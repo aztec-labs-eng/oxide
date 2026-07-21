@@ -1274,7 +1274,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
     return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector, address(portal), subsidyManager, _batch, Pool.RewardFloors({perOp: 0, batch: 0})
+      Pool.processWithdrawals.selector,
+      address(portal),
+      withdrawalSubsidyManager,
+      _batch,
+      Pool.RewardFloors({perOp: 0, batch: 0})
     );
   }
 
@@ -1282,7 +1286,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processWithdrawalsAllowingSkip.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1292,7 +1296,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processProverClaims.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );

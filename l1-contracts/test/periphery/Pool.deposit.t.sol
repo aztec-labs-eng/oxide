@@ -4,10 +4,9 @@ pragma solidity >=0.8.27;
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
-import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -15,33 +14,13 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @dev SubsidyManager that grants a fixed top-up and actually pays it out, so the subsidy path can
+/// @dev Deposit subsidy manager that grants a fixed top-up and actually pays it out, so the subsidy path can
 ///      be exercised without configuring the production manager.
-contract FundedSubsidyManager is ISubsidyManager {
+contract FundedSubsidyManager is IDepositSubsidyManager {
   uint256 internal immutable SUBSIDY;
 
   constructor(uint256 _subsidy) {
     SUBSIDY = _subsidy;
-  }
-
-  function withdrawalSubsidy(address, ITippedPortal.RewardContext calldata, uint256) external pure returns (uint256) {
-    return 0;
-  }
-
-  function proverSubsidy(address, ITippedPortal.RewardContext calldata, uint256) external pure returns (uint256) {
-    return 0;
-  }
-
-  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
-    external
-    pure
-    returns (uint256)
-  {
-    return 0;
-  }
-
-  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, address) external pure returns (uint256) {
-    return 0;
   }
 
   function depositSubsidy(address, IERC20, uint256) external view returns (uint256) {
@@ -62,7 +41,7 @@ contract ZeroFeeStore is IDepositFeeStore {
 }
 
 /// @notice Pool's deposit entrypoint: deducts the flat fee, forwards the remainder into the
-///         registered Portal, and pays the relayer the sender-funded fee plus a SubsidyManager-decided
+///         registered Portal, and pays the relayer the sender-funded fee plus a subsidy-manager-decided
 ///         top-up — the Pool keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
 contract PoolDepositTest is OxidePortalBase {
   address internal depositor = makeAddr("depositor");
@@ -92,7 +71,12 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.prank(depositor);
     (,, uint256 forwardedAmount) = pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(zeroFeeStore)
+      address(underlying),
+      relayer,
+      DEPOSIT_AMOUNT,
+      RECIPIENT_HASH,
+      address(depositSubsidyManager),
+      address(zeroFeeStore)
     );
 
     assertEq(forwardedAmount, DEPOSIT_AMOUNT);
@@ -108,7 +92,7 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.prank(depositor);
     (,, uint256 forwardedAmount) = pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
 
     assertEq(forwardedAmount, DEPOSIT_AMOUNT - fee);
@@ -139,7 +123,7 @@ contract PoolDepositTest is OxidePortalBase {
     // CHEAPEST_SIPA_SWEEP_GAS * 1e12; +approximateMinProfit − fee cancels at equal values.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    SubsidyManager sm = new SubsidyManager(OWNER, address(portal), aggregator);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max);
     uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
@@ -165,21 +149,23 @@ contract PoolDepositTest is OxidePortalBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee - 1, fee));
     vm.prank(depositor);
     pool.relayedDeposit(
-      address(underlying), relayer, fee - 1, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+      address(underlying), relayer, fee - 1, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
   }
 
   function test_revertsWhenAmountEqualsFee() external {
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee, fee));
     vm.prank(depositor);
-    pool.relayedDeposit(address(underlying), relayer, fee, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
+    pool.relayedDeposit(
+      address(underlying), relayer, fee, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+    );
   }
 
   function test_revertsWithoutDepositFeeStore() external {
     vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
     vm.prank(depositor);
     pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(0)
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(0)
     );
   }
 
@@ -192,7 +178,7 @@ contract PoolDepositTest is OxidePortalBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
     vm.prank(depositor);
     pool.relayedDeposit(
-      address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+      address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
   }
 

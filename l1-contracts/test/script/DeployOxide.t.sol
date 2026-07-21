@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -22,10 +22,11 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
 
-    (OxidePortal deployedPortal,, address subsidyManagerAddr,,,, address operationExecutor) = new DeployOxide().run();
+    (OxidePortal deployedPortal,, address depositSubsidyManagerAddr,,,, address operationExecutor) =
+      new DeployOxide().run();
 
     assertEq(address(deployedPortal.UNDERLYING()), address(underlying));
-    (uint128 approximateMinProfit, uint128 max) = SubsidyManager(subsidyManagerAddr).$depositConfig();
+    (uint128 approximateMinProfit, uint128 max) = DepositSubsidyManager(depositSubsidyManagerAddr).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.5e18);
     assertTrue(operationExecutor.code.length > 0);

@@ -63,7 +63,6 @@ describe('e2e_prover_early_submit', () => {
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      subsidyManager: 'withdrawal',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
@@ -113,7 +112,7 @@ describe('e2e_prover_early_submit', () => {
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
-      subsidyManagerAddress: portal.subsidyManagerAddress,
+      subsidyManagerAddress: portal.withdrawalSubsidyManagerAddress,
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Publisher error: ${error}`),

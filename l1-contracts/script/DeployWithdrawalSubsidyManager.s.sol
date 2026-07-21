@@ -94,7 +94,7 @@ contract DeployWithdrawalSubsidyManager is Script {
     string memory manifestPath =
       vm.envOr("OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH", string("out/oxide-subsidy-manager-manifest.json"));
     string memory obj = "oxideSubsidyManagerManifest";
-    string memory json = vm.serializeAddress(obj, "subsidyManager", _manager);
+    string memory json = vm.serializeAddress(obj, "withdrawalSubsidyManager", _manager);
     vm.writeJson(json, manifestPath);
   }
 

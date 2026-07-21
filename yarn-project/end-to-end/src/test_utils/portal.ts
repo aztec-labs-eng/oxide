@@ -75,7 +75,7 @@ export class Portal {
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
-  readonly subsidyManagerAddress: EthAddress;
+  readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -102,7 +102,7 @@ export class Portal {
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
-    this.subsidyManagerAddress = l1Contracts.subsidyManagerAddress;
+    this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
@@ -344,7 +344,7 @@ export class Portal {
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
@@ -372,7 +372,7 @@ export class Portal {
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
@@ -401,7 +401,7 @@ export class Portal {
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
