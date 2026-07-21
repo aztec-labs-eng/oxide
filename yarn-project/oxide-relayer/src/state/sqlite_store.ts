@@ -206,8 +206,8 @@ export class SqliteStateStore implements StateStore {
    * when the head has not moved.
    *
    * A stream with a `blockHash` is reorg-aware: block/hash are written unconditionally so a detected reorg can
-   * rewind the stored cursor. A stream without one keeps the legacy monotonic-only semantics, where the stored
-   * block only ever advances, so an out-of-order write cannot rewind it.
+   * rewind the stored cursor. A stream without one is monotonic-only: the stored block only ever advances, so an
+   * out-of-order write cannot rewind it.
    */
   private async upsertCursorRow(
     source: string,
@@ -883,17 +883,6 @@ export class SqliteStateStore implements StateStore {
         submitted_at TEXT NOT NULL
       );
     `);
-    // `CREATE TABLE IF NOT EXISTS` above only covers a fresh database; a database created before these columns
-    // existed needs them added explicitly.
-    await this.addColumnIfMissing('log_cursors', 'block_hash', 'TEXT');
-    await this.addColumnIfMissing('known_sipas', 'last_balance_checked_at', 'TEXT');
-  }
-
-  private async addColumnIfMissing(table: string, column: string, type: string): Promise<void> {
-    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
-    if (!columns.some(c => stringField(c, 'name') === column)) {
-      await this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-    }
   }
 }
 

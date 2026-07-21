@@ -281,7 +281,7 @@ describe('SqliteStateStore', () => {
         blockHash: `0x${'aa'.repeat(32)}`,
       });
 
-      // A reorg-aware cursor can move backwards, unlike the legacy monotonic-only cursor.
+      // A reorg-aware cursor can move backwards, unlike a monotonic-only cursor.
       await store.upsertL1Cursor({ ...key, blockNumber: 90n, blockHash: `0x${'bb'.repeat(32)}` });
       await expect(store.getL1Cursor(key)).resolves.toMatchObject({
         blockNumber: 90n,
