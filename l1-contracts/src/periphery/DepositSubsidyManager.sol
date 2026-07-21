@@ -44,6 +44,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     uint128 approximateMinProfit;
     /// @notice Maximum subsidy denominated in the underlying token units.
     uint128 max;
+    /// @notice Fee floor below which a deposit gets no subsidy.
+    uint128 minFee;
   }
 
   // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
@@ -70,8 +72,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max) external onlyOwner {
-    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max});
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
+    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
   }
 
   /// @inheritdoc IDepositSubsidyManager
@@ -79,6 +81,11 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
     require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
     Config memory cfg = $depositConfig;
+
+    // Avoid farming; farm-safe while minFee >= _approximateMinProfit
+    if (_fee < cfg.minFee) {
+      return 0;
+    }
 
     // 1. Cost in USD of the cheapest achievable sweep (the contract docs explain why the cheapest case is the
     // reference).

@@ -125,7 +125,7 @@ contract PoolDepositTest is OxidePortalBase {
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max);
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
     underlying.mint(address(sm), subsidy);
     uint256 portalBefore = underlying.balanceOf(address(portal));

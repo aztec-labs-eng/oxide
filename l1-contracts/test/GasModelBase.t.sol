@@ -253,7 +253,7 @@ abstract contract GasModelBase is OxidePortalBase {
     WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
     cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30, minTipToken: 0})
     );
     vm.prank(OWNER);
     fpm.setPricing(
@@ -656,7 +656,7 @@ abstract contract GasModelBase is OxidePortalBase {
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
     WithdrawalSubsidyManager.OperationConfig memory cfg =
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0, minTipToken: 0});
     // Configure every selector whose per-context quote runs, so config SLOADs stay warm and equal across
     // the withdraw baseline and the refund-selector slopes.
     bytes4[2] memory selectors = [IOxidePortal.withdraw.selector, IOxidePortal.refundFrozenNotes.selector];

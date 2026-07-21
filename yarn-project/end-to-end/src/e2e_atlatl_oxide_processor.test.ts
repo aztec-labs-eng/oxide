@@ -35,6 +35,7 @@ const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
 // token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
 // large relative to the gas cost so the model's small over-estimate stays well inside the 1% assertion.
 const FIXED_PROFIT_TOKEN = 1_000n * 10n ** 18n;
+const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MAX_SUBSIDY_TOKEN = 2_000n * 10n ** 18n;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
@@ -124,7 +125,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     // Profit test: a withdrawal subsidy manager that reimburses gas on top of FIXED_PROFIT_TOKEN, on its own portal
     // with a single processor.
     profitPortal = await factory.deployPortal({
-      mintAmount: DEPOSIT_AMOUNT,
+      mintAmount: PROFIT_DEPOSIT_AMOUNT,
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
@@ -143,12 +144,15 @@ describe('e2e_atlatl_oxide_processor', () => {
     await profitProcessor.start();
 
     logger.info('Alice deposits into both portals');
-    for (const p of [portal, profitPortal]) {
+    for (const [p, amount] of [
+      [portal, DEPOSIT_AMOUNT],
+      [profitPortal, PROFIT_DEPOSIT_AMOUNT],
+    ] as const) {
       const sharedSecretSalt = Fr.random();
-      const { event } = await p.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+      const { event } = await p.deposit(alice, amount, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await p.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+      await p.storeUnclaimedDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
     }
   }, TIMEOUT);
 
@@ -264,8 +268,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
       const ethBefore = await l1Client.getBalance({ address: recipient });
 
-      const withdrawnAmount = 400n;
-      const processorTip = 10n;
+      const withdrawnAmount = FIXED_PROFIT_TOKEN + 400n;
+      const processorTip = FIXED_PROFIT_TOKEN;
       const proverTip = 5n;
       logger.info(`Alice initiates a profit-test withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
       const init = await profitPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);

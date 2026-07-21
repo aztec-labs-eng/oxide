@@ -1,6 +1,17 @@
 {
-  "processorFixedProfit": "100000000000000000",
-  "processorMaxSubsidy": "50000000000000000000",
-  "proverFixedProfit": "5000000000000000000",
-  "proverMaxSubsidy": "50000000000000000000"
+  "fixedProfit_withdraw":                   "100000000000000000",
+  "fixedProfit_refundFrozenNotes":          "100000000000000000",
+  "fixedProfit_refundFrozenDeposit":        "100000000000000000",
+  "fixedProfit_refundUnprocessedDeposit":   "100000000000000000",
+  "fixedProfit_proverWithdraw":            "5000000000000000000",
+  "maxSubsidy_withdraw":                  "50000000000000000000",
+  "maxSubsidy_refundFrozenNotes":         "50000000000000000000",
+  "maxSubsidy_refundFrozenDeposit":       "50000000000000000000",
+  "maxSubsidy_refundUnprocessedDeposit":  "50000000000000000000",
+  "maxSubsidy_proverWithdraw":            "50000000000000000000",
+  "minTip_withdraw":                        "100000000000000000",
+  "minTip_refundFrozenNotes":               "100000000000000000",
+  "minTip_refundFrozenDeposit":             "100000000000000000",
+  "minTip_refundUnprocessedDeposit":        "100000000000000000",
+  "minTip_proverWithdraw":                 "5000000000000000000"
 }

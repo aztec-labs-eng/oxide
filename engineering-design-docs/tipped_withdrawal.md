@@ -636,6 +636,10 @@ uint256 totalProcessorSubsidy;
 
 The selected WithdrawalSubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected WithdrawalSubsidyManager returns zero rather than a partial subsidy.
 
+Subsidy policy must also defend its reserve against self-relaying: tips are a wash for a submitter processing their own withdrawals, so any guaranteed profit a tip doesn't fund is farmable by manufacturing withdrawals. The deployed fixed-profit manager therefore excludes operations tipped below their configured per-selector tip floor from its batch quote; the floor is deployed at the profit target and is farm-safe while it stays there or above.
+
+The quote netting is per operation: a tip offsets only its own operation's profit target and modeled cost share (including an equal split of the batch overhead across the batch), so overtipping one withdrawal raises the submitter's reward instead of subsidizing other withdrawals.
+
 ### Example Subsidy Policy
 
 One possible WithdrawalSubsidyManager policy is a capped top-up to configured target rewards. This is not enforced by the Pool; it is only an example of how a selected WithdrawalSubsidyManager can decide how much subsidy to return.

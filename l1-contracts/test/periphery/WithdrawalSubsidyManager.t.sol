@@ -109,12 +109,14 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(p.maxPriorityFeeWei, 3 gwei);
     // tokenWeiPerEth is not governance-set; it is the live feed rate ($3000, 8dp → 3000e18).
     assertEq(p.tokenWeiPerEth, TOKEN_WEI_PER_ETH);
-    (uint256 pProfit, uint256 pMax) = fm.$processorConfig(SELECTOR_A);
+    (uint256 pProfit, uint256 pMax, uint256 pMinTip) = fm.$processorConfig(SELECTOR_A);
     assertEq(pProfit, 5 ether);
     assertEq(pMax, 1 ether);
-    (uint256 vProfit, uint256 vMax) = fm.$proverConfig(SELECTOR_B);
+    assertEq(pMinTip, 5 ether);
+    (uint256 vProfit, uint256 vMax, uint256 vMinTip) = fm.$proverConfig(SELECTOR_B);
     assertEq(vProfit, 3 ether);
     assertEq(vMax, 2 ether);
+    assertEq(vMinTip, 3 ether);
   }
 
   // ─── defund ───
@@ -229,12 +231,110 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   // ─── fixed profit + total-tip credit ───
 
-  function test_GivenFixedProfitAndZeroTip_ThenSubsidyIncludesFullProfit() external {
-    // 2 ops, 0.5 ether profit each → summedProfit = 1 ether. Gas: 2 * 100k = 200k → 6 ether. Subsidy = 7.
+  function test_GivenTipAtFixedProfit_ThenSubsidyIsGasOnly() external {
+    // 2 ops, 0.5 ether profit each, each tipped exactly the target: profit and tips cancel, gas remains.
+    _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0.5 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 0.5 ether);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(200_000));
+  }
+
+  function test_GivenTipBelowFixedProfit_ThenOpExcluded() external {
+    // The under-tipped op contributes nothing: no profit, no gas share, no tip credit.
+    _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0.5 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 0.5 ether - 1);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(100_000));
+  }
+
+  function test_GivenAllTipsBelowFixedProfit_ThenZero() external {
     _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 2);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether + _priced(200_000));
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  function test_GivenZeroMinTip_ThenTiplessOpQuotedWithProfit() external {
+    // Floor lowered below the profit target (drain/freeze mode): the tipless op is included and the
+    // profit slice is budget-funded again.
+    _setProcessorCfg(
+      SELECTOR_A,
+      100_000,
+      WithdrawalSubsidyManager.OperationConfig({
+        fixedProfitToken: 0.5 ether, maxSubsidyToken: 1000 ether, minTipToken: 0
+      })
+    );
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 1);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0.5 ether + _priced(100_000));
+  }
+
+  function test_GivenMinTipAboveFixedProfit_ThenTipBetweenExcluded() external {
+    _setProcessorCfg(
+      SELECTOR_A,
+      100_000,
+      WithdrawalSubsidyManager.OperationConfig({
+        fixedProfitToken: 0.5 ether, maxSubsidyToken: 1000 ether, minTipToken: 1 ether
+      })
+    );
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0.7 ether);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  // ─── per-op netting ───
+
+  function test_GivenOvertippedOp_ThenOtherOpsSubsidyUnaffected() external {
+    // The overtipped op quotes zero; its excess never offsets the floor-tipped op's requirement.
+    _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 10 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 0.5 ether);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(100_000));
+  }
+
+  function test_GivenOvertippedOp_ThenAbsorbsOwnBaseShareOnly() external {
+    // Base 40k split 20k each: the overtip pays op0's share; op1's share stays subsidized.
+    _setModel(_model(40_000, 0, 0, 0));
+    _setProcessor(SELECTOR_A, 100_000, 0, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 10 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(120_000));
+  }
+
+  function test_GivenExcludedOp_ThenStillCountsInBaseShareSplit() external {
+    // The under-tipped op is excluded but still splits the 40k base; its 20k share goes unsubsidized.
+    _setModel(_model(40_000, 0, 0, 0));
+    _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0.5 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(120_000));
+  }
+
+  function test_GivenOddBaseSplit_ThenShareFlooredPerOp() external {
+    _setModel(_model(47_000, 0, 0, 0));
+    _setProcessor(SELECTOR_A, 0, 0, 1000 ether);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 3);
+    // 47_000 / 3 = 15_666 per op; the 2-unit remainder is dropped.
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 3 * _priced(15_666));
+  }
+
+  function test_GivenEmptyBatch_ThenZero() external {
+    _setModel(_model(47_000, 0, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
   function test_GivenTotalTipCoversRequired_ThenSubsidyIsZero() external {
@@ -250,18 +350,20 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     _setProcessor(SELECTOR_A, 100_000, 0.5 ether, 1000 ether);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
-    ctxs[0] = _ctx(SELECTOR_A, 0.1 ether);
+    ctxs[0] = _ctx(SELECTOR_A, 0.6 ether);
     uint256 required = 0.5 ether + _priced(100_000);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), required - 0.1 ether);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), required - 0.6 ether);
   }
 
   // ─── caps + budget ───
 
   function test_GivenSummedRequiredExceedsSummedMax_ThenCappedAtSummedMax() external {
-    // Per-op max 0.1 ether × 2 ops → summed max 0.2 ether. Required huge (100 ether profit per op).
+    // Per-op max 0.1 ether binds each op's quote; gas (100k → 3 ether per op) exceeds it.
     _setProcessor(SELECTOR_A, 100_000, 100 ether, 0.1 ether);
     vm.txGasPrice(CEILING_WEI);
-    ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 2);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 100 ether);
+    ctxs[1] = _ctx(SELECTOR_A, 100 ether);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0.2 ether);
   }
 
@@ -269,7 +371,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     _setProcessor(SELECTOR_A, 100_000, 1 ether, 0);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
-    ctxs[0] = _ctx(SELECTOR_A, 0);
+    ctxs[0] = _ctx(SELECTOR_A, 1 ether);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
@@ -279,7 +381,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     // Drain the manager's escrow so it can't cover the quote it would otherwise emit.
     deal(address(underlying), address(fm), 0);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
-    ctxs[0] = _ctx(SELECTOR_A, 0);
+    ctxs[0] = _ctx(SELECTOR_A, 1 ether);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
@@ -319,18 +421,18 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenZeroCeiling_ThenGasCostClampsToZero() external {
-    // Zero ceiling clamps the effective gas price to zero, so the gas-cost component drops out
-    // and the subsidy is exactly the configured fixed profit (payouts still happen).
+    // Zero ceiling clamps the effective gas price to zero; the tip already funds the profit, so nothing
+    // remains to subsidize.
     _setProcessor(SELECTOR_A, 100_000, 1 ether, 1000 ether);
     _setScalars(0, CEILING_WEI);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
-    ctxs[0] = _ctx(SELECTOR_A, 0);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
+    ctxs[0] = _ctx(SELECTOR_A, 1 ether);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
   function test_GivenZeroFeedPrice_ThenGasCostClampsToZero() external {
-    // A zero ETH/USD feed price makes the token gas cost zero, so the subsidy is exactly the fixed profit.
+    // A zero ETH/USD feed price makes the token gas cost zero; the tip already funds the profit.
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
     WithdrawalSubsidyManager zfm =
       new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
@@ -346,8 +448,8 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     );
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
-    ctxs[0] = _ctx(SELECTOR_A, 0);
-    assertEq(zfm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
+    ctxs[0] = _ctx(SELECTOR_A, 1 ether);
+    assertEq(zfm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
   // ─── isolation between processor / prover configs ───
@@ -421,10 +523,25 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   /// @dev Set one selector's op gas + subsidy config on the chosen rail, preserving the current rail model
   ///      and pricing scalars.
   function _setOp(bytes4 _selector, uint256 _opGas, uint256 _profit, uint256 _maxSub, bool _processor) internal {
+    _setOpCfg(_selector, _opGas, _opCfg(_profit, _maxSub), _processor);
+  }
+
+  function _setProcessorCfg(bytes4 _selector, uint256 _opGas, WithdrawalSubsidyManager.OperationConfig memory _cfg)
+    internal
+  {
+    _setOpCfg(_selector, _opGas, _cfg, true);
+  }
+
+  function _setOpCfg(
+    bytes4 _selector,
+    uint256 _opGas,
+    WithdrawalSubsidyManager.OperationConfig memory _cfg,
+    bool _processor
+  ) internal {
     WithdrawalSubsidyManager.SelectorGasModel[] memory g = new WithdrawalSubsidyManager.SelectorGasModel[](1);
     g[0] = WithdrawalSubsidyManager.SelectorGasModel(_selector, _opGas);
     WithdrawalSubsidyManager.SelectorConfig[] memory c = new WithdrawalSubsidyManager.SelectorConfig[](1);
-    c[0] = WithdrawalSubsidyManager.SelectorConfig(_selector, _opCfg(_profit, _maxSub));
+    c[0] = WithdrawalSubsidyManager.SelectorConfig(_selector, _cfg);
     WithdrawalSubsidyManager.GasModels memory gm = WithdrawalSubsidyManager.GasModels({
       gasModel: fm.getGasModel(), processor: _processor ? g : _noGas(), prover: _processor ? _noGas() : g
     });
@@ -459,12 +576,15 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     return new WithdrawalSubsidyManager.SelectorConfig[](0);
   }
 
+  /// @dev Min tip mirrors the deploy default: the profit target.
   function _opCfg(uint256 _profit, uint256 _maxSub)
     internal
     pure
     returns (WithdrawalSubsidyManager.OperationConfig memory)
   {
-    return WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: _profit, maxSubsidyToken: _maxSub});
+    return WithdrawalSubsidyManager.OperationConfig({
+      fixedProfitToken: _profit, maxSubsidyToken: _maxSub, minTipToken: _profit
+    });
   }
 
   /// @dev `n` contexts on one selector. The static model reads only the selector and tip, so recipient /

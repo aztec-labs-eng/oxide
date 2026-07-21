@@ -139,7 +139,7 @@ async function configureWithdrawalSubsidyManager(
     ]),
   );
 
-  const opConfig = { fixedProfitToken, maxSubsidyToken };
+  const opConfig = { fixedProfitToken, maxSubsidyToken, minTipToken: fixedProfitToken };
   await send(
     manager.write.setPricing([
       {

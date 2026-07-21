@@ -48,10 +48,11 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_MIN_PROFIT stays above the store fee so the subsidy — and hence the manager's `release` transfer inside
-// the measured warm sweep — is nonzero at any basefee. Deliberately violates the production `minProfit <= fee`
-// farming rule. The max cap and budget are generous so neither binds across the two sweeps.
-const SUBSIDY_MIN_PROFIT = 5n * 10n ** 17n;
+// SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
+// profit and fee legs cancel and the subsidy is exactly the basefee-priced gas leg, nonzero at any positive
+// basefee; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
+// are generous so neither binds across the two sweeps.
+const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const FEED_DECIMALS = 8n;
@@ -252,6 +253,9 @@ describe('e2e_deposit_relayer_submission', () => {
         }).read.depositFee([l1.token]);
         // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
         const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
+          if (depositFee < SUBSIDY_MIN_PROFIT) {
+            return 0n;
+          }
           const gasCost =
             (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
             (10n ** 18n * 10n ** FEED_DECIMALS);
@@ -474,7 +478,7 @@ async function deployDepositL1(
       address: depositSubsidyManager,
       abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
     }),
   );
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));

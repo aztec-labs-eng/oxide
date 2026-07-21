@@ -152,7 +152,10 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     // Bump only the processor `withdraw` profit; the empty prover array leaves prover config untouched.
     WithdrawalSubsidyManager.SelectorConfig[] memory procCfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
     procCfg[0] = WithdrawalSubsidyManager.SelectorConfig(
-      IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(profitPerOp, HUGE_MAX_SUBSIDY)
+      IOxidePortal.withdraw.selector,
+      WithdrawalSubsidyManager.OperationConfig({
+        fixedProfitToken: profitPerOp, maxSubsidyToken: HUGE_MAX_SUBSIDY, minTipToken: 0
+      })
     );
     vm.prank(OWNER);
     fpm.setPricing(
@@ -725,7 +728,8 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     );
     WithdrawalSubsidyManager.SelectorConfig[] memory selectorCfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
     selectorCfg[0] = WithdrawalSubsidyManager.SelectorConfig(
-      IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
+      IOxidePortal.withdraw.selector,
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: HUGE_MAX_SUBSIDY, minTipToken: 0})
     );
 
     vm.startPrank(OWNER);

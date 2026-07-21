@@ -26,9 +26,11 @@ contract DeployOxideTest is OxidePortalBase {
       new DeployOxide().run();
 
     assertEq(address(deployedPortal.UNDERLYING()), address(underlying));
-    (uint128 approximateMinProfit, uint128 max) = DepositSubsidyManager(depositSubsidyManagerAddr).$depositConfig();
+    (uint128 approximateMinProfit, uint128 max, uint128 minFee) =
+      DepositSubsidyManager(depositSubsidyManagerAddr).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.5e18);
+    assertEq(minFee, 0.1e18); // defaults to the profit target
     assertTrue(operationExecutor.code.length > 0);
   }
 

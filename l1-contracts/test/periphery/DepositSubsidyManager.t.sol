@@ -118,16 +118,17 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStores() external {
     vm.prank(OWNER);
-    sm.setDepositConfig(FEE, 5e18);
+    sm.setDepositConfig(FEE, 5e18, FEE);
 
-    (uint128 approximateMinProfit, uint128 max) = sm.$depositConfig();
+    (uint128 approximateMinProfit, uint128 max, uint128 minFee) = sm.$depositConfig();
     assertEq(approximateMinProfit, FEE);
     assertEq(max, 5e18);
+    assertEq(minFee, FEE);
   }
 
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setDepositConfig(FEE, 5e18);
+    sm.setDepositConfig(FEE, 5e18, FEE);
   }
 
   // ─── depositSubsidy: computation ───
@@ -155,9 +156,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
     assertEq(_query(FEE), 0); // target == fee
     assertEq(_query(FEE + 1), 0); // target < fee
-
-    _setDeposit(FEE + 1, type(uint128).max);
-    assertEq(_query(FEE), 1); // target one above fee
   }
 
   function test_GivenComputedExceedsMax_WhenDepositSubsidyQueried_ThenCappedAtMax() external {
@@ -194,7 +192,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     vm.fee(GAS_LEG_UNIT_FEE);
     sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)));
     vm.prank(OWNER);
-    sm.setDepositConfig(1e5, type(uint128).max); // 0.1 of the 6-dec token
+    sm.setDepositConfig(1e5, type(uint128).max, 1e5); // 0.1 of the 6-dec token
     token6.mint(address(sm), SWEEP_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
@@ -204,17 +202,54 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   // ─── depositSubsidy: budget rule (capped at balance) ───
 
   function test_GivenBudgetExactlyMatches_WhenDepositSubsidyQueried_ThenFullReturned() external {
-    _setDeposit(2 * FEE, type(uint128).max); // gas leg off at the default zero basefee: deterministic subsidy = FEE
-    _fund(FEE);
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max); // fee == target: the deterministic quote is the gas leg alone
+    _fund(GAS_LEG);
 
-    assertEq(_query(FEE), FEE);
+    assertEq(_query(FEE), GAS_LEG);
   }
 
   function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenBalanceReturned() external {
-    _setDeposit(2 * FEE, type(uint128).max);
-    _fund(FEE - 1);
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG - 1);
 
-    assertEq(_query(FEE), FEE - 1);
+    assertEq(_query(FEE), GAS_LEG - 1);
+  }
+
+  // ─── depositSubsidy: farming gate (fee below the profit target) ───
+
+  function test_GivenFeeBelowMinProfit_WhenDepositSubsidyQueried_ThenZero() external {
+    // Gas leg on and budget generous: the whole quote is refused, not just the profit slice.
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_query(FEE - 1), 0);
+    assertEq(_query(0), 0);
+  }
+
+  function test_GivenFeeAtMinProfit_WhenDepositSubsidyQueried_ThenQuoted() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_query(FEE), GAS_LEG);
+  }
+
+  function test_GivenZeroMinFee_ThenBelowProfitFeeQuoted() external {
+    // Floor lowered below the profit target: a cheap-fee deposit is quoted again (profit budget-funded).
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    vm.prank(OWNER);
+    sm.setDepositConfig(FEE, type(uint128).max, 0);
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_query(0), GAS_LEG + FEE);
   }
 
   // ─── depositSubsidy: gates ───
@@ -261,9 +296,10 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed));
   }
 
+  /// @dev Min fee mirrors the deploy default: the profit target.
   function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_approximateMinProfit, _max);
+    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit);
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {

@@ -124,10 +124,15 @@ contract DeployOxide is Script {
     DepositSubsidyManager depositSubsidyManagerContract =
       new DepositSubsidyManager(i.owner, address(portal), i.priceFeed);
     // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
-    depositSubsidyManagerContract.setDepositConfig(
-      uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-      uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18)))
-    );
+    {
+      uint256 depositMinProfit = vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18));
+      depositSubsidyManagerContract.setDepositConfig(
+        uint128(depositMinProfit),
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18))),
+        // The fee floor defaults to the profit target — the farm-safe minimum.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", depositMinProfit))
+      );
+    }
 
     poolContract.registerPortal(ITippedPortal(address(portal)));
 
