@@ -219,6 +219,73 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
   });
 
+  it('isolates a failing portal: the healthy portal publishes and the checkpoint persists', async () => {
+    const contextB = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() };
+    const claimA = makeClaim(3_000_000n, 1);
+    const claimB = { ...makeClaim(2_000_000n, 2), portalId: portalId(contextB.l1Portal) };
+    const byBlock = new Map([
+      [1, claimA.rewardContext],
+      [2, claimB.rewardContext],
+    ]);
+
+    const adaptor = {
+      buildProverClaims: () => Promise.resolve([]),
+      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
+        Promise.resolve({
+          status: 'success',
+          proverClaim: {
+            claimData: '0x',
+            path: [],
+            proofLength,
+            checkpointNumber: CheckpointNumber(1),
+            subsidyContext: byBlock.get(txRef.blockNumber)!,
+          },
+        }),
+    };
+    const makePortal = (ctx: any) =>
+      ({
+        context: ctx,
+        adaptor,
+        subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
+        policy: {},
+      }) as any;
+
+    const pool = {
+      claimed,
+      getContract: () => ({
+        estimateGas: {
+          // Portal B's simulation reverts (e.g. its subsidy manager is pinned to another portal).
+          processProverClaims: (args: readonly any[]) =>
+            args[0] === contextB.l1Portal.toString()
+              ? Promise.reject(new Error('WrongPortal'))
+              : Promise.resolve(50_000n),
+        },
+      }),
+    } as any;
+
+    const builder = new ProverClaimBatchBuilder({
+      pool,
+      portals: [makePortal(context), makePortal(contextB)],
+      priceOracle,
+      binding: {} as any,
+      discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
+      publisher: { publish } as any,
+      store: { setLastProcessedCheckpoint } as any,
+      defaultClaimPolicy: zeroPolicy,
+      batchGasLimit: 10_000_000n,
+      senderAddress: EthAddress.random(),
+    });
+
+    await builder.onRange(range);
+
+    // Only portal A's claim publishes; portal B's failure is contained.
+    expect(publishedTips()).toEqual([[3_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {
     const onFatal = jest.fn();
     const claims = [makeClaim(3_000_000n, 1)];

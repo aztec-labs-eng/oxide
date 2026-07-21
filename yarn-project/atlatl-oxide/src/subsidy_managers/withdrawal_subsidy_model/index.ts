@@ -10,7 +10,7 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
   constructor(
     private readonly manager: WithdrawalSubsidyManagerContract,
     private readonly forProver: boolean,
-    private readonly portal: EthAddress,
+    readonly portal: EthAddress,
     private readonly rewardRecipient: EthAddress,
   ) {}
 
@@ -47,4 +47,34 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
   async getMaxPriorityFeeWei(): Promise<bigint> {
     return (await this.manager.getPricing()).maxPriorityFeeWei;
   }
+}
+
+/**
+ * One model per portal, from the manager at the same index. Throws if the deployed manager is not pinned to the
+ * corresponding portal.
+ */
+export async function createAlignedWithdrawalSubsidyModels(
+  client: ViemClient,
+  portalAddresses: EthAddress[],
+  subsidyManagerAddresses: EthAddress[],
+  rail: 'processor' | 'prover',
+  rewardRecipient: EthAddress,
+): Promise<WithdrawalSubsidyModel[]> {
+  if (subsidyManagerAddresses.length !== portalAddresses.length) {
+    throw new Error(
+      `Expected one subsidy manager per portal: got ${subsidyManagerAddresses.length} managers for ` +
+        `${portalAddresses.length} portals`,
+    );
+  }
+  return await Promise.all(
+    portalAddresses.map(async (portal, i) => {
+      const model = await WithdrawalSubsidyModel.create(client, subsidyManagerAddresses[i], rail, rewardRecipient);
+      if (!model.portal.equals(portal)) {
+        throw new Error(
+          `Subsidy manager ${subsidyManagerAddresses[i]} is pinned to portal ${model.portal}, not ${portal}`,
+        );
+      }
+      return model;
+    }),
+  );
 }

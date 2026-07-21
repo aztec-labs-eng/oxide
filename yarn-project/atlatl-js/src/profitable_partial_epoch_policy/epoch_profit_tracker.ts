@@ -167,8 +167,9 @@ export class EpochProfitTracker {
       byPortal.set(claim.portalId, group);
     }
 
-    const portalEstimates = await Promise.all(
-      byPortal.values().map(async portalClaims => {
+    const groups = [...byPortal.entries()];
+    const settled = await Promise.allSettled(
+      groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
         return await estimateBatchProfit({
           portal,
@@ -188,6 +189,15 @@ export class EpochProfitTracker {
         });
       }),
     );
+    // A portal whose pricing fails contributes nothing: reward is understated, never overstated, and the
+    // other portals still count toward the epoch's profit.
+    const portalEstimates = settled.flatMap((result, i) => {
+      if (result.status === 'rejected') {
+        this.log.error(`Failed to price prover claims for portal ${groups[i][0]}: ${result.reason}`);
+        return [];
+      }
+      return [result.value];
+    });
 
     const { rewardValue, batchGas, claimCount } = portalEstimates.reduce(
       (acc, estimate) => {
