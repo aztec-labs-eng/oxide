@@ -29,11 +29,7 @@ export async function computeSiloedWithdrawalTag(l2Portal: AztecAddress): Promis
   return siloedTag.value;
 }
 
-export async function extractWithdrawalMessages(
-  effect: TxEffect,
-  l2Portal: AztecAddress,
-): Promise<PublishedWithdrawal[]> {
-  const siloedTag = await computeSiloedWithdrawalTag(l2Portal);
+export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): PublishedWithdrawal[] {
   const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(siloedTag));
   if (matches.length > MAX_L2_TO_L1_MSGS_PER_TX) {
     // More tagged logs than a tx can carry L2-to-L1 messages: malformed by construction.
@@ -84,7 +80,7 @@ export async function fetchPublishedWithdrawals(
   }
   const effect = indexedTxEffect.data;
 
-  const withdrawals = await extractWithdrawalMessages(effect, l2Portal);
+  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Portal));
   let metadata;
   try {
     metadata = await extractMetadata(effect, l2Portal);

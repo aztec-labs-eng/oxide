@@ -198,7 +198,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
 describe('WithdrawalAdaptor.decodeMessages', () => {
   it('decodes a well-formed withdrawal log', async () => {
     const adaptor = await liveAdaptor();
-    const decoded = await adaptor.decodeMessages(observedTx([withdrawalLog(1000n, 100n, 10n)]));
+    const decoded = adaptor.decodeMessages(observedTx([withdrawalLog(1000n, 100n, 10n)]));
     expect(decoded).toHaveLength(1);
     expect(decoded[0].withdrawalIndex).toBe(0);
   });
@@ -206,13 +206,13 @@ describe('WithdrawalAdaptor.decodeMessages', () => {
   it('throws when tips exceed the amount', async () => {
     const adaptor = await liveAdaptor();
     // amount - processorTip - proverTip underflows, so policy encoding throws mid-map.
-    await expect(adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).rejects.toThrow();
+    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toThrow();
   });
 
   it('throws a PermanentError when more tagged logs than a tx can carry L2-to-L1 messages', async () => {
     const adaptor = await liveAdaptor();
     const logs = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, () => withdrawalLog(1000n, 100n, 10n));
-    await expect(adaptor.decodeMessages(observedTx(logs))).rejects.toThrow(PermanentError);
+    expect(() => adaptor.decodeMessages(observedTx(logs))).toThrow(PermanentError);
   });
 });
 

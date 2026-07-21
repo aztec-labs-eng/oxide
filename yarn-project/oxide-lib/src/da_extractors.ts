@@ -60,9 +60,9 @@ async function findAllTaggedDaComponents(
 ): Promise<Fr[]> {
   const siloedTag = await computeSiloedDaTag(contractAddress, daTag);
   return effect.privateLogs
-    .filter(log => log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag)) // tag
-    .map(log => log.fields.slice(DA_PAYLOAD_OFFSET, log.emittedLength)) // payload
-    .flat(); // flatten the array of arrays into a single array
+    .filter(log => log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag))
+    .map(log => log.fields.slice(DA_PAYLOAD_OFFSET, log.emittedLength))
+    .flat();
 }
 
 /** Returns tee notes emitted by `l2Token` in the effect.

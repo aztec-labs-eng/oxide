@@ -16,7 +16,7 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     private readonly isCompliant: (address: EthAddress) => Promise<boolean>,
   ) {}
 
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]> {
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] {
     return this.adaptor.decodeMessages(tx, portal);
   }
 

@@ -1,12 +1,12 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeWithdrawPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -33,10 +33,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly portal: OxidePortalContract,
     private readonly rollup: RollupContract,
     private readonly signer: TeeSigner,
+    /** Siloed tag identifying this portal's withdrawal logs. */
+    private readonly siloedWithdrawalTag: Fr,
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
     private freeze: FreezeBoundary | undefined,
-    /** L2 portal whose withdrawal logs this adaptor decodes. */
-    private readonly l2Portal: AztecAddress,
   ) {}
 
   static async create(
@@ -45,8 +45,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     rollup: RollupContract,
     signer: TeeSigner,
   ): Promise<WithdrawalAdaptor> {
-    const l2Portal = await portal.getL2Portal();
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, undefined, l2Portal);
+    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
+    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
     // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
     adaptor.unwatch = portal.listenToFrozen(event => {
       adaptor.freeze = event;
@@ -72,11 +72,11 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     this.unwatch = undefined;
   }
 
-  async decodeMessages(tx: ObservedTx): Promise<DecodedMessage[]> {
+  decodeMessages(tx: ObservedTx): DecodedMessage[] {
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const withdrawals = await extractWithdrawalMessages(tx.txEffect, this.l2Portal);
+    const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
       operationSelector: WITHDRAW_SELECTOR,
       content: getWithdrawContentHash(
