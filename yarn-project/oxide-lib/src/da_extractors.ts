@@ -28,10 +28,15 @@ async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint):
 }
 
 /**
- * Finds the unique private log in `effect` carrying `siloedDaTag`. Throws if zero or more than one match is
- * found, since we mirror the Noir contract's "exactly one" invariant.
+ * Finds the unique private log in `effect` carrying `daTag` siloed by `contractAddress`. Throws if zero or more
+ * than one match is found, since we mirror the Noir contract's "exactly one" invariant.
  */
-function findTaggedDaComponentIndex(effect: TxEffect, siloedDaTag: Fr): number {
+async function findTaggedDaComponentIndex(
+  effect: TxEffect,
+  contractAddress: AztecAddress,
+  daTag: bigint,
+): Promise<number> {
+  const siloedDaTag = await computeSiloedDaTag(contractAddress, daTag);
   let count = 0;
   let index = -1;
   for (let i = 0; i < effect.privateLogs.length; i++) {
@@ -48,39 +53,41 @@ function findTaggedDaComponentIndex(effect: TxEffect, siloedDaTag: Fr): number {
   return index;
 }
 
-function findAllTaggedDaComponents(effect: TxEffect, siloedTag: Fr): Fr[] {
-  const payload: Fr[] = [];
-  for (const log of effect.privateLogs) {
-    if (log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag)) {
-      for (let i = DA_PAYLOAD_OFFSET; i < log.emittedLength; i++) {
-        payload.push(log.fields[i]);
-      }
-    }
-  }
-  return payload;
+async function findAllTaggedDaComponents(
+  effect: TxEffect,
+  contractAddress: AztecAddress,
+  daTag: bigint,
+): Promise<Fr[]> {
+  const siloedTag = await computeSiloedDaTag(contractAddress, daTag);
+  return effect.privateLogs
+    .filter(log => log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag)) // tag
+    .map(log => log.fields.slice(DA_PAYLOAD_OFFSET, log.emittedLength)) // payload
+    .flat(); // flatten the array of arrays into a single array
 }
 
 /** Returns up to MAX_NOTE_HASHES_PER_TX tee notes emitted by `l2Token` in the effect. */
 export async function extractTeeNotes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
-  const siloedTag = await computeSiloedDaTag(l2Token, TEE_NOTES_DA_TAG);
-  return findAllTaggedDaComponents(effect, siloedTag).slice(0, MAX_NOTE_HASHES_PER_TX);
+  return (await findAllTaggedDaComponents(effect, l2Token, TEE_NOTES_DA_TAG)).slice(0, MAX_NOTE_HASHES_PER_TX);
 }
 
 /** Returns up to MAX_NULLIFIERS_PER_TX required nullifiers emitted by `l2Token` in the effect. */
 export async function extractRequiredNullifiers(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
-  const siloedTag = await computeSiloedDaTag(l2Token, TEE_REQUIRED_NULLIFIERS_DA_TAG);
-  return findAllTaggedDaComponents(effect, siloedTag).slice(0, MAX_NULLIFIERS_PER_TX);
+  return (await findAllTaggedDaComponents(effect, l2Token, TEE_REQUIRED_NULLIFIERS_DA_TAG)).slice(
+    0,
+    MAX_NULLIFIERS_PER_TX,
+  );
 }
 
 /** Returns up to MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes emitted by `l2Token` in the effect. */
 export async function extractWithdrawalMessageHashes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
-  const siloedTag = await computeSiloedDaTag(l2Token, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
-  return findAllTaggedDaComponents(effect, siloedTag).slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
+  return (await findAllTaggedDaComponents(effect, l2Token, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG)).slice(
+    0,
+    MAX_L2_TO_L1_MSGS_PER_TX,
+  );
 }
 
 export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): Promise<TEEMetadata> {
-  const siloedDaTag = await computeSiloedDaTag(l2Token, TEE_METADATA_DA_TAG);
-  const index = findTaggedDaComponentIndex(effect, siloedDaTag);
+  const index = await findTaggedDaComponentIndex(effect, l2Token, TEE_METADATA_DA_TAG);
   const log = effect.privateLogs[index];
   // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
   if (log.emittedLength < DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN) {
