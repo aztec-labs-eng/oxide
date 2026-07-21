@@ -2,7 +2,7 @@
 
 An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in which the L2→L1 message commits to an arbitrary L1 call instead of a CREATE2 deployment. The committed call runs through a shared, stateless **executor** contract; anything the CREATE2 model expresses — including deploying a contract, via any factory — is expressible as calldata, so deployment stops being protocol surface.
 
-The commitment carries explicit gas budgets for the action. A processor's worst-case cost is therefore fixed by the message itself, and the tip is earned unconditionally: finalisation never reverts because the user's action failed.
+The message commits no gas budgets: a relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer fee lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
 
 # Design philosophy and requirements
 
@@ -34,51 +34,60 @@ The Portal must never be the `msg.sender` from which committed code runs, as tha
 The executor is a neutral contract with no privileged relationship with the Portal.
 
 Related notes
-1. The portal is not processor subsidy aware as processor subsidy can be handled by the executor,
+1. The portal is not subsidy aware as any subsidy can be handled by the executor,
 2. the executor should also handle recovery in case the relevant operation reverts. (Full executor design is not a concern of this spec),
-3. we don't want the processor to need to understand the executor so we distribute the processor tip from within the portal.
+3. the relayer needs no understanding of the executor: profitability comes from simulation, payment safety from an assertion wrapper (see [Relayer compensation](#relayer-compensation)).
 
 ## Message
 
-The L2→L1 message hash folds in the standard withdrawal fields — `amount`, `processorTip`, `proverTip`, `randomness` — alongside:
+The L2→L1 message hash folds in the standard withdrawal fields — `amount`, `proverTip`, `randomness` — alongside:
 
 - `asset` - the asset we are withdrawing,
 - `target` — the address the executor calls.
-- `calldataHash` — hash of the call payload, using the protocol's truncated-sha256 convention (`sha256_to_field` in aztec-nr, `Hash.sha256ToField` on L1) so it fits a single BN254 field on L2.
-- `gasLimit` — gas budget for the action attempt.
-- `transferGasLimit` — gas budget for the asset transfer (various implementations of ERC20 can have different transfer cost)
+- `calldataHash` — hash of the user payload, using the protocol's truncated-sha256 convention (`sha256_to_field` in aztec-nr, `Hash.sha256ToField` on L1) so it fits a single BN254 field on L2.
 
 The payload itself is broadcasted on L2 to the relayer network; the Portal recomputes `calldataHash` against the supplied bytes and rejects any mismatch.
 
-> Note that unlike in the previous spec there is no fallbackRecipient or deadline here as both can be implemented in the executor.
+> Note that unlike in the previous spec there is no fallbackRecipient, deadline, or gas budget here as all of them can be implemented in the executor (see [Why `minGas` is needed](#why-mingas-is-needed)).
 
 ---
 
 ## Portal processing
 
 At finalisation the Portal runs the usual checks then:
-1. checks there is enoug remaining gas to cover `gasLimit`,
-2. transfers `processorTip` to the processor,
-3. transfers `amount − processorTip − proverTip` to the executor,
-4. calls the executor with the gasLimit:
+1. transfers `amount − proverTip` to the executor,
+2. calls the executor, forwarding all remaining gas:
 
 ```solidity
 interface IExecutor {
-  function execute(IERC20 _asset, address _target, bytes calldata _payload) external;
+  function execute(IERC20 _asset, address _target, bytes calldata _userPayload, bytes calldata _relayerPayload) external;
 }
 
 // in the Portal:
-EXECUTOR.execute{ gas: gasLimit - transferGasLimit * 2 }(asset, target, payload);
+EXECUTOR.execute(asset, target, userPayload, relayerPayload);
 ```
 
-`_token` tells the executor what it received and must sweep; `_target` and `_payload` come straight from the message (the Portal checks `Hash.sha256ToField(_payload) == calldataHash`). Fallback recipient and deadline, when the user wants them, are encoded inside `_payload` and interpreted by the executor.
+`_asset` tells the executor what it received and must sweep; `_target` and `_userPayload` come straight from the message. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for what's its purpose)
 
-The maximum gas the execution can consume is `gasLimit - transferGasLimit * 2` such that the processor can care only about gas limit when evaluating whether to execute a withdrawal.
-We subtract the `transferGasLimit * 2` because of the 2 transfers above.
+If the executor call reverts, the Portal reverts the whole transaction and the message stays pending.
+Fallback mechanism is up to the executor to handle.
 
-> Note on batching: I would worry about processor batching in a future version as it's a good engineering principle to come up with an MVP first and here it got complicated with variable gas limits. Prover batching is not affected by this redesing.
+## Relayer compensation
 
-TODO: Consider not caring about processor tip here at all as the executor could handle it as well and flashbots protect could give relayers guarantees.
+The Portal knows nothing about relayer fees.
+The user payload commits a fee amount; the executor pays it to a recipient the relayer names in `_relayerPayload`.
+How the fee interacts with recovery is executor design,.
+
+Relayers will use Flashbots Protect to protect themselves against paying for reverting transactions since they can't have a guarantee of them being first to relay.
+The relayer will call the Portal through a thin wrapper contract and then `require` the fee recipient's asset-balance delta ≥ the expected fee, else revert.
+With this pattern the relayer can treat the executor and payload as a black box.
+
+Revert protection is also what bounds the relayer's execution cost: the relayer prices the job by simulation and sets the transaction gas limit accordingly. If execution grows past that at inclusion time, the transaction runs out of gas, reverts, and is dropped unpaid — so a successful relay never costs more than the gas limit the relayer chose.
+
+Limits of this infrastructure, accepted for the MVP:
+
+- Ethereum mainnet (and Sepolia) only; revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
+- The private flow trusts builders not to leak or front-run it.
 
 ---
 
@@ -96,10 +105,7 @@ fn withdraw_and_execute(
     target: EthAddress,
     calldata_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
     amount: u128,
-    processor_tip: u128,
     prover_tip: u128,
-    gas_limit: u64,
-    transfer_gas_limit: u64,
     authwit_nonce: Field,
 )
 ```
@@ -114,9 +120,59 @@ Noir has no dynamically sized types: every array length is a compile-time consta
 
 ### Broadcasting the payload
 
-For the processor/relayer to act, the payload bytes must reach the relayer network. Extending the current withdrawal broadcast log to carry them means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx log capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
+For the relayer to act, the payload bytes must reach the relayer network. Extending the current withdrawal broadcast log to carry them means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx log capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
 
 Since doing this right feels tricky I would not concern the L2 token with it and I would expect users to call `withdraw_and_execute` in a `BatchCall` with broadcast.
 This adds an extra kernel iteration which is sad but I think the flexibility here is very valuable so I think it's a good tradeoff.
 
 How to exactly implement the braodcasting here is a TBD.
+
+---
+
+# Periphery: example executor and thin relayer wrapper
+
+Neither contract below is enshrined — they only illustrate one way to fill the roles the spec leaves open. Both can be replaced without touching the Portal.
+
+## Example executor
+
+The user payload is an ABI-encoded struct the executor defines; the Portal never inspects it:
+
+```solidity
+struct UserPayload {
+  bytes callData;            // forwarded to target
+  uint128 fee;               // paid to the relayer-named recipient
+  address fallbackRecipient; // receives the funds if the action can't run
+  uint256 deadline;          // after this timestamp the action is skipped
+  uint256 minGas;            // execute reverts if invoked with less gas than this
+}
+```
+
+`_relayerPayload` is just the fee recipient address. `execute` then:
+
+1. reverts unless `gasleft() ≥ minGas`,
+2. decodes both payloads and transfers `fee` to the fee recipient,
+3. if `block.timestamp > deadline`, transfers the remaining balance to `fallbackRecipient` and returns,
+4. approves `target` for the remaining balance and calls it with `callData`,
+5. if the call reverted, or a balance is left over afterwards, sweeps it to `fallbackRecipient`.
+
+The executor holds no state between calls and has no owner; a bad executor can only lose the funds of the messages that named it.
+
+### Why `minGas` is needed
+
+Relaying is permissionless and the executor has a fallback path.
+Without a floor, anyone could relay with just enough gas that the `target` call fails, making the executor sweep to `fallbackRecipient` — the message is consumed and the user's intent destroyed even though it would have succeeded with honest gas.
+The floor turns an under-gassed attempt into a full revert, leaving the message pending for a retry with more gas.
+
+## Thin relayer wrapper
+
+The wrapper is what makes the executor a black box to the relayer: it turns "did I get paid" into a revert condition, and Flashbots Protect turns that revert into a dropped transaction instead of a paid one.
+
+```solidity
+function relay(FinalizeArgs calldata _args, IERC20 _asset, address _feeRecipient, uint256 _minFee) external {
+  uint256 balanceBefore = _asset.balanceOf(_feeRecipient);
+  PORTAL.finalize(_args);
+  require(_asset.balanceOf(_feeRecipient) - balanceBefore >= _minFee);
+}
+```
+
+The relayer simulates the call to price it, submits it privately, and never needs to decode the user payload or know which executor implementation the message committed to.
