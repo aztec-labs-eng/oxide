@@ -44,6 +44,13 @@ import type {
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 
+/**
+ * SQLite caps a query at 32766 bound parameters (`SQLITE_MAX_VARIABLE_NUMBER`). `findKnownUnblockedSIPAs` binds one
+ * parameter per candidate, so a large candidate set is chunked well under that limit rather than left to fail once
+ * it's crossed.
+ */
+const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
+
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
   private readonly extraConnections: SqliteDatabase[] = [];
@@ -168,6 +175,7 @@ export class SqliteStateStore implements StateStore {
       cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
+      cursor.blockHash,
       cursor.lastPolledAt ?? cursor.updatedAt,
     );
   }
@@ -183,6 +191,7 @@ export class SqliteStateStore implements StateStore {
       cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
+      undefined,
       cursor.lastPolledAt ?? cursor.updatedAt,
     );
   }
@@ -193,18 +202,45 @@ export class SqliteStateStore implements StateStore {
   }
 
   /**
-   * Shared cursor upsert. The stored block advances only forward, so out-of-order writes cannot rewind a stream, and
-   * `updated_at` tracks that advance. `last_polled_at` always takes the write time so it can serve as a watcher
-   * heartbeat even when the head has not moved.
+   * Shared cursor upsert. `last_polled_at` always takes the write time so it can serve as a watcher heartbeat even
+   * when the head has not moved.
+   *
+   * A stream with a `blockHash` is reorg-aware: block/hash are written unconditionally so a detected reorg can
+   * rewind the stored cursor. A stream without one keeps the legacy monotonic-only semantics, where the stored
+   * block only ever advances, so an out-of-order write cannot rewind it.
    */
   private async upsertCursorRow(
     source: string,
     networkName: string,
     address: string,
     blockNumber: bigint,
+    blockHash: Hex | undefined,
     polledAt: Date | undefined,
   ): Promise<void> {
     const ts = iso(polledAt ?? new Date());
+    if (blockHash !== undefined) {
+      await this.db.run(
+        `
+          INSERT INTO log_cursors
+            (source, network_name, address, block_number, block_hash, updated_at, last_polled_at)
+          VALUES
+            (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(source, network_name, address) DO UPDATE SET
+            block_number = excluded.block_number,
+            block_hash = excluded.block_hash,
+            updated_at = excluded.updated_at,
+            last_polled_at = excluded.last_polled_at
+        `,
+        source,
+        networkName,
+        address,
+        blockNumber.toString(),
+        blockHash,
+        ts,
+        ts,
+      );
+      return;
+    }
     await this.db.run(
       `
         INSERT INTO log_cursors
@@ -236,7 +272,7 @@ export class SqliteStateStore implements StateStore {
   private async getCursorRow(source: string, networkName: string, address: string): Promise<Row | undefined> {
     return await this.db.get<Row>(
       `
-        SELECT source, network_name, address, block_number, updated_at, last_polled_at
+        SELECT source, network_name, address, block_number, block_hash, updated_at, last_polled_at
         FROM log_cursors
         WHERE source = ? AND network_name = ? AND address = ?
       `,
@@ -293,6 +329,55 @@ export class SqliteStateStore implements StateStore {
   async listKnownSIPAs(): Promise<KnownSIPA[]> {
     const rows = await this.db.all<Row[]>('SELECT * FROM known_sipas ORDER BY created_at ASC, sipa ASC');
     return rows.map(knownSIPAFromRow);
+  }
+
+  async findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]> {
+    if (recipients.length === 0) {
+      return [];
+    }
+    const matched = new Set<string>();
+    for (let i = 0; i < recipients.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
+      const chunk = recipients.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = await this.db.all<Row[]>(
+        `
+          SELECT ks.sipa
+          FROM known_sipas ks
+          WHERE ks.sipa IN (${placeholders})
+            AND NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)
+        `,
+        ...chunk.map(a => normalizeAddress(a)!),
+      );
+      rows.forEach(row => matched.add(stringField(row, 'sipa')));
+    }
+    return [...matched].map(s => EthAddress.fromString(s));
+  }
+
+  async listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]> {
+    if (limit <= 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT ks.sipa
+        FROM known_sipas ks
+        WHERE NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)
+          AND (ks.last_balance_checked_at IS NULL OR ks.last_balance_checked_at < ?)
+        ORDER BY (ks.last_balance_checked_at IS NULL) DESC, ks.last_balance_checked_at ASC
+        LIMIT ?
+      `,
+      before.toISOString(),
+      limit,
+    );
+    return rows.map(row => EthAddress.fromString(stringField(row, 'sipa')));
+  }
+
+  async markSIPABalanceChecked(sipa: EthAddress, at: Date = new Date()): Promise<void> {
+    await this.db.run(
+      'UPDATE known_sipas SET last_balance_checked_at = ? WHERE sipa = ?',
+      iso(at),
+      normalizeAddress(sipa),
+    );
   }
 
   /**
@@ -463,6 +548,14 @@ export class SqliteStateStore implements StateStore {
       ...params,
     );
     return rows.map(sipaSweepTriggerFromRow);
+  }
+
+  async deleteSIPASweepTriggersFromBlock(block: bigint): Promise<number> {
+    const result = await this.db.run(
+      'DELETE FROM sipa_sweep_triggers WHERE block IS NOT NULL AND CAST(block AS INTEGER) >= CAST(? AS INTEGER)',
+      block.toString(),
+    );
+    return result.changes ?? 0;
   }
 
   // Build the write-through withdrawal job store for the withdrawal processor over this store's database. It gets a
@@ -675,6 +768,7 @@ export class SqliteStateStore implements StateStore {
         network_name TEXT NOT NULL,
         address TEXT NOT NULL,
         block_number TEXT NOT NULL,
+        block_hash TEXT,
         updated_at TEXT NOT NULL,
         last_polled_at TEXT NOT NULL,
         PRIMARY KEY (source, network_name, address)
@@ -692,7 +786,8 @@ export class SqliteStateStore implements StateStore {
         deposit_pool TEXT NOT NULL,
         deposit_fee_store TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        last_balance_checked_at TEXT
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS known_sipas_l2_log_idx
@@ -788,6 +883,17 @@ export class SqliteStateStore implements StateStore {
         submitted_at TEXT NOT NULL
       );
     `);
+    // `CREATE TABLE IF NOT EXISTS` above only covers a fresh database; a database created before these columns
+    // existed needs them added explicitly.
+    await this.addColumnIfMissing('log_cursors', 'block_hash', 'TEXT');
+    await this.addColumnIfMissing('known_sipas', 'last_balance_checked_at', 'TEXT');
+  }
+
+  private async addColumnIfMissing(table: string, column: string, type: string): Promise<void> {
+    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
+    if (!columns.some(c => stringField(c, 'name') === column)) {
+      await this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   }
 }
 
@@ -802,6 +908,7 @@ function l1CursorFromRow(row: Row): L1LogCursor {
     networkName: stringField(row, 'network_name'),
     address: EthAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
+    blockHash: stringField(row, 'block_hash', { optional: true }) as Hex | undefined,
     updatedAt: dateField(row, 'updated_at'),
     lastPolledAt: dateField(row, 'last_polled_at'),
   };
@@ -833,6 +940,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     sipa: EthAddress.fromString(stringField(row, 'sipa')),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
+    lastBalanceCheckedAt: dateField(row, 'last_balance_checked_at', { optional: true }),
   };
 }
 

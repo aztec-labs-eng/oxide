@@ -42,10 +42,11 @@ export class ResolverService {
     };
     const transferIngester = new TransferIngester({
       publicClient,
-      store: transferStore,
       cursorStore,
       tokens: config.depositTokens,
       window: config.logScanWindow,
+      onEvents: events => transferStore.insert(events),
+      onReorg: block => transferStore.deleteFromBlock(block),
     });
 
     const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);

@@ -136,7 +136,7 @@ The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStor
 
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
-- Deposit watcher reads configured SIPA broadcaster logs into a list of known SIPAs, then checks for balance / monitors future transfers.
+- Deposit watcher reads SIPA broadcaster logs into a list of known SIPAs, matches L1 `Transfer` logs against them, and periodically checks each one's balance directly.
 - Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawalsAllowingSkip`.
 - L1 operation watcher reads `L1Operation` public logs from the SIPA broadcaster and recovers each operation's payload from the broadcast tx's public call arguments (fetched from the node, which holds the tx until finalization).
 
@@ -160,6 +160,7 @@ LogCursor {
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block; for the L2 streams this is the proven tip
+  blockHash           // block hash at blockNumber; set only for reorg-aware streams (l1TransferDiscovery)
   updatedAt
 }
 
@@ -173,6 +174,7 @@ KnownSIPA {
   depositPool
   depositFeeStore
   sipa
+  lastBalanceCheckedAt // last balanceOf check; undefined until the first one runs
 }
 
 PendingSIPASweep {
@@ -289,7 +291,7 @@ L1OperationTxLink {
 Log cursors:
 
 - `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the proven cursor through the L2 head, anchored to the head block hash. The node applies the block range and handles cursor pagination within it. The stored cursor is the proven tip, capped at that poll's head.
-- `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
+- `l1TransferDiscovery`: every supported-token `Transfer` log, unfiltered by recipient. Reorg-aware: it stores a block hash and can rewind, dropping any `SIPASweepTrigger` rows from the rewound range. A failed scan doesn't move the cursor, so the next poll rescans the whole range instead of resuming partway.
 - `l1OperationBroadcaster`: `L1Operation` public logs. Same proven-tip cursor discipline as `sipaBroadcaster`: the unproven window is re-scanned every poll, which is idempotent because operations are content-keyed and terminal rows are never resurrected.
 
 Withdrawal discovery does not use a `LogCursor`; it tracks its own `DiscoveryCursor` history (see Withdrawal Job Persistence).
@@ -319,18 +321,11 @@ The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / 
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
 6. Upserts the SIPA and constructor metadata into `KnownSipa`.
 
-**Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target.
+**Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target. Two independent mechanisms feed this.
 
-1. Reads `balanceOf(sipa)` for the supported token at the current L1 head.
-2. If the balance is nonzero, upserts the `(sipa, token)` pending target and records a balance trigger.
-3. If no L1 transfer cursor exists yet, initializes it at the current head after these balance checks.
+**Transfer scan.** The relayer scans every supported-token `Transfer` log past the `l1TransferDiscovery` cursor, unfiltered by recipient, and matches each batch against `known_sipas` with one indexed lookup, excluding blocked SIPAs. Each match upserts the `(sipa, token)` pending target, clears retry backoff, and records the transfer in `SIPASweepTrigger`. The cursor advances only once a full scan succeeds; a failed scan leaves it untouched, so the next poll rescans the whole range instead of resuming partway.
 
-For each new supported ERC20 `Transfer` log after the discovery cursor, the relayer:
-
-1. Checks whether `to` is a known SIPA.
-2. Upserts the `(sipa, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
-3. Records the transfer coordinates in `SIPASweepTrigger` for debugging and idempotent re-observation.
-4. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
+**Balance check.** Independently, the relayer calls `balanceOf` on every known, unblocked SIPA: once when first discovered, then again roughly daily, capped per poll so a large SIPA set is spread across several polls instead of checked all at once. This catches a deposit that a missed or delayed transfer log would otherwise leave unswept. A nonzero balance upserts the pending target and records a balance-sourced trigger.
 
 For each due `(sipa, token)` target, the submitter:
 

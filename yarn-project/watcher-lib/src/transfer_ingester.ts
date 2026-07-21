@@ -7,13 +7,20 @@ import { parseAbi } from 'viem';
 
 import { l1BlockWindows } from './block_windows.js';
 import { type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
-import type { TransferEvent, TransferEventStore } from './transfer_event_store.js';
 
 const ERC20_TRANSFER_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
 
+export interface TransferEvent {
+  token: EthAddress;
+  recipient: EthAddress;
+  value: bigint;
+  block: bigint;
+  txHash: Hex;
+  logIndex: number;
+}
+
 export interface TransferIngesterOptions {
   publicClient: PublicClient;
-  store: TransferEventStore;
   cursorStore: CursorStore;
   /** ERC20s whose Transfer events are ingested, unfiltered by recipient. */
   tokens: EthAddress[];
@@ -21,11 +28,14 @@ export interface TransferIngesterOptions {
   window: bigint;
   maxReorgDepth?: bigint;
   log?: Logger;
+  /** Called once per non-empty scanned window with every token's events in it, sorted by (block, logIndex). */
+  onEvents: (events: TransferEvent[]) => Promise<void>;
+  /** Called with the rewind target block when a reorg is detected, before rescanning resumes. */
+  onReorg?: (from: bigint) => Promise<void>;
 }
 
 /**
- * Ingests every Transfer event for `tokens` into a `TransferEventStore`, unfiltered by recipient — matching happens
- * locally against the ingested table instead of pushing a per-recipient filter down to the RPC provider.
+ * Scans every Transfer event for `tokens`, unfiltered by recipient, and hands each window's events to `onEvents`
  */
 export class TransferIngester {
   private readonly cursor: ReorgSafeCursor;
@@ -39,20 +49,25 @@ export class TransferIngester {
     });
   }
 
-  /** Ingests Transfers up to `chainTip` and advances the cursor to it. */
+  /**
+   * Ingests Transfers up to `chainTip` and advances the cursor once the full range has been scanned. A failure
+   * partway through leaves the cursor untouched, so the next call rescans the whole range from the previous tip
+   * rather than resuming mid-range.
+   */
   async ingestUpTo(chainTip: bigint, chainTipHash: Hex): Promise<void> {
     const { from, rewound } = await this.cursor.getScanFrom(chainTip);
     if (rewound) {
-      await this.options.store.deleteFromBlock(from);
+      await this.options.onReorg?.(from);
     }
 
     if (from <= chainTip) {
-      for (const token of this.options.tokens) {
-        for (const { fromBlock, toBlock } of l1BlockWindows({
-          fromBlock: from,
-          toBlock: chainTip,
-          window: this.options.window,
-        })) {
+      for (const { fromBlock, toBlock } of l1BlockWindows({
+        fromBlock: from,
+        toBlock: chainTip,
+        window: this.options.window,
+      })) {
+        const events: TransferEvent[] = [];
+        for (const token of this.options.tokens) {
           const logs = await this.options.publicClient.getContractEvents({
             address: token.toString(),
             abi: ERC20_TRANSFER_ABI,
@@ -60,10 +75,11 @@ export class TransferIngester {
             fromBlock,
             toBlock,
           });
-          const events = this.#toTransferEvents(token, logs);
-          if (events.length > 0) {
-            await this.options.store.insert(events);
-          }
+          events.push(...this.#toTransferEvents(token, logs));
+        }
+        if (events.length > 0) {
+          events.sort((a, b) => (a.block !== b.block ? Number(a.block - b.block) : a.logIndex - b.logIndex));
+          await this.options.onEvents(events);
         }
       }
     }

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 
-import type { TransferEvent, TransferEventStore } from './transfer_event_store.js';
+import type { TransferEventStore } from './transfer_event_store.js';
+import type { TransferEvent } from './transfer_ingester.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 type Row = Record<string, unknown>;
@@ -55,25 +56,39 @@ export class SqliteTransferEventStore implements TransferEventStore {
     `);
   }
 
+  /** Inserts the whole batch in one transaction, rolling back if any row fails. */
   async insert(events: TransferEvent[]): Promise<void> {
+    if (events.length === 0) {
+      return;
+    }
     const observedAt = new Date().toISOString();
-    for (const event of events) {
-      await this.db.run(
-        `
-          INSERT INTO l1_transfer_events
-            (tx_hash, log_index, token, recipient, value, block_number, observed_at)
-          VALUES
-            (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(tx_hash, log_index) DO NOTHING
-        `,
-        event.txHash.toLowerCase(),
-        event.logIndex,
-        event.token.toString(),
-        event.recipient.toString(),
-        event.value.toString(),
-        event.block.toString(),
-        observedAt,
-      );
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const event of events) {
+        await this.db.run(
+          `
+            INSERT INTO l1_transfer_events
+              (tx_hash, log_index, token, recipient, value, block_number, observed_at)
+            VALUES
+              (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tx_hash, log_index) DO NOTHING
+          `,
+          event.txHash.toLowerCase(),
+          event.logIndex,
+          event.token.toString(),
+          event.recipient.toString(),
+          event.value.toString(),
+          event.block.toString(),
+          observedAt,
+        );
+      }
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
     }
   }
 

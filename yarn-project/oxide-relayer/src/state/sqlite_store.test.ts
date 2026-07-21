@@ -17,6 +17,8 @@ const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
+const SIPA_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000013');
+const SIPA_BLOCKED = EthAddress.fromString('0x0000000000000000000000000000000000000014');
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
 const DEPOSIT_POOL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
 const DEPOSIT_FEE_STORE_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000012');
@@ -265,6 +267,106 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN }, { wake: true });
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('round-trips a reorg-aware L1 cursor with a block hash and allows it to rewind', async () => {
+    await withStore(async store => {
+      const address = EthAddress.fromString(PORTAL_ADDRESS);
+      const key = { source: LogCursorSources.l1TransferDiscovery, networkName: 'sepolia', address };
+      await store.upsertL1Cursor({ ...key, blockNumber: 100n, blockHash: `0x${'aa'.repeat(32)}` });
+
+      await expect(store.getL1Cursor(key)).resolves.toMatchObject({
+        blockNumber: 100n,
+        blockHash: `0x${'aa'.repeat(32)}`,
+      });
+
+      // A reorg-aware cursor can move backwards, unlike the legacy monotonic-only cursor.
+      await store.upsertL1Cursor({ ...key, blockNumber: 90n, blockHash: `0x${'bb'.repeat(32)}` });
+      await expect(store.getL1Cursor(key)).resolves.toMatchObject({
+        blockNumber: 90n,
+        blockHash: `0x${'bb'.repeat(32)}`,
+      });
+    });
+  });
+
+  it('finds known unblocked SIPAs among a batch of recipients, chunking large batches', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, sipa: SIPA_ALT, l2LogId: '12:4:0' });
+      await store.blockSIPA(SIPA_ALT, 'non_compliant');
+
+      const strangers = Array.from({ length: 501 }, (_, i) =>
+        EthAddress.fromString(`0x${(i + 100).toString(16).padStart(40, '0')}`),
+      );
+
+      const matched = await store.findKnownUnblockedSIPAs([SIPA, SIPA_ALT, ...strangers]);
+
+      expect(matched.map(a => a.toString())).toEqual([SIPA.toString()]);
+    });
+  });
+
+  it('lists SIPAs due for a balance check: never-checked first, then oldest-checked, excluding blocked', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, sipa: SIPA_ALT, l2LogId: '12:4:0' });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, sipa: SIPA_BLOCKED, l2LogId: '12:5:0' });
+      await store.blockSIPA(SIPA_BLOCKED, 'non_compliant');
+      await store.markSIPABalanceChecked(SIPA_ALT, new Date('2026-06-15T00:00:00.000Z'));
+
+      const before = new Date('2026-06-16T00:00:00.000Z');
+      await expect(store.listSIPAsDueForBalanceCheck(before, 10)).resolves.toEqual([SIPA, SIPA_ALT]);
+
+      // Recently checked drops out of the due list until it's stale again.
+      await store.markSIPABalanceChecked(SIPA, new Date());
+      await expect(store.listSIPAsDueForBalanceCheck(before, 10)).resolves.toEqual([SIPA_ALT]);
+    });
+  });
+
+  it('respects the limit passed to listSIPAsDueForBalanceCheck', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, sipa: SIPA_ALT, l2LogId: '12:4:0' });
+
+      await expect(store.listSIPAsDueForBalanceCheck(new Date(), 1)).resolves.toHaveLength(1);
+    });
+  });
+
+  it('deletes sipa_sweep_triggers at or above a rewound block, keeping earlier and unblocked ones', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.recordSIPASweepTrigger({
+        triggerId: 'transfer:1:0xaa:0',
+        sipa: SIPA,
+        token: TOKEN,
+        source: 'transfer',
+        chainId: 1n,
+        block: 10n,
+      });
+      await store.recordSIPASweepTrigger({
+        triggerId: 'transfer:1:0xbb:0',
+        sipa: SIPA,
+        token: TOKEN,
+        source: 'transfer',
+        chainId: 1n,
+        block: 20n,
+      });
+      await store.recordSIPASweepTrigger({
+        triggerId: 'balance:1:token:sipa',
+        sipa: SIPA,
+        token: TOKEN,
+        source: 'balance',
+        chainId: 1n,
+        balance: 100n,
+      });
+
+      await expect(store.deleteSIPASweepTriggersFromBlock(20n)).resolves.toBe(1);
+
+      const remaining = await store.listSIPASweepTriggers(SWEEP_TARGET);
+      expect(remaining.map(t => t.triggerId)).toEqual(
+        expect.arrayContaining(['transfer:1:0xaa:0', 'balance:1:token:sipa']),
+      );
+      expect(remaining).toHaveLength(2);
     });
   });
 

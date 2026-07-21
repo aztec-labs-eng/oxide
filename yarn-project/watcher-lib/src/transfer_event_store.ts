@@ -1,15 +1,6 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { Hex } from 'viem';
-
-export interface TransferEvent {
-  token: EthAddress;
-  recipient: EthAddress;
-  value: bigint;
-  block: bigint;
-  txHash: Hex;
-  logIndex: number;
-}
+import type { TransferEvent } from './transfer_ingester.js';
 
 /**
  * Persists ERC20 Transfer events ingested from L1 so a watcher can match its own candidate addresses against them

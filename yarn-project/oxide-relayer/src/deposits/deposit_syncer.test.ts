@@ -5,6 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Hex } from 'viem';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -13,49 +14,63 @@ import { DepositSyncer } from './deposit_syncer.js';
 
 const SIPA = EthAddress.random();
 const OTHER = EthAddress.random();
+const BLOCKED_SIPA = EthAddress.random();
 const TOKEN = EthAddress.random();
 
-const KNOWN_SIPA: KnownSIPA = {
+const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   registry: EthAddress.random(),
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
-  l2LogId: '5:0xtx:0',
+  l2LogId,
   recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
   depositFeeStore: EthAddress.random(),
-  sipa: SIPA,
-};
+  sipa,
+});
 
-function transfer(to: string, txHash: string, logIndex: number, blockNumber: bigint) {
-  return { args: { to }, transactionHash: txHash, logIndex, blockNumber };
+const KNOWN_SIPA = knownSipaFixture(SIPA, '5:0xtx:0');
+
+const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+
+function transfer(to: string, txHash: Hex, logIndex: number, blockNumber: bigint) {
+  return { transactionHash: txHash, blockNumber, logIndex, args: { to, value: 1n } };
 }
 
-function fakeClient(head: bigint, canned: ReturnType<typeof transfer>[], balances: Record<string, bigint> = {}) {
+/**
+ * A single-token fake L1 client: `getBlock` serves both the chain-tip read and the reorg cursor's per-block hash
+ * check, `getContractEvents` serves the unfiltered `TransferIngester` scan, and `readContract` serves `balanceOf`.
+ */
+function fakeClient(opts: {
+  head: bigint;
+  hashAt?: (n: bigint) => Hex;
+  logs?: ReturnType<typeof transfer>[];
+  balances?: Record<string, bigint>;
+  onScan?: (params: { fromBlock: bigint; toBlock: bigint }) => void;
+}) {
+  const hashAt = opts.hashAt ?? defaultHash;
   return {
-    getBlockNumber: jest.fn(() => Promise.resolve(head)),
-    readContract: jest.fn(({ args }: { args: [string] }) => Promise.resolve(balances[args[0].toLowerCase()] ?? 0n)),
-    getContractEvents: jest.fn(
-      ({ args, fromBlock, toBlock }: { args?: { to: string[] }; fromBlock: bigint; toBlock: bigint }) => {
-        const wanted = args ? new Set(args.to.map(a => a.toLowerCase())) : undefined;
-        return Promise.resolve(
-          canned.filter(
-            l =>
-              (!wanted || wanted.has(l.args.to.toLowerCase())) &&
-              l.blockNumber >= fromBlock &&
-              l.blockNumber <= toBlock,
-          ),
-        );
-      },
+    getBlock: jest.fn((args?: { blockNumber?: bigint }) => {
+      const n = args?.blockNumber ?? opts.head;
+      return Promise.resolve({ number: n, hash: hashAt(n) });
+    }),
+    readContract: jest.fn(({ args }: { args: [string] }) =>
+      Promise.resolve(opts.balances?.[args[0].toLowerCase()] ?? 0n),
     ),
-  } as any;
+    getContractEvents: jest.fn(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint; args?: unknown }) => {
+      opts.onScan?.({ fromBlock, toBlock });
+      return Promise.resolve((opts.logs ?? []).filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock));
+    }),
+  };
 }
+
+const cursorKey = { source: LogCursorSources.l1TransferDiscovery, networkName: 'anvil', address: TOKEN };
 
 describe('DepositSyncer', () => {
   it('advances the discovery cursor to head when no SIPAs are known', async () => {
     await withStore(async store => {
       const syncer = new DepositSyncer({
-        publicClient: fakeClient(10_000n, []),
+        publicClient: fakeClient({ head: 10_000n }) as any,
         store,
         token: TOKEN,
         chainId: 1n,
@@ -64,22 +79,16 @@ describe('DepositSyncer', () => {
 
       await syncer.runOnce();
 
-      const cursor = await store.getL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-      });
-      expect(cursor?.blockNumber).toBe(10_000n);
+      await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 10_000n });
     });
   });
 
-  it('bootstraps a new SIPA with nonzero balance without historical transfer scanning', async () => {
+  it('checks balanceOf for a newly discovered SIPA and schedules a sweep on a nonzero balance', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      const normalizedSIPA = SIPA.toString();
-      const client = fakeClient(10n, [], { [normalizedSIPA.toLowerCase()]: 42n });
+      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
       const syncer = new DepositSyncer({
-        publicClient: client,
+        publicClient: client as any,
         store,
         token: TOKEN,
         chainId: 1n,
@@ -88,53 +97,42 @@ describe('DepositSyncer', () => {
 
       await syncer.runOnce();
 
-      const sweeps = await store.listPendingSIPASweeps();
-      expect(sweeps).toHaveLength(1);
-      expect(sweeps[0]).toMatchObject({
-        sipa: SIPA,
-        token: TOKEN,
-      });
+      await expect(store.listPendingSIPASweeps()).resolves.toMatchObject([{ sipa: SIPA, token: TOKEN }]);
       await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
         { source: 'balance', balance: 42n },
       ]);
-      expect(client.getContractEvents).not.toHaveBeenCalled();
-
-      const cursor = await store.getL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-      });
-      expect(cursor?.blockNumber).toBe(10n);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ lastBalanceCheckedAt: expect.any(Date) });
     });
   });
 
-  it('does not enqueue a new SIPA with zero balance', async () => {
+  it('does not enqueue a new SIPA with zero balance, but still marks it checked', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      const client = fakeClient(10n, []);
-
-      await new DepositSyncer({
-        publicClient: client,
+      const syncer = new DepositSyncer({
+        publicClient: fakeClient({ head: 10n }) as any,
         store,
         token: TOKEN,
         chainId: 1n,
         networkName: 'anvil',
-      }).runOnce();
+      });
+
+      await syncer.runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
       await expect(store.listSIPASweepTriggers()).resolves.toHaveLength(0);
-      expect(client.getContractEvents).not.toHaveBeenCalled();
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ lastBalanceCheckedAt: expect.any(Date) });
     });
   });
 
-  it('does not bootstrap a blocked SIPA even with a nonzero balance', async () => {
+  it('never checks the balance of a blocked SIPA', async () => {
     await withStore(async store => {
-      await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.blockSIPA(SIPA, 'non_compliant');
-      const client = fakeClient(10n, [], { [SIPA.toString().toLowerCase()]: 42n });
+      await store.upsertKnownSIPA(knownSipaFixture(BLOCKED_SIPA, '5:0xtx:1'));
+      await store.blockSIPA(BLOCKED_SIPA, 'non_compliant');
+      const readContract = jest.fn(() => Promise.reject(new Error('balanceOf must not be called for a blocked SIPA')));
+      const client = { ...fakeClient({ head: 10n }), readContract };
 
       await new DepositSyncer({
-        publicClient: client,
+        publicClient: client as any,
         store,
         token: TOKEN,
         chainId: 1n,
@@ -142,48 +140,71 @@ describe('DepositSyncer', () => {
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect(readContract).not.toHaveBeenCalled();
     });
   });
 
-  it('records forward transfers to known SIPAs only and advances the cursor', async () => {
+  it('matches transfer recipients via an indexed DB lookup, never loading every known SIPA into memory', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-        blockNumber: 10n,
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const sipa = SIPA.toString();
+      const client = fakeClient({
+        head: 12n,
+        logs: [
+          transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n),
+          transfer(OTHER.toString(), `0x${'cd'.repeat(32)}`, 1, 12n),
+        ],
+      });
+      const listKnownSIPAs = jest.fn(() => {
+        throw new Error('listKnownSIPAs must not be called by the transfer-matching path');
+      });
+      const spiedStore: StateStore = new Proxy(store, {
+        get(target, prop, receiver) {
+          if (prop === 'listKnownSIPAs') {
+            return listKnownSIPAs;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
       });
 
-      const sipa = SIPA.toString();
-      const client = fakeClient(12n, [
-        transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n),
-        transfer(OTHER.toString(), `0x${'cd'.repeat(32)}`, 1, 12n),
+      await new DepositSyncer({
+        publicClient: client as any,
+        store: spiedStore,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      expect(listKnownSIPAs).not.toHaveBeenCalled();
+      await expect(store.listPendingSIPASweeps()).resolves.toMatchObject([{ sipa: SIPA, token: TOKEN }]);
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
+        { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
       ]);
+      expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
+      await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 12n });
+    });
+  });
+
+  it('excludes a blocked SIPA from transfer matching even though it receives a transfer', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(knownSipaFixture(BLOCKED_SIPA, '5:0xtx:2'));
+      await store.blockSIPA(BLOCKED_SIPA, 'non_compliant');
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const client = fakeClient({
+        head: 11n,
+        logs: [transfer(BLOCKED_SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
+      });
 
       await new DepositSyncer({
-        publicClient: client,
+        publicClient: client as any,
         store,
         token: TOKEN,
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
 
-      const sweeps = await store.listPendingSIPASweeps();
-      expect(sweeps).toHaveLength(1);
-      expect(sweeps[0]).toMatchObject({ sipa: SIPA, token: TOKEN });
-      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
-        { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
-      ]);
-      expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 12n }));
-      expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
-
-      const cursor = await store.getL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-      });
-      expect(cursor?.blockNumber).toBe(12n);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
     });
   });
 
@@ -195,16 +216,11 @@ describe('DepositSyncer', () => {
         { sipa: SIPA, token: TOKEN },
         { nextCheckAt: new Date('2026-06-16T00:05:00.000Z'), lastReason: 'unprofitable' },
       );
-      await store.upsertL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-        blockNumber: 10n,
-      });
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
 
       const sipa = SIPA.toString();
       await new DepositSyncer({
-        publicClient: fakeClient(11n, [transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n)]),
+        publicClient: fakeClient({ head: 11n, logs: [transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n)] }) as any,
         store,
         token: TOKEN,
         chainId: 1n,
@@ -221,46 +237,146 @@ describe('DepositSyncer', () => {
     });
   });
 
-  it('persists progress after each successful fixed window before surfacing a later scan error', async () => {
+  it('leaves the transfer cursor untouched on a mid-scan failure, retrying the whole range on the next poll', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
-        blockNumber: 10n,
-      });
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
 
-      const client = {
-        getBlockNumber: jest.fn(() => Promise.resolve(12n)),
-        readContract: jest.fn(() => Promise.resolve(0n)),
-        getContractEvents: jest.fn(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
-          if (fromBlock === 11n && toBlock === 11n) {
-            return Promise.resolve([]);
+      let failNextScan = true;
+      const client = fakeClient({
+        head: 12n,
+        onScan: ({ fromBlock }) => {
+          if (fromBlock === 11n && failNextScan) {
+            failNextScan = false;
+            throw new Error('backend down');
           }
-          throw new Error('backend down');
-        }),
-      } as any;
-
-      await expect(
-        new DepositSyncer({
-          publicClient: client,
-          store,
-          token: TOKEN,
-          chainId: 1n,
-          networkName: 'anvil',
-          logWindow: 1n,
-        }).runOnce(),
-      ).rejects.toThrow('backend down');
-
-      const cursor = await store.getL1Cursor({
-        source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'anvil',
-        address: TOKEN,
+        },
       });
-      expect(cursor?.blockNumber).toBe(11n);
-      expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 11n }));
-      expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 12n, toBlock: 12n }));
+      const syncer = new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+        logWindow: 1n,
+      });
+
+      await expect(syncer.runOnce()).rejects.toThrow('backend down');
+      await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 10n });
+
+      await syncer.runOnce();
+      await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 12n });
+    });
+  });
+
+  it('checks a SIPA once and does not recheck it across a restart until the revalidation interval elapses', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      const client1 = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
+      await new DepositSyncer({
+        publicClient: client1 as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toHaveLength(1);
+
+      // A brand-new instance simulates a process restart; unlike a process-local flag, the durable checked state on
+      // the SIPA row survives it. `readContract` throws if the (fresh) instance calls `balanceOf` again regardless.
+      const readContract = jest.fn(() => Promise.reject(new Error('balanceOf must not be called again so soon')));
+      const client2 = { ...fakeClient({ head: 11n }), readContract };
+      await new DepositSyncer({
+        publicClient: client2 as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      expect(readContract).not.toHaveBeenCalled();
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toHaveLength(1);
+    });
+  });
+
+  it('periodically revalidates a SIPA balance once the revalidation interval elapses', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.markSIPABalanceChecked(SIPA, new Date(Date.now() - 2 * 60_000));
+      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 7n } });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+        fullRevalidationIntervalMs: 60_000,
+      }).runOnce();
+
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
+        { source: 'balance', balance: 7n },
+      ]);
+    });
+  });
+
+  it('caps balance checks per poll so a large known-SIPA set is spread across polls', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA(knownSipaFixture(OTHER, '5:0xtx:3'));
+      const client = fakeClient({ head: 10n });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+        maxBalanceChecksPerPoll: 1,
+      }).runOnce();
+
+      expect(client.readContract).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('drops orphaned transfer triggers from a rewound reorg range', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 20n, blockHash: defaultHash(20n) });
+      await store.recordSIPASweepTrigger({
+        triggerId: 'transfer:1:0x10:0',
+        sipa: SIPA,
+        token: TOKEN,
+        source: 'transfer',
+        chainId: 1n,
+        block: 10n,
+      });
+      await store.recordSIPASweepTrigger({
+        triggerId: 'transfer:1:0x18:0',
+        sipa: SIPA,
+        token: TOKEN,
+        source: 'transfer',
+        chainId: 1n,
+        block: 18n,
+      });
+
+      // Block 20's actual hash no longer matches what the cursor recorded — i.e. the chain reorged past it.
+      const forkHeight = 18n;
+      const hashAt = (n: bigint): Hex =>
+        n >= forkHeight ? (`0xff${n.toString(16).padStart(62, '0')}` as Hex) : defaultHash(n);
+      const client = fakeClient({ head: 25n, hashAt });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+        maxReorgDepth: 5n,
+      }).runOnce();
+
+      const remaining = await store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN });
+      expect(remaining.map(t => t.triggerId)).toEqual(['transfer:1:0x10:0']);
     });
   });
 });

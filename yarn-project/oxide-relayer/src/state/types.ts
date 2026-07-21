@@ -57,6 +57,8 @@ export interface BaseLogCursor {
 
 export interface L1LogCursor extends BaseLogCursor {
   address: EthAddress;
+  /** Hash of `blockNumber`, used to detect reorgs and rewind. Only set for `l1TransferDiscovery`. */
+  blockHash?: Hex;
 }
 
 export interface L2LogCursor extends BaseLogCursor {
@@ -85,6 +87,7 @@ export interface KnownSIPA {
   sipa: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
+  lastBalanceCheckedAt?: Date;
 }
 
 /**
@@ -230,6 +233,12 @@ export interface StateStore extends IL1TxStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  /** SIPAs among `recipients` that are known and not blocked. */
+  findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
+  /** Known, unblocked SIPAs due a `balanceOf` check. */
+  listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;
+  /** Records that `sipa` was just given a `balanceOf` check. */
+  markSIPABalanceChecked(sipa: EthAddress, at?: Date): Promise<void>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
@@ -239,6 +248,8 @@ export interface StateStore extends IL1TxStore {
   listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
+  /** Drops sipa_sweep_triggers recorded at or above `block`. Called before rescanning a rewound reorg range. */
+  deleteSIPASweepTriggersFromBlock(block: bigint): Promise<number>;
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
   deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;

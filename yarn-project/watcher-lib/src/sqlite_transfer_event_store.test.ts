@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Hex } from 'viem';
 
 import { MAX_CANDIDATES_PER_QUERY, SqliteTransferEventStore } from './sqlite_transfer_event_store.js';
-import type { TransferEvent } from './transfer_event_store.js';
+import type { TransferEvent } from './transfer_ingester.js';
 
 const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
@@ -82,6 +82,27 @@ describe('SqliteTransferEventStore', () => {
       await store.insert([event()]);
 
       await expect(store.findRecipients([TOKEN_A], [RECIPIENT_A])).resolves.toEqual([RECIPIENT_A]);
+    });
+  });
+
+  it('commits a multi-event batch in one call', async () => {
+    await withStore(async store => {
+      await store.insert([
+        event({ recipient: RECIPIENT_A, txHash: `0x${'aa'.repeat(32)}` as Hex, logIndex: 0 }),
+        event({ recipient: RECIPIENT_B, txHash: `0x${'bb'.repeat(32)}` as Hex, logIndex: 0 }),
+        event({ recipient: RECIPIENT_A, txHash: `0x${'cc'.repeat(32)}` as Hex, logIndex: 0 }),
+      ]);
+
+      await expect(store.findRecipients([TOKEN_A], [RECIPIENT_A, RECIPIENT_B])).resolves.toEqual(
+        expect.arrayContaining([RECIPIENT_A, RECIPIENT_B]),
+      );
+    });
+  });
+
+  it('is a no-op for an empty batch', async () => {
+    await withStore(async store => {
+      await expect(store.insert([])).resolves.toBeUndefined();
+      await expect(store.findRecipients([TOKEN_A], [RECIPIENT_A])).resolves.toEqual([]);
     });
   });
 
