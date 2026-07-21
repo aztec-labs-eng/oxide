@@ -230,16 +230,13 @@ describe('ProverClaimBatchBuilder', () => {
 
     const adaptor = {
       buildProverClaims: () => Promise.resolve([]),
-      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
+      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<ProverClaim> =>
         Promise.resolve({
-          status: 'success',
-          proverClaim: {
-            claimData: '0x',
-            path: [],
-            proofLength,
-            checkpointNumber: CheckpointNumber(1),
-            subsidyContext: byBlock.get(txRef.blockNumber)!,
-          },
+          claimData: '0x',
+          path: [],
+          proofLength,
+          checkpointNumber: CheckpointNumber(1),
+          subsidyContext: byBlock.get(txRef.blockNumber)!,
         }),
     };
     const makePortal = (ctx: any) =>
