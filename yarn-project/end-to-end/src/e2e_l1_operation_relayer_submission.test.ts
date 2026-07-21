@@ -202,7 +202,7 @@ async function writeRelayerEnvRegistry(
     envRegistryPath,
     JSON.stringify(
       {
-        schemaVersion: '2',
+        schemaVersion: '3',
         shared: { accountRegistry: EthAddress.ZERO.toString() },
         versions: {
           local: {

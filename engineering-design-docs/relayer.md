@@ -103,6 +103,8 @@ l2Token
 rollupVersion
 enclaveUrl
 l2SipaBroadcaster
+depositSubsidyManager
+withdrawalSubsidyManager
 operationExecutor
 ```
 
@@ -119,7 +121,7 @@ Operator-local runtime config includes:
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
 - prover rewards: the Pool pays prover-claim rewards to the claim transaction's sender, which must be the prover credited by the proof — claims cannot be relayed for a distinct prover, so that prover's own key must submit them. The relayer's early-proof mode only quotes subsidies (against the signer address) to decide whether a partial proof is worth submitting; it never claims.
 - deposit policy: resolver scope and resolver allowlist
-- SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
+- SubsidyManager addresses: `--deposit-subsidy-manager` funds deposit sweeps, `--withdrawal-subsidy-manager` funds Pool withdrawal batches and early prover tips. Both default to the env registry's `depositSubsidyManager` / `withdrawalSubsidyManager`. The CLI flag / `OXIDE_RELAYER_*` env var override the default. A submitting mode with neither errors.
 - `OperationExecutor` address: the l1-operations mode defaults to the version's published `operationExecutor`; `--operation-executor` overrides it. The executor pays whoever calls it, so an operator that does not trust the published deployment substitutes its own.
 - refund intake: optional bundle source
 

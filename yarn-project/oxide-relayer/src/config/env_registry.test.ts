@@ -11,6 +11,9 @@ const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
+const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
+const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 const CURRENT = {
   version: 'v4',
@@ -19,12 +22,14 @@ const CURRENT = {
   rollupVersion: '4',
   enclaveUrl: ENCLAVE_URL,
   l2SipaBroadcaster: SIPA_BROADCASTER,
+  depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
+  withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
   operationExecutor: OPERATION_EXECUTOR,
 };
 
 function document(): string {
   return JSON.stringify({
-    schemaVersion: '2',
+    schemaVersion: '3',
     shared: { accountRegistry: REGISTRY },
     versions: { v4: { current: CURRENT, history: [] } },
   });
@@ -51,12 +56,46 @@ describe('resolveEnvRegistry', () => {
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
+    expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
+    expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
+  });
+
+  it('reads an unprovisioned subsidy manager as the zero address', async () => {
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: {
+        v4: {
+          current: { ...CURRENT, depositSubsidyManager: ZERO_ADDRESS, withdrawalSubsidyManager: ZERO_ADDRESS },
+          history: [],
+        },
+      },
+    });
+    const { publicConfig } = await resolve(body);
+    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
+    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
+  });
+
+  it('defaults a missing subsidy manager field to the zero address', async () => {
+    const {
+      depositSubsidyManager: _deposit,
+      withdrawalSubsidyManager: _withdrawal,
+      ...currentWithoutSubsidy
+    } = CURRENT;
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: { v4: { current: currentWithoutSubsidy, history: [] } },
+    });
+    const { publicConfig } = await resolve(body);
+    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
+    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
 
   it('throws when the requested version is absent', async () => {
     const body = JSON.stringify({
-      schemaVersion: '2',
+      schemaVersion: '3',
       shared: { accountRegistry: REGISTRY },
       versions: { v3: { current: CURRENT, history: [] } },
     });
@@ -65,7 +104,7 @@ describe('resolveEnvRegistry', () => {
 
   it('reads only the selected version, ignoring unrelated records', async () => {
     const body = JSON.stringify({
-      schemaVersion: '2',
+      schemaVersion: '3',
       shared: { accountRegistry: REGISTRY },
       versions: {
         v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read

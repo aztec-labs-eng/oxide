@@ -220,7 +220,7 @@ own — do one or the other, not both.
 Seed the env-registry object the per-version deploy appends to:
 
 ```bash
-echo '{"schemaVersion":"2","versions":{}}' \
+echo '{"schemaVersion":"3","versions":{}}' \
   | aws s3 cp - s3://oxide-env-registry-dev/dev.json \
     --content-type application/json --sse aws:kms \
     --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
