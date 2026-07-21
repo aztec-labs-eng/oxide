@@ -3,13 +3,15 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
+import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
+
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
-import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
+import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
 import { createPriceOracle } from './price_oracle.js';
 import { startEarlyProofPublisher } from './prover/early_submit.js';
 import { loadSigner } from './signers/index.js';
@@ -39,7 +41,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
     const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
-      ? createRelayerL1TxUtils(
+      ? createQueuedL1TxUtils(
           createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
           l1TxStore,
           deriveRelayerL1TxUtilsConfig(config),
@@ -162,7 +164,7 @@ async function startDepositRelayer(
   node: AztecNode,
   publicClient: ViemPublicClient,
   chainId: bigint,
-  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
@@ -202,7 +204,7 @@ function startL1OperationRelayer(
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,
-  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
 ): L1OperationRelayer {
   const priceOracle = config.l1OperationsSubmission

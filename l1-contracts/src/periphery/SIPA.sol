@@ -21,7 +21,7 @@ contract SIPA {
 
   /// @notice The five per-SIPA values baked into each clone's bytecode.
   struct Args {
-    bytes32 recipientHash;
+    bytes32 recipientCommitment;
     address recoveryAddress;
     uint256 rollupVersion;
     IDepositPool depositPool;
@@ -38,8 +38,8 @@ contract SIPA {
   ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
   event Sweep(uint256 index, uint256 amount);
 
-  function recipientHash() external view returns (bytes32) {
-    return _args().recipientHash;
+  function recipientCommitment() external view returns (bytes32) {
+    return _args().recipientCommitment;
   }
 
   function recoveryAddress() external view returns (address) {
@@ -69,8 +69,8 @@ contract SIPA {
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
     IERC20(token).forceApprove(address(args.depositPool), balance);
-    (, uint256 index, uint256 forwardedAmount) =
-      args.depositPool.tippedDeposit(token, relayer, balance, args.recipientHash, subsidyManager, args.depositFeeStore);
+    (, uint256 index, uint256 forwardedAmount) = args.depositPool
+      .relayedDeposit(token, relayer, balance, args.recipientCommitment, subsidyManager, args.depositFeeStore);
 
     emit Sweep(index, forwardedAmount);
   }

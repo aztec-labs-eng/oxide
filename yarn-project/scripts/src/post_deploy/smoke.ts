@@ -1,5 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -21,6 +22,7 @@ import { requireEnv } from '../lib/env.js';
 import { profileFor } from '../lib/env_profile.js';
 import type { EnvRegistry } from '../lib/env_registry.js';
 import { setupContext } from '../lib/setup.js';
+import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
 /**
@@ -28,7 +30,7 @@ import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
  *
  *   1. `GET /health` on the TEE proxy returns 200.
  *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
- *      `balance_of_private` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
+ *      `balance_of` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
  *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
@@ -168,12 +170,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.log(`  Depositing ${amount} on L1 → ${operator.address}`);
-  const messageSecret = Fr.random();
+  const sharedSecretSalt = Fr.random();
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: operator.address, amount, messageSecret }, { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: operator.address, amount, sharedSecretSalt }, { waitForReceipt: true });
   console.log(`    deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
@@ -190,7 +192,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const balanceBefore = await balanceOf(l2Token, operator.address);
   await l2Token.methods
     // eslint-disable-next-line camelcase
-    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, { message_secret: messageSecret })
+    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, { shared_secret_salt: sharedSecretSalt })
     .simulate({ from: operator.address });
 
   const balanceAfterStore = await balanceOf(l2Token, operator.address);
@@ -207,6 +209,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
+    resolveClaimantMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
   });
   console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);
 
@@ -228,7 +231,7 @@ async function balanceOf(
   l2Token: Awaited<ReturnType<typeof setupContext>>['l2Token'],
   owner: AztecAddress,
 ): Promise<bigint> {
-  const { result } = await l2Token.methods.balance_of_private(owner).simulate({ from: owner });
+  const { result } = await l2Token.methods.balance_of(owner).simulate({ from: owner });
   return result as bigint;
 }
 

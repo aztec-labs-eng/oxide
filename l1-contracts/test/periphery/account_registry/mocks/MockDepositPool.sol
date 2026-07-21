@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 
-/// @dev Deposit pool stand-in: the Registry only ever calls `rollupVersion()`, which is settable
+/// @dev Deposit pool stand-in: the AccountRegistry only ever calls `rollupVersion()`, which is settable
 ///      so tests can create a version mismatch between a resolver's pool and a user record.
 contract MockDepositPool is IDepositPool {
   uint256 internal version;
@@ -20,12 +20,12 @@ contract MockDepositPool is IDepositPool {
     return version;
   }
 
-  function tippedDeposit(address, address, uint256, bytes32, address, address)
+  function relayedDeposit(address, address, uint256, bytes32, address, address)
     external
     pure
     override
     returns (bytes32, uint256, uint256)
   {
-    revert("MockDepositPool: tippedDeposit unused");
+    revert("MockDepositPool: relayedDeposit unused");
   }
 }

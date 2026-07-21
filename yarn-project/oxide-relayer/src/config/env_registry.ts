@@ -37,7 +37,7 @@ export interface ResolveEnvRegistryOptions {
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface EnvRegistryDocument {
   schemaVersion?: unknown;
-  shared: { registry: string };
+  shared: { accountRegistry: string };
   versions?: Record<string, { current?: VersionEntry }>;
 }
 interface VersionEntry {
@@ -71,7 +71,7 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,
-      registry: EthAddress.fromString(doc.shared.registry),
+      registry: EthAddress.fromString(doc.shared.accountRegistry),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
       depositSubsidyManager: parseProvisionedAddress(current.depositSubsidyManager),
       withdrawalSubsidyManager: parseProvisionedAddress(current.withdrawalSubsidyManager),

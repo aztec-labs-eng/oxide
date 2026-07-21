@@ -74,7 +74,7 @@ const TARGETS = {
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
-  Registry: { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
+  AccountRegistry: { root: FOUNDRY_OUT, rel: 'AccountRegistry.sol/AccountRegistry.json' },
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
@@ -87,10 +87,11 @@ const TARGETS = {
   EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
   // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
   OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
-  // The deploy flow uses the pinned resolver verifier (the one the deployed Registry accepts proofs from — see
+  // The deploy flow uses the pinned resolver verifier (the one the deployed AccountRegistry accepts proofs from — see
   // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
+  ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
   MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — SubsidyManager requires a feed with code, so tests deploy this.

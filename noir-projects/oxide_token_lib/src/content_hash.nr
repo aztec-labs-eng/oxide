@@ -1,20 +1,10 @@
+// TODO(benesjan): Split this file into withdraw_message_hashing.nr and register_signer_message.nr
+
 use aztec::protocol::{
     address::{AztecAddress, EthAddress},
     hash::sha256_to_field,
     traits::{FromField, ToField},
 };
-use oxide_lib::recipient_hash::compute_recipient_hash;
-
-// L1 -> L2 claim message content hash. Must match `OxidePortal.sol::deposit`.
-pub fn get_claim_content_hash(
-    message_secret: Field,
-    recipient: AztecAddress,
-    amount: u128,
-) -> Field {
-    let recipient_hash = compute_recipient_hash(message_secret, recipient);
-    let content_hash = compute_claim_content_hash(recipient_hash, amount);
-    content_hash
-}
 
 // L1 -> L2 signer-registration message content hash. Must match `OxidePortal.sol::registerTee`
 pub fn get_register_signer_content_hash(
@@ -67,20 +57,6 @@ pub fn get_withdraw_content_hash(
     sha256_to_field(hash_bytes)
 }
 
-// L1 -> L2 claim message content hash. Must match `OxidePortal.sol::deposit`, which calls
-// `sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))`
-// byte-for-byte: 4-byte selector || 32-byte recipient hash || 32-byte amount = 68 bytes.
-fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
-    let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22);
-        [h[0], h[1], h[2], h[3]]
-    };
-    let recipient_bytes: [u8; 32] = recipient_hash.to_be_bytes();
-    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes);
-    sha256_to_field(hash_bytes)
-}
-
 // Cross-implementation parity test. The `expected_*` values are written by the TS test at
 // `yarn-project/oxide-lib/src/content_hash.test.ts` via `updateInlineTestData`. Regenerate after
 // touching either implementation:
@@ -88,7 +64,7 @@ fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
 #[test]
 fn ts_parity() {
     // Fixtures must match content_hash.test.ts.
-    let fixture_message_secret: Field =
+    let fixture_shared_secret_salt: Field =
         0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
     let fixture_l2_recipient: Field =
         0x0ead00000000000000000000000000000000000000000000000000000000bee0;
@@ -100,21 +76,19 @@ fn ts_parity() {
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_recipient_hash: Field =
-        0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16;
-    let expected_claim_content_hash: Field =
-        0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
+    let expected_recipient_commitment: Field =
+        0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
     let expected_withdraw_content_hash: Field =
         0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
 
-    let recipient_hash = compute_recipient_hash(fixture_message_secret, recipient);
-    assert_eq(recipient_hash, expected_recipient_hash);
-
-    let claim = compute_claim_content_hash(recipient_hash, fixture_amount);
-    assert_eq(claim, expected_claim_content_hash);
+    let recipient_commitment = oxide_lib::recipient_commitment::compute_recipient_commitment(
+        fixture_shared_secret_salt,
+        recipient,
+    );
+    assert_eq(recipient_commitment, expected_recipient_commitment);
 
     let withdraw = get_withdraw_content_hash(
         l1_recipient,

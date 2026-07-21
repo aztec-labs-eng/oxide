@@ -2,8 +2,8 @@
 // `FrozenDepositRefundVerifier.sol::HonkVerifier` against a frozen archive:
 // a depositor whose L1->L2 deposit message was never claimed on L2 before freeze should be
 // able to recover their locked L1 ERC20 via `OxidePortal.refundFrozenDeposit`. A depositor
-// whose deposit *was* claimed on L2 cannot use this route — the claim nullifier is in the L2
-// nullifier tree at the freeze archive, so proof generation fails before any L1 call.
+// whose deposit *was* claimed on L2 cannot use this route — the deposit-message nullifier is in
+// the L2 nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
@@ -84,7 +84,7 @@ describe('e2e_frozen_deposit_refund', () => {
     );
 
     logger.info(
-      'Alice consumes her portal A deposit via a lazy-claiming transfer (so her claim nullifier lands in the L2 nullifier tree)',
+      'Alice consumes her portal A deposit via a lazy-claiming transfer (so her deposit-message nullifier lands in the L2 nullifier tree)',
     );
     await portalA.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret, aliceDepositOnA.event!.leafIndex);
     const aliceClaimReceipt = await portalA.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
@@ -114,7 +114,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobSecret,
+          sharedSecretSalt: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -133,7 +133,7 @@ describe('e2e_frozen_deposit_refund', () => {
     async () => {
       // Freeze portal A. The freeze captures the rollup's current proven archive — which includes
       // Bob's deposit message (`makeInboxMessageConsumable` merged it pre-proving) but not the
-      // claim nullifier (Bob never stored nor spent his deposit on L2).
+      // deposit-message nullifier (Bob never stored nor spent his deposit on L2).
       await portalA.freeze();
 
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
@@ -144,7 +144,7 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalA.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        messageSecret: bobSecret,
+        sharedSecretSalt: bobSecret,
         l2Recipient: bob,
         messageKey: bobDepositOnA.event!.messageKey,
         messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -168,14 +168,14 @@ describe('e2e_frozen_deposit_refund', () => {
     'Bob cannot replay the same frozen-deposit refund to drain twice',
     async () => {
       // The previous test already burned Bob's claim-nullifier slot in `$isRefundNullifierSpent`.
-      // A second submission with the same (messageSecret, l2Recipient, amount, messageLeafIndex)
+      // A second submission with the same (sharedSecretSalt, l2Recipient, amount, messageLeafIndex)
       // recomputes the same siloed nullifier, and the L1 portal rejects with
       // `RefundNullifierAlreadySpent`.
       await expect(
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobSecret,
+          sharedSecretSalt: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -192,8 +192,8 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'Alice cannot use frozen-deposit-refund because her deposit was already claimed on L2',
     async () => {
-      // Alice's deposit was claimed in the test setup — her claim nullifier lives in the L2
-      // nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion
+      // Alice's deposit was claimed in the test setup — her deposit-message nullifier lives in the
+      // L2 nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion
       // witness for that nullifier; the node can't produce one (it returns the leaf itself as the
       // low-leaf, and the `nullifier < target` check the circuit/signer runs fails), so the
       // helper rejects client-side — there's no proof an attacker could mint that the L1 verifier
@@ -202,7 +202,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          messageSecret: aliceSecret,
+          sharedSecretSalt: aliceSecret,
           l2Recipient: alice,
           messageKey: aliceDepositOnA.event!.messageKey,
           messageLeafIndex: aliceDepositOnA.event!.leafIndex,
@@ -230,7 +230,7 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalB.refundFrozenDeposit({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
-        messageSecret: carolSecret,
+        sharedSecretSalt: carolSecret,
         l2Recipient: carol,
         messageKey: carolDepositOnB.event!.messageKey,
         messageLeafIndex: carolDepositOnB.event!.leafIndex,
@@ -243,9 +243,9 @@ describe('e2e_frozen_deposit_refund', () => {
   );
 
   it(
-    'a wrong (amount, messageSecret) tuple recomputes to a different message and is rejected',
+    'a wrong (amount, sharedSecretSalt) tuple recomputes to a different message and is rejected',
     async () => {
-      // The bond between (messageSecret, l2Recipient, amount, messageLeafIndex) and the message
+      // The bond between (sharedSecretSalt, l2Recipient, amount, messageLeafIndex) and the message
       // hash is what gates this route: tampering with any of them recomputes a different
       // recipient hash + content hash + message hash, which is then NOT in the inbox tree at the
       // freeze archive. The helper rejects client-side; an attacker can't construct a witness.
@@ -254,7 +254,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
-          messageSecret: bobSecret,
+          sharedSecretSalt: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,

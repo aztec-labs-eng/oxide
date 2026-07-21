@@ -15,28 +15,8 @@ import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
 
 /**
- * The env↔version seam: makes a fully-deployed version live for stealth deposits. Three parts, all
- * idempotent:
- *
- *  1. Provision the version's resolver L2 account — the account resolver-service broadcasts SIPA
- *     notes from — exactly like the operator account (`ensure_l2_account` with role `resolver`):
- *     keypair pinned in version SSM, deployed sponsored or, on fee-juice envs, funded by bridging
- *     fee juice from the deployer and deployed claim-and-pay.
- *  2. Re-point the env's single resolver record from its signup-time placeholders to this version's
- *     real values, as the record-owner key: the deposit Pool (`updateResolverDepositPool`) and the
- *     resolver's L2 publishing account (`updateResolverL2Address`), which is version-scoped. Until
- *     this runs, resolution dereferences the placeholder pool and reverts.
- *  3. Start (or cut over) resolver-service against this version's SIPABroadcaster config — the version's
- *     Aztec node and L2 SIPABroadcaster, on a version-scoped data dir. Re-runs the service staging with
- *     the SIPABroadcaster block present, which flips the unit from staged-disabled to running. Broadcast
- *     fees come from the version's sponsored FPC, or on fee-juice envs from the resolver L2 account's own
- *     bridged balance.
- *
- * The relayer is not touched here: each version runs its own relayer host, started by the relayer
- * step, so the previous version's relayer keeps running while the resolver points at this one.
- *
- * Runs once the version's contracts + registry are published, making it live for stealth deposits.
- * The final smoke step then exercises the now-live version end to end.
+ * Re-points the env's resolver on-chain resolver record at this version and restarts resolver-service against its
+ * SIPABroadcaster. Idempotent; the previous version's relayer and services keep running.
  *
  *   --env dev --version v4 [--force] [--plan]
  */
@@ -56,12 +36,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   const versionState = VersionState.forEnv(env, version);
 
   const [registry, pool, l2SipaBroadcaster] = await Promise.all([
-    envState.getRegistry(),
+    envState.getAccountRegistry(),
     versionState.getPool(),
     versionState.getL2SipaBroadcaster(),
   ]);
   if (!registry) {
-    throw new Error('no env Registry recorded — run the env deploy first.');
+    throw new Error('no env AccountRegistry recorded — run the env deploy first.');
   }
   if (!pool) {
     throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);

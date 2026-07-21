@@ -108,9 +108,9 @@ withdrawalSubsidyManager
 operationExecutor
 ```
 
-The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block.
+The L1 `accountRegistry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
@@ -150,6 +150,8 @@ Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). 
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
+A tx still unmined after 5 L1 blocks is cancelled. Deposits and withdrawals share one signer and nonce sequence
+
 ---
 
 ## Data Model
@@ -169,7 +171,7 @@ KnownSIPA {
   sipaBroadcaster
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers share the deposit pool
-  recipientHash
+  recipientCommitment
   recoveryAddress
   rollupVersion
   depositPool
@@ -315,7 +317,7 @@ many subsidy managers, selected by the relayer at sweep time
 The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
-2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
+2. Decodes `(recipient_commitment, recovery_address, deposit_pool, deposit_fee_store)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
 3. Checks that `(deposit_pool, deposit_fee_store)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
@@ -346,7 +348,7 @@ For each due `(sipa, token)` target, the submitter:
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
-registry.deploySIPAContract(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
 SIPA(sipa).sweep(token, relayer, subsidyManager);
 ```
 
@@ -354,7 +356,7 @@ The relayer address passed to `sweep` is the submitter EOA or a configured rewar
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
-**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
+**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
 
 The relayer is not a custodian. It executes the sweep the sender already committed to and protects only its own economics: it simulates the deploy-and-sweep and submits only when the reward it receives exceeds gas cost plus minimum profit. It does not verify the funds reach the bridge, because a pool that pays the relayer its fee has satisfied the only thing the relayer is exposed to. A malicious pool can pay that fee and keep the rest, but that outcome is bounded by the sender's pool choice, above.
 
@@ -377,6 +379,8 @@ expectedProfit >= minProfit(token)
 ```
 
 The fee is a contract constant; the basefee-driven subsidy and gas prices are the inputs that move between evaluations, so the subsidy quote is reloaded immediately before simulation and again in the simulated call path.
+
+`maxFeePerGas` is set to the highest value that still leaves the job profitable at the current reward. The actual fee paid is `min(maxFeePerGas, basefee + priorityFee)`, so a high cap lets the tx survive a basefee spike without resubmission. Subsidy rises with basefee.
 
 The relayer should use conservative gas limits and prices:
 
@@ -481,6 +485,8 @@ minProcessorReward = min per-withdrawal acceptable reward
 ```
 
 so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
+
+`maxFeePerGas` is set to the SubsidyManager's gas-price ceiling whenever that exceeds the network estimate. Subsidy reimburses gas 1:1 up to that ceiling, so profit is the same anywhere in the range; a high cap lets the batch survive a basefee spike.
 
 The operator's `allowUnprofitable` override (the same flag that forces deposit sweeps) also bypasses the per-withdrawal and per-batch profitability checks.
 

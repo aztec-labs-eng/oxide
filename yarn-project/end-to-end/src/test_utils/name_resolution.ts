@@ -7,9 +7,9 @@ import {
   DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
+  deployAccountRegistryAndSIPAFactory,
   deployContract,
   deployMockDepositPool,
-  deployRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   resolverSignup,
   userSignup,
@@ -36,7 +36,7 @@ export const SECONDS_PER_DAY = 86_400n;
 // RollupSetup test-side L1 client, prover publisher) — sharing them races their nonces under
 // interval mining.
 export const DEPLOYER_PRIVATE_KEY = '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6';
-// Anvil account [5] — a funded EOA that acts as the user's identity in the Registry.
+// Anvil account [5] — a funded EOA that acts as the user's identity in the AccountRegistry.
 export const USER_PRIVATE_KEY = '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba';
 export const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d';
 
@@ -66,7 +66,7 @@ export type ResolverStack = {
   registryAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the Registry. */
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the AccountRegistry. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -83,7 +83,7 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [],
   );
-  const { registry: registryAddress } = await deployRegistryAndSIPAFactory(
+  const { accountRegistry: registryAddress } = await deployAccountRegistryAndSIPAFactory(
     deployerWallet,
     publicClient,
     verifierAddress,
@@ -133,7 +133,7 @@ export async function registerResolverAndUser(params: {
     signature: await domainOwner.signTypedData(
       buildNameClaimTypedData({
         chainId: foundry.id,
-        registry: registryAddress,
+        accountRegistry: registryAddress,
         nameHash: NAME_HASH,
         userAddress: user.address,
         nonce: domainNonce,

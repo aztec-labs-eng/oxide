@@ -17,30 +17,30 @@ The system is designed such that:
 
 ## Deposit stealth address cryptography
 
-Deposit addresses are create2 contracts associated with a `recipientHash`, which hides the L2 recipient from L1 observers.
+Deposit addresses are create2 contracts associated with a `recipientCommitment`, which hides the L2 recipient from L1 observers.
 In order to achieve the hiding property, the resolver and the recipient perform some stealth address tricks:
 
 ```rust
 let sharedSecret = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
-let recipientHash = hash(sharedSecret || recipientL2Address);
+let recipientCommitment = hash(sharedSecretSalt, recipientL2Address);
 ```
 
 Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
 
-The resulting `recipientHash` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
+The resulting `recipientCommitment` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
 
-We will also have a more typical stealth address derivation on top of `recipientHash` for the funds recovery address:
+We will also have a more typical stealth address derivation on top of `recipientCommitment` for the funds recovery address:
 
 ```rust
 let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
-The SIPA contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
+The SIPA contract can be constructed with knowledge of this `recipientCommitment` and `recoveryAddress`.
 A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer, subsidyManager)`, picking the subsidy manager that funds the tip subsidy for this sweep.
 
 ## Entities
 
-### Registry
+### AccountRegistry
 
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
@@ -86,7 +86,7 @@ function resolve(bytes calldata name, bytes calldata data) returns(bytes memory)
         address(this),
         urls,
         callData,
-        Registry.resolveWithProof.selector,
+        AccountRegistry.resolveWithProof.selector,
         callData
     );
 }
@@ -106,9 +106,9 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
-    (bytes32 recipientHash, address recoveryAddress, uint32 day, K1Point userPublicKey, K1Point resolverPublicKey, L2Address userL2Address) = decodePublicInputs(publicInputs);
+    (bytes32 recipientCommitment, address recoveryAddress, uint32 day, K1Point userPublicKey, K1Point resolverPublicKey, L2Address userL2Address) = decodePublicInputs(publicInputs);
 
-    // Validate recipientHash and recoveryAddress
+    // Validate recipientCommitment and recoveryAddress
     verify(proof, publicInputs);
     // `day` must match some instant within DAY_BOUNDARY_GRACE (30 min) of now
     assert(
@@ -121,7 +121,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
     // Predict the create2 address
     address derived = deriveDepositAddress(
-        recipientHash,
+        recipientCommitment,
         recoveryAddress,
         user.rollupVersion,
         resolver.depositPool,
@@ -137,7 +137,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
 
-Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof of the stealth-derived parts of the SIPA's create2 preimage (`recipientHash`, `recoveryAddress`) and the rest of SIPA is verified onchain during resolution.
+Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof of the stealth-derived parts of the SIPA's create2 preimage (`recipientCommitment`, `recoveryAddress`) and the rest of SIPA is verified onchain during resolution.
 
 It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
 
@@ -145,7 +145,7 @@ Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an ad
 
 #### Resolution
 
-The resolver will receive a request with the registry parameters, and its job is to derive recipientHash and recoveryAddress, and generate a honk proof for it:
+The resolver will receive a request with the registry parameters, and its job is to derive recipientCommitment and recoveryAddress, and generate a honk proof for it:
 
 ```rust
 
@@ -159,7 +159,7 @@ fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     let shared_secret = self.derive_shared_secret(user_public_key, self.private_key, current_day(), nonce);
 
     let recovery_address = to_address(user_public_key + G * shared_secret);
-    let recipient_hash = hash([shared_secret, user_l2_address].serialize());
+    let recipient_commitment = hash([shared_secret, user_l2_address].serialize());
 
     let proof = generate_resolution_honk_proof(shared_secret, recovery_address, day, user_public_key, user_l2_address, self.private_key, nonce);
 
@@ -167,7 +167,7 @@ fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     encode_response(
         proof,
         // Public inputs
-        [recipient_hash, recovery_address, day, user_public_key, self.public_key, user_l2_address],
+        [recipient_commitment, recovery_address, day, user_public_key, self.public_key, user_l2_address],
     )
 }
 
@@ -185,7 +185,7 @@ With that, requesters (senders) can verify that the resolver actually created a 
 
 The second job of the resolver is to broadcast SIPAs. Broadcasting happens on an L2 contract. Broadcasting every SIPA would open the resolver to griefing, since anybody can ask them to resolve, so the resolver only broadcasts SIPAs that actually ended up in deposits of funds by senders.
 
-Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
+Whenever the resolver creates a recipient_commitment and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
 
 ```rust
 
@@ -200,8 +200,8 @@ contract SIPABroadcaster {
         deposit_fee_store: EthAddress,
     ) {
         create_sipa_note(recipient, shared_secret);
-        let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, deposit_pool, deposit_fee_store]);
+        let recipient_commitment = compute_recipient_commitment(recipient, shared_secret);
+        emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store]);
     }
 
 }
@@ -231,18 +231,18 @@ The subsidy is computed based on gas price, estimated gas costs and a Chainlink 
 
 For more details on how the subsidy is computed see `depositSubsidy` function of [`SubsidyManager`](../l1-contracts/src/periphery/SubsidyManager.sol).
 
-A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
+A SIPA contract hands its entire balance to the pool's `relayedDeposit`:
 
 ```solidity
 interface IDepositPool {
     // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
     // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
     // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
-    function tippedDeposit(
+    function relayedDeposit(
         address token,
         address relayer,
         uint256 amount,
-        bytes32 recipientHash,
+        bytes32 recipientCommitment,
         address subsidyManager,
         address depositFeeStore
     )
@@ -256,7 +256,7 @@ interface IDepositFeeStore {
 }
 ```
 
-Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
+Since zk.money will not accept all the stablecoins the `relayedDeposit` function is then expected to handle swap to the target one (DAI).
 This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than a counterfactual SIPA, and keeping it out of SIPA keeps SIPA's bytecode lean and stable.
 
 ```solidity
@@ -318,7 +318,7 @@ SIPA logic is deployed once as a shared implementation owned by the registry; ea
 contract SIPA {
     // Embedded in each clone's bytecode as immutable args, read back from the clone's own code.
     struct Args {
-        bytes32 recipientHash;
+        bytes32 recipientCommitment;
         address recoveryAddress;
         uint256 rollupVersion;
         IDepositPool depositPool;
@@ -343,11 +343,11 @@ contract SIPA {
         assert(balance > 0);
 
         ERC20(token).approve(address(args.depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = args.depositPool.tippedDeposit(
+        (, uint256 index, uint256 forwardedAmount) = args.depositPool.relayedDeposit(
             token,
             relayer,
             balance,
-            args.recipientHash,
+            args.recipientCommitment,
             subsidyManager,
             args.depositFeeStore
         );
@@ -371,25 +371,25 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
+The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_commitment, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then calls `sweep` with the pool-supported token to deposit (DAI when the funds arrived as USDC or USDT, since a DAI sweep swaps those in) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note only carries the message secret. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
+The note only carries the shared secret salt. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
 struct SIPANote {
-    message_secret: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
+    shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
 }
 ```
 
 The recipient recomputes the SIPA contract's create2 address by reconstructing its five creation args:
 
-- `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
-- `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
+- `recipient_commitment = hash(shared_secret_salt || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
@@ -413,15 +413,14 @@ contract Token {
         recipient: AztecAddress, // owner of the SIPANote
         note: SIPANote,
     ) {
-        // Recompute the message hash exactly as `claim` -> `consume_l1_to_l2_message` will.
-        let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
-        let message_hash = compute_l1_to_l2_message_hash(
-            self.storage.portal_address.read(), // L1 sender, same as `claim` passes to `consume_l1_to_l2_message`
+        let message_hash = compute_deposit_message_hash(
+            self.storage.portal_address.read(),
             self.context.chain_id(),
             self.context.this_address(),
             self.context.version(),
-            content_hash,
-            compute_secret_hash(CONSTANT_SECRET),
+            note.shared_secret_salt,
+            recipient,
+            amount,
             inbox_index as Field,
         );
 
@@ -433,9 +432,8 @@ contract Token {
             "deposit message does not exist",
         );
 
-        // Recompute the message nullifier exactly as `claim` will emit it, and revert if the message
-        // was already consumed.
-        let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+        let nhk_app = get_nhk_app(get_public_keys(recipient).npk_m_hash);
+        let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
         // `check_nullifier_exists` (aztec::oracle::nullifiers) silos the inner nullifier with the current
         // contract address — the same siloing the kernel applies to the nullifier `claim` emits.
         assert(!check_nullifier_exists(inner_nullifier), "deposit already claimed");
@@ -451,17 +449,17 @@ contract Token {
 ```
 
 4. `balance_of` returns the sum of actual notes and unclaimed deposits.
-5. `transfer_private_to_private` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
+5. `transfer` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
 
 #### Recovery kit
 
-The recovery kit lets the recipient find and claim SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `message_secret` for a given day from their own private key alone.
+The recovery kit lets the recipient find and claim SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
 
 Recovery starts from whatever the recipient knows:
 
-- **Sender-assisted**: the sender knows the SIPA address it paid. Given that address (or its `recipientHash`), the recipient brute-forces `(day, nonce)` until the derived address matches — cheap when the deposit day is roughly known.
+- **Sender-assisted**: the sender knows the SIPA address it paid. Given that address (or its `recipientCommitment`), the recipient brute-forces `(day, nonce)` until the derived address matches — cheap when the deposit day is roughly known.
 - **Self-discovery**: with no sender input, the recipient enumerates `(day, nonce)` over the plausible date range, derives each candidate SIPA address, and checks L1 for balances or `Sweep` events. `MAX_NONCE` (~1M) keeps a full day scannable in well under a minute (see the side note below).
 
-Once the `message_secret` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_unclaimed_deposit` exactly as in lazy claiming.
+Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_unclaimed_deposit` exactly as in lazy claiming.
 
 > **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver's per-`(IP, name)` rate limiting).

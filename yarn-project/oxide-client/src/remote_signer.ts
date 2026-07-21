@@ -30,6 +30,8 @@ import type {
   WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 
+import { PermanentError } from './errors.js';
+
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
 }
@@ -169,19 +171,20 @@ export class RemoteTeeSigner implements TeeSigner {
     const sealed = await sealRequest(this.encryptionPublicKey, Buffer.from(innerJson, 'utf8'));
     const respJson = await roundTrip(this.url, encodeEncryptedRequest(sealed.wirePayload), this.timeoutMs);
     const env = await decodeResponseEnvelope(respJson);
+    // The enclave is deterministic over a request, so an application-level verdict is permanent.
     if (env.kind === 'error') {
-      throw new Error(`Enclave RPC error (${method}): ${env.error}`);
+      throw new PermanentError(`Enclave RPC error (${method}): ${env.error}`);
     }
     if (env.kind !== 'encrypted') {
-      throw new Error(`Enclave RPC error (${method}): expected encrypted response, got plaintext`);
+      throw new PermanentError(`Enclave RPC error (${method}): expected encrypted response, got plaintext`);
     }
     const innerPlaintext = await sealed.openResponse(env.ciphertext);
     const inner = await decodeResponseEnvelope(innerPlaintext.toString('utf8'));
     if (inner.kind === 'error') {
-      throw new Error(`Enclave RPC error (${method}): ${inner.error}`);
+      throw new PermanentError(`Enclave RPC error (${method}): ${inner.error}`);
     }
     if (inner.kind !== 'plaintext') {
-      throw new Error(`Enclave RPC error (${method}): nested encrypted response is not allowed`);
+      throw new PermanentError(`Enclave RPC error (${method}): nested encrypted response is not allowed`);
     }
     return await parseInnerResult(method, inner.result);
   }

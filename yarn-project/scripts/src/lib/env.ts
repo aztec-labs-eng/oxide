@@ -4,7 +4,7 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01';
 export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
@@ -31,8 +31,10 @@ export function l1PrivateKey(): Hex {
   return requireEnv('L1_PRIVATE_KEY') as Hex;
 }
 
+// Free-tier RPCs cap eth_getLogs at 10k blocks, counting inclusively and against a drifting `latest`; 9k
+// leaves headroom so a scan never races the cap.
 export function logLookbackBlocks(): bigint {
-  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '10000');
+  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '9000');
 }
 
 export function resolverL2Address(): AztecAddress | undefined {
@@ -44,9 +46,9 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 name Registry / CCIP resolver — the env-shared `shared.registry`. */
-export function registryAddress(): Hex {
-  return requireEnv('REGISTRY_ADDRESS') as Hex;
+/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.accountRegistry`. */
+export function accountRegistryAddress(): Hex {
+  return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;
 }
 
 /** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */

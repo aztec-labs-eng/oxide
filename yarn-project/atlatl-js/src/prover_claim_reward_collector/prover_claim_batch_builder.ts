@@ -28,12 +28,17 @@ export interface ProverClaimBatchBuilderOptions {
   batchGasLimit: bigint;
   /** Submitter EOA the `processProverClaims` gas simulation runs as. Must be the prover. */
   senderAddress: EthAddress;
+  /** Called once when a range's background persist fails; the builder then rejects the next `onRange`. */
+  onFatal?: (err: unknown) => void;
   log?: Logger;
 }
 
 export class ProverClaimBatchBuilder {
   private readonly portals = new Map<string, ProverClaimPortalConfig>();
   private readonly log: Logger;
+  // Persists checkpoints in range order, each only after all of that range's txs are `confirmations` deep.
+  private persistChain: Promise<void> = Promise.resolve();
+  private fatal?: Error;
 
   constructor(private readonly options: ProverClaimBatchBuilderOptions) {
     for (const portal of options.portals) {
@@ -43,6 +48,9 @@ export class ProverClaimBatchBuilder {
   }
 
   async onRange(range: CapturedRange): Promise<void> {
+    if (this.fatal) {
+      throw this.fatal;
+    }
     const inRangeCheckpoints = range.epochCheckpoints.filter(c => c.number >= range.rangeStartCheckpoint);
     const claims = await this.options.discoverer.discover(range.epoch, inRangeCheckpoints, range.epochCheckpoints);
 
@@ -52,24 +60,36 @@ export class ProverClaimBatchBuilder {
     }
 
     const proofLength = BigInt(range.epochCheckpoints.length);
+    const confirmed: Promise<void>[] = [];
     for (const [id, portalClaims] of byPortal) {
-      await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength);
+      confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
     }
 
-    // Record progress: the captured checkpoint is the last in the proven prefix.
+    // The captured checkpoint is the last in the proven prefix. Persist it off the submission path, but only after
+    // this range's txs are all deep and every prior range's checkpoint has persisted — keeping checkpoints monotonic.
     const lastCheckpoint = range.epochCheckpoints[range.epochCheckpoints.length - 1].number;
-    await this.options.store.setLastProcessedCheckpoint(lastCheckpoint);
+    this.persistChain = this.persistChain.then(async () => {
+      await Promise.all(confirmed);
+      await this.options.store.setLastProcessedCheckpoint(lastCheckpoint);
+    });
+    void this.persistChain.catch(err => {
+      if (!this.fatal) {
+        this.fatal = err;
+        this.options.onFatal?.(err);
+      }
+    });
   }
 
   private async buildPortalBatch(
     portal: ProverClaimPortalConfig,
     claims: DiscoveredClaim[],
     proofLength: bigint,
-  ): Promise<void> {
+  ): Promise<Promise<void>[]> {
+    const confirmed: Promise<void>[] = [];
     // Drop any already claimed on-chain (e.g. a prior run landed but its checkpoint wasn't persisted).
     const unclaimed = await this.filterUnclaimed(portal, claims);
     if (unclaimed.length === 0) {
-      return;
+      return confirmed;
     }
 
     const built = await Promise.all(
@@ -103,27 +123,42 @@ export class ProverClaimBatchBuilder {
       return poolContract.estimateGas.processProverClaims(args, { account });
     };
 
-    // The batch was profitable when submitting the partial proof. But the subsidy and the price may have changed and
-    // it may no longer be profitable.
+    // A range can hold more claims than the item and tx-gas caps admit in one tx, so publish batch after
+    // batch until the remainder is empty or no longer worth a tx.
+    // The claims were profitable when submitting the partial proof, but the subsidy and the price may have
+    // changed since.
     // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
-    const { candidates } = await estimateBatchProfit({
-      portal,
-      claims: built,
-      priceOracle: this.options.priceOracle,
-      policy,
-      batchGasLimit: this.options.batchGasLimit,
-      estimateGas,
-    });
+    let remaining = built;
+    while (remaining.length > 0) {
+      const { candidates } = await estimateBatchProfit({
+        portal,
+        claims: remaining,
+        priceOracle: this.options.priceOracle,
+        policy,
+        batchGasLimit: this.options.batchGasLimit,
+        estimateGas,
+      });
 
-    if (candidates.length === 0) {
-      return;
+      if (candidates.length === 0) {
+        return confirmed;
+      }
+
+      const published = await this.options.publisher.publish(
+        portal,
+        candidates.map(c => c.proverClaim),
+        floors,
+      );
+      confirmed.push(published.confirmed);
+
+      const publishedSet = new Set(candidates);
+      remaining = remaining.filter(c => !publishedSet.has(c));
     }
+    return confirmed;
+  }
 
-    await this.options.publisher.publish(
-      portal,
-      candidates.map(c => c.proverClaim),
-      floors,
-    );
+  async stop(): Promise<void> {
+    // Await all pending checkpoint persists, swallowing errors, for clean shutdown.
+    await this.persistChain.catch(() => {});
   }
 
   private async filterUnclaimed(

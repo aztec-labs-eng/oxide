@@ -1,5 +1,6 @@
 export * from './archive_ref.js';
 export * from './capsules.js';
+export * from './errors.js';
 export * from './frozen_notes.js';
 export * from './frozen_deposit.js';
 export * from './unprocessed_deposit.js';
@@ -8,7 +9,7 @@ export * from './l2_operations.js';
 export * from './remote_signer.js';
 export * from './signer_approval.js';
 export * from './spend_metadata.js';
-export * from './produce_ancestor_effects_hints.js';
+export * from './produce_tx_effects_hints.js';
 export * from './published_withdrawal.js';
 export * from './selectors.js';
 export * from './broadcaster.js';

@@ -171,21 +171,22 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 ## Deposit
 
-To deposit, a user first computes a `recipientHash` offchain as:
+To deposit, a user first computes a `recipientCommitment` offchain as:
 
 $$
-\texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{messageSecret} \,||\, \texttt{recipient})
+\texttt{recipientCommitment} = \mathcal{H}_{\texttt{DOMAIN}}(\texttt{sharedSecretSalt}, \texttt{recipient})
 $$
 
-> **Note — `messageSecret` derivation is out of core scope.** Oxide only requires that `messageSecret` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as a shared secret between the resolver and recipient via the stealth-address scheme described in [the SIPA design doc](./sipa.md#deposit-stealth-address-cryptography) — periphery infrastructure layered on top of the portal, not part of the core protocol.
+> **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via the stealth-address scheme described in [the SIPA design doc](./sipa.md#deposit-stealth-address-cryptography) — periphery infrastructure layered on top of the portal, not part of the core protocol.
 
-The `recipientHash` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract, the contract checks `amount` is within initial limits and then it transfers `amount` to itself and deposits to Aztec using the standard flow (calling `Inbox` contract).
+The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract, the contract checks `amount` is within initial limits and then it transfers `amount` to itself and deposits to Aztec using the standard flow (calling `Inbox` contract).
 
-Then the network makes the message available in the network state and then when the user wants to spend the deposit he user provides to the TEE:
+Then the network makes the message available in the network state and then when the user wants to spend the deposit the user provides to the TEE:
 
-- An anchor block hash where the L1L2 message is present
-- The `messageSecret`, the `recipient`, and the `amount`
+- An anchor block hash where the deposit message is present
+- The `sharedSecretSalt`, the `recipient`, and the `amount`
 - A membership proof for the L1L2 message into the L1L2Message tree root of the anchor block hash
+- The recipient's address preimage and master nullifier hiding key (used to compute the deposit message nullifier)
 
 The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountDeposited` accumulator.
 Then the sum of created notes and withdrawals must equal the sum of spent notes and consumed deposits.
@@ -365,8 +366,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient authorization.** The TEE and the circuit recompute the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and assert it equals the public-input `messageHash`.
-   It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash and verifies it has been signed by the recipient using a key included in the recipient address preimage.
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
@@ -408,44 +408,40 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
         messageHash ──────────────────► ╔═════════════════╗
               ║                         ║ siloedNullifier ║
               ║                         ╚═════════════════╝
-              ║                           silo(l2Token°, messageHash)
+              ║                           silo(l2Token°, H(messageHash, NHK_app))
               ║
-              ║  H(contentHash, l1Portal°,
-              ║    chainId°, l2Token°,
+              ║  H(contentHash, recipientCommitment,
+              ║    l1Portal°, chainId°, l2Token°,
               ║    rollupVersion°)
               ▼
-         contentHash
+      recipientCommitment
               ║
-              ║  H(recipientHash, amount°)
-              ▼
-        recipientHash
-              ║
-              ║  H(DOMAIN, messageSecret, recipient)
+              ║  H_secret(sharedSecretSalt, recipient)
               ▼
            recipient
               ║
               ║  H(publicKeys, partialAddress)
               ▼
           publicKeys
-              │
-              ▼
-          tpkMHash
-              ║
-              ║  H(TPK)
-              ▼
-             TPK
-              │
-              │  verifies
-              ▼
-        signature over
-        H(messageHash, l1Recipient°, processorTip°)
+             ┌┴────────┐
+             ▼         ▼
+         npkMHash   tpkMHash
+             ▲         ║
+             ║         ║  H(TPK)
+   H(derive(NHK))      ▼
+             ║        TPK
+            NHK        │
+                       │  verifies
+                       ▼
+              signature over
+              H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
+The key branches tie the L2 `recipient` opened from the message preimage to both `TPK` (verifying the authorization signature, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
 
 #### 2. Frozen Deposit Refund
 
@@ -456,7 +452,7 @@ This refund flow must ensure that the message is in the frozen archive, that no 
 
 A Noir circuit and the TEE perform these 3 checks:
 
-1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(messageSecret, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
+1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(sharedSecretSalt, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
 
 2. **Non-claim.** The circuit derives the per-deposit siloed nullifier that an L2 claim would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
@@ -502,42 +498,38 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ▼        ╔═════════════════╗
             messageHash    ║ siloedNullifier ║
                   ║        ╚═════════════════╝
-                  ║          silo(l2Token°, messageHash)
+                  ║          silo(l2Token°, H(messageHash, NHK_app))
                   ║
-                  ║  H(contentHash, l1Portal°,
-                  ║    chainId°, l2Token°,
+                  ║  H(contentHash, recipientCommitment,
+                  ║    l1Portal°, chainId°, l2Token°,
                   ║    rollupVersion°)
                   ▼
-             contentHash
+          recipientCommitment
                   ║
-                  ║  H(recipientHash, amount°)
-                  ▼
-            recipientHash
-                  ║
-                  ║  H(DOMAIN, messageSecret, recipient)
+                  ║  H(sharedSecretSalt, recipient)
                   ▼
                recipient
                   ║
                   ║  H(publicKeys, partialAddress)
                   ▼
               publicKeys
-                  │
-                  ▼
-              tpkMHash
-                  ║
-                  ║  H(TPK)
-                  ▼
-                 TPK
-                  │
-                  │  verifies
-                  ▼
-            signature over
-            H(messageHash, l1Recipient°, processorTip°)
+                 ┌┴────────┐
+                 ▼         ▼
+             npkMHash   tpkMHash
+                 ▲         ║
+                 ║         ║  H(TPK)
+       H(derive(NHK))      ▼
+                 ║        TPK
+                NHK        │
+                           │  verifies
+                           ▼
+                  signature over
+                  H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree) both descend from `blockHeader` and meet at `messageHash`, since the nullifier is just a silo of the same `messageHash` the left chain verified. The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree).
 
 #### 3. Frozen Notes Refund
 

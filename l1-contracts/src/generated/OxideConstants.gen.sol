@@ -7,6 +7,7 @@ library OxideConstants {
   uint32 internal constant DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d55;
   uint32 internal constant DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac72;
   uint32 internal constant DOM_SEP__FROZEN_DEPOSIT_AUTH = 0xf302e55a;
+  uint32 internal constant DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER = 0xd3b0511f;
   uint8 internal constant TEE_SIG_DOMAIN_NOTE = 0;
   uint8 internal constant TEE_SIG_DOMAIN_WITHDRAWAL = 1;
   uint8 internal constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
