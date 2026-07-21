@@ -14,6 +14,9 @@ This means that we need to achieve:
 - anyone can be a relayer,
 - this is an MVP hence we are not optimizing yet.
 
+Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the desing space in between releases.
+With this in mind broadcasting and executor are not enshrined and not considered in this spec.
+
 ### Note on the current Pool-Portal separation
 
 We want to support multiple assets in one portal as otherwise the system could not be fully generalized (who will go through the hassle of deploying new portal for some random ERC20?).
