@@ -8,12 +8,14 @@ mod validation;
 mod delivery;
 mod da;
 mod balance;
+mod deposit_claim;
 mod withdrawal;
 mod strict_mode;
 mod unclaimed;
 mod utils;
 mod test;
 
+/// A token that implements oxide-relevant functionality and that works only with private state (no public balances).
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract OxideToken {
     use crate::{
@@ -25,17 +27,17 @@ pub contract OxideToken {
             prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
+        deposit_claim::consume_deposit_message,
         effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
         unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
     use aztec::{
-        authwit::auth::assert_current_call_valid_authwit,
-        context::PrivateContext,
+        keys::getters::get_public_keys,
         macros::{
             events::event,
-            functions::{external, initializer, internal, only_self, view},
+            functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
         messages::delivery::MessageDelivery,
@@ -59,7 +61,7 @@ pub contract OxideToken {
         TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
     };
     use oxide_token_lib::content_hash::{
-        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
+        get_register_signer_content_hash, get_withdraw_content_hash,
     };
     use sipa_broadcaster_contract::sipa_note::SIPANote;
 
@@ -68,11 +70,8 @@ pub contract OxideToken {
     global INITIAL_TRANSFER_CALL_MAX_DEPOSITS: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
-    // Offchain event emitted on private-to-private transfers. Delivered to the
-    // recipient over the offchain message channel so XMTP / receiver-side
-    // tooling can verify a signed transfer envelope against on-chain state.
     #[event]
-    struct TransferEvent {
+    struct Transfer {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
@@ -102,79 +101,45 @@ pub contract OxideToken {
             .call(self.context)
     }
 
-    // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
-    // id in public storage.
-    #[external("public")]
-    fn consume_signer_registration(
-        pub_key_x_hi: Field,
-        pub_key_x_lo: Field,
-        pub_key_y_hi: Field,
-        pub_key_y_lo: Field,
-        message_leaf_index: Field,
-    ) {
-        let portal = self.storage.portal_address.read();
-
-        let content_hash = get_register_signer_content_hash(
-            pub_key_x_hi,
-            pub_key_x_lo,
-            pub_key_y_hi,
-            pub_key_y_lo,
-        );
-
-        self.context.consume_l1_to_l2_message(
-            content_hash,
-            [PORTAL_CONSTANT_SECRET],
-            portal,
-            message_leaf_index,
-        );
-
-        self
-            .storage
-            .approved_signers
-            .at(poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]))
-            .write(true);
-    }
-
-    #[external("utility")]
-    unconstrained fn balance_of_private(owner: AztecAddress) -> u128 {
-        // Balance is sum of both notes and unclaimed deposits
-        crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
-            + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
-    }
-
-    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
-    #[external("utility")]
-    unconstrained fn store_unclaimed_deposit(
-        inbox_index: Field,
-        amount: u128,
-        recipient: AztecAddress,
-        note: SIPANote,
-    ) {
-        let portal = self.storage.portal_address.read();
-        crate::unclaimed::store_unclaimed_deposit(
-            self.context,
-            portal,
-            inbox_index,
-            amount,
-            recipient,
-            note,
-        );
-    }
-
-    /// Resets the persistent randomness-index capsule to 0. Intended to be the first call in any
-    /// BatchCall that creates notes, so that every simulation pass lands on
-    /// the same randomness sequence.
-    /// We'd be able to remove this if we had transient storage in the simulator (we only have read only transient storage).
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn reset_randomness_index() {
-        // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_randomness_index(self.context.this_address(), 0) };
+    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
+        // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
+        // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
+        // the same cap on withdrawals and refunds.
+        assert(amount <= TX_AMOUNT_CAP, "amount exceeds per-tx cap");
+
+        let change = self.internal._subtract_balance(
+            from,
+            amount,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+        );
+
+        if change > 0 {
+            deliver_note(
+                self.context,
+                self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+            );
+        }
+
+        deliver_note(
+            self.context,
+            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
+        );
+
+        // Emit an onchain event to the recipient for discovery
+        self.emit(Transfer { from, to, amount }).deliver_to(
+            to,
+            MessageDelivery::onchain_constrained(),
+        );
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
     //
     // `processor_tip` and `prover_tip` are user-funded amounts the L1 portal deducts from `amount` at settlement to
     // pay the withdrawal processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn withdraw(
         from: AztecAddress,
@@ -182,8 +147,8 @@ pub contract OxideToken {
         amount: u128,
         processor_tip: u128,
         prover_tip: u128,
+        authwit_nonce: Field,
     ) {
-        assert(from == self.msg_sender(), "caller must be sender");
         assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
@@ -222,61 +187,37 @@ pub contract OxideToken {
         );
     }
 
-    #[external("private")]
-    fn transfer_private_to_private(
-        from: AztecAddress,
-        to: AztecAddress,
-        amount: u128,
-        _nonce: Field,
+    // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
+    // id in public storage.
+    #[external("public")]
+    fn consume_signer_registration(
+        pub_key_x_hi: Field,
+        pub_key_x_lo: Field,
+        pub_key_y_hi: Field,
+        pub_key_y_lo: Field,
+        message_leaf_index: Field,
     ) {
-        _validate_from_private::<4>(self.context, from);
-        // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
-        // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
-        // the same cap on withdrawals and refunds.
-        assert(amount <= TX_AMOUNT_CAP, "amount exceeds per-tx cap");
+        let portal = self.storage.portal_address.read();
 
-        let change = self.internal._subtract_balance(
-            from,
-            amount,
-            INITIAL_TRANSFER_CALL_MAX_NOTES,
-            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+        let content_hash = get_register_signer_content_hash(
+            pub_key_x_hi,
+            pub_key_x_lo,
+            pub_key_y_hi,
+            pub_key_y_lo,
         );
 
-        if change > 0 {
-            deliver_note(
-                self.context,
-                self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
-            );
-        }
-
-        deliver_note(
-            self.context,
-            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
+        self.context.consume_l1_to_l2_message(
+            content_hash,
+            [PORTAL_CONSTANT_SECRET],
+            portal,
+            message_leaf_index,
         );
 
-        // Emit an onchain event to the recipient for discovery
-        self.emit(TransferEvent { from, to, amount }).deliver_to(
-            to,
-            MessageDelivery::onchain_constrained(),
-        );
-    }
-
-    #[external("public")]
-    #[view]
-    fn name() -> FieldCompressedString {
-        self.storage.name.read()
-    }
-
-    #[external("public")]
-    #[view]
-    fn symbol() -> FieldCompressedString {
-        self.storage.symbol.read()
-    }
-
-    #[external("public")]
-    #[view]
-    fn decimals() -> u8 {
-        self.storage.decimals.read()
+        self
+            .storage
+            .approved_signers
+            .at(poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]))
+            .write(true);
     }
 
     #[external("private")]
@@ -341,14 +282,6 @@ pub contract OxideToken {
         )
     }
 
-    #[contract_library_method]
-    fn _validate_from_private<let N: u32>(context: &mut PrivateContext, from: AztecAddress) {
-        let sender = context.maybe_msg_sender().unwrap();
-        if (!from.eq(sender)) {
-            assert_current_call_valid_authwit::<N>(context, from);
-        }
-    }
-
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
     /// `account` as a note by the calling function.
     #[internal("private")]
@@ -391,24 +324,26 @@ pub contract OxideToken {
         let deposits = unsafe {
             next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
         };
+
+        let nhk_app = self.context.request_nhk_app(get_public_keys(account).npk_m_hash);
         for i in 0..max_deposits {
             if i < deposits.len() {
                 let deposit = deposits.get_unchecked(i);
-                let content_hash =
-                    get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
-                // TODO(GK-759): Restore nullifier unlinkability.
-                self.context.consume_l1_to_l2_message(
-                    content_hash,
-                    [PORTAL_CONSTANT_SECRET],
+                consume_deposit_message(
+                    self.context,
                     portal,
+                    deposit.note.shared_secret_salt,
+                    account,
+                    deposit.amount,
                     deposit.inbox_index,
+                    nhk_app,
                 );
                 // Safety: Offchain effects are by definition unconstrained.
                 unsafe {
                     emit_claim_effect(
                         account,
                         deposit.amount,
-                        deposit.note.message_secret,
+                        deposit.note.shared_secret_salt,
                         deposit.inbox_index,
                         deposit.message_hash,
                     )
@@ -429,4 +364,60 @@ pub contract OxideToken {
         }
     }
 
+    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
+    #[external("utility")]
+    unconstrained fn store_unclaimed_deposit(
+        inbox_index: Field,
+        amount: u128,
+        recipient: AztecAddress,
+        note: SIPANote,
+    ) {
+        let portal = self.storage.portal_address.read();
+        crate::unclaimed::store_unclaimed_deposit(
+            self.context,
+            portal,
+            inbox_index,
+            amount,
+            recipient,
+            note,
+        );
+    }
+
+    #[external("utility")]
+    unconstrained fn balance_of(owner: AztecAddress) -> u128 {
+        // Balance is sum of both notes and unclaimed deposits
+        crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
+            + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
+    }
+
+    /// Resets the persistent randomness-index capsule to 0.
+    ///
+    /// Intended to be the first call in any BatchCall that creates notes, so that both simulation and execution land
+    /// on the same randomness sequence. This is also why it's private rather than utility: the reset must re-run on
+    /// each execution pass of the tx and only private/public functions can be batched.
+    ///
+    /// Note: Writable transient storage in the simulator would make this function unnecessary.
+    #[external("private")]
+    fn reset_randomness_index() {
+        // Safety: capsule writes are PXE-local and unconstrained.
+        unsafe { store_randomness_index(self.context.this_address(), 0) };
+    }
+
+    #[external("public")]
+    #[view]
+    fn name() -> FieldCompressedString {
+        self.storage.name.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn symbol() -> FieldCompressedString {
+        self.storage.symbol.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn decimals() -> u8 {
+        self.storage.decimals.read()
+    }
 }

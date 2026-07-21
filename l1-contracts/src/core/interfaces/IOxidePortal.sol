@@ -37,25 +37,10 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   struct WithdrawArgs {
     WithdrawContent content;
     uint256 epochNumber;
-    // v5 outbox: the partial-proof depth the sibling path was built against
-    // (the epoch tree padded to this many real checkpoints). Sourced from the
-    // node's L2ToL1MembershipWitness.
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
     bytes32[] path;
     uint256 checkpointNumber;
-    bytes32 withdrawalId;
-    bytes teeSignature;
-  }
-
-  struct RefundWithdrawalArgs {
-    WithdrawContent content;
-    uint256 epochNumber;
-    // v5 outbox partial-proof depth for `currentPath` (see WithdrawArgs).
-    uint256 numCheckpointsInEpoch;
-    uint256 leafIndex;
-    bytes32[] frozenPath;
-    bytes32[] currentPath;
     bytes32 withdrawalId;
     bytes teeSignature;
   }
@@ -90,29 +75,12 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for a withdraw-shape prover claim. The TEE signed over the archive at
-  ///         `checkpointNumber`, so the Portal looks that archive up from the rollup to validate
-  ///         the signature.
+  /// @notice Arguments for a withdraw-shape prover claim. `checkpointNumber` is the archive anchor
+  ///         of the TEE finalization signature — can be different from the message's own
+  ///         checkpoint, which the Pool carries as `ProverClaim.checkpointNumber`.
   struct ProverClaimArgs {
     WithdrawContent content;
-    uint256 epochNumber;
-    uint256 leafIndex;
     uint256 checkpointNumber;
-    bytes32 withdrawalId;
-    bytes teeSignature;
-  }
-
-  /// @notice Arguments for a refundWithdrawal-shape prover claim. The TEE signed over the freeze
-  ///         archive (set when the portal froze). `frozenPath` proves membership against the
-  ///         epoch out-hash pinned at freeze time, used only when the claimed `epochNumber`
-  ///         equals the freeze epoch — earlier epochs were sealed before freeze and the Pool's
-  ///         current-outbox membership check is sufficient.
-  struct ProverClaimRefundWithdrawalArgs {
-    WithdrawContent content;
-    uint256 epochNumber;
-    uint256 leafIndex;
-    uint256 checkpointNumber;
-    bytes32[] frozenPath;
     bytes32 withdrawalId;
     bytes teeSignature;
   }
@@ -166,27 +134,18 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
 
   function withdraw(WithdrawArgs calldata _args) external;
 
-  function refundWithdrawal(RefundWithdrawalArgs calldata _args) external;
-
   /**
    * @notice Refund directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` should be padded to `OxideConstants.MAX_FROZEN_NOTES_PER_REFUND`
-   *      public input slots before proof verification.
    */
   function refundFrozenNotes(RefundFrozenNotesArgs calldata _args) external;
 
   /**
-   * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
-   * @dev The Noir proof shows the deposit's message is in the inbox at the frozen archive but its
-   *      claim nullifier is NOT in the L2 nullifier tree. `_siloedNullifier` is the value the L2
-   *      contract's `consume_l1_to_l2_message` would have emitted; it's marked spent so the same
-   *      deposit can't be refunded twice (reuses `$isRefundNullifierSpent` — same "funds have
-   *      now escaped" semantic as `refundFrozenNotes`).
+   * @notice Refund an L1 deposit that was not spent before the portal froze.
    */
   function refundFrozenDeposit(RefundFrozenDepositArgs calldata _args) external;
 
   /**
-   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * @notice Refund an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
    * block before the rollup got frozen.
    */
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;

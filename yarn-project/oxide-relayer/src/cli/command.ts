@@ -73,19 +73,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 
   const modes = parseModes(opts.modes!);
 
-  if (!disableSubmission) {
-    if (modes.includes('deposits') && opts.depositSubsidyManager === undefined) {
-      throw new Error(
-        '--deposit-subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
-      );
-    }
-    if (modes.includes('withdrawals') && opts.withdrawalSubsidyManager === undefined) {
-      throw new Error(
-        '--withdrawal-subsidy-manager is required when the withdrawals mode is enabled and submission is not disabled.',
-      );
-    }
-  }
-
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
 

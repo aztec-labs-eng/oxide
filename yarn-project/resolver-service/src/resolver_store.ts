@@ -20,7 +20,7 @@ export enum SIPAState {
 
 /** Everything the watcher and broadcaster need to act on a single resolution, keyed by its SIPA. */
 export type ResolutionRecord = {
-  recipientHash: Hex;
+  recipientCommitment: Hex;
   sharedSecret: Hex;
   recoveryAddress: Address;
   recipientL2Address: Hex;

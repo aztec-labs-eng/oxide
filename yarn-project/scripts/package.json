@@ -33,7 +33,7 @@
     "ops:wait-sweep": "yarn build && node ./dest/ops/wait_sweep.js",
     "ops:refund-swept-deposit": "yarn build && node ./dest/ops/refund_swept_deposit.js",
     "ops:refund-unprocessed-swept-deposit": "yarn build && node ./dest/ops/refund_unprocessed_swept_deposit.js",
-    "ops:withdraw-pending-message": "yarn build && node ./dest/ops/refund_withdrawal.js",
+    "ops:withdraw-pending-message": "yarn build && node ./dest/ops/withdraw_finalize_frozen.js",
     "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/refund_frozen_notes.js",
     "ops:refund-frozen-deposit": "yarn build && node ./dest/ops/refund_frozen_deposit.js",
     "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js",

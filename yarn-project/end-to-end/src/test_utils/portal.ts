@@ -107,19 +107,19 @@ export class Portal {
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
-  async deposit(recipient: AztecAddress, amount: bigint, messageSecret: Fr): Promise<l1Ops.DepositResult> {
-    return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
+  async deposit(recipient: AztecAddress, amount: bigint, sharedSecretSalt: Fr): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecretSalt }, { waitForReceipt: true });
   }
 
   async storeUnclaimedDeposit(
     recipient: AztecAddress,
     amount: bigint,
-    messageSecret: Fr,
+    sharedSecretSalt: Fr,
     inboxIndex: bigint,
   ): Promise<void> {
     await this.contract.methods
       // eslint-disable-next-line camelcase
-      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { message_secret: messageSecret })
+      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { shared_secret_salt: sharedSecretSalt })
       .simulate({ from: recipient });
   }
 
@@ -131,8 +131,7 @@ export class Portal {
 
   /**
    * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
-   * Delegates to `oxide-client::l2Ops.submit`.
+   * finalize step is `completeWithdraw`.
    */
   async withdraw(
     from: AztecAddress,
@@ -181,18 +180,20 @@ export class Portal {
       signer: this.signer,
       operations,
       resolveSpendMetadata: this.resolveSpendMetadata,
+      resolveClaimantMetadata: async recipient => {
+        const { addressPreimage, masterNullifierHidingKey } =
+          await this.getFundedAccountsCompleteAddressAndTsk(recipient);
+        return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
+      },
     });
   }
 
   /**
-   * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the withdrawal finalization, and submits OxidePortal.withdraw.
-   * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
-   * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
+   * L1 finalize for the withdraw path, before or after a freeze. Caller MUST have already run
+   * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(initiation.receipt);
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -240,21 +241,6 @@ export class Portal {
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
   }
 
-  /**
-   * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
-   * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
-   * finalization against the freeze archive and submits OxidePortal.refundWithdrawal.
-   */
-  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
-    // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
-    // archive includes the burn).
-    await this.rollupSetup.assertReceiptProven(initiation.receipt);
-
-    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
-  }
-
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
@@ -282,7 +268,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -294,6 +280,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       },
       { waitForReceipt: true },
     );
@@ -303,7 +290,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -316,6 +303,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
         inboxSiblingPath,
       },
       { waitForReceipt: true },
@@ -351,7 +339,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -361,6 +349,7 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
     await this.pool.processWithdrawals(
       this.portal.address,
@@ -378,7 +367,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -388,6 +377,7 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
     await this.pool.processWithdrawals(
@@ -413,9 +403,11 @@ export class Portal {
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
-  private async getFundedAccountsCompleteAddressAndTsk(
-    l2Recipient: AztecAddress,
-  ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
+  private async getFundedAccountsCompleteAddressAndTsk(l2Recipient: AztecAddress): Promise<{
+    addressPreimage: CompleteAddress;
+    masterTaggingSecretKey: GrumpkinScalar;
+    masterNullifierHidingKey: GrumpkinScalar;
+  }> {
     const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
@@ -430,12 +422,13 @@ export class Portal {
     return {
       addressPreimage: meta.ownerAddressPreimage,
       masterTaggingSecretKey: meta.masterTaggingSecretKey,
+      masterNullifierHidingKey: meta.masterNullifierHidingKey,
     };
   }
 
-  /** Read `owner`'s private portal-token balance by simulating `balance_of_private` as `owner`. */
+  /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
   async getPrivateBalance(owner: AztecAddress): Promise<bigint> {
-    return (await this.contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
+    return (await this.contract.methods.balance_of(owner).simulate({ from: owner })).result;
   }
 
   /** Read the public ERC20 balance of an L1 address. */
@@ -445,7 +438,6 @@ export class Portal {
 
   /**
    * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this portal.
-   * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `refundFrozenNotes`.
    */
   async getPortalBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
@@ -459,8 +451,7 @@ export class Portal {
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / refundWithdrawal /
-   *  refundFrozenNotes) expects. */
+  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. */
   private l1Ctx(): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,

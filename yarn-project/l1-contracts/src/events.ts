@@ -26,7 +26,7 @@ export const OxidePortalEventsAbi = [
     type: 'event',
     name: 'Deposit',
     inputs: [
-      { name: 'recipientHash', type: 'bytes32', indexed: true },
+      { name: 'recipientCommitment', type: 'bytes32', indexed: true },
       { name: 'amount', type: 'uint256', indexed: false },
       { name: 'key', type: 'bytes32', indexed: false },
       { name: 'index', type: 'uint256', indexed: false },
@@ -52,7 +52,7 @@ export const OxidePortalEventsAbi = [
       { name: 'checkpointNumber', type: 'uint256', indexed: true },
       { name: 'epochNumber', type: 'uint256', indexed: true },
       { name: 'archive', type: 'bytes32', indexed: false },
-      { name: 'epochOutHashAtFreezeTime', type: 'bytes32', indexed: false },
+      { name: 'freezeCheckpointCount', type: 'uint256', indexed: false },
     ],
   },
 ] as const;

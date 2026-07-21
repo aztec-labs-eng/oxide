@@ -35,10 +35,6 @@ contract OxidePortalGasTest is GasModelBase {
 
     console2.log(string.concat("GASJSON baseGas_withdraw ", vm.toString(baseGasWithdraw)));
     console2.log(string.concat("GASJSON baseCalldataGas_withdraw ", vm.toString(baseCalldataGasWithdraw)));
-    console2.log(string.concat("GASJSON baseGas_refundWithdrawal ", vm.toString(baseGasRefundWithdrawal)));
-    console2.log(
-      string.concat("GASJSON baseCalldataGas_refundWithdrawal ", vm.toString(baseCalldataGasRefundWithdrawal))
-    );
     console2.log(string.concat("GASJSON baseGas_refundFrozenNotes ", vm.toString(baseGasRefundFrozenNotes)));
     console2.log(
       string.concat("GASJSON baseCalldataGas_refundFrozenNotes ", vm.toString(baseCalldataGasRefundFrozenNotes))
@@ -57,12 +53,6 @@ contract OxidePortalGasTest is GasModelBase {
     );
     console2.log(string.concat("GASJSON baseGas_proverWithdraw ", vm.toString(baseGasProverWithdraw)));
     console2.log(string.concat("GASJSON baseCalldataGas_proverWithdraw ", vm.toString(baseCalldataGasProverWithdraw)));
-    console2.log(string.concat("GASJSON baseGas_proverRefundWithdrawal ", vm.toString(baseGasProverRefundWithdrawal)));
-    console2.log(
-      string.concat(
-        "GASJSON baseCalldataGas_proverRefundWithdrawal ", vm.toString(baseCalldataGasProverRefundWithdrawal)
-      )
-    );
   }
 
   function _assertOxidePortal() internal view {
@@ -80,8 +70,6 @@ contract OxidePortalGasTest is GasModelBase {
 
     assertGt(baseGasWithdraw, 0, "baseGasWithdraw");
     assertGt(baseCalldataGasWithdraw, 0, "baseCalldataGasWithdraw");
-    assertGt(baseGasRefundWithdrawal, 0, "baseGasRefundWithdrawal");
-    assertGt(baseCalldataGasRefundWithdrawal, 0, "baseCalldataGasRefundWithdrawal");
     assertGt(baseGasRefundFrozenNotes, 0, "baseGasRefundFrozenNotes");
     assertGt(baseCalldataGasRefundFrozenNotes, 0, "baseCalldataGasRefundFrozenNotes");
     assertGt(baseGasRefundFrozenDeposit, 0, "baseGasRefundFrozenDeposit");
@@ -90,8 +78,6 @@ contract OxidePortalGasTest is GasModelBase {
     assertGt(baseCalldataGasRefundUnprocessedDeposit, 0, "baseCalldataGasRefundUnprocessedDeposit");
     assertGt(baseGasProverWithdraw, 0, "baseGasProverWithdraw");
     assertGt(baseCalldataGasProverWithdraw, 0, "baseCalldataGasProverWithdraw");
-    assertGt(baseGasProverRefundWithdrawal, 0, "baseGasProverRefundWithdrawal");
-    assertGt(baseCalldataGasProverRefundWithdrawal, 0, "baseCalldataGasProverRefundWithdrawal");
 
     // Real Honk verification dwarfs the bare Portal withdraw exec.
     assertGt(baseGasRefundFrozenNotes, baseGasWithdraw * 5, "frozenNotes >> withdraw");

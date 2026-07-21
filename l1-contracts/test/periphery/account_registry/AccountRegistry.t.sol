@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {RegistryTestBase} from "./RegistryTestBase.sol";
-import {Registry} from "@periphery/Registry.sol";
+import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {IExtendedResolver} from "@periphery/interfaces/IExtendedResolver.sol";
 import {ISupportsInterface} from "@periphery/interfaces/ISupportsInterface.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract RegistryConstructionTest is RegistryTestBase {
+contract RegistryConstructionTest is AccountRegistryTestBase {
   function test_constructorWiresVerifierAndDomainOwner() public view {
     assertEq(address(registry.verifier()), address(verifier));
     assertEq(registry.domainOwner(), domainOwner);
@@ -22,7 +22,7 @@ contract RegistryConstructionTest is RegistryTestBase {
   }
 }
 
-contract DomainOwnershipTransferTest is RegistryTestBase {
+contract DomainOwnershipTransferTest is AccountRegistryTestBase {
   address internal newDomainOwner;
   uint256 internal newDomainOwnerKey;
 
@@ -44,7 +44,7 @@ contract DomainOwnershipTransferTest is RegistryTestBase {
   }
 
   function test_transferRevertsForNonOwner() public {
-    vm.expectRevert(Errors.Registry__NotDomainOwner.selector);
+    vm.expectRevert(Errors.AccountRegistry__NotDomainOwner.selector);
     vm.prank(newDomainOwner);
     registry.transferDomainOwnership(newDomainOwner);
   }
@@ -52,13 +52,14 @@ contract DomainOwnershipTransferTest is RegistryTestBase {
   function test_previousOwnerLosesRoleAfterHandover() public {
     _handover();
 
-    vm.expectRevert(Errors.Registry__NotDomainOwner.selector);
+    vm.expectRevert(Errors.AccountRegistry__NotDomainOwner.selector);
     vm.prank(domainOwner);
     registry.transferDomainOwnership(domainOwner);
 
     // Auths signed by the previous owner stop validating.
-    Registry.DomainAuth memory staleAuth = _domainAuth(NAME_HASH, userAddr, nextDomainNonce++, block.timestamp + 1 days);
-    vm.expectRevert(Errors.Registry__InvalidDomainSignature.selector);
+    AccountRegistry.DomainAuth memory staleAuth =
+      _domainAuth(NAME_HASH, userAddr, nextDomainNonce++, block.timestamp + 1 days);
+    vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);
     vm.prank(userAddr);
     registry.userSignup(_userFixture(), staleAuth);
   }
@@ -66,7 +67,7 @@ contract DomainOwnershipTransferTest is RegistryTestBase {
   function test_newOwnerAuthorizesNameClaimsAfterHandover() public {
     _handover();
 
-    Registry.DomainAuth memory auth =
+    AccountRegistry.DomainAuth memory auth =
       _domainAuthSignedBy(newDomainOwnerKey, NAME_HASH, userAddr, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(userAddr);
     registry.userSignup(_userFixture(), auth);

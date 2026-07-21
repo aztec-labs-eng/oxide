@@ -39,4 +39,12 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
         );
     return { subsidy };
   }
+
+  async getMaxGasPriceWei(): Promise<bigint> {
+    return (await this.manager.getPricing()).gasPriceCeilingWei;
+  }
+
+  async getMaxPriorityFeeWei(): Promise<bigint> {
+    return (await this.manager.getPricing()).maxPriorityFeeWei;
+  }
 }

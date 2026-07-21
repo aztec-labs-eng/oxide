@@ -49,7 +49,6 @@ describe('ProverClaimBatchBuilder', () => {
     const rewardContext: RewardContext = {
       operationSelector: '0x12345678',
       epochNumber: EpochNumber(1),
-      checkpointNumber: CheckpointNumber(1),
       messageLeafIndex: BigInt(block),
       pathLength: 0n,
       tip,
@@ -88,7 +87,13 @@ describe('ProverClaimBatchBuilder', () => {
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
         buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<ProverClaim> =>
-          Promise.resolve({ claimData: '0x', path: [], proofLength, subsidyContext: byBlock.get(txRef.blockNumber)! }),
+          Promise.resolve({
+            claimData: '0x',
+            path: [],
+            proofLength,
+            checkpointNumber: CheckpointNumber(1),
+            subsidyContext: byBlock.get(txRef.blockNumber)!,
+          }),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,

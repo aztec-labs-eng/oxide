@@ -14,15 +14,14 @@ interface ITippedPortal {
   /// @notice Portal-confirmed reward context. The Pool compares this against the caller-supplied
   ///         `subsidyContext` and reverts the batch on mismatch.
   /// @param `operationSelector`: 4-byte op tag the Portal attributes the reward to.
-  /// @param `epochNumber` and `checkpointNumber`: proven anchor that made the message consumable.
+  /// @param `epochNumber`: the epoch the message was proven in.
   /// @param `messageLeafIndex` and `pathLength`: together pin the message's unique position within
-  ///        the Outbox tree for the given epoch.
+  ///        the Outbox tree for the given epoch, from which the checkpoint index is derivable.
   /// @param `tip`: processor or prover tip the operation commits to.
   /// @param `policyData`: ABI-encoded Portal-specific input the subsidy manager consumes.
   struct RewardContext {
     bytes4 operationSelector;
     uint256 epochNumber;
-    uint256 checkpointNumber;
     uint256 messageLeafIndex;
     uint256 pathLength;
     uint256 tip;
@@ -48,7 +47,9 @@ interface ITippedPortal {
 
   /// @notice Validate Portal-specific prover-claim data and return the L2->L1 message *content*
   ///         plus the Portal-authoritative reward fields decoded from `_claimData`.
-  function consumeProverClaimContext(bytes calldata _claimData)
+  /// @dev `_epochNumber` and `_proofLength` are the claim's advertised outbox coordinates. The Pool binds them to
+  ///      the Outbox membership check, so the Portal may rely on them for its freeze gate without re-verifying.
+  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
     external
     returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData);
 

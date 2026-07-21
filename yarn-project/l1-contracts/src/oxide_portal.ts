@@ -50,7 +50,7 @@ export interface FrozenEvent {
 }
 
 export interface DepositEvent {
-  recipientHash: Fr;
+  recipientCommitment: Fr;
   amount: bigint;
   messageKey: Fr;
   leafIndex: bigint;
@@ -159,9 +159,6 @@ export class OxidePortalContract {
   }
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
-  }
-  async getEpochOutHashAtFreezeTime(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.$epochOutHashAtFreezeTime());
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
@@ -364,14 +361,14 @@ export class OxidePortalContract {
   }
 
   async deposit(
-    recipientHash: Fr,
+    recipientCommitment: Fr,
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
     // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
     // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
     // tx out of gas — pad the estimate by half.
-    const args = [recipientHash.toString(), amount] as const;
+    const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
     const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
@@ -379,12 +376,6 @@ export class OxidePortalContract {
     return { ...base, event };
   }
 
-  /**
-   * Normal (non-frozen) L2->L1 withdraw finalisation. Caller must provide the outbox membership
-   * witness (`epochNumber` + `numCheckpointsInEpoch` + `leafIndex` + `siblingPath`), the proven
-   * checkpoint number, and the TEE-signed `withdrawalId` / `teeSignature`. `numCheckpointsInEpoch`
-   * is the partial-proof depth the path was built against, from the node's L2->L1 witness.
-   */
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
@@ -416,45 +407,6 @@ export class OxidePortalContract {
             leafIndex,
             path: siblingPath.map(p => p.toString()),
             checkpointNumber: BigInt(checkpointNumber),
-            withdrawalId: withdrawalId.toString(),
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
-    );
-  }
-
-  async refundWithdrawal(
-    recipient: EthAddress,
-    amount: bigint,
-    processorTip: bigint,
-    proverTip: bigint,
-    randomness: Fr,
-    epochNumber: EpochNumber,
-    numCheckpointsInEpoch: bigint,
-    leafIndex: bigint,
-    frozenPath: Fr[],
-    currentPath: Fr[],
-    withdrawalId: Buffer32,
-    teeSignature: Signature,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.refundWithdrawal([
-          {
-            content: {
-              recipient: recipient.toString(),
-              amount,
-              processorTip,
-              proverTip,
-              randomness: randomness.toBigInt(),
-            },
-            epochNumber: BigInt(epochNumber),
-            numCheckpointsInEpoch,
-            leafIndex,
-            frozenPath: frozenPath.map(p => p.toString()),
-            currentPath: currentPath.map(p => p.toString()),
             withdrawalId: withdrawalId.toString(),
             teeSignature: teeSignature.toString(),
           },
@@ -612,7 +564,7 @@ export class OxidePortalContract {
         data: log.data,
       });
       return {
-        recipientHash: Fr.fromHexString(decoded.args.recipientHash),
+        recipientCommitment: Fr.fromHexString(decoded.args.recipientCommitment),
         amount: decoded.args.amount,
         messageKey: Fr.fromHexString(decoded.args.key),
         leafIndex: decoded.args.index,

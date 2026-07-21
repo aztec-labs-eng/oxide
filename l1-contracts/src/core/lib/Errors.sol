@@ -14,7 +14,7 @@ library Errors {
   error OxidePortal__AlreadyInitialized();
   error OxidePortal__Uninitialized();
   error OxidePortal__ZeroL2Portal();
-  error OxidePortal__ZeroRecipientHash();
+  error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__ZeroAmount();
   error OxidePortal__ZeroReleaseTarget();
   error OxidePortal__WithdrawalAlreadyClaimed();
@@ -27,9 +27,9 @@ library Errors {
   error OxidePortal__NotFrozen();
   error OxidePortal__AlreadyFrozen();
   error OxidePortal__RollupStillCanonical();
-  error OxidePortal__NotFreezeEpoch();
-  error OxidePortal__EpochNotBeforeFreeze();
-  error OxidePortal__FrozenPathLengthMismatch();
+  error OxidePortal__CheckpointPastFreeze();
+  error OxidePortal__EpochPastFreeze();
+  error OxidePortal__ProofDepthPastFreeze();
   error OxidePortal__EmptyFrozenNotesRefundNullifiers();
   error OxidePortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
   error OxidePortal__ZeroRefundNullifier();

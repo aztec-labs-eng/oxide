@@ -11,23 +11,23 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  AccountRegistryAbi,
   DepositFeeStoreAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  RegistryAbi,
   SubsidyManagerAbi,
+  deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
   deployOxidePortal,
   deployPool,
-  deployRegistryAndSIPAFactory,
   deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -161,14 +161,14 @@ describe('e2e_deposit_relayer_submission', () => {
         });
 
         const recipient = accounts[1];
-        const messageSecret = Fr.random();
+        const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
-        const expectedRecipientHash = computeRecipientHash(messageSecret, recipient);
+        const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
 
         await broadcaster.methods
           .broadcast_sipa(
             recipient,
-            messageSecret,
+            sharedSecretSalt,
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
             EthAddress.fromString(l1.depositFeeStore),
@@ -186,7 +186,7 @@ describe('e2e_deposit_relayer_submission', () => {
           1,
         );
 
-        expect(known.recipientHash.toString()).toBe(expectedRecipientHash.toString());
+        expect(known.recipientCommitment.toString()).toBe(expectedRecipientCommitment.toString());
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
@@ -339,9 +339,9 @@ async function writeRelayerEnvRegistry(
     envRegistryPath,
     JSON.stringify(
       {
-        schemaVersion: '2',
+        schemaVersion: '3',
         shared: {
-          registry: args.registry,
+          accountRegistry: args.registry,
         },
         versions: {
           local: {
@@ -424,7 +424,12 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const { registry } = await deployRegistryAndSIPAFactory(l1Client, publicClient, verifier, l1Client.account.address);
+  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+    l1Client,
+    publicClient,
+    verifier,
+    l1Client.account.address,
+  );
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
@@ -472,7 +477,7 @@ async function deployDepositL1(
     l1Client,
     await l1Client.writeContract({
       address: registry,
-      abi: RegistryAbi,
+      abi: AccountRegistryAbi,
       functionName: 'resolverSignup',
       args: [
         {

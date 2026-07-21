@@ -5,7 +5,6 @@ import { TxHash } from '@aztec/stdlib/tx';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { setupContext } from '../lib/setup.js';
-import { driveUntilL2Tip } from '../lib/wait_l2_tip.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
@@ -23,7 +22,7 @@ async function main() {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
   }
 
-  const { node, info, wallet, paymentMethod, l1Client, teeSigner, portal, l2Token } = await setupContext({
+  const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
     portal: true,
     l2Token: true,
@@ -49,12 +48,6 @@ async function main() {
   if (archiveRoot.isZero()) {
     throw new Error(`Archive for checkpoint ${burnCheckpoint} not yet committed on L1`);
   }
-
-  // resolveArchive needs the witness-reference block (burnBlock + 1) whose `lastArchive` equals the
-  // archive root. Right after a burn the L2 tip can still be at the burn block, so wait for the tip to
-  // reach burnBlock + 2 (the witness-reference block plus a block of margin), self-driving filler blocks
-  // if a background filler has not produced them yet.
-  await driveUntilL2Tip(node, wallet, paymentMethod, burnBlock.number + 2);
 
   console.log(`Submitting portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(

@@ -3,7 +3,7 @@ import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { predictSIPA } from '@oxide/l1-contracts';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
@@ -59,13 +59,18 @@ function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs)` the Registry's `resolveWithProof` consumes.
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
+ * `resolveWithProof` consumes.
+ *
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
+ * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
+ * address.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
   const [{ userAddress, user, resolver }, block] = await Promise.all([
-    readRegistration(publicClient, config.registryAddress, nameHash),
+    readRegistration(publicClient, config.accountRegistryAddress, nameHash),
     publicClient.getBlock(),
   ]);
 
@@ -75,7 +80,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, userL2Address).toBuffer());
+  const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecret, userL2Address)).toBuffer());
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
@@ -91,8 +96,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     }),
     predictSIPA(
       publicClient,
-      config.registryAddress,
-      recipientHash,
+      config.accountRegistryAddress,
+      recipientCommitment,
       recoveryAddress,
       user.rollupVersion,
       resolver.depositPool,
@@ -101,7 +106,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   ]);
 
   await store.putResolution({
-    recipientHash,
+    recipientCommitment,
     sharedSecret: bytesToHex(sharedSecret.toBuffer()),
     recoveryAddress,
     recipientL2Address: user.l2Address,
@@ -114,7 +119,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[]'), [bytesToHex(proof), publicInputs]);
+  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
 function clientIp(req: IncomingMessage): string {
@@ -167,7 +172,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   }
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender as Address, deps.config.registryAddress)) {
+    if (!isAddressEqual(sender as Address, deps.config.accountRegistryAddress)) {
       throw new GatewayError(400, `unexpected sender ${sender}`);
     }
     const nameHash = decodeNameHash(data);

@@ -5,50 +5,16 @@ import { sleep } from '@aztec/foundation/sleep';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex } from 'viem';
 
-import type { RunConfig } from './cli/config.js';
-import { RELAYER_V1_L1_TX_UTILS_CONFIG, RelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
+import { QueuedL1TxUtils } from './queued_l1_tx_utils.js';
 
-describe('deriveRelayerL1TxUtilsConfig', () => {
-  it('disables L1TxUtils speed-up and cancel-by-default for v1 profitability alignment', () => {
-    expect(RELAYER_V1_L1_TX_UTILS_CONFIG).toEqual({
-      maxSpeedUpAttempts: 0,
-      cancelTxOnTimeout: false,
-      priorityFeeRetryBumpPercentage: 0,
-      stallTimeMs: 0,
-    });
-  });
-
-  it('maps gas knobs on top of v1 monitoring policy', () => {
-    const config = {
-      gasSafetyMultiplier: 1.25,
-      maxFeePerGas: 42_000_000_000n,
-    } as RunConfig;
-
-    expect(deriveRelayerL1TxUtilsConfig(config)).toEqual({
-      ...RELAYER_V1_L1_TX_UTILS_CONFIG,
-      gasLimitBufferPercentage: 25,
-      maxGwei: 42,
-    });
-  });
-
-  it('preserves a fractional-gwei fee cap', () => {
-    const config = {
-      gasSafetyMultiplier: 1,
-      maxFeePerGas: 500_000_000n, // 0.5 gwei; truncation to 0 would disable the L1TxUtils clamp
-    } as RunConfig;
-
-    expect(deriveRelayerL1TxUtilsConfig(config).maxGwei).toBe(0.5);
-  });
-});
-
-describe('RelayerL1TxUtils enqueueSend', () => {
+describe('QueuedL1TxUtils enqueueSend', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  function makeWrapper(): RelayerL1TxUtils {
+  function makeWrapper(): QueuedL1TxUtils {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    return new RelayerL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false, undefined);
+    return new QueuedL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false, undefined);
   }
 
   function stubBaseSendTransaction(): { calls: number[]; inFlight: () => number; maxInFlight: () => number } {
@@ -93,9 +59,8 @@ describe('RelayerL1TxUtils enqueueSend', () => {
     expect(stub.calls).toEqual([0, 1, 2]);
   });
 
-  it('serializes a deposit sendTransaction against a concurrent withdrawal sendTransactionWithGasPrice', async () => {
-    // Same shared L1TxUtils instance as `main.ts` wires up: deposits use `sendTransactionWithGasPrice`,
-    // withdrawals go through `sendTransaction`. Both must flow through the same queue.
+  it('serializes a plain sendTransaction against a concurrent sendTransactionWithGasPrice', async () => {
+    // Callers sharing one signer (e.g. deposit sweeps and withdrawal batches) must flow through the same queue.
     const stub = stubBaseSendTransaction();
     const wrapper = makeWrapper();
 
@@ -114,7 +79,7 @@ describe('RelayerL1TxUtils enqueueSend', () => {
     const basePrice: GasPrice = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
     const observed: GasPrice[] = [];
 
-    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
       observed.push(await this.getGasPrice());
       return { txHash: '0x1' as Hex, state: { nonce: 0 } as L1TxState };
     });
@@ -133,6 +98,48 @@ describe('RelayerL1TxUtils enqueueSend', () => {
 
     expect(observed).toEqual([gasPrice, basePrice, otherPrice]);
     expect(await wrapper.getGasPrice()).toBe(basePrice);
+  });
+
+  it('does not leak an in-flight pinned price to concurrent getGasPrice callers (e.g. timeout cancellations)', async () => {
+    const basePrice: GasPrice = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
+    let releaseSend: () => void;
+    const sendGate = new Promise<void>(resolve => (releaseSend = resolve));
+    const observedInSend: GasPrice[] = [];
+
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
+      observedInSend.push(await this.getGasPrice());
+      await sendGate;
+      return { txHash: '0x1' as Hex, state: { nonce: 0 } as L1TxState };
+    });
+    jest.spyOn(Object.getPrototypeOf(L1TxUtils.prototype), 'getGasPrice').mockResolvedValue(basePrice as never);
+
+    const wrapper = makeWrapper();
+    const sendPromise = wrapper.sendTransactionWithGasPrice(request, undefined, gasPrice);
+    await sleep(0); // let the queued send start and read its pinned price
+
+    // A cancellation repricing a different stuck tx must see the market price, not this send's pin.
+    await expect(wrapper.getGasPrice(undefined, false, 1, basePrice)).resolves.toBe(basePrice);
+
+    releaseSend!();
+    await sendPromise;
+    expect(observedInSend).toEqual([gasPrice]);
+  });
+
+  it('sendAndMonitorTransactionWithGasPrice pins the price for send, then monitors to completion', async () => {
+    const receipt = { status: 'success' } as any;
+    const monitorSpy = jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any).mockResolvedValue(receipt as never);
+    const observed: GasPrice[] = [];
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
+      observed.push(await this.getGasPrice());
+      return { txHash: '0xabc' as Hex, state: { nonce: 0 } as L1TxState };
+    });
+    const wrapper = makeWrapper();
+
+    const result = await wrapper.sendAndMonitorTransactionWithGasPrice(request, undefined, gasPrice);
+
+    expect(observed).toEqual([gasPrice]);
+    expect(monitorSpy).toHaveBeenCalledWith({ nonce: 0 });
+    expect(result).toEqual({ receipt, state: { nonce: 0 } });
   });
 
   it('does not wedge the queue when a queued send rejects', async () => {
