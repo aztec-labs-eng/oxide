@@ -94,7 +94,7 @@ export async function withdrawPublished(
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex)), archiveRoot: args.archiveRoot },
+    { ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token)), archiveRoot: args.archiveRoot },
     options,
   );
 }
@@ -143,7 +143,7 @@ export async function refundPublishedWithdrawal(
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex)),
+      ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token)),
       archiveRoot: await ctx.portal.getFreezeArchive(),
       frozen: true,
     },

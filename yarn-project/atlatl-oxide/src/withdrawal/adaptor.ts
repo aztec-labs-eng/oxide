@@ -1,3 +1,4 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -8,7 +9,7 @@ import {
   buildProcessWithdrawalRequest,
 } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -34,6 +35,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly signer: TeeSigner,
     /** Freeze snapshot the adaptor routes against. Undefined until the portal freezes. */
     private freeze: FrozenEvent | undefined,
+    /** Siloed tag identifying this portal's withdrawal logs. */
+    private readonly siloedWithdrawalTag: Fr,
   ) {}
 
   static async create(
@@ -53,7 +56,8 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       freeze = { checkpointNumber, epochNumber, archive };
     }
 
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze);
+    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
+    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze, siloedWithdrawalTag);
     if (!freeze) {
       // Subscribes to its one-shot `Frozen` event so freeze-epoch withdrawals route to the refund path.
       adaptor.unwatch = portal.listenToFrozen(event => {
@@ -75,7 +79,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     if (operationSelector === undefined) {
       return [];
     }
-    const withdrawals = extractWithdrawalMessages(tx.txEffect);
+    const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
       operationSelector,
       content: getWithdrawContentHash(

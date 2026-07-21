@@ -78,7 +78,7 @@ export async function buildProverClaim(
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {
-  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
+  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
     node: ctx.node,
@@ -185,7 +185,7 @@ export async function buildRefundProverClaim(
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {
-  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
+  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeFrozenWithdrawalWitness(ctx.portal, {
     node: ctx.node,

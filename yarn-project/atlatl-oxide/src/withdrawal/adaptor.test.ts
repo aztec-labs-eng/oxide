@@ -7,13 +7,23 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
+import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
-import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { WithdrawalAdaptor } from './adaptor.js';
+
+// The adaptor derives its siloed tag from `getL2Portal()`, so mock portals return this and logs carry the
+// matching siloed tag as their first field.
+let l2Portal: AztecAddress;
+let siloedTag: Fr;
+
+beforeAll(async () => {
+  l2Portal = await AztecAddress.random();
+  siloedTag = await computeSiloedWithdrawalTag(l2Portal);
+});
 
 const message = (): DiscoveredMessage => ({
   content: Fr.random(),
@@ -28,11 +38,10 @@ const message = (): DiscoveredMessage => ({
 });
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
-// [_, tag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
+// [siloedTag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
 const withdrawalLog = (amount: bigint, processorTip: bigint, proverTip: bigint) => ({
   fields: [
-    Fr.ZERO,
-    new Fr(WITHDRAWAL_PUBLISHING_TAG),
+    siloedTag,
     EthAddress.random().toField(),
     new Fr(amount),
     new Fr(processorTip),
@@ -57,7 +66,11 @@ const observedTx = (logs: Array<ReturnType<typeof withdrawalLog>>): ObservedTx =
 const liveAdaptor = () =>
   WithdrawalAdaptor.create(
     {} as any,
-    { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any,
+    {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any,
     {} as any,
     {} as any,
   );
@@ -78,7 +91,11 @@ const makePortalContext = async (): Promise<PortalContext> => ({
 
 describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
   it('routes a pre-freeze withdrawal to the withdraw path, deferring until the archive reference block exists', async () => {
-    const portal = { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
     const archiveRoot = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(archiveRoot)) } as any;
     // The withdraw path resolves the tx's checkpoint archive; report no block for it yet so it defers with 'retry'.
@@ -99,6 +116,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       getFreezeArchive: () => Promise.resolve(freezeArchive),
+      getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
     // The refund rebuild first resolves the freeze archive block; return none so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
@@ -124,6 +142,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
         onFrozen = cb;
         return () => {};
       },
+      getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
     const ordinaryArchive = Fr.random();
     const freezeArchive = Fr.random();
@@ -180,7 +199,11 @@ describe('WithdrawalAdaptor.buildProcessData error classification', () => {
       getBlockData: jest.fn(() => Promise.resolve({})),
       getTxEffect,
     } as any;
-    const portal = { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
     return adaptor.buildProcessData(txRef(1, 3), message(), await makePortalContext());
   };
