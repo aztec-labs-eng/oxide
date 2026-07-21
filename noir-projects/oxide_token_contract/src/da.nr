@@ -163,7 +163,7 @@ fn fill_with_tagged_da_component<let N: u32>(
 
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        if (log.length >= TAG_OFFSET + 1) & (log.fields[TAG_OFFSET] == siloed_tag) {
+        if (log.length > TAG_OFFSET) & (log.fields[TAG_OFFSET] == siloed_tag) {
             for j in PAYLOAD_OFFSET..log.length {
                 if (fields.len() < fields.max_len()) {
                     fields.push(log.fields[j]);
@@ -235,7 +235,7 @@ fn find_tagged_da_component(
     let mut index = 0;
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        if (log.length >= TAG_OFFSET + 1) & (log.fields[TAG_OFFSET] == siloed_tag) {
+        if (log.length > TAG_OFFSET) & (log.fields[TAG_OFFSET] == siloed_tag) {
             count += 1;
             index = i;
         }
