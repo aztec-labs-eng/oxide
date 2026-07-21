@@ -23,7 +23,7 @@ export async function buildProcessWithdrawalRequest(
   ctx: L1SubmitContext,
   args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
 ): Promise<ProcessWithdrawalRequest> {
-  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
+  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
     node: ctx.node,

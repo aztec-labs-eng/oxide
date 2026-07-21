@@ -89,7 +89,10 @@ export async function withdrawPublished(
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex)), archiveRoot: args.archiveRoot },
+    {
+      ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token)),
+      archiveRoot: args.archiveRoot,
+    },
     options,
   );
 }
