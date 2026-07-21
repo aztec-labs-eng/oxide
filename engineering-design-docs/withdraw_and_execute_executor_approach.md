@@ -12,7 +12,7 @@ This means that we need to achieve:
 - just like on Ethereum there are no whitelists and other related operational hassle, any ERC20 can work with the system out of the box,
 - the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if pracitcal, e.g. portal will not be subsidy aware),
 - anyone can be a relayer,
-- this is an MVP we are not optimizing yet.
+- this is an MVP hence we are not optimizing yet.
 
 ### Note on the current Pool-Portal separation
 
@@ -41,7 +41,7 @@ The L2→L1 message hash folds in the standard withdrawal fields — `amount`, `
 
 - `asset` - the asset we are withdrawing,
 - `target` — the address the executor calls.
-- `calldataHash` — `keccak256` of the call payload.
+- `calldataHash` — hash of the call payload, using the protocol's truncated-sha256 convention (`sha256_to_field` in aztec-nr, `Hash.sha256ToField` on L1) so it fits a single BN254 field on L2.
 - `gasLimit` — gas budget for the action attempt.
 - `transferGasLimit` — gas budget for the asset transfer (various implementations of ERC20 can have different transfer cost)
 
@@ -68,7 +68,7 @@ interface IExecutor {
 EXECUTOR.execute{ gas: gasLimit - transferGasLimit * 2 }(asset, target, payload);
 ```
 
-`_token` tells the executor what it received and must sweep; `_target` and `_payload` come straight from the message (the Portal checks `keccak256(_payload) == calldataHash`). Fallback recipient and deadline, when the user wants them, are encoded inside `_payload` and interpreted by the executor.
+`_token` tells the executor what it received and must sweep; `_target` and `_payload` come straight from the message (the Portal checks `Hash.sha256ToField(_payload) == calldataHash`). Fallback recipient and deadline, when the user wants them, are encoded inside `_payload` and interpreted by the executor.
 
 The maximum gas the execution can consume is `gasLimit - transferGasLimit * 2` such that the processor can care only about gas limit when evaluating whether to execute a withdrawal.
 We subtract the `transferGasLimit * 2` because of the 2 transfers above.
@@ -79,3 +79,41 @@ TODO: Consider not caring about processor tip here at all as the executor could 
 
 ---
 
+## L2 token contract
+
+In this model the L2 token would support multiple assets and a note would carry the `ETHAddress` of the L1 asset it corresponds to.
+This is what the signature of the `withdraw_and_execute` function would look like:
+
+```noir
+#[authorize_once("from", "authwit_nonce")]
+#[external("private")]
+fn withdraw_and_execute(
+    from: AztecAddress,
+    asset: EthAddress,
+    target: EthAddress,
+    calldata_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
+    amount: u128,
+    processor_tip: u128,
+    prover_tip: u128,
+    gas_limit: u64,
+    transfer_gas_limit: u64,
+    authwit_nonce: Field,
+)
+```
+
+
+### Why the contract takes the hash, not the payload
+
+Noir has no dynamically sized types: every array length is a compile-time constant, and `BoundedVec<u8, MAX>` only gives a runtime length under a compile-time cap. So "arbitrary-length bytes" as a function argument does not exist. It is also unnecessary:
+
+- The hash *is* the user's intent — the user authorizes it via the authwit/entrypoint, so there is nothing for the circuit to verify. Constraining `calldata_hash == sha256_to_field(payload)` in-circuit would only burn constraints (hashing arbitrary-size input is expensive in Noir) to check a value against itself.
+- The Portal is the party that enforces `Hash.sha256ToField(payload) == calldataHash` at finalisation, where hashing is a cheap precompile call.
+
+### Broadcasting the payload
+
+For the processor/relayer to act, the payload bytes must reach the relayer network. Extending the current withdrawal broadcast log to carry them means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx log capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
+
+Since doing this right feels tricky I would not concern the L2 token with it and I would expect users to call `withdraw_and_execute` in a `BatchCall` with broadcast.
+This adds an extra kernel iteration which is sad but I think the flexibility here is very valuable so I think it's a good tradeoff.
+
+How to exactly implement the braodcasting here is a TBD.
