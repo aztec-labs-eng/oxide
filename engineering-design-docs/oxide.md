@@ -261,7 +261,7 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The co-signature is bound to a specific archive root. The L1 portal only validates the co-signature if that archive root is in a proven L2 checkpoint.
+The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 
 ### Step 1: L2 withdrawal
 
@@ -311,7 +311,7 @@ When processing a withdrawal, the L1 portal performs four checks:
 
 1. **Outbox check.** Verifies the L2→L1 message exists in the rollup's outbox. This is the rollup's own guarantee that the message was produced on L2.
 2. **Enclave co-signature.** Verified using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1), with `WITHDRAWAL_FINALIZED` as the `domain` tag.
-3. **Archive root.** Checks that the enclave signed over an archive root that has been proven. This inherently verifies the whole history of funds that led to this withdrawal: enclaves sign over block hashes, chaining with previous ones, finally landing on an archive root the rollup has proven.
+3. **Archive root.** The portal re-derives the archive root from the caller-named checkpoint, which must be proven, so callers cannot name an unrecorded or unproven root. Enclaves sign over block hashes chaining to prior ones, so the anchor inherently ties the withdrawal to the whole history of funds that led to it. The withdrawal's backing comes from the outbox check above.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
 All must pass. The portal then transfers `amount - processorTip - proverTip` to the destination address. The two tip amounts stay in the portal's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable.
@@ -331,19 +331,19 @@ The important rule is:
 So when the portal freezes, it snapshots the old rollup's last proven checkpoint. It stores:
 
 - the last proven checkpoint number
-- the epoch containing that checkpoint
+- the epoch containing that checkpoint (the "freeze epoch")
 - the archive root at that checkpoint
-- the outbox hash for that checkpoint
+- the freeze checkpoint count — how many of the freeze epoch's checkpoints were covered by proofs at freeze time
 
-This frozen archive becomes the trust anchor for recovery.
+The archive root and these numbers are the only pinned state. This frozen archive becomes the trust anchor for recovery.
 
-After the portal is frozen, `deposit` is closed. Withdrawals split on the freeze epoch: a withdrawal from an epoch before the freeze epoch was already proven against a fixed root, so it settles through the ordinary `withdraw` outbox path with its original TEE signature. The freeze epoch and everything after it divert to the recovery paths, because the freeze cut that epoch mid-way and checkpoints added after the cut are not accepted.
+After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint settle through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
 
 Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
 
 ### Recovering stuck funds
 
-There are then four refund paths for the stuck funds laid out in the following graphic:
+There are three refund paths for the stuck funds, shown in the following graphic. The graphic's fourth flow, a freeze-epoch withdrawal, settles through the ordinary `withdraw` flow described above rather than a refund circuit.
 
 ![Flows of funds](./flows_of_funds.svg)
 
@@ -617,74 +617,3 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
 The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
-
-#### 4. Withdrawal Refund
-
-This is for freeze-epoch withdrawals that were initiated on L2 before the freeze but not yet claimed on L1.
-
-(Note that unlike the other 3 refund cases this one doesn't need any special Noir circuit because the L2 has already processed the withdrawal.)
-
-Withdrawals from epochs before the freeze epoch need no refund path at all: their checkpoints are proven against a fixed root, so the ordinary `withdraw` flow keeps consuming them through the outbox even after the freeze. The freeze epoch is the only one that needs extra logic, because the outbox works per-epoch while the freeze cuts per-checkpoint: the epoch's outbox can keep growing after the freeze, so we must verify the message actually landed in the frozen checkpoint or before.
-
-We do so by a merkle proof against the epoch out hash accumulated up to and including the freeze checkpoint (the portal records that accumulated value at freeze time and we refer to it as `epochOutHashAtFreezeTime`).
-If the merkle proof passes the withdrawal managed to get included in the Outbox before the freeze happened.
-
-The outbox keys an epoch's roots by how many checkpoints the submitted proof covered. The refund consumes against the root at the freeze checkpoint count — the one slot guaranteed to exist, written by the very proof that proved the freeze checkpoint (deeper slots may never be filled once the chain is abandoned). That root commits to the same tree as `epochOutHashAtFreezeTime`, so a single sibling path serves both checks. The pinned-hash check still matters on chain: the consume depth is caller-supplied, and a deeper live root could contain post-freeze messages.
-
-So the shape is roughly:
-
-```solidity
-require(epoch == frozenEpoch);
-require(frozenPath.length == currentPath.length);
-MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
-
-OUTBOX.consume(message, epoch, freezeCheckpointCount, leafIndex, currentPath);
-```
-
-The TEE signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.
-
-##### Visualization of derivation up to the "root of trust"
-
-Every piece of input data the portal and TEE consume anchors back to one of two pinned snapshots: `epochOutHashAtFreezeTime` and `frozenArchiveRoot` (both recorded by the portal at freeze time), together with `currentOutHash` (the live outbox state for the consumed epoch, read from the rollup at consume time):
-
-```text
-   ╔════════════════════════════════════════════════════════════╗
-   ║  Public inputs  (pinned by L1 portal / outbox):            ║
-   ║    frozenArchiveRoot, epochOutHashAtFreezeTime,            ║
-   ║    frozenEpoch, currentOutHash, epoch, leafIndex,          ║
-   ║    l1Recipient, amount, processorTip, proverTip,           ║
-   ║    randomness, withdrawalId                                ║
-   ║                                                            ║
-   ║  Replay key:  withdrawalId                                 ║
-   ╚════════════════════════════════════════════════════════════╝
-
-   ╔═════════════════╗   ╔════════════════════════════╗   ╔═════════════════════╗
-   ║  currentOutHash ║   ║  epochOutHashAtFreezeTime  ║   ║  frozenArchiveRoot  ║
-   ╚════════╤════════╝   ╚═══════════╤════════════════╝   ╚══════════╤══════════╝
-            │ currentPath at         │ frozenPath at                 │
-            │ leafIndex°             │ leafIndex°                    │  used as
-            │                        │                               │  archiveRoot°
-            │                        │                               │
-            ▼                        ▼                               │
-        messageHash ◄────────── messageHash                          │
-            ║                                                        │
-            ║  H(l1Recipient°, amount°,                              │
-            ║    processorTip°, proverTip°, randomness)              │
-            ▼                                                        │
-   (l1Recipient°, amount°, processorTip°, proverTip°, randomness)    │
-                                                                     ▼
-                                                           H(WITHDRAWAL_FINALIZED,
-                                                             archiveRoot°,
-                                                             withdrawalId°,
-                                                             messageHash°)
-```
-
-> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
-
-`frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalId` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
-
-Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, processorTip, proverTip, randomness)`.
-The middle chain is the frozen-boundary check: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
-The right chain ties the withdrawal to the frozen archive itself: the enclave's ECDSA digest binds `frozenArchiveRoot` as the `archiveRoot` field. The portal then verifies the signature using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1).
-
-For epochs after the frozen epoch, we simply revert.

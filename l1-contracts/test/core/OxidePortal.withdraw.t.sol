@@ -62,6 +62,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
       uint256 recipientChainId,
       bytes32 content,
       uint256 epoch,
+      uint256 numCheckpointsInEpoch,
       uint256 calledLeafIndex,
       uint256 pathLength
     ) = outbox.calls(0);
@@ -71,6 +72,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(recipientChainId, block.chainid);
     assertEq(content, _contentHash(p));
     assertEq(epoch, p.epochNumber);
+    assertEq(numCheckpointsInEpoch, 1);
     assertEq(calledLeafIndex, p.leafIndex);
     assertEq(pathLength, path.length);
   }
@@ -254,9 +256,9 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unproven-checkpoint")
   {
-    // it should revert
+    // it should revert: the anchor is on the pending chain but above the proven tip, so it could still be pruned
     WithdrawParams memory p = _defaultWithdrawParams();
-    uint256 unprovenCheckpointNumber = p.checkpointNumber + 1;
+    uint256 unprovenCheckpointNumber = rollup.getProvenCheckpointNumber() + 1;
     rollup.setArchive(unprovenCheckpointNumber, p.archiveRoot);
 
     bytes32[] memory path = _dummyPath();
@@ -284,16 +286,16 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenPortalIsFrozenAndEpochNotBeforeFreeze_WhenWithdrawIsCalled()
+  function test_GivenPortalIsFrozenAndEpochAfterFreeze_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
     givenPortalIsFrozen
   {
-    // it should revert: the freeze epoch onward must route through refundWithdrawal
+    // it should revert: epochs past the freeze epoch are not trusted after freeze
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
 
-    vm.expectRevert(Errors.OxidePortal__EpochNotBeforeFreeze.selector);
+    vm.expectRevert(Errors.OxidePortal__EpochPastFreeze.selector);
     _withdraw(p, path, "");
   }
 
@@ -305,7 +307,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     // it should release escrowed tokens: pre-freeze epochs stay claimable through the normal outbox
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
-    _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
+    _setCheckpoint(2);
     _freezeAsOwner();
 
     bytes32[] memory path = _dummyPath();
@@ -318,7 +320,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
     assertEq(outbox.callCount(), 1);
-    (,,,,, uint256 epoch,,) = outbox.calls(0);
+    (,,,,, uint256 epoch,,,) = outbox.calls(0);
     assertEq(epoch, p.epochNumber);
   }
 
@@ -475,7 +477,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
     assertEq(ctx.operationSelector, IOxidePortal.withdraw.selector);
     assertEq(ctx.epochNumber, p.epochNumber);
-    assertEq(ctx.checkpointNumber, p.checkpointNumber);
     assertEq(ctx.messageLeafIndex, p.leafIndex);
     assertEq(ctx.tip, p.processorTip);
 

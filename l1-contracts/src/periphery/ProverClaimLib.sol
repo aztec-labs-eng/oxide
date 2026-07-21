@@ -30,12 +30,14 @@ library ProverClaimLib {
   ///         checkpoints (the root the claimed proof inserted).
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
   ///         which must cover the message's checkpoint.
+  /// @param `checkpointNumber` The message's checkpoint.
   /// @param `subsidyContext` Prover's advertised view of the claim. Used to query subsidy policy
   ///         and gate against the prover's minimum acceptable reward before the Portal call.
   struct ProverClaim {
     bytes claimData;
     bytes32[] path;
     uint256 proofLength;
+    uint256 checkpointNumber;
     ITippedPortal.RewardContext subsidyContext;
   }
 
@@ -57,11 +59,10 @@ library ProverClaimLib {
     mapping(uint256 => address) storage _firstProver
   ) internal returns (ITippedPortal.RewardContext memory portalContext) {
     (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
-      _portal.consumeProverClaimContext(_claim.claimData);
+      _portal.consumeProverClaimContext(_claim.claimData, _claim.subsidyContext.epochNumber, _claim.proofLength);
     portalContext = ITippedPortal.RewardContext({
       operationSelector: operationSelector,
       epochNumber: _claim.subsidyContext.epochNumber,
-      checkpointNumber: _claim.subsidyContext.checkpointNumber,
       messageLeafIndex: _claim.subsidyContext.messageLeafIndex,
       pathLength: _claim.path.length,
       tip: tip,
@@ -116,7 +117,7 @@ library ProverClaimLib {
     );
   }
 
-  /// @dev In v5, the top epoch-tree bits of an outbox leaf index select the checkpoint root slot.
+  /// @dev The top epoch-tree bits of an outbox leaf index select the checkpoint root slot.
   function _checkpointIndexInEpoch(ProverClaim calldata _claim) private pure returns (uint256) {
     uint256 pathLength = _claim.path.length;
     require(
@@ -136,8 +137,8 @@ library ProverClaimLib {
     view
   {
     ITippedPortal.RewardContext calldata ctx = _claim.subsidyContext;
-    uint256 firstCheckpointInEpoch = ctx.checkpointNumber - _checkpointIndex;
-    assertFirstCheckpointInEpoch(_rollup, ctx.checkpointNumber, ctx.epochNumber, firstCheckpointInEpoch);
+    uint256 firstCheckpointInEpoch = _claim.checkpointNumber - _checkpointIndex;
+    assertFirstCheckpointInEpoch(_rollup, _claim.checkpointNumber, ctx.epochNumber, firstCheckpointInEpoch);
   }
 
   /// @notice Validate that `_firstCheckpointInEpoch` is the first checkpoint of `_epochNumber`:
@@ -179,7 +180,7 @@ library ProverClaimLib {
     );
 
     // The proof must be in the same epoch as the message, so the range cannot reach a later-epoch capture.
-    uint256 proofCheckpointNumber = _claim.subsidyContext.checkpointNumber + _claim.proofLength - _messagePosition;
+    uint256 proofCheckpointNumber = _claim.checkpointNumber + _claim.proofLength - _messagePosition;
     require(
       Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.subsidyContext.epochNumber,
       Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
@@ -188,7 +189,7 @@ library ProverClaimLib {
     // The earliest capture in [messageCheckpoint, proofCheckpoint] controls the reward and must be `_prover`:
     // a capture at checkpoint i implies a proof spanning from the epoch's first checkpoint (recordFirstProver
     // enforces it), so the earliest capture in range holds the shortest proof covering the message.
-    for (uint256 i = _claim.subsidyContext.checkpointNumber; i <= proofCheckpointNumber; i++) {
+    for (uint256 i = _claim.checkpointNumber; i <= proofCheckpointNumber; i++) {
       address registered = _firstProver[i];
       if (registered != address(0)) {
         require(registered == _prover, Errors.ProverClaim__NotFirstProver(i, registered));
@@ -198,6 +199,6 @@ library ProverClaimLib {
     }
 
     // No capture covers the message.
-    revert Errors.ProverClaim__NoFirstProverInRange(_claim.subsidyContext.checkpointNumber, proofCheckpointNumber);
+    revert Errors.ProverClaim__NoFirstProverInRange(_claim.checkpointNumber, proofCheckpointNumber);
   }
 }

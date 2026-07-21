@@ -43,7 +43,7 @@ The relayer has two required functionalities:
 
 A third optional mode, `l1-operations`, executes L1 operations broadcast on the SIPA broadcaster (primarily old-version frozen withdrawals, but the channel is generic). The relayer never interprets an operation: it quotes the execution through the `OperationExecutor` and submits only if the payout clears its profit policy.
 
-The withdrawal mode covers normal withdrawals and, after a portal freeze, `refundWithdrawal` operations. Both are backed by a published L2 withdrawal log, so they share the same discovery path; `refundWithdrawal` differs only in processing (see Freeze Handling).
+The withdrawal mode covers withdrawals both before and after a portal freeze. All are backed by a published L2 withdrawal log, so they share the same discovery path; a freeze only changes how requests are built (see Freeze Handling).
 
 The three proof-based refunds (`refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`) are built from private witnesses and published off-chain as user-prepared bundles, so they cannot be discovered by a chain watcher. They ship as a separate optional `refunds` mode fed by a bundle source (see Refund Bundle Intake), and are not required for the first release.
 
@@ -209,7 +209,7 @@ WithdrawalJob (durable subset; the live pipeline keeps the full job in memory)
   withdrawalTxHash
   content             // L2->L1 message content
   messageHash
-  operationSelector   // withdraw or refundWithdrawal
+  operationSelector   // withdraw
   l1Recipient
   processorTip
   proverTip
@@ -446,13 +446,12 @@ On a fresh database the discovery start point is the current proven tip, or the 
 
 ### Freeze Handling
 
-`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged. Processing differs:
+Withdrawals initiated on L2 before a portal freeze but never claimed on L1 stay finalizable through the ordinary `withdraw` operation, built exactly as when live — anchored on the burn's own checkpoint. Discovery and request-building are unchanged; only the boundary check differs:
 
-- The processor monitors the portal's frozen state. On freeze, unfinalized withdrawals are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
-- For messages that landed in the frozen epoch, the request carries the extra outbox membership proof against the frozen-checkpoint boundary.
-- The TEE finalization signature is bound to the frozen archive root.
+- The processor monitors the portal's frozen state. Once frozen, it drops any burn the freeze no longer covers: a later epoch, or the freeze epoch beyond the freeze checkpoint. The boundary is re-checked against the current freeze snapshot at build time, so a freeze landing between a withdrawal's discovery and its finalization cuts it off if it now falls past the boundary.
+- Everything at or before the boundary the portal accepts as an ordinary withdrawal: the signature-anchor checkpoint and message epoch sit at or before the freeze checkpoint and freeze epoch, and the outbox consume depth is capped at the freeze checkpoint count — all satisfied by the standard node-built membership witness for any pre-freeze message.
 
-The job's `operationSelector` records which path it goes through; reward shape and Pool submission are unchanged.
+Reward shape and Pool submission are unchanged.
 
 ### Withdrawal Profitability
 
