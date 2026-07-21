@@ -79,9 +79,9 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
   function _wireRollupBoundary() internal {
     // `firstCheckpointInEpoch` in CLAIM_EPOCH; predecessor in an earlier epoch.
-    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH, bytes32(0));
-    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH - 1, bytes32(0));
-    rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH, bytes32(0));
+    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH);
+    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH - 1);
+    rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH);
   }
 
   function _buildClaim(IOxidePortal.WithdrawContent memory _content, bytes memory _teeSignature)
@@ -97,8 +97,6 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       abi.encode(
         IOxidePortal.ProverClaimArgs({
           content: _content,
-          epochNumber: CLAIM_EPOCH,
-          leafIndex: LEAF_INDEX,
           checkpointNumber: CHECKPOINT_NUMBER,
           withdrawalId: WITHDRAWAL_ID,
           teeSignature: _teeSignature
@@ -110,10 +108,10 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       claimData: claimData,
       path: path,
       proofLength: PROOF_LENGTH,
+      checkpointNumber: CHECKPOINT_NUMBER,
       subsidyContext: ITippedPortal.RewardContext({
         operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: CLAIM_EPOCH,
-        checkpointNumber: CHECKPOINT_NUMBER,
         messageLeafIndex: LEAF_INDEX,
         pathLength: path.length,
         tip: _content.proverTip,
@@ -376,7 +374,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     outbox.setRoot(CLAIM_EPOCH, longerLength, root);
     rollup.setHasSubmitted(CLAIM_EPOCH, longerLength, PROVER, true);
     // The longer proof's end checkpoint must still sit inside the claim epoch.
-    rollup.setCheckpoint(CHECKPOINT_NUMBER + 2, bytes32(0), CLAIM_EPOCH, bytes32(0));
+    rollup.setCheckpoint(CHECKPOINT_NUMBER + 2, bytes32(0), CLAIM_EPOCH);
     claim.proofLength = longerLength;
     underlying.mint(address(portal), proverTip);
 
@@ -416,7 +414,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     // Remap the first checkpoint of the claim's epoch to a different epoch — the binding check
     // catches the prover-supplied `checkpointNumber` being inconsistent with `epochNumber`.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x7);
-    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH + 5, bytes32(0));
+    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH + 5);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
@@ -438,7 +436,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     // Push the predecessor of `firstCheckpointInEpoch` into the same epoch → the candidate isn't
     // actually the first checkpoint of `CLAIM_EPOCH`, so the binding fails.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x8);
-    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH, bytes32(0));
+    rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
@@ -515,7 +513,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     // The prover passes a non-canonical selector. The Portal only ever reports
     // `withdraw.selector` for prover claims, so the context-match check rejects.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xC);
-    claim.subsidyContext.operationSelector = IOxidePortal.refundWithdrawal.selector;
+    claim.subsidyContext.operationSelector = IOxidePortal.refundFrozenNotes.selector;
     underlying.mint(address(portal), 1 ether);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);

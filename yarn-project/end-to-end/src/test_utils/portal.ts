@@ -131,8 +131,7 @@ export class Portal {
 
   /**
    * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
-   * Delegates to `oxide-client::l2Ops.submit`.
+   * finalize step is `completeWithdraw`.
    */
   async withdraw(
     from: AztecAddress,
@@ -190,14 +189,11 @@ export class Portal {
   }
 
   /**
-   * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the withdrawal finalization, and submits OxidePortal.withdraw.
-   * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
-   * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
+   * L1 finalize for the withdraw path, before or after a freeze. Caller MUST have already run
+   * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(initiation.receipt);
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -243,21 +239,6 @@ export class Portal {
   async getFrozenArchive(): Promise<ArchiveRef> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
-  }
-
-  /**
-   * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
-   * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
-   * finalization against the freeze archive and submits OxidePortal.refundWithdrawal.
-   */
-  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
-    // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
-    // archive includes the burn).
-    await this.rollupSetup.assertReceiptProven(initiation.receipt);
-
-    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   async refundFrozenNotes(args: {
@@ -457,7 +438,6 @@ export class Portal {
 
   /**
    * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this portal.
-   * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `refundFrozenNotes`.
    */
   async getPortalBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
@@ -471,8 +451,7 @@ export class Portal {
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / refundWithdrawal /
-   *  refundFrozenNotes) expects. */
+  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. */
   private l1Ctx(): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,

@@ -44,23 +44,22 @@ contract DeployWithdrawalSubsidyManager is Script {
     address priceFeed;
   }
 
-  /// @dev The five processor operation selectors the manager prices, with the suffix each uses in
+  /// @dev The four processor operation selectors the manager prices, with the suffix each uses in
   ///      the model file's `opGas_<suffix>` key.
-  function _processorSelectors() internal pure returns (bytes4[5] memory sels, string[5] memory suffixes) {
+  function _processorSelectors() internal pure returns (bytes4[4] memory sels, string[4] memory suffixes) {
     sels = [
       IOxidePortal.withdraw.selector,
-      IOxidePortal.refundWithdrawal.selector,
       IOxidePortal.refundFrozenNotes.selector,
       IOxidePortal.refundFrozenDeposit.selector,
       IOxidePortal.refundUnprocessedDeposit.selector
     ];
-    suffixes = ["withdraw", "refundWithdrawal", "refundFrozenNotes", "refundFrozenDeposit", "refundUnprocessedDeposit"];
+    suffixes = ["withdraw", "refundFrozenNotes", "refundFrozenDeposit", "refundUnprocessedDeposit"];
   }
 
-  /// @dev The two selectors that generate a prover claim, with their model-file key suffixes.
-  function _proverSelectors() internal pure returns (bytes4[2] memory sels, string[2] memory suffixes) {
-    sels = [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector];
-    suffixes = ["proverWithdraw", "proverRefundWithdrawal"];
+  /// @dev The single selector that generates a prover claim, with its model-file key suffix.
+  function _proverSelectors() internal pure returns (bytes4[1] memory sels, string[1] memory suffixes) {
+    sels = [IOxidePortal.withdraw.selector];
+    suffixes = ["proverWithdraw"];
   }
 
   function run() external returns (WithdrawalSubsidyManager manager) {
@@ -100,14 +99,14 @@ contract DeployWithdrawalSubsidyManager is Script {
 
   /// @dev Assemble the folded gas model (per-rail + per-selector) from the committed simplified config.
   function _buildGasModels(string memory _cfg) internal pure returns (WithdrawalSubsidyManager.GasModels memory) {
-    (bytes4[5] memory procSels, string[5] memory procSuffixes) = _processorSelectors();
+    (bytes4[4] memory procSels, string[4] memory procSuffixes) = _processorSelectors();
     WithdrawalSubsidyManager.SelectorGasModel[] memory proc =
       new WithdrawalSubsidyManager.SelectorGasModel[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
       proc[i] =
         WithdrawalSubsidyManager.SelectorGasModel(procSels[i], GasModelConfig.operationGasModel(_cfg, procSuffixes[i]));
     }
-    (bytes4[2] memory provSels, string[2] memory provSuffixes) = _proverSelectors();
+    (bytes4[1] memory provSels, string[1] memory provSuffixes) = _proverSelectors();
     WithdrawalSubsidyManager.SelectorGasModel[] memory prov =
       new WithdrawalSubsidyManager.SelectorGasModel[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {
@@ -119,7 +118,7 @@ contract DeployWithdrawalSubsidyManager is Script {
 
   /// @dev Assemble the pricing / economics: gas-to-token knobs (from env) plus per-selector profit config.
   function _buildPricing(BusinessParams memory _p) internal view returns (WithdrawalSubsidyManager.Pricing memory) {
-    (bytes4[5] memory procSels,) = _processorSelectors();
+    (bytes4[4] memory procSels,) = _processorSelectors();
     WithdrawalSubsidyManager.SelectorConfig[] memory proc =
       new WithdrawalSubsidyManager.SelectorConfig[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
@@ -127,7 +126,7 @@ contract DeployWithdrawalSubsidyManager is Script {
         procSels[i], GasModelConfig.operationConfig(_p.processorFixedProfit, _p.processorMaxSubsidy)
       );
     }
-    (bytes4[2] memory provSels,) = _proverSelectors();
+    (bytes4[1] memory provSels,) = _proverSelectors();
     WithdrawalSubsidyManager.SelectorConfig[] memory prov =
       new WithdrawalSubsidyManager.SelectorConfig[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {

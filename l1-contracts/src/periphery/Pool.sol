@@ -435,8 +435,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   {
     require(
       _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
-        && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex
-        && _a.pathLength == _b.pathLength && _a.tip == _b.tip && keccak256(_a.policyData) == keccak256(_b.policyData),
+        && _a.messageLeafIndex == _b.messageLeafIndex && _a.pathLength == _b.pathLength && _a.tip == _b.tip
+        && keccak256(_a.policyData) == keccak256(_b.policyData),
       Errors.Pool__ContextMismatch()
     );
   }

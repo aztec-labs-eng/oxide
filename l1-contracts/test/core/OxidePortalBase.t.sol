@@ -80,7 +80,7 @@ abstract contract OxidePortalBase is Test {
 
   event Initialized(bytes32 l2Portal);
   event Frozen(
-    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
@@ -125,7 +125,7 @@ abstract contract OxidePortalBase is Test {
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
 
-    _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
+    _setCheckpoint(2);
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
     rollup.setInbox(wiredInbox);
     rollup.setOutbox(wiredOutbox);
@@ -232,8 +232,8 @@ abstract contract OxidePortalBase is Test {
     return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
   }
 
-  function _setCheckpoint(uint256 _epochNumber, bytes32 _outHash) internal {
-    rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber, _outHash);
+  function _setCheckpoint(uint256 _epochNumber) internal {
+    rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber);
   }
 
   function _defaultWithdrawParams() internal pure returns (WithdrawParams memory p) {
@@ -359,21 +359,23 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  function _refundWithdrawal(
+  /// @dev `withdraw` with caller-chosen consume depth and leaf index, for freeze-epoch scenarios that cap
+  ///      the depth at the freeze checkpoint count.
+  function _withdrawFrozen(
     WithdrawParams memory p,
+    uint256 _numCheckpointsInEpoch,
     uint256 _leafIndex,
-    bytes32[] memory _frozenPath,
-    bytes32[] memory _currentPath,
+    bytes32[] memory _path,
     bytes memory _signature
   ) internal {
-    portal.refundWithdrawal(
-      IOxidePortal.RefundWithdrawalArgs({
+    portal.withdraw(
+      IOxidePortal.WithdrawArgs({
         content: _content(p),
         epochNumber: p.epochNumber,
-        numCheckpointsInEpoch: 1,
+        numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,
-        frozenPath: _frozenPath,
-        currentPath: _currentPath,
+        path: _path,
+        checkpointNumber: p.checkpointNumber,
         withdrawalId: p.withdrawalId,
         teeSignature: _signature
       })

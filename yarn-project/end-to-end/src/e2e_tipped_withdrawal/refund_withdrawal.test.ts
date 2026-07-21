@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessRefundWithdrawalRequest, buildRefundProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
 
 import { jest } from '@jest/globals';
 
@@ -58,7 +58,7 @@ describe('Refund withdrawal', () => {
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
 
-    logger.info('Freezing the Portal — refund branch becomes the only path for this epoch');
+    logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
     freezeArchiveRoot = await portal.freeze();
   }, TIMEOUT);
 
@@ -67,8 +67,8 @@ describe('Refund withdrawal', () => {
   it(
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals (refund branch)');
-      const request = await buildProcessRefundWithdrawalRequest(
+      logger.info('Finalising on L1 through Pool.processWithdrawals against the freeze archive');
+      const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,
@@ -102,8 +102,8 @@ describe('Refund withdrawal', () => {
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      logger.info(`Building refund prover claim for ${prover.toString()} (proofLength=${proofLength})`);
-      const proverClaim = await buildRefundProverClaim(
+      logger.info(`Building freeze-epoch prover claim for ${prover.toString()} (proofLength=${proofLength})`);
+      const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,

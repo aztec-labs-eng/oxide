@@ -137,7 +137,6 @@ See [Prover Economics](#prover-economics) for how profitability is estimated.
 struct RewardContext {
   bytes4 operationSelector;
   uint256 epochNumber;
-  uint256 checkpointNumber;
   uint256 messageLeafIndex;
   uint256 pathLength;
   uint256 tip;
@@ -148,6 +147,7 @@ struct ProverClaim {
   bytes claimData;
   bytes32[] path;
   uint256 proofLength;
+  uint256 checkpointNumber;
   RewardContext subsidyContext;
 }
 
@@ -168,7 +168,7 @@ All claims in a batch target the same Portal/token and use the same caller-selec
 
 The reward is paid to `msg.sender` and the `msg.sender` must be the `prover` (part of `prover` reward is funded from user-chosen subsidy manager hence can't be callable by anyone).
 
-`claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for the subsidy precheck and prover-eligibility checks. Before tracking the claim or releasing rewards, the Pool asks the Portal to reconstruct the authoritative reward context and requires it to match `subsidyContext`.
+`claimData` is the opaque Portal payload; only the Portal decodes it. The Pool uses the caller-supplied `subsidyContext`, `proofLength`, and `path` for the subsidy precheck and prover-eligibility checks, and forwards `subsidyContext` and `proofLength` to the Portal alongside `claimData` so the Portal can bind its own replay and freeze checks to the claimed anchor. Before tracking the claim or releasing rewards, the Pool assembles the authoritative reward context from the Portal's return plus its own Outbox view and requires it to match `subsidyContext`.
 
 `floors.perOp` is the prover's per-claim floor on `tip + perOpSubsidy`; `floors.batch` is the prover's floor on the aggregate `sum(tip) + sum(perOpSubsidy) + batchSubsidy` for the whole batch. Both are enforced by the Pool.
 
@@ -232,13 +232,13 @@ If no capture exists at or after checkpoint 40 in the epoch, no claim for the me
 
 ### Eligibility Verification
 
-1. Ask the Portal to validate the prover-claim context:
+1. Ask the Portal to validate the prover-claim context, forwarding the advertised context and proof length:
 
 ```solidity
-(messageContent, operationSelector, tip, policyData) = portal.consumeProverClaimContext(claim.claimData);
+(messageContent, operationSelector, tip, policyData) = portal.consumeProverClaimContext(claim.claimData, claim.subsidyContext, claim.proofLength);
 ```
 
-For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal and marking the signature's `withdrawalId` as spent on the Portal's prover-claim spent set. The Portal parses the Portal-specific claim data and returns the message content plus the three fields it authoritatively owns for a prover claim.
+For an Oxide-style Portal, `claimData` for a withdrawal-shape claim carries the withdrawal content, the checkpoint anchoring the TEE finalization signature, the `withdrawalId`, and the signature itself. The Portal marks `withdrawalId` as spent on its prover-claim spent set (replay protection) and verifies the finalization signature.
 
 The Pool assembles the full `RewardContext` locally, sourcing the Outbox anchor from its own view:
 
@@ -246,7 +246,6 @@ The Pool assembles the full `RewardContext` locally, sourcing the Outbox anchor 
 portalContext = RewardContext({
   operationSelector: operationSelector,
   epochNumber: claim.subsidyContext.epochNumber,
-  checkpointNumber: claim.subsidyContext.checkpointNumber,
   messageLeafIndex: claim.subsidyContext.messageLeafIndex,
   pathLength: claim.path.length,
   tip: tip,
@@ -270,7 +269,7 @@ MerkleLib.verifyMembership(path, hash(message), messageLeafIndex, epochRoot);
 
 ```solidity
 checkpointIndex = claim.subsidyContext.messageLeafIndex >> (claim.path.length - OUT_HASH_TREE_HEIGHT);
-firstCheckpointInEpoch = claim.subsidyContext.checkpointNumber - checkpointIndex;
+firstCheckpointInEpoch = claim.checkpointNumber - checkpointIndex;
 require(epochOf(firstCheckpointInEpoch) == claim.subsidyContext.epochNumber);
 require(firstCheckpointInEpoch == INITIAL_CHECKPOINT_NUMBER || epochOf(firstCheckpointInEpoch - 1) < claim.subsidyContext.epochNumber);
 ```
@@ -435,7 +434,6 @@ See [Processor Economics](#processor-economics) for how profitability is estimat
 struct RewardContext {
   bytes4 operationSelector;
   uint256 epochNumber;
-  uint256 checkpointNumber;
   uint256 messageLeafIndex;
   uint256 pathLength;
   uint256 tip;
@@ -558,7 +556,7 @@ interface ITippedPortal {
   function l2Bridge() external view returns (bytes32);
   function pool() external view returns (address);
   function processWithdrawal(bytes calldata processData) external returns (RewardContext memory portalContext);
-  function consumeProverClaimContext(bytes calldata claimData)
+  function consumeProverClaimContext(bytes calldata claimData, RewardContext calldata rewardContext, uint256 proofLength)
     external
     returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData);
   function release(uint256 amount, address to) external;
@@ -569,10 +567,10 @@ interface ITippedPortal {
 
 Authority over `RewardContext` fields is split by what each side can independently verify:
 
-- On the **withdrawal** rail, the Portal owns the whole context. It validates the TEE signature against a proven archive, runs the Outbox membership check itself against `processData.path`, and returns every field (including `policyData`) from the payload it just verified.
-- On the **prover-claim** rail, the Portal owns only what the TEE-signed content commits to: `operationSelector`, `tip`, `policyData`. The Pool owns the Outbox anchor — `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength` — because the current-outbox membership check is a Pool-side operation. The Pool builds the reward context by combining the Portal's return with its own view (sourcing the anchor from the caller-supplied `subsidyContext` and `pathLength` from `path.length`), and only then asserts it matches the caller's advertised `subsidyContext`.
+- On the **withdrawal** rail, the Portal owns the whole context. It validates the TEE signature against the archive at the signature-anchor checkpoint, runs the Outbox membership check itself against `processData.path`, and returns every field (including `policyData`) from the payload it just verified.
+- On the **prover-claim** rail, the Portal owns only what the TEE-signed content commits to: `operationSelector`, `tip`, `policyData`. The Pool owns the Outbox anchor — `epochNumber`, `messageLeafIndex`, `pathLength` — because the membership check is a Pool-side operation. The message's checkpoint rides the `ProverClaim` itself (`claim.checkpointNumber`), which the Pool validates for first-prover attribution. The Pool forwards the advertised `subsidyContext` and `proofLength` to the Portal, which relies on them for its replay and freeze checks under the guarantee that the Pool binds them to the Outbox in the same transaction. The Pool builds the reward context by combining the Portal's return with its own view (sourcing the anchor from `subsidyContext` and `pathLength` from `path.length`), and only then asserts it matches the caller's advertised `subsidyContext`.
 
-`consumeProverClaimContext` validates Portal-specific claim data (e.g. an Oxide-style Portal checks the TEE signature) and returns the L2->L1 message content plus the three Portal-authoritative fields.
+`consumeProverClaimContext` decodes the Portal-specific `claimData`, applies the Portal's replay and (when frozen) freeze checks against the forwarded context and proof length, and returns the L2->L1 message content plus the three Portal-authoritative fields. For an Oxide-style Portal it verifies the TEE finalization signature against the archive at the payload's signature-anchor checkpoint.
 
 For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. `consumeProverClaimContext` returns the same message content the Portal uses for normal withdrawal processing.
 
@@ -636,7 +634,7 @@ The Pool maintains the running subsidy total already allocated in the current ba
 uint256 totalProcessorSubsidy;
 ```
 
-The selected WithdrawalSubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected WithdrawalSubsidyManager returns zero rather than a partial subsidy.
+The selected WithdrawalSubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected WithdrawalSubsidyManager returns zero rather than a partial subsidy.
 
 ### Example Subsidy Policy
 
@@ -829,17 +827,12 @@ Atlatl treats these as withdrawal-like operations with two incentive shapes.
 
 ### Operations With Prover Incentives
 
-Normal withdrawals and `refundWithdrawal` are backed by L2 -> L1 withdrawal messages. These messages become consumable only after the relevant epoch or partial epoch proof has been submitted, so they can carry both processor and prover incentives:
-
-- `withdraw`
-- `refundWithdrawal`
-
-For these operations, Atlatl can pay:
+Withdrawals (`withdraw`) are backed by L2 -> L1 withdrawal messages. These messages become consumable only after the relevant epoch or partial epoch proof has been submitted, so they can carry both processor and prover incentives:
 
 - a processor reward for finalizing the message on L1
 - a prover reward for the proof that first made the message consumable
 
-`refundWithdrawal` follows the same incentive shape as a normal withdrawal. It is used after the Portal is frozen, but it still depends on a proven pre-freeze withdrawal message.
+A withdrawal finalized after the Portal is frozen follows the same incentive shape; it still depends on a proven pre-freeze withdrawal message.
 
 ### Operations Without Prover Incentives
 

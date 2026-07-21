@@ -3,7 +3,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
 import { L2Block } from '@aztec/stdlib/block';
 import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
 
 /**
  * Minimum archive info every TEE-signed L1 finalization / refund proof needs.
@@ -41,6 +41,31 @@ export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<
     checkpointEndBlockHeader: checkpointEnd.header,
     witnessReferenceBlockNumber: BlockNumber(checkpointEnd.header.globalVariables.blockNumber + 1),
   };
+}
+
+/** True when `blockNumber` falls in `[startBlock, startBlock + blockCount)` of the checkpoint. */
+export function checkpointContainsBlock(
+  checkpoint: { startBlock: BlockNumber; blockCount: number },
+  blockNumber: BlockNumber,
+): boolean {
+  return blockNumber >= checkpoint.startBlock && blockNumber < checkpoint.startBlock + checkpoint.blockCount;
+}
+
+/**
+ * Resolve the archive root of the checkpoint containing the burn tx — the default anchor for a
+ * withdrawal finalization.
+ */
+export async function resolveBurnCheckpointArchive(node: AztecNode, txHash: TxHash): Promise<Fr> {
+  const { slotNumber, blockNumber } = await node.getTxReceipt(txHash);
+  if (slotNumber === undefined || blockNumber === undefined) {
+    throw new Error(`Burn tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
+  }
+  // The containing checkpoint is anchored at or before the burn's slot, so scan backwards from it.
+  const [checkpoint] = await node.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
+  if (!checkpoint || !checkpointContainsBlock(checkpoint, blockNumber)) {
+    throw new Error(`No checkpoint containing burn block ${blockNumber} for tx ${txHash}.`);
+  }
+  return checkpoint.archive.root;
 }
 
 /** Wraps an `includeTransactions: true` block response in an `L2Block` so callers can use its

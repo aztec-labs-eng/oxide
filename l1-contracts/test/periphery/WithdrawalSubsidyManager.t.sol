@@ -478,13 +478,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function _ctx(bytes4 _selector, uint256 _tip) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
-      operationSelector: _selector,
-      epochNumber: 0,
-      checkpointNumber: 0,
-      messageLeafIndex: 0,
-      pathLength: 0,
-      tip: _tip,
-      policyData: ""
+      operationSelector: _selector, epochNumber: 0, messageLeafIndex: 0, pathLength: 0, tip: _tip, policyData: ""
     });
   }
 }

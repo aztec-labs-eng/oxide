@@ -6,7 +6,6 @@ import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.ge
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 
 async function main() {
   const ownerAlias = process.argv[2];
@@ -16,7 +15,7 @@ async function main() {
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
-  const { accounts, node, wallet, paymentMethod, teeSigner, portal, l2Token } = await setupContext({
+  const { accounts, node, teeSigner, portal, l2Token } = await setupContext({
     aliases: [ownerAlias],
     tee: true,
     portal: true,
@@ -27,11 +26,6 @@ async function main() {
   if (!(await portal.isFrozen())) {
     throw new Error(`Portal ${portal.address} is not frozen; the frozen-notes path is only available after freeze.`);
   }
-
-  // refundFrozenNotes resolves the freeze archive, which needs the witness-reference block (freeze
-  // checkpoint end + 1). Right after the freeze the L2 tip can still sit at the freeze checkpoint, so
-  // wait for the tip to reach that block + 2, self-driving filler blocks if needed.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
 
   const resolveSpendMetadata = (nullified: { creationTxHash: Parameters<typeof buildSpendMetadataFor>[1] }) =>
     buildSpendMetadataFor(ownerAlias, nullified.creationTxHash);

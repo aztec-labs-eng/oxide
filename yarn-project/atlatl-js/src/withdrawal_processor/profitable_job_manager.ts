@@ -236,7 +236,6 @@ function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
   return {
     operationSelector: job.message.operationSelector,
     epochNumber: job.tx.epochNumber,
-    checkpointNumber: job.message.rewardCheckpointNumber ?? job.tx.checkpointNumber,
     messageLeafIndex: job.message.membershipWitness.leafIndex,
     pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
     tip: job.message.processorTip,

@@ -4,7 +4,6 @@ import { TxHash } from '@aztec/stdlib/tx';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { setupContext } from '../lib/setup.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
@@ -22,7 +21,7 @@ async function main() {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
   }
 
-  const { node, info, wallet, paymentMethod, l1Client, teeSigner, portal, l2Token } = await setupContext({
+  const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
     portal: true,
     l2Token: true,
@@ -66,18 +65,13 @@ async function main() {
     );
   }
 
-  // refundPublishedWithdrawal resolves the freeze archive, which needs the witness-reference block
-  // (freeze checkpoint end + 1). Right after the freeze the L2 tip can still sit at the freeze
-  // checkpoint, so wait for the tip to reach that block + 2, self-driving filler blocks if needed.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
-
-  console.log(`Submitting portal.refundWithdrawal on L1 (withdrawal index ${withdrawalIndex})...`);
-  const { txHash } = await l1Ops.refundPublishedWithdrawal(
+  console.log(`Submitting frozen portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
+  const { txHash } = await l1Ops.withdrawPublished(
     { portal, node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, withdrawalIndex },
+    { txHash: burnTxHash, withdrawalIndex, archiveRoot: await portal.getFreezeArchive() },
     { waitForReceipt: true },
   );
-  console.log(`Done. L1 refundWithdrawal tx: ${txHash}`);
+  console.log(`Done. L1 frozen withdraw tx: ${txHash}`);
 }
 
 main().catch(err => {
