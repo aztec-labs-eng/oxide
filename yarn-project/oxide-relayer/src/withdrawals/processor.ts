@@ -50,7 +50,12 @@ export async function startWithdrawals(
     teeSigner,
     l1TxUtils,
     priceOracle,
-    batchingPolicy: { allowUnprofitable: config.allowUnprofitable },
+    batchingPolicy: {
+      minBatchReward: config.withdrawalMinBatchReward,
+      minBatchProfit: config.withdrawalMinBatchProfit,
+      minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
+      allowUnprofitable: config.allowUnprofitable,
+    },
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
     sanctionsScreening: config.sanctionsScreening,
     maxRetries: config.withdrawalMaxRetries,

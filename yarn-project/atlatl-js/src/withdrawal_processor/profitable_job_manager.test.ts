@@ -8,7 +8,14 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { L1_TRANSACTION_GAS_CAP } from '../types.js';
 import { ProfitableJobManager } from './profitable_job_manager.js';
-import { BatchingPolicy, CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob } from './types.js';
+import {
+  BatchingPolicy,
+  CandidateWithdrawalJob,
+  PortalConfig,
+  PortalContext,
+  ProvenWithdrawalJob,
+  RewardFloors,
+} from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const DEFERRAL_BACKOFF_MS = 30_000;
@@ -21,7 +28,7 @@ describe('ProfitableJobManager', () => {
   let quoteBatch: jest.Mock<() => Promise<{ subsidy: bigint }>>;
   let getGasCost: jest.Mock<(gas: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
-  let onProfitableBatch: jest.Mock<(jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void>;
+  let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[], floors: RewardFloors) => void>;
   let onError: jest.Mock<(error: unknown) => void>;
 
   const defaultPolicy: BatchingPolicy = {
@@ -69,7 +76,7 @@ describe('ProfitableJobManager', () => {
     policy,
   });
 
-  const makeManager = () =>
+  const makeManager = (priceOracle?: object) =>
     new ProfitableJobManager({
       portals: [],
       store,
@@ -82,16 +89,17 @@ describe('ProfitableJobManager', () => {
         }),
       } as any,
       senderAddress: EthAddress.random(),
-      priceOracle: {
+      priceOracle: (priceOracle ?? {
         getGasCost,
         getNativeTokenPrice: (v: bigint) => Promise.resolve(v),
         getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
-      } as any,
+        getTokenAmountForNative: (_t: EthAddress, v: bigint, _roundUp: boolean) => Promise.resolve(v),
+      }) as any,
       transactionPolicy: { allowSkip: true, maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
       intervalMs: 1_000_000,
       deferralBackoffMs: DEFERRAL_BACKOFF_MS,
-      onProfitableBatch,
+      publisher: { addBatch },
       onError,
     });
 
@@ -145,56 +153,108 @@ describe('ProfitableJobManager', () => {
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
     getGasCost = jest.fn((gas: bigint) => Promise.resolve(gas * gasMultiplier));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
-    onProfitableBatch = jest.fn();
+    addBatch = jest.fn();
     onError = jest.fn();
   });
 
   describe('findProfitableJobs', () => {
-    it('with allowUnprofitable, skips all price and subsidy queries during selection and reassessment', async () => {
+    it('with allowUnprofitable, skips all price and subsidy queries and pins only the configured floors', async () => {
       const manager = makeManager();
-      const { batch, reassess } = await (manager as any).findProfitableJobs(portalConfig({ allowUnprofitable: true }), [
-        provenJob('a'),
+      const { batch, floors } = await (manager as any).findProfitableJobs(
+        portalConfig({ allowUnprofitable: true, minWithdrawalReward: 7n, minBatchReward: 11n }),
+        [provenJob('a')],
+      );
+
+      expect(batch).toHaveLength(1);
+      expect(quoteBatch).not.toHaveBeenCalled();
+      expect(getGasCost).not.toHaveBeenCalled();
+      expect(floors).toEqual({ perOp: 7n, batch: 11n });
+    });
+
+    it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {
+      const manager = makeManager();
+      // A lone 150k tip cannot cover the 200k gas cost without a subsidy.
+      quoteBatch.mockResolvedValue({ subsidy: 0n });
+      const { batch } = await (manager as any).findProfitableJobs(portalConfig({ allowUnprofitable: false }), [
+        provenJob('a', { tip: 150_000n }),
       ]);
 
-      expect(batch).toHaveLength(1);
-      expect(quoteBatch).not.toHaveBeenCalled();
-      expect(getGasCost).not.toHaveBeenCalled();
-
-      await expect(reassess()).resolves.toBe(true);
-      expect(quoteBatch).not.toHaveBeenCalled();
-      expect(getGasCost).not.toHaveBeenCalled();
+      expect(batch).toHaveLength(0);
     });
 
-    it('reassess short-circuits to true without re-quoting when the gas price has not risen', async () => {
+    it('treats explicitly-undefined policy fields as unset, falling back to the defaults', async () => {
       const manager = makeManager();
-      const { batch, reassess } = await (manager as any).findProfitableJobs(
-        portalConfig({ allowUnprofitable: false }),
+      const { batch, floors } = await (manager as any).findProfitableJobs(
+        portalConfig({
+          allowUnprofitable: false,
+          minBatchReward: undefined,
+          minBatchProfit: undefined,
+          minBatchProfitMarginBps: undefined,
+        }),
         [provenJob('a', { tip: 300_000n })],
       );
 
+      // Identical to an empty policy: default zero thresholds, floor at the 200k gas break-even.
       expect(batch).toHaveLength(1);
-      const quoteCallsAfterSelection = quoteBatch.mock.calls.length;
-      expect(quoteCallsAfterSelection).toBeGreaterThan(0);
-
-      await expect(reassess()).resolves.toBe(true);
-      // No further subsidy query: the gas price is unchanged, so the earlier quote still holds.
-      expect(quoteBatch).toHaveBeenCalledTimes(quoteCallsAfterSelection);
+      expect(floors).toEqual({ perOp: 0n, batch: 200_000n });
     });
 
-    it('reassess re-quotes when the gas price rises and rejects a batch that no longer clears', async () => {
+    it('pins the batch reward floor at the policy break-even: gas cost plus min batch profit', async () => {
       const manager = makeManager();
-      const { batch, reassess } = await (manager as any).findProfitableJobs(
-        portalConfig({ allowUnprofitable: false }),
+      // Identity oracle: gas cost = estimateGas * gasMultiplier = 200k; token units == native units.
+      const { batch, floors } = await (manager as any).findProfitableJobs(
+        portalConfig({ allowUnprofitable: false, minBatchProfit: 50_000n }),
         [provenJob('a', { tip: 300_000n })],
       );
+
+      expect(batch).toHaveLength(1); // 300k reward clears 200k gas + 50k min profit
+      expect(floors.batch).toBe(250_000n); // 200k gas cost + 50k min batch profit, in token units
+    });
+
+    it('raises the batch floor to cover the min profit margin', async () => {
+      const manager = makeManager();
+      // 20% margin ⇒ reward must be at least gasCost * 10000 / (10000 - 2000) = 200k * 1.25 = 250k.
+      const { floors } = await (manager as any).findProfitableJobs(
+        portalConfig({ allowUnprofitable: false, minBatchProfitMarginBps: 2_000n }),
+        [provenJob('a', { tip: 300_000n })],
+      );
+
+      expect(floors.batch).toBe(250_000n);
+    });
+
+    it('caps the floor at the selection-time reward when conversion round-up overshoots it', async () => {
+      // Non-identity oracle: native trades at 10 quote units, the token at 3. Converting the floor back to the
+      // token round-trips through the native leg with two ceilings, so it can overshoot a marginal reward.
+      const manager = makeManager({
+        getGasCost,
+        getNativeTokenPrice: (v: bigint) => Promise.resolve(v * 10n),
+        getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v * 3n),
+        getTokenAmountForNative: (_t: EthAddress, nv: bigint, _up: boolean) => Promise.resolve((nv * 10n + 2n) / 3n),
+      });
+
+      // gasValue = 200k gas * 10 = 2M quote; with minBatchProfit 5 the floor solves to 2,000,005 quote. A
+      // 666,669-token tip clears selection (profit = 3 * 666,669 - 2M = 7 >= 5), but the double-rounded floor
+      // computes to 666,670 tokens — above the reward. Uncapped, the pinned floor would revert the very batch
+      // that just cleared.
+      const { batch, floors } = await (manager as any).findProfitableJobs(
+        portalConfig({ allowUnprofitable: false, minBatchProfit: 5n }),
+        [provenJob('a', { tip: 666_669n })],
+      );
+
       expect(batch).toHaveLength(1);
+      expect(floors.batch).toBe(666_669n);
+    });
 
-      // Gas triples: the batch's fixed reward no longer covers the cost.
-      gasMultiplier = 3n;
-      const quoteCallsAfterSelection = quoteBatch.mock.calls.length;
+    it('floors the batch at the configured minimum when it exceeds the policy break-even', async () => {
+      const manager = makeManager();
+      // Configured minBatchReward (280k) dominates the 200k gas break-even but stays under the 300k reward, so it
+      // wins without making the batch itself unprofitable.
+      const { floors } = await (manager as any).findProfitableJobs(
+        portalConfig({ allowUnprofitable: false, minBatchReward: 280_000n }),
+        [provenJob('a', { tip: 300_000n })],
+      );
 
-      await expect(reassess()).resolves.toBe(false);
-      expect(quoteBatch.mock.calls.length).toBeGreaterThan(quoteCallsAfterSelection);
+      expect(floors.batch).toBe(280_000n);
     });
   });
 
@@ -211,8 +271,8 @@ describe('ProfitableJobManager', () => {
 
       await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [consumed, pending]);
 
-      expect(onProfitableBatch).toHaveBeenCalledTimes(1);
-      const emitted = onProfitableBatch.mock.calls[0][0];
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      const emitted = addBatch.mock.calls[0][0];
       expect(emitted).toHaveLength(1);
       expect(emitted[0].id).toBe(pending.id);
 
@@ -231,7 +291,7 @@ describe('ProfitableJobManager', () => {
       const before = Date.now();
       await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: false }), [job]);
 
-      expect(onProfitableBatch).not.toHaveBeenCalled();
+      expect(addBatch).not.toHaveBeenCalled();
       // The job stays proven with its budget intact but is backed off, so it is not re-priced every poll.
       const [deferred] = await store.getJobs();
       expect(deferred.status).toBe('proven');
@@ -247,7 +307,7 @@ describe('ProfitableJobManager', () => {
 
       await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [a, b]);
 
-      expect(onProfitableBatch).not.toHaveBeenCalled();
+      expect(addBatch).not.toHaveBeenCalled();
       expect(await store.getJobs()).toHaveLength(0);
     });
   });
@@ -309,7 +369,7 @@ describe('ProfitableJobManager', () => {
 
       // Poll 1: group 1 alone is unprofitable and is deferred.
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: false }));
-      expect(onProfitableBatch).not.toHaveBeenCalled();
+      expect(addBatch).not.toHaveBeenCalled();
 
       // Group 2 arrives while group 1 is still inside its backoff window.
       await seed('proven', { leafId: 2n, tip: 150_000n });
@@ -317,8 +377,8 @@ describe('ProfitableJobManager', () => {
       // Poll 2: the fresh job re-prices the whole set, so the two combine into a profitable batch rather than
       // leapfrogging on offset backoffs and starving forever.
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: false }));
-      expect(onProfitableBatch).toHaveBeenCalledTimes(1);
-      expect(onProfitableBatch.mock.calls[0][0]).toHaveLength(2);
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      expect(addBatch.mock.calls[0][0]).toHaveLength(2);
     });
 
     it('waits (skips evaluation) while any candidate is still in flight', async () => {
@@ -340,11 +400,11 @@ describe('ProfitableJobManager', () => {
 
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
       expect(onError).toHaveBeenCalledTimes(1);
-      expect(onProfitableBatch).not.toHaveBeenCalled();
+      expect(addBatch).not.toHaveBeenCalled();
 
       // The next poll succeeds: the manager was not shut down by the earlier failure.
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
-      expect(onProfitableBatch).toHaveBeenCalledTimes(1);
+      expect(addBatch).toHaveBeenCalledTimes(1);
     });
   });
 });

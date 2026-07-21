@@ -19,6 +19,7 @@ import {
   TxSourceOptions,
   WithdrawalJobStore,
   WithdrawalProcessor,
+  omitUndefined,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
@@ -95,7 +96,7 @@ export class OxideTippedWithdrawalProcessor {
       context,
       adaptor,
       subsidyModel,
-      policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...config.batchingPolicy },
+      policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...omitUndefined(config.batchingPolicy ?? {}) },
     };
 
     const processor = await WithdrawalProcessor.create({

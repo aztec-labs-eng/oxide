@@ -86,11 +86,8 @@ export class WithdrawalProcessor {
       store,
       pool: options.pool,
       outbox: options.outbox,
-      portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
-      defaultMinWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
-      defaultMinBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
       maxRetries,
       deferralBackoffMs,
       onError: options.onError,
@@ -123,9 +120,7 @@ export class WithdrawalProcessor {
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
         allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
-      onProfitableBatch: (batch, reassess) => {
-        this.publisher.addBatch(batch, reassess);
-      },
+      publisher: this.publisher,
       onError: options.onError,
     });
 

@@ -2,6 +2,9 @@
  * Assemble the largest profitable batch: fill to the item and tx-gas caps, then drop the lowest-tip candidate
  * one at a time until the batch fits the gas cap and clears the profit floor. Shared by the withdrawal batcher
  * and the prover-claim estimator.
+ *
+ * Returns the batch alongside its final quote, so callers get the authoritative gas/subsidy of the selected set
+ * without re-quoting it.
  */
 export async function selectProfitableBatch<T>(
   candidates: readonly T[],
@@ -13,7 +16,7 @@ export async function selectProfitableBatch<T>(
     maxBatchGas: bigint;
     isBatchProfitable: (gas: bigint, reward: bigint) => Promise<boolean>;
   },
-): Promise<T[]> {
+): Promise<{ batch: T[]; quote: { totalGas: bigint; subsidy: bigint } }> {
   const sorted = [...candidates].sort((a, b) => {
     const ta = opts.tipOf(a);
     const tb = opts.tipOf(b);
@@ -35,5 +38,6 @@ export async function selectProfitableBatch<T>(
     quoted = await quote(batch);
   }
 
-  return batch;
+  // An empty batch has nothing to submit, so report a zero quote regardless of what the quote fn returns for it.
+  return { batch, quote: batch.length === 0 ? { totalGas: 0n, subsidy: 0n } : quoted };
 }

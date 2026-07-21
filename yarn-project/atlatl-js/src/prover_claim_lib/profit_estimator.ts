@@ -56,7 +56,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
     });
   };
 
-  const candidates = await selectProfitableBatch(claims, quote, {
+  const { batch: candidates, quote: finalQuote } = await selectProfitableBatch(claims, quote, {
     tipOf: c => c.rewardContext.tip,
     maxItemsPerBatch,
     maxBatchGas: batchGasLimit,
@@ -67,7 +67,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
     return { rewardValue: 0n, batchGas: 0n, candidates: [] };
   }
 
-  const { totalGas, subsidy } = await quote(candidates);
+  const { totalGas, subsidy } = finalQuote;
   const totalTip = candidates.reduce((sum, c) => sum + c.rewardContext.tip, 0n);
   const rewardValue = await priceOracle.getTokenPrice(token, totalTip + subsidy);
   return { rewardValue, batchGas: totalGas, candidates };

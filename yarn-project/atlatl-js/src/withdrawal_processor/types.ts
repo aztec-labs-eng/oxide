@@ -3,6 +3,8 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
+import type { RewardFloors } from '@oxide/l1-contracts/pool.js';
+
 import type { Hex } from 'viem';
 
 import { SubsidyModel } from '../subsidy_model.js';
@@ -11,7 +13,8 @@ import { ObservedTx, PortalContext, TxRef } from '../types.js';
 export type { PriceOracle } from '../price_oracle/index.js';
 export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
-export { portalId } from '../types.js';
+export type { RewardFloors };
+export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;

@@ -474,6 +474,8 @@ The batch is profitable when:
 expectedProfit >= minBatchProfit(token)
 ```
 
+The batch thresholds are operator flags: `--withdrawal-min-batch-profit` (absolute, in the oracle's quote currency), `--withdrawal-min-batch-profit-margin-bps` (profit as a share of reward value), and `--withdrawal-min-batch-reward` (an absolute token-denominated reward floor passed to the Pool).
+
 The relayer passes:
 
 ```
