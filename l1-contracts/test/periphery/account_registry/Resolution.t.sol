@@ -6,6 +6,8 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 
 contract ResolutionTest is AccountRegistryTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
@@ -66,8 +68,29 @@ contract ResolutionTest is AccountRegistryTestBase {
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
 
-  function _response(AccountRegistry.ResolutionPublicInputs memory resolution) internal pure returns (bytes memory) {
-    return abi.encode(PROOF, _serialize(resolution));
+  /// @dev SIPA for `resolution` under an explicit derivation state.
+  function _sipaWith(
+    AccountRegistry.ResolutionPublicInputs memory resolution,
+    uint256 rollupVersion,
+    address pool,
+    address feeStore
+  ) internal view returns (address) {
+    return registry.predictSIPA(
+      resolution.recipientCommitment, resolution.recoveryAddress, rollupVersion, pool, feeStore
+    );
+  }
+
+  function _response(AccountRegistry.ResolutionPublicInputs memory resolution, address expectedSIPA)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encode(PROOF, _serialize(resolution), expectedSIPA);
+  }
+
+  /// @dev Response whose expected SIPA matches the canonical fixture state.
+  function _response(AccountRegistry.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
+    return _response(resolution, _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
   }
 
   // ---------------------------------------------------------------------------
@@ -167,24 +190,28 @@ contract ResolutionTest is AccountRegistryTestBase {
   }
 
   function test_resolveWithProof_revertsOnUnknownName() public {
+    bytes memory response = _response(_validResolution());
+
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.resolveWithProof(_response(_validResolution()), abi.encode(keccak256("namehash(unknown.oxide.eth)")));
+    registry.resolveWithProof(response, abi.encode(keccak256("namehash(unknown.oxide.eth)")));
   }
 
   function test_resolveWithProof_revertsOnRollupVersionMismatch() public {
+    bytes memory response = _response(_validResolution());
     depositPool.setRollupVersion(ROLLUP_VERSION + 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.AccountRegistry__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
     );
-    registry.resolveWithProof(_response(_validResolution()), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_revertsOnInvalidProof() public {
+    bytes memory response = _response(_validResolution());
     verifier.setResult(false);
 
     vm.expectRevert(Errors.AccountRegistry__InvalidProof.selector);
-    registry.resolveWithProof(_response(_validResolution()), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   function testFuzz_resolveWithProof_revertsOnWrongDay(uint32 day) public {
@@ -194,20 +221,22 @@ contract ResolutionTest is AccountRegistryTestBase {
 
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.day = day;
+    bytes memory response = _response(resolution);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__StaleProof.selector, day, currentDay));
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   // A proof valid today must die once the grace window past midnight has elapsed.
   function test_resolveWithProof_revertsAfterGraceWindow() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory response = _response(resolution);
     vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE + 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.AccountRegistry__StaleProof.selector, resolution.day, resolution.day + 1)
     );
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   // Yesterday's proof still resolves within the grace window just after midnight.
@@ -230,33 +259,37 @@ contract ResolutionTest is AccountRegistryTestBase {
   function test_resolveWithProof_revertsOnUserKeyXMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userPublicKey.x ^= 1;
+    bytes memory response = _response(resolution);
 
     vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_revertsOnUserKeyYMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userPublicKey.y ^= 1;
+    bytes memory response = _response(resolution);
 
     vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_revertsOnL2AddressMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userL2Address = keccak256("someone-elses-l2");
+    bytes memory response = _response(resolution);
 
     vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_revertsOnResolverKeyMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.resolverPublicKey.y ^= 1;
+    bytes memory response = _response(resolution);
 
     vm.expectRevert(Errors.AccountRegistry__ResolverRecordMismatch.selector);
-    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   // Corrupting a single 128-bit limb must surface as a record mismatch
@@ -265,6 +298,65 @@ contract ResolutionTest is AccountRegistryTestBase {
     inputs[3] = bytes32(uint256(inputs[3]) ^ 1); // user pk x, high limb
 
     vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
-    registry.resolveWithProof(abi.encode(PROOF, inputs), abi.encode(NAME_HASH));
+    registry.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Expected-SIPA binding: registry state moving between the gateway's prediction and the callback
+  // must revert instead of silently returning an address the gateway's watcher never scans.
+  // ---------------------------------------------------------------------------
+
+  function test_resolveWithProof_revertsWhenDepositPoolRotatedAfterPrediction() public {
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory response = _response(resolution);
+
+    MockDepositPool newPool = new MockDepositPool(ROLLUP_VERSION);
+    vm.prank(resolverAddr);
+    registry.updateResolverDepositPool(newPool);
+
+    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(resolution, ROLLUP_VERSION, address(newPool), address(depositFeeStore));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
+  function test_resolveWithProof_revertsWhenDepositFeeStoreRotatedAfterPrediction() public {
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory response = _response(resolution);
+
+    DepositFeeStore newFeeStore = new DepositFeeStore();
+    vm.prank(resolverAddr);
+    registry.updateResolverDepositFeeStore(newFeeStore);
+
+    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(newFeeStore));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
+  function test_resolveWithProof_revertsWhenRollupVersionChangedAfterPrediction() public {
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory response = _response(resolution);
+
+    // Coordinated migration: pool and user move to the new version together, so the live
+    // rollup-version check passes and only the expected-SIPA check catches the drift.
+    depositPool.setRollupVersion(ROLLUP_VERSION + 1);
+    vm.prank(userAddr);
+    registry.updateUserL2Address(USER_L2_ADDRESS, ROLLUP_VERSION + 1);
+
+    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(resolution, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
+  // A tampered expected SIPA can only force a revert, never redirect the returned address.
+  function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    address live = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address tampered = makeAddr("tampered");
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, tampered, live));
+    registry.resolveWithProof(_response(resolution, tampered), abi.encode(NAME_HASH));
   }
 }
