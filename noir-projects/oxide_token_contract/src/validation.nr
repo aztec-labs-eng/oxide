@@ -45,7 +45,10 @@ struct DAComponents {
 }
 
 impl DAComponents {
-    unconstrained fn from_effect(effect: TxEffect, contract_address: AztecAddress) -> Option<DAComponents> {
+    unconstrained fn from_effect(
+        effect: TxEffect,
+        contract_address: AztecAddress,
+    ) -> Option<DAComponents> {
         let tee_notes = extract_tee_notes_da_component(effect, contract_address);
         let metadata = extract_metadata_da_component(effect, contract_address);
         let required_nullifiers =
