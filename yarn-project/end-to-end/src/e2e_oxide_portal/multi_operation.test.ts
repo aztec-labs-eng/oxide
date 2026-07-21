@@ -84,11 +84,11 @@ describe('Multiple operations in a single tx', () => {
     it(
       'L1 Alice deposits, then transfers twice to Bob in one tx — a transient pair is squashed',
       async () => {
-        const messageSecret = Fr.random();
-        const { event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, messageSecret);
+        const sharedSecretSalt = Fr.random();
+        const { event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+        await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         // The first transfer claims the deposit and creates Alice's change note; the second
         // transfer spends that change note in the same tx and phase. `collectTokenEffects`
@@ -141,10 +141,10 @@ describe('Multiple operations in a single tx', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: OVER_CAP });
       for (const amount of [FIRST_DEPOSIT, SECOND_DEPOSIT]) {
-        const messageSecret = Fr.random();
-        const { event } = await portal.deposit(alice, amount, messageSecret);
+        const sharedSecretSalt = Fr.random();
+        const { event } = await portal.deposit(alice, amount, sharedSecretSalt);
         await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-        await portal.storeUnclaimedDeposit(alice, amount, messageSecret, event!.leafIndex);
+        await portal.storeUnclaimedDeposit(alice, amount, sharedSecretSalt, event!.leafIndex);
       }
       expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
     }, TIMEOUT);

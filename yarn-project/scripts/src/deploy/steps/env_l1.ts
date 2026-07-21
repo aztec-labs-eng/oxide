@@ -3,10 +3,10 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import {
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
+  deployAccountRegistryAndSIPAFactory,
   deployContract,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
 } from '@oxide/l1-contracts';
 
@@ -29,7 +29,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /**
  * The env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, Registry + SIPAFactory, DepositFeeStore) on every env, plus the ERC-4337 stack
+ * ZKTranscriptLib, AccountRegistry + SIPAFactory, DepositFeeStore) on every env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise. The Pool/SubsidyManager/refund-verifier/OxidePortal tuple is
  * version-scoped and deployed by the per-version `01-l1` step, not here.
@@ -74,17 +74,17 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs Registry NameClaims; the Registry immutable binds to it.
+  // domainOwner signs AccountRegistry NameClaims; the AccountRegistry immutable binds to it.
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address}`);
 
-  // ── Registry stack (every env) ────────────────────────────────────────────────
+  // ── AccountRegistry stack (every env) ────────────────────────────────────────────────
   const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
     wallet,
     publicClient,
   );
-  const { registry, sipaFactory } = await deployRegistryAndSIPAFactory(
+  const { accountRegistry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
     wallet,
     publicClient,
     resolverProofVerifier,
@@ -119,7 +119,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   await state.writeContracts({
-    registry,
+    accountRegistry,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -130,7 +130,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.error(
-    `\nEnv contracts deployed: registry=${registry} paymaster=${paymaster} accountFactory=${accountFactory} ` +
+    `\nEnv contracts deployed: registry=${accountRegistry} paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
       `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib}`,
   );
@@ -142,7 +142,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
 /**
  * Source verification of the env contracts on the explorer with explicit constructor args. The two
- * library-linked contracts (Registry → SIPAFactory, resolver verifier → ZKTranscriptLib) get the
+ * library-linked contracts (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib) get the
  * library address — persisted at deploy time — passed via `--libraries`. `--guess-constructor-args`
  * is avoided: its strict local bytecode match rejects the link-patched code.
  */
@@ -199,7 +199,7 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
   // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
   if (contracts.sipaFactory) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
-    forgeVerify(forgeEnv, chainId, contracts.registry, 'src/periphery/Registry.sol:Registry', {
+    forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
       ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
       library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
     });
@@ -213,7 +213,7 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
   if (!contracts.sipaFactory || !contracts.zkTranscriptLib) {
     console.error(
       '  NOTE: linked-library addresses not recorded for this env — re-deploy 01-contracts (or backfill ' +
-        'shared/sipa-factory + shared/zk-transcript-lib) to verify the Registry + resolver verifier.',
+        'shared/sipa-factory + shared/zk-transcript-lib) to verify the AccountRegistry + resolver verifier.',
     );
   }
 }

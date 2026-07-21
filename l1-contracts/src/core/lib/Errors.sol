@@ -14,7 +14,7 @@ library Errors {
   error OxidePortal__AlreadyInitialized();
   error OxidePortal__Uninitialized();
   error OxidePortal__ZeroL2Portal();
-  error OxidePortal__ZeroRecipientHash();
+  error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__ZeroAmount();
   error OxidePortal__ZeroReleaseTarget();
   error OxidePortal__WithdrawalAlreadyClaimed();

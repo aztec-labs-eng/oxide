@@ -1,4 +1,5 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import type { AuthWitness } from '@aztec/aztec.js/authorization';
 import {
   BatchCall,
   type Contract,
@@ -24,7 +25,12 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
-import { type SpendMetadataResolver, buildTokenOperation, collectTokenEffects } from './token_operations_collector.js';
+import {
+  type ClaimantMetadataResolver,
+  type SpendMetadataResolver,
+  buildTokenOperation,
+  collectTokenEffects,
+} from './token_operations_collector.js';
 
 /**
  * Wallet + node + fee context shared across submissions.
@@ -44,22 +50,19 @@ export interface L2SubmitContext {
 export type Operation =
   | {
       kind: 'transfer';
-      /** Owner of the notes being spent. Must equal the batch `from`. */
       from: AztecAddress;
       to: AztecAddress;
       amount: bigint;
+      authwitNonce?: Fr;
     }
   | {
       kind: 'withdraw';
-      /** Owner of the notes being spent. Must equal the batch `from`. */
       from: AztecAddress;
       l1Recipient: EthAddress;
       amount: bigint;
-      /** User-funded amount deducted from `amount` at L1 settlement to pay the withdrawal processor. */
       processorTip: bigint;
-      /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
-       *  first made the withdrawal consumable. */
       proverTip: bigint;
+      authwitNonce?: Fr;
     };
 
 export interface SubmitResult {
@@ -70,31 +73,25 @@ export interface SubmitResult {
   signOutput: SignTokenOperationOutput;
 }
 
-function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
+function buildOperationCall(
+  contract: Contract,
+  op: Operation,
+  authwitNonce: Fr,
+  capsules: Capsule[],
+  authWitnesses: AuthWitness[] = [],
+): ContractFunctionInteraction {
   switch (op.kind) {
     case 'transfer':
-      return contract.methods.transfer(op.from, op.to, op.amount, 0).with({ capsules });
+      return contract.methods.transfer(op.from, op.to, op.amount, authwitNonce).with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
-        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
-        .with({ capsules });
+        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)
+        .with({ capsules, authWitnesses });
   }
 }
 
 /**
- * Build, simulate, sign, and submit a batched operation against one token as a single tx with
- * `from` as the sender. Every `transfer`/`withdraw` in `operations` must have its `from` field
- * equal to that sender (the contract enforces `from == msg_sender()`).
- *
- * Pipeline:
- *   1. `[reset_randomness_index, ...opSim]` is simulated.
- *   2. `collectTokenEffects` squashes same-tx / same-phase create+nullify pairs. Squashed
- *      insertions need dummy signature capsules so strict-mode `load_signature` doesn't trip.
- *   3. `buildTokenOperation` + TEE sign.
- *   4. `[reset_randomness_index, ...opReal, publish_da]` is sent. Calls carry the seed capsule,
- *      strict-mode capsule, real signature capsules, dummy capsules for transient insertions,
- *      and (for `withdraw` operations) a per-withdraw signature capsule keyed by content hash
- *      so `publish_withdrawal` can emit the withdrawal signature.
+ * Build, simulate, sign, and submit a batched operation against one token as a single tx.
  */
 export async function submit(
   ctx: L2SubmitContext,
@@ -103,43 +100,59 @@ export async function submit(
     contract: Contract;
     signer: TeeSigner;
     operations: Operation[];
-    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only required when
-     * the simulated batch spends at least one note. A batch funded entirely by deposits can omit it.
-     */
     resolveSpendMetadata?: SpendMetadataResolver;
+    resolveClaimantMetadata?: ClaimantMetadataResolver;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata } = args;
+  const { contract, signer, operations, resolveSpendMetadata, resolveClaimantMetadata } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
-  for (const op of operations) {
-    if ((op.kind === 'transfer' || op.kind === 'withdraw') && !op.from.equals(from)) {
-      throw new Error(`Operation ${op.kind}: from (${op.from}) must equal the batch sender (${from})`);
-    }
-  }
-
   const { wallet, node, paymentMethod } = ctx;
   const fee = paymentMethod ? { paymentMethod } : undefined;
+
+  // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
+  // passes must share them.
+  const authwitNonces = operations.map(op => (op.from.equals(from) ? Fr.zero() : (op.authwitNonce ?? Fr.random())));
+  // Delegated owners' private state (account keys, notes) must be accessible while their account contracts
+  // validate the authwits and their notes are spent.
+  const additionalScopes = [
+    ...new Map(operations.filter(op => !op.from.equals(from)).map(op => [op.from.toString(), op.from])).values(),
+  ];
+  // One witness per delegated op
+  const authWitnesses: AuthWitness[][] = await Promise.all(
+    operations.map(async (op, i) => {
+      if (op.from.equals(from)) {
+        return [];
+      }
+      const call = await buildOperationCall(contract, op, authwitNonces[i], []).getFunctionCall();
+      return [await wallet.createAuthWit(op.from, { caller: from, call })];
+    }),
+  );
 
   const seedCapsule = buildSeedCapsule(contract.address);
   const resetCall = contract.methods.reset_randomness_index();
 
   // 1. Build + run simulation.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall];
-  for (const op of operations) {
-    simBatchCalls.push(buildOperationCall(contract, op, [seedCapsule]));
-  }
+  operations.forEach((op, i) => {
+    simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
+  });
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request({ fee });
-  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, fee }));
+  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, fee, additionalScopes }));
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
   const anchorBlockHash = await anchorBlockHeader.hash();
 
   // 2. Effects collection (filters offchain effects by contract address).
-  const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
+  const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: DepositClaim[] = [];
+  if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+    throw new Error(
+      `submit: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+    );
+  }
   for (const claim of collected.claims) {
     const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash);
     if (!witness) {
@@ -151,10 +164,13 @@ export async function submit(
         `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
       );
     }
+    const claimant = await resolveClaimantMetadata!(claim.recipient);
     deposits.push({
       recipient: claim.recipient,
+      recipientAddressPreimage: claimant.ownerAddressPreimage,
+      masterNullifierHidingKey: claimant.masterNullifierHidingKey,
       amount: claim.amount,
-      messageSecret: claim.messageSecret,
+      sharedSecretSalt: claim.sharedSecretSalt,
       messageLeafIndex: claim.inboxIndex,
       siblingPath: siblingPath.toTuple(),
     });
@@ -221,9 +237,9 @@ export async function submit(
   ];
 
   const realBatchCalls: ContractFunctionInteraction[] = [resetCall];
-  for (const op of operations) {
-    realBatchCalls.push(buildOperationCall(contract, op, realCallCapsules));
-  }
+  operations.forEach((op, i) => {
+    realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
+  });
   realBatchCalls.push(
     contract.methods.publish_da().with({
       capsules: [
@@ -238,7 +254,7 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
+  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee, additionalScopes });
 
   return { receipt, tokenOperation, signOutput };
 }

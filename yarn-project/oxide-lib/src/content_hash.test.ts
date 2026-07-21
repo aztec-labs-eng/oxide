@@ -1,7 +1,7 @@
-// Cross-implementation parity test for the portal content hashes. Computes each hash on the TS
-// side and pins the expected value into `oxide_token_lib/src/content_hash.nr`'s `#[test]` body.
-// The Noir test asserts the same input → same output, so the two implementations drift only when
-// this test is re-run with `OXIDE_GENERATE_TEST_DATA=1`.
+// Cross-implementation parity test for the recipient commitment and the withdraw content hash. Computes each hash on the
+// TS side and pins the expected values into the Noir `#[test]` bodies in `oxide_token_lib/src/content_hash.nr`.
+// The Noir tests assert the same input → same output, so the implementations drift only when this test is re-run
+// with `OXIDE_GENERATE_TEST_DATA=1`.
 //
 // Regenerate after touching either implementation:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
@@ -13,13 +13,16 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { computeRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+import { getWithdrawContentHash } from './content_hash.js';
+import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
 
 const NOIR_TEST_FILE = 'noir-projects/oxide_token_lib/src/content_hash.nr';
 
-// Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test].
-const FIXTURE_MESSAGE_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');
+// Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test]s.
+const FIXTURE_SHARED_SECRET_SALT = Fr.fromHexString(
+  '0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff',
+);
 const FIXTURE_L2_RECIPIENT = AztecAddress.fromFieldUnsafe(
   Fr.fromHexString('0x0ead00000000000000000000000000000000000000000000000000000000bee0'),
 );
@@ -30,9 +33,8 @@ const FIXTURE_PROVER_TIP = 75317531n;
 const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
 
 describe('content_hash TS ↔ Noir parity', () => {
-  it('pins expected hashes for the Noir #[test]', () => {
-    const recipientHash = computeRecipientHash(FIXTURE_MESSAGE_SECRET, FIXTURE_L2_RECIPIENT);
-    const claim = getClaimContentHash(recipientHash, FIXTURE_AMOUNT);
+  it('pins expected hashes for the Noir #[test]', async () => {
+    const recipientCommitment = await computeRecipientCommitment(FIXTURE_SHARED_SECRET_SALT, FIXTURE_L2_RECIPIENT);
     const withdraw = getWithdrawContentHash(
       FIXTURE_L1_RECIPIENT,
       FIXTURE_AMOUNT,
@@ -43,18 +45,14 @@ describe('content_hash TS ↔ Noir parity', () => {
 
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
-    expect(recipientHash.toString()).toMatchInlineSnapshot(
-      '"0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16"',
-    );
-    expect(claim.toString()).toMatchInlineSnapshot(
-      '"0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7"',
+    expect(recipientCommitment.toString()).toMatchInlineSnapshot(
+      `"0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8"`,
     );
     expect(withdraw.toString()).toMatchInlineSnapshot(
       `"0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1"`,
     );
 
-    updateInlineTestData(NOIR_TEST_FILE, 'expected_recipient_hash', recipientHash.toString());
-    updateInlineTestData(NOIR_TEST_FILE, 'expected_claim_content_hash', claim.toString());
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_recipient_commitment', recipientCommitment.toString());
     updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_content_hash', withdraw.toString());
   });
 

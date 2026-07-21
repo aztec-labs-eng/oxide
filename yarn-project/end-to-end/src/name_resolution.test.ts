@@ -1,5 +1,5 @@
 import { encodeResolve, predictSIPA, resolveWithProof } from '@oxide/l1-contracts';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -40,7 +40,7 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
 // Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the Registry directly with
+// role inline — derives the secret, generates the proof, builds the response — and drives the AccountRegistry directly with
 // ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
 // shape and public-input layout).
 //
@@ -48,7 +48,7 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
 // testing production flow and a unit test.
 describe('name resolution', () => {
-  it('resolves a registered name with the real Registry and resolver circuit proof', async () => {
+  it('resolves a registered name with the real AccountRegistry and resolver circuit proof', async () => {
     const rpcUrl = process.env.ANVIL_RPC_URL;
     if (!rpcUrl) {
       throw new Error('ANVIL_RPC_URL was not set by global setup');
@@ -92,7 +92,9 @@ describe('name resolution', () => {
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
     const sharedSecret = computeSharedSecret(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, USER_L2_ADDRESS).toBuffer());
+    const recipientCommitment = bytesToHex(
+      (await computeRecipientCommitment(sharedSecret, USER_L2_ADDRESS)).toBuffer(),
+    );
     const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecret).toString() as Address;
     const generated = await generateResolutionProof({
       day,
@@ -104,7 +106,7 @@ describe('name resolution', () => {
     });
 
     expect(generated.publicInputs).toHaveLength(12);
-    expect(generated.publicInputs[0]).toBe(recipientHash);
+    expect(generated.publicInputs[0]).toBe(recipientCommitment);
     expect(generated.publicInputs[1]).toBe(bytes32(BigInt(recoveryAddress)));
     expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
@@ -118,7 +120,7 @@ describe('name resolution', () => {
     const predictedSipa = await predictSIPA(
       publicClient,
       registryAddress,
-      recipientHash,
+      recipientCommitment,
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,

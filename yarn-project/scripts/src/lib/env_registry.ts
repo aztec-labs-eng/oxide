@@ -31,7 +31,7 @@ export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 /** Env-level, version-independent deployment. Zeros/empties until the env deploy populates them. */
 export interface SharedConfig {
   chainId: string;
-  registry: string;
+  accountRegistry: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -75,7 +75,7 @@ export interface EnvRegistry {
 export function zeroShared(): SharedConfig {
   return {
     chainId: '0',
-    registry: ZERO_ADDRESS,
+    accountRegistry: ZERO_ADDRESS,
     paymaster: ZERO_ADDRESS,
     accountFactory: ZERO_ADDRESS,
     resolverProofVerifier: ZERO_ADDRESS,

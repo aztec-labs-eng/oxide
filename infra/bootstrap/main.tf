@@ -691,6 +691,9 @@ module "deploy_role" {
   oidc_provider_arn = local.oidc_provider_arn
   subject_patterns  = local.deploy_subjects
 
+  # The nightly migration's single OIDC session must outlive its ~2h run; the 1h default expires mid-run.
+  max_session_seconds = 21600
+
   ssm_path_prefix     = local.ssm_path_prefix
   secrets_name_prefix = local.secrets_prefix
 

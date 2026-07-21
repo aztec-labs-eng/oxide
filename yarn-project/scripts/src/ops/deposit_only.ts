@@ -57,13 +57,13 @@ async function main() {
   });
 
   console.log(`Depositing ${amount} on L1 to ${account.address} (no L2 claim)`);
-  const messageSecret = Fr.random();
-  writeFileSync(`${outFile}.secret`, messageSecret.toString());
+  const sharedSecretSalt = Fr.random();
+  writeFileSync(`${outFile}.secret`, sharedSecretSalt.toString());
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: account.address, amount, messageSecret }, { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: account.address, amount, sharedSecretSalt }, { waitForReceipt: true });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
 
   if (!depositEvent) {
@@ -75,7 +75,7 @@ async function main() {
     alias,
     recipient: account.address.toString(),
     amount: amount.toString(),
-    messageSecret: messageSecret.toString(),
+    sharedSecretSalt: sharedSecretSalt.toString(),
     messageLeafIndex: messageLeafIndex.toString(),
     messageKey: messageKey.toString(),
     depositTxHash: depositTxHash.toString(),

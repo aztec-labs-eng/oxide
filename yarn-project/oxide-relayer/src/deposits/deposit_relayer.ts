@@ -9,8 +9,9 @@ import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-o
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -23,6 +24,9 @@ export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
+  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
+  l1TxUtils?: QueuedL1TxUtils;
+  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -37,8 +41,6 @@ export interface DepositRelayerConfig {
    * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
-  l1TxUtils?: RelayerL1TxUtils;
-  l1TxStore?: IL1TxStore;
   priceOracle?: PriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;

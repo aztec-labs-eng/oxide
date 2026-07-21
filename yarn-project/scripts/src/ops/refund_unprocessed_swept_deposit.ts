@@ -8,7 +8,7 @@ import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
@@ -26,7 +26,7 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * swept to `<recipient-alias>` whose L1→L2 message was posted to the inbox but never absorbed within frozen
  * history (its absorption block, if any, lies past the freeze checkpoint). The residual-JSON sibling
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
- * like `ops:refund-swept-deposit`: the SIPABroadcaster notes carry each deposit's `message_secret`, and the
+ * like `ops:refund-swept-deposit`: the SIPABroadcaster notes carry each deposit's `shared_secret_salt`, and the
  * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
  * sibling path is recomputed from the Inbox's `MessageSent` events, and the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
@@ -85,18 +85,18 @@ async function main() {
 
   const recipient = accounts[alias].address;
   const stored = loadAccount(alias);
-  const { addressPreimage, masterTaggingSecretKey } = await recipientKeysFor(stored);
+  const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
-  // Same discovery path as ops:refund-swept-deposit: the Registry record names the resolver whose L2
-  // account published the SIPA notes; each note's message_secret identifies one deposit.
+  // Same discovery path as ops:refund-swept-deposit: the AccountRegistry record names the resolver whose L2
+  // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
-    throw new Error(`${alias} has no Registry record — it can hold no SIPA deposits.`);
+    throw new Error(`${alias} has no AccountRegistry record — it can hold no SIPA deposits.`);
   }
 
   const sender =
@@ -120,19 +120,19 @@ async function main() {
   const inbox = new InboxContract(l1Client, inboxAddress);
 
   let refunded = 0n;
-  for (const messageSecret of secrets) {
-    const recipientHash = computeRecipientHash(messageSecret, recipient);
+  for (const sharedSecretSalt of secrets) {
+    const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,
       abi: OxidePortalEventsAbi,
       eventName: 'Deposit',
-      args: { recipientHash: recipientHash.toString() as Hex },
+      args: { recipientCommitment: recipientCommitment.toString() as Hex },
       fromBlock,
       toBlock: 'latest',
     });
     if (logs.length === 0) {
       console.log(
-        `  no Deposit event for recipientHash ${recipientHash.toString()} — not swept, or older than the lookback window; skipping.`,
+        `  no Deposit event for recipientCommitment ${recipientCommitment.toString()} — not swept, or older than the lookback window; skipping.`,
       );
       continue;
     }
@@ -149,10 +149,11 @@ async function main() {
         {
           l1Recipient,
           amount,
-          messageSecret,
+          sharedSecretSalt,
           l2Recipient: recipient,
           l2RecipientAddressPreimage: addressPreimage,
           l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+          l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
           messageLeafIndex: leafIndex,
           inboxSiblingPath,
         },

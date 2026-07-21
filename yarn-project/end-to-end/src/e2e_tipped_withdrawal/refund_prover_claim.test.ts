@@ -38,6 +38,8 @@ describe('Refund prover claim', () => {
     'refund prover claim succeeds for a withdrawal proven at an earlier checkpoint than the freeze checkpoint',
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      // Must precede proving: first-prover capture happens inside the proof-submission tx.
+      await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
       // Start from a clean epoch boundary so the burn lands early in a fresh 32-slot epoch, leaving
       // room to advance more checkpoints before the epoch ends.
@@ -45,10 +47,10 @@ describe('Refund prover claim', () => {
       await rollupSetup.context.cheatCodes.rollup.markAsProven();
 
       logger.info('Alice deposits and withdraws');
-      const messageSecret = Fr.random();
-      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+      const sharedSecretSalt = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
       await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       const receipt = initiation.receipt;
@@ -87,11 +89,6 @@ describe('Refund prover claim', () => {
       // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
       expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
-      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,

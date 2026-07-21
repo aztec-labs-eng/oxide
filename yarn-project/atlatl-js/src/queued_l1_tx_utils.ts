@@ -14,31 +14,11 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
 import type { Hex, TransactionReceipt } from 'viem';
 
-import type { RunConfig } from './cli/config.js';
-
-/** no retries, bumps or cancel txs */
-export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
-  maxSpeedUpAttempts: 0,
-  cancelTxOnTimeout: false,
-  priorityFeeRetryBumpPercentage: 0,
-  stallTimeMs: 0,
-};
-
-export function deriveRelayerL1TxUtilsConfig(config: RunConfig): Partial<L1TxUtilsConfig> {
-  const out: Partial<L1TxUtilsConfig> = {
-    ...RELAYER_V1_L1_TX_UTILS_CONFIG,
-    gasLimitBufferPercentage: Math.max(0, Math.round((config.gasSafetyMultiplier - 1) * 100)),
-  };
-  if (config.maxFeePerGas !== undefined) {
-    out.maxGwei = Number(config.maxFeePerGas) / 1e9;
-  }
-  return out;
-}
-
 /**
- * L1TxUtils wrapper that exposes the protected monitorTransaction.
+ * L1TxUtils for a signer shared by concurrent senders: sends are serialized so nonces never collide, a send can pin
+ * an exact gas price instead of taking the network estimate, and monitoring of an in-flight tx is exposed.
  */
-export class RelayerL1TxUtils extends L1TxUtils {
+export class QueuedL1TxUtils extends L1TxUtils {
   private sendQueue: Promise<unknown> = Promise.resolve();
   private gasPriceOverride: GasPrice | undefined;
 
@@ -48,7 +28,10 @@ export class RelayerL1TxUtils extends L1TxUtils {
     attempt: number = 0,
     previousGasPrice?: GasPrice,
   ): Promise<GasPrice> {
-    if (this.gasPriceOverride) {
+    // The override serves only the initial send of the queued `sendTransactionWithGasPrice` call.
+    // Cancellations are handled in the background and must get a real market price,
+    // so a cancellation priced off another tx's pin would be rejected by the node as an underpriced replacement.
+    if (this.gasPriceOverride && attempt === 0 && previousGasPrice === undefined) {
       return Promise.resolve(this.gasPriceOverride);
     }
     return super.getGasPrice(gasConfigOverrides, isBlobTx, attempt, previousGasPrice);
@@ -84,6 +67,18 @@ export class RelayerL1TxUtils extends L1TxUtils {
     return this.monitorTransaction(state);
   }
 
+  /** Sends at a pinned gas price, then monitors to completion. */
+  async sendAndMonitorTransactionWithGasPrice(
+    request: L1TxRequest,
+    gasConfigOverrides: L1TxConfig | undefined,
+    gasPrice: GasPrice,
+    blobInputs?: L1BlobInputs,
+  ): Promise<{ receipt: TransactionReceipt; state: L1TxState }> {
+    const { state } = await this.sendTransactionWithGasPrice(request, gasConfigOverrides, gasPrice, blobInputs);
+    const receipt = await this.monitor(state);
+    return { receipt, state };
+  }
+
   private enqueueSend<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.sendQueue.then(fn, fn);
     this.sendQueue = run.catch(() => undefined);
@@ -91,11 +86,11 @@ export class RelayerL1TxUtils extends L1TxUtils {
   }
 }
 
-export function createRelayerL1TxUtils(
+export function createQueuedL1TxUtils(
   wallet: ExtendedViemWalletClient,
   store?: IL1TxStore,
   config?: Partial<L1TxUtilsConfig>,
-): RelayerL1TxUtils {
+): QueuedL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
-  return new RelayerL1TxUtils(client, address, signingCallback, undefined, undefined, config, false, store);
+  return new QueuedL1TxUtils(client, address, signingCallback, undefined, undefined, config, false, store);
 }

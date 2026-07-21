@@ -18,7 +18,7 @@ on:
       v5_ref:
         description: "Ref for the v5 tree"
         required: false
-        default: main
+        default: v5_throwaway
         type: string
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.v5_ref || 'main' }}
+          ref: ${{ inputs.v5_ref || 'v5_throwaway' }}
           path: trees/v5
           submodules: recursive
 
@@ -126,6 +126,9 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          # The run exceeds the 1h OIDC default; deploy-v5 lands ~2h in, after the freeze proof wait.
+          # Requires the role's MaxSessionDuration >= this value.
+          role-duration-seconds: 21600
 
       - name: Run migration
         env:
