@@ -92,11 +92,11 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
   }
 
   /** Drop claims whose burn lands past the freeze boundary at discovery, so they never enter a batch. */
-  override async buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
+  override buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
     if (this.isCutOffByFreeze(tx)) {
-      return [];
+      return Promise.resolve([]);
     }
-    return await super.buildProverClaims(tx, portal);
+    return super.buildProverClaims(tx, portal);
   }
 
   async buildProverClaimData(
