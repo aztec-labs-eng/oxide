@@ -47,6 +47,7 @@ export interface FrozenEvent {
   checkpointNumber: CheckpointNumber;
   epochNumber: EpochNumber;
   archive: Fr;
+  freezeCheckpointCount: bigint;
 }
 
 export interface DepositEvent {
@@ -160,6 +161,9 @@ export class OxidePortalContract {
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
   }
+  getFreezeCheckpointCount(): Promise<bigint> {
+    return this.portal.read.$freezeCheckpointCount();
+  }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
     return this.portal.watchEvent.Frozen(
@@ -168,11 +172,17 @@ export class OxidePortalContract {
         onLogs: logs => {
           for (const log of logs) {
             const args = log.args;
-            if (args.checkpointNumber !== undefined && args.epochNumber !== undefined && args.archive !== undefined) {
+            if (
+              args.checkpointNumber !== undefined &&
+              args.epochNumber !== undefined &&
+              args.archive !== undefined &&
+              args.freezeCheckpointCount !== undefined
+            ) {
               callback({
                 checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
                 epochNumber: EpochNumber.fromBigInt(args.epochNumber),
                 archive: Fr.fromHexString(args.archive),
+                freezeCheckpointCount: args.freezeCheckpointCount,
               });
             }
           }

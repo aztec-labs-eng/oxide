@@ -83,8 +83,9 @@ export async function fromPublished(
   node: AztecNode,
   txHash: TxHash,
   withdrawalIndex: number,
+  l2Portal: AztecAddress,
 ): Promise<WithdrawalInputs> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash);
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash, l2Portal);
   const entry = withdrawals[withdrawalIndex];
   if (!entry) {
     throw new PermanentError(

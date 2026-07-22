@@ -9,7 +9,7 @@ use aztec::{
             MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX,
             PRIVATE_LOG_CIPHERTEXT_LEN,
         },
-        hash::sha256_to_field,
+        hash::{compute_siloed_private_log_first_field, sha256_to_field},
         traits::{Deserialize, Hash, Serialize},
     },
     utils::array::subarray,
@@ -19,8 +19,7 @@ use oxide_lib::constants::{
     TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 };
 
-// We need to subtract 1 for the DA tag.
-global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN - 1;
+global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN;
 global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
     MAX_NOTE_HASHES_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1
 )
@@ -48,7 +47,7 @@ pub unconstrained fn prepare_tee_notes_da_component_logs(
     address: AztecAddress,
 ) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_NOTE_HASH_PRIVATE_LOGS> {
     let tee_notes = load_tee_notes_da_capsule(address);
-    chunk_to_log_payloads(tee_notes, TEE_NOTES_DA_TAG)
+    chunk_to_log_payloads(tee_notes)
 }
 
 unconstrained fn load_tee_notes_da_capsule(
@@ -66,7 +65,7 @@ pub unconstrained fn prepare_tee_required_nullifiers_da_component_logs(
     address: AztecAddress,
 ) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_NULLIFIER_PRIVATE_LOGS> {
     let tee_required_nullifiers = load_tee_required_nullifiers_da_capsule(address);
-    chunk_to_log_payloads(tee_required_nullifiers, TEE_REQUIRED_NULLIFIERS_DA_TAG)
+    chunk_to_log_payloads(tee_required_nullifiers)
 }
 
 unconstrained fn load_tee_required_nullifiers_da_capsule(
@@ -84,10 +83,7 @@ pub unconstrained fn prepare_tee_withdrawal_message_hashes_da_component_logs(
     address: AztecAddress,
     ) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_WITHDRAWAL_MESSAGE_HASH_PRIVATE_LOGS> {
     let tee_withdrawal_message_hashes = load_tee_withdrawal_message_hashes_da_capsule(address);
-    chunk_to_log_payloads(
-        tee_withdrawal_message_hashes,
-        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
-    )
+    chunk_to_log_payloads(tee_withdrawal_message_hashes)
 }
 
 unconstrained fn load_tee_withdrawal_message_hashes_da_capsule(
@@ -103,7 +99,6 @@ unconstrained fn load_tee_withdrawal_message_hashes_da_capsule(
 
 unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
     items: BoundedVec<Field, TOTAL_LEN>,
-    da_tag: Field,
 ) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_LOGS> {
     // Validate MAX_LOGS is just enough to fit all the items.
     std::static_assert(
@@ -117,13 +112,11 @@ unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
     let mut logs = BoundedVec::new();
 
     let mut current_log = BoundedVec::new();
-    current_log.push(da_tag);
 
     for i in 0..items.len() {
         if (current_log.len() == current_log.max_len()) {
             logs.push(current_log);
             current_log = BoundedVec::new();
-            current_log.push(da_tag);
         }
         current_log.push(items.get_unchecked(i));
     }
@@ -133,35 +126,45 @@ unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
     logs
 }
 
-pub fn extract_tee_notes_da_component(
+pub unconstrained fn extract_tee_notes_da_component(
     tx_effect: TxEffect,
+    contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> {
-    fill_with_tagged_da_component(tx_effect, TEE_NOTES_DA_TAG)
+    fill_with_tagged_da_component(tx_effect, contract_address, TEE_NOTES_DA_TAG)
 }
 
-pub fn extract_tee_required_nullifiers_da_component(
+pub unconstrained fn extract_tee_required_nullifiers_da_component(
     tx_effect: TxEffect,
+    contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_NULLIFIERS_PER_TX> {
-    fill_with_tagged_da_component(tx_effect, TEE_REQUIRED_NULLIFIERS_DA_TAG)
+    fill_with_tagged_da_component(tx_effect, contract_address, TEE_REQUIRED_NULLIFIERS_DA_TAG)
 }
 
-pub fn extract_tee_withdrawal_message_hashes_da_component(
+pub unconstrained fn extract_tee_withdrawal_message_hashes_da_component(
     tx_effect: TxEffect,
+    contract_address: AztecAddress,
 ) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
-    fill_with_tagged_da_component(tx_effect, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG)
+    fill_with_tagged_da_component(
+        tx_effect,
+        contract_address,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+    )
 }
 
-fn fill_with_tagged_da_component<let N: u32>(
+unconstrained fn fill_with_tagged_da_component<let N: u32>(
     tx_effect: TxEffect,
+    contract_address: AztecAddress,
     da_tag: Field,
 ) -> BoundedVec<Field, N> {
+    let TAG_OFFSET: u32 = 0;
+    let PAYLOAD_OFFSET: u32 = 1;
+    let siloed_tag = compute_siloed_private_log_first_field(contract_address, da_tag);
     let mut fields: BoundedVec<Field, N> = BoundedVec::new();
 
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        // da tag is expected at index 1
-        if (log.length > 1) & (log.fields[1] == da_tag) {
-            for j in 2..log.length {
+        if (log.length > TAG_OFFSET) & (log.fields[TAG_OFFSET] == siloed_tag) {
+            for j in PAYLOAD_OFFSET..log.length {
                 if (fields.len() < fields.max_len()) {
                     fields.push(log.fields[j]);
                 }
@@ -202,27 +205,37 @@ pub unconstrained fn load_tee_metadata_da_capsule(
     metadata
 }
 
-pub fn extract_metadata_da_component(tx_effect: TxEffect) -> Option<TEEMetadata> {
-    let metadata_index = find_tagged_da_component(tx_effect, TEE_METADATA_DA_TAG);
+pub unconstrained fn extract_metadata_da_component(
+    tx_effect: TxEffect,
+    contract_address: AztecAddress,
+) -> Option<TEEMetadata> {
+    let metadata_index = find_tagged_da_component(tx_effect, contract_address, TEE_METADATA_DA_TAG);
+    let RESERVED_SIZE_FOR_TAG: u32 = 1;
     metadata_index.map(|index| {
         let log = tx_effect.private_logs[index];
         // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
         assert(
-            log.length >= 2 + <TEEMetadata as Serialize>::N,
+            log.length >= RESERVED_SIZE_FOR_TAG + <TEEMetadata as Serialize>::N,
             "Metadata DA log payload is not fully emitted",
         );
-        TEEMetadata::deserialize(subarray(log.fields, 2))
+        TEEMetadata::deserialize(subarray(log.fields, RESERVED_SIZE_FOR_TAG))
     })
 }
 
-fn find_tagged_da_component(tx_effect: TxEffect, da_tag: Field) -> Option<u32> {
+unconstrained fn find_tagged_da_component(
+    tx_effect: TxEffect,
+    contract_address: AztecAddress,
+    da_tag: Field,
+) -> Option<u32> {
+    let TAG_OFFSET: u32 = 0;
+
+    let siloed_tag = compute_siloed_private_log_first_field(contract_address, da_tag);
     aztec::protocol::logging::debug_log_format("Finding tagged DA component: {0}", [da_tag]);
     let mut count = 0;
     let mut index = 0;
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
-        // da tag is expected at index 1
-        if (log.length > 1) & (log.fields[1] == da_tag) {
+        if (log.length > TAG_OFFSET) & (log.fields[TAG_OFFSET] == siloed_tag) {
             count += 1;
             index = i;
         }

@@ -56,7 +56,10 @@ pub contract OxideToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
+    use oxide_lib::constants::{
+        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
+        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
+    };
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
     };
@@ -231,7 +234,7 @@ pub contract OxideToken {
         for i in 0..tee_notes_payloads.max_len() {
             if i < tee_notes_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_NOTES_DA_TAG,
                     tee_notes_payloads.get_unchecked(i),
                 );
             }
@@ -243,7 +246,7 @@ pub contract OxideToken {
         for i in 0..required_nullifiers_payloads.max_len() {
             if i < required_nullifiers_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_REQUIRED_NULLIFIERS_DA_TAG,
                     required_nullifiers_payloads.get_unchecked(i),
                 );
             }
@@ -256,7 +259,7 @@ pub contract OxideToken {
         for i in 0..withdrawal_message_payloads.max_len() {
             if i < withdrawal_message_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
                     withdrawal_message_payloads.get_unchecked(i),
                 );
             }
@@ -270,14 +273,8 @@ pub contract OxideToken {
             )
         };
         let mut tee_metadata_payload = BoundedVec::new();
-        tee_metadata_payload.push(TEE_METADATA_DA_TAG);
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
-        self
-            .context
-            .emit_private_log_unsafe(
-                0, // We don't use note tags
-                tee_metadata_payload,
-            );
+        self.context.emit_private_log_unsafe(TEE_METADATA_DA_TAG, tee_metadata_payload);
     }
 
     #[external("private")]
