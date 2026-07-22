@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
+import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
