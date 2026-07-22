@@ -43,7 +43,17 @@ export async function getRefundableFrozenNotes(
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
   const simulation = await contract.methods.enumerate_spendable_notes(owner).simulate({ from: owner });
-  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes;
+  // No notes emits no effects, and `collectTokenEffects` rejects an empty set — short-circuit so owners with no
+  // funds (or only unclaimed deposits, which the deposit-refund flows cover) get [] rather than a throw.
+  if (simulation.offchainEffects.length === 0) {
+    return [];
+  }
+
+  // Drop 0-amount notes: they carry no value, and the refund circuit reserves amount==0 as its padding sentinel, so
+  // a single `transfer(_, owner, 0)` dust note would otherwise brick discovery for `owner`.
+  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes.filter(
+    note => note.amount.toBigInt() !== 0n,
+  );
 
   // Now we filter out notes that were already spent/withdrawn
   const withdrawn = await Promise.all(
