@@ -95,6 +95,9 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   /// @notice Chainlink ETH/USD feed used to price the ETH gas cost in the (USD-pegged) token.
   AggregatorV3Interface public immutable PRICE_FEED;
 
+  /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
+  uint256 internal constant MAX_PRICE_AGE = 1 hours;
+
   mapping(bytes4 selector => uint256 baseGas) public $processorOpGas;
   mapping(bytes4 selector => uint256 baseGas) public $proverOpGas;
   mapping(bytes4 selector => OperationConfig config) public $processorConfig;
@@ -239,8 +242,10 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
 
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).
   function _tokenWeiPerEth() internal view returns (uint256) {
-    (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
-    return (uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / 10 ** PRICE_FEED.decimals();
+    (, int256 answer,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
+    require(answer >= 0, Errors.WithdrawalSubsidyManager__NegativePrice());
+    require(block.timestamp - updatedAt <= MAX_PRICE_AGE, Errors.WithdrawalSubsidyManager__StalePrice());
+    return (uint256(answer) * 10 ** TOKEN_DECIMALS) / 10 ** PRICE_FEED.decimals();
   }
 
   function defund() external onlyOwner {
