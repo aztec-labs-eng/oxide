@@ -4,18 +4,16 @@ An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in wh
 
 The message commits no gas budgets: a relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer fee lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
 
-# Design philosophy and requirements
+# Design philosophy
 
 The purpose of this system is to make it possible for Aztec to be the privacy layer of Ethereum.
 This means that we need to achieve:
 - arbitrary intent can be executed using this system,
-- just like on Ethereum there are no whitelists and other related operational hassle, any ERC20 can work with the system out of the box,
-- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if pracitcal, e.g. portal will not be subsidy aware),
-- anyone can be a relayer,
-- this is an MVP hence we are not optimizing yet.
+- just like on Ethereum there are no whitelists and other related operational hassle, any standard ERC20 (i.e. non-rebasing token) can work with the system out of the box,
+- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if pracitcal, e.g. portal will not be subsidy aware)
 
 Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the desing space in between releases.
-With this in mind broadcasting and executor are not enshrined and not considered in this spec.
+With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
 
 ### Note on the current Pool-Portal separation
 
@@ -139,29 +137,39 @@ The user payload is an ABI-encoded struct the executor defines; the Portal never
 
 ```solidity
 struct UserPayload {
-  bytes callData;            // forwarded to target
-  uint128 fee;               // paid to the relayer-named recipient
-  address fallbackRecipient; // receives the funds if the action can't run
-  uint256 deadline;          // after this timestamp the action is skipped
-  uint256 minGas;            // execute reverts if invoked with less gas than this
+  bytes callData;                       // forwarded to target
+  uint128 fee;                          // paid to the relayer-named recipient on successful execution
+  uint128 fallbackFee;                  // paid instead of `fee` on any fallback path
+  bytes32 fallbackRecipientCommitment;  // fallback funds are redeposited into the Portal under this commitment
+  address postFreezeFallbackRecipient;  // receives fallback funds directly when the Portal is frozen
+  uint256 deadline;                     // after this timestamp the action is skipped
+  uint256 minGas;                       // minimum gas guaranteed to the target call
 }
 ```
 
 `_relayerPayload` is just the fee recipient address. `execute` then:
 
-1. reverts unless `gasleft() ≥ minGas`,
-2. decodes both payloads and transfers `fee` to the fee recipient,
-3. if `block.timestamp > deadline`, transfers the remaining balance to `fallbackRecipient` and returns,
-4. approves `target` for the remaining balance and calls it with `callData`,
-5. if the call reverted, or a balance is left over afterwards, sweeps it to `fallbackRecipient`.
+1. decodes both payloads,
+2. if `block.timestamp > deadline`, pays `fallbackFee` to the fee recipient, falls back with the remaining balance and returns,
+3. approves `target` for the remaining balance, then — reverting unless `gasleft() · 63/64 ≥ minGas` — calls `target` with `callData`, forwarding `minGas`,
+4. if the call succeeded, pays `fee` to the fee recipient and falls back with any leftover; if it reverted, pays `fallbackFee` and falls back with everything.
+
+"Falling back" means redepositing the funds into the Portal under `fallbackRecipientCommitment`; if the Portal is frozen, the funds are transferred to `postFreezeFallbackRecipient` instead.
 
 The executor holds no state between calls and has no owner; a bad executor can only lose the funds of the messages that named it.
+
+### Why the fee is path-dependent
+
+A flat fee could make waiting out the deadline or somehow trying to revert the underlying call rational.
+The profit relayer gets from relaying should be lower when we end up on the fallback path.
 
 ### Why `minGas` is needed
 
 Relaying is permissionless and the executor has a fallback path.
-Without a floor, anyone could relay with just enough gas that the `target` call fails, making the executor sweep to `fallbackRecipient` — the message is consumed and the user's intent destroyed even though it would have succeeded with honest gas.
-The floor turns an under-gassed attempt into a full revert, leaving the message pending for a retry with more gas.
+Without a floor, anyone could relay with just enough gas that the `target` call fails, forcing the fallback redeposit — the message is consumed and the user's intent destroyed even though it would have succeeded with honest gas.
+
+The floor guards the gas *delivered to `target`*, so it sits immediately before that call.
+EIP-150 forwards only 63/64 of the gas at a call site into the inner frame, and `execute` also spends on decoding and the approve, so `execute` reverts unless `gasleft() · 63/64 ≥ minGas` and then forwards `minGas`.
 
 ## Thin relayer wrapper
 
@@ -175,4 +183,26 @@ function relay(FinalizeArgs calldata _args, IERC20 _asset, address _feeRecipient
 }
 ```
 
-The relayer simulates the call to price it, submits it privately, and never needs to decode the user payload or know which executor implementation the message committed to.
+The relayer simulates the call to price it, submits it privately, and never needs to decode the user payload or know which executor implementation the message committed to. Against the example executor, a relayer targeting execution sets `_minFee` to the payload's `fee`: if state drift lands the call on a fallback path at inclusion time, only `fallbackFee` is paid, the wrapper reverts, and the transaction is dropped unpaid — the message stays pending instead of the relayer being underpaid.
+
+# Risks and side notes
+
+## Flasbots dependency
+
+Biggest risk of this approach I see is the dependency on Flasbots Protect and the dependency on the builders being honest and not frontrunning all the relayers always (which would lead to death of the relayer network).
+I would not worry about it now because if this became a problem we could quickly ship an executor which could give relayers revert protection by limiting gas of the call to `target` and handling the revert there.
+Or alternatively we could have the relayers switch to a different provider: Flashbots Protect is not the only private-submission RPC with revert protection — MEV Blocker (CoW DAO) offers the same guarantee, and relayers can also submit directly to individual builders (e.g. Titan, beaverbuild) which accept private transactions and drop reverting ones by policy.
+
+I also see the probability of this happening quite low.
+
+And since it's likely that sequencers will eventually become relayers I don't think it makes sense to focus on the longevity of this too much.
+This is a simple solution that should give us what we need for the forseeable future
+
+## Token compatibility
+
+"Any ERC20 out of the box" means that we should have the portal handle some strange tokens:
+- Fee-on-transfer tokens. Some tokens like USDT or PAXG can have fee on transfer enabled which means that on deposit we should be measuring real balance delta of the portal.
+- The standard USDT quirks: Missing return values, Non-zero → non-zero `approve` reverts
+
+Rebasing tokens are unsupported.
+If the user deposits rebasing token into the portal then RIP.
