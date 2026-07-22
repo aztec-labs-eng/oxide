@@ -2,7 +2,6 @@
 
 v5 deploys as an additional version onto the live prod environment. Everything version-independent — the AWS account bootstrap, secrets and env signing keys, the shared L1 contracts (CertManager, NitroValidator, the token / price-feed handles), and the env-level services stack (`deploy/deploy-env`) — is already live from the v4 deploy and is not touched here.
 
-
 ## 0. One-time machine setup
 
 Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=5.1.0 bash`), then confirm `aztec --version` reports `5.1.0` (an older install earlier in `PATH` can shadow it).
@@ -25,7 +24,6 @@ deploy/deploy seed --env prod --version v5 \
 
 The deployer EOA needs to hold >= 200 $AZTEC for Fee Juice.
 
-
 ## 3. The version deploy (stops before go-live)
 
 ```bash
@@ -43,7 +41,7 @@ aws s3 cp s3://oxide-env-registry-prod/prod.json - | jq '(.versions | keys), .ve
 
 ## 4. Go-live: resolver cutover + smoke
 
-`07-resolver-cutover` is the flip: it repoints the shared resolver record (deposit pool + resolver L2 address) from v4 to v5, so new deposits resolve to v5 from this moment. The v4 enclave, portal, and relayers keep serving existing v4 users.
+`07-resolver-cutover` is the flip: it repoints the shared resolver record (deposit pool + resolver L2 address) from v4 to v5, so new deposits resolve to v5 from this moment.
 
 ```bash
 deploy/deploy --env prod --version v5 --from 07-resolver-cutover
@@ -58,3 +56,14 @@ curl -s "$(aws ssm get-parameter --name /oxide/prod/shared/resolver-service-url 
 ```
 
 A 504 after ~30 s means the service (or host) is down.
+
+## 5. Freeze v4
+
+The freeze is a plain permissionless L1 call from any funded EOA (the v4 portal is ownerless, so there is no owner path):
+
+```bash
+cast send 0x1E6142c98D83c8D14b09668d90583E940A646458 'freeze()' \
+  --rpc-url https://mainnet.infura.io/v3/298aba3b6b0e4f7cad221c55fd6eb65a --private-key "$KEY"
+cast call 0x1E6142c98D83c8D14b09668d90583E940A646458 '$frozen()(bool)' \
+  --rpc-url https://mainnet.infura.io/v3/298aba3b6b0e4f7cad221c55fd6eb65a            # must print true
+```
