@@ -5,10 +5,21 @@ import { createLogger } from '@aztec/foundation/log';
 import type { GetContractEventsReturnType, Hex, PublicClient } from 'viem';
 import { parseAbi } from 'viem';
 
-import { l1BlockWindows } from './block_windows.js';
 import { type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
 
 const ERC20_TRANSFER_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+
+/** Yields ascending `[fromBlock, toBlock]` windows of at most `window` blocks for RPC `eth_getLogs` limits. */
+function* l1BlockWindows(range: {
+  fromBlock: bigint;
+  toBlock: bigint;
+  window: bigint;
+}): Generator<{ fromBlock: bigint; toBlock: bigint }> {
+  const { fromBlock, toBlock, window } = range;
+  for (let lo = fromBlock; lo <= toBlock; lo += window) {
+    yield { fromBlock: lo, toBlock: lo + window - 1n > toBlock ? toBlock : lo + window - 1n };
+  }
+}
 
 export interface TransferEvent {
   token: EthAddress;

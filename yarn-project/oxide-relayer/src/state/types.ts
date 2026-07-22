@@ -233,11 +233,8 @@ export interface StateStore extends IL1TxStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
-  /** SIPAs among `recipients` that are known and not blocked. */
   findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
-  /** Known, unblocked SIPAs due a `balanceOf` check. */
   listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;
-  /** Records that `sipa` was just given a `balanceOf` check. */
   markSIPABalanceChecked(sipa: EthAddress, at?: Date): Promise<void>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;

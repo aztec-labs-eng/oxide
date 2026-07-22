@@ -33,10 +33,9 @@ export interface DepositSyncerDeps {
 }
 
 /**
- * Discovers sweepable SIPA/token targets. A durable per-SIPA `balanceOf` check, run once for a newly discovered SIPA
- * and then periodically to catch anything a missed transfer log would otherwise leave unswept, covers balance
- * discovery. Ingested `Transfer` logs are matched against known SIPAs with an indexed DB lookup instead of holding
- * every SIPA in memory, and only wake a target that already has a matching pending sweep.
+ * Discovers sweepable SIPA/token targets. Performs per-SIPA `balanceOf` checks, once for a newly discovered SIPA
+ * and then periodically to catch any missed transfer logs. Ingested `Transfer` logs are matched against known SIPAs
+ * with an indexed DB lookup.
  */
 export class DepositSyncer {
   private readonly log: Logger;
@@ -49,8 +48,6 @@ export class DepositSyncer {
   async runOnce(): Promise<number> {
     const observedFromBalances = await this.checkDueBalances();
 
-    // The ingester is stateless between polls (the cursor is persisted in the store), so it's built per run to let
-    // the match count accumulate in a local instead of instance state.
     let matched = 0;
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
@@ -72,8 +69,7 @@ export class DepositSyncer {
 
   /**
    * Checks `balanceOf` for SIPAs never checked or checked before the revalidation cutoff. A SIPA is only marked
-   * checked once this fully succeeds, so a transient failure mid-batch leaves it due again on the next poll instead
-   * of silently skipping it for a full revalidation cycle.
+   * checked once this fully succeeds.
    */
   private async checkDueBalances(): Promise<number> {
     const cutoff = new Date(
@@ -112,7 +108,7 @@ export class DepositSyncer {
 
   /**
    * Matches ingested transfer recipients against known SIPAs with one indexed DB lookup for the whole batch.
-   * Returns the number of matching transfers recorded.
+   * @returns the number of matching transfers recorded.
    */
   private async recordMatches(events: TransferEvent[]): Promise<number> {
     const recipients = dedupeAddresses(events.map(e => e.recipient));

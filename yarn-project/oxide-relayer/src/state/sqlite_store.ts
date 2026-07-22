@@ -202,12 +202,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   /**
-   * Shared cursor upsert. `last_polled_at` always takes the write time so it can serve as a watcher heartbeat even
-   * when the head has not moved.
-   *
-   * A stream with a `blockHash` is reorg-aware: block/hash are written unconditionally so a detected reorg can
-   * rewind the stored cursor. A stream without one is monotonic-only: the stored block only ever advances, so an
-   * out-of-order write cannot rewind it.
+   * `last_polled_at` is bumped on every write so it doubles as a watcher heartbeat. L1 cursors carry a `blockHash`
+   * and overwrite block/hash unconditionally, since a reorg rewind must move them backwards. L2 cursors track the
+   * proven (final) tip, so a lower block number can only be a stale node read and is ignored.
    */
   private async upsertCursorRow(
     source: string,
