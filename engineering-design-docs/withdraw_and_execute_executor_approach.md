@@ -10,10 +10,10 @@ The purpose of this system is to make it possible for Aztec to be the privacy la
 This means that we need to achieve:
 - arbitrary intent can be executed using this system,
 - just like on Ethereum there are no whitelists and other related operational hassle, any standard ERC20 (i.e. non-rebasing token) can work with the system out of the box,
-- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if pracitcal, e.g. portal will not be subsidy aware)
+- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if practical, e.g. portal will not be processor/relayer subsidy aware)
 
-Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the desing space in between releases.
-With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
+> Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the desing space in between releases.
+> With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
 
 ### Note on the current Pool-Portal separation
 
@@ -52,7 +52,7 @@ The payload itself is broadcasted on L2 to the relayer network; the Portal recom
 
 ## Portal processing
 
-At finalisation the Portal runs the usual checks then:
+At finalisation the Portal runs the usual processing it does now and then:
 1. transfers `amount − proverTip` to the executor,
 2. calls the executor, forwarding all remaining gas:
 
@@ -124,6 +124,22 @@ Since doing this right feels tricky I would not concern the L2 token with it and
 This adds an extra kernel iteration which is sad but I think the flexibility here is very valuable so I think it's a good tradeoff.
 
 How to exactly implement the braodcasting here is a TBD.
+
+## Implementation notes
+
+### Token compatibility
+
+"Any ERC20 out of the box" means that we should have the portal handle some strange tokens:
+- Fee-on-transfer tokens. Some tokens like USDT or PAXG can have fee on transfer enabled which means that on deposit we should be measuring real balance delta of the portal.
+- The standard USDT quirks: Missing return values, Non-zero → non-zero `approve` reverts
+
+Rebasing tokens are unsupported.
+If the user deposits rebasing token into the portal then RIP.
+
+### Reentrancy
+
+We will need to have fancy re-entrancy guards in the portal becuase we will want to prevent re-entry to `withdraw` but we will want to allow re-deposit.
+Note that checks-effects-interactions will not be sufficient here even though we emit a nullifier at the beginning of `withdraw` because we want to prevent re-entry to the executor before a message is processed.
 
 ---
 
@@ -197,12 +213,3 @@ I also see the probability of this happening quite low.
 
 And since it's likely that sequencers will eventually become relayers I don't think it makes sense to focus on the longevity of this too much.
 This is a simple solution that should give us what we need for the forseeable future
-
-## Token compatibility
-
-"Any ERC20 out of the box" means that we should have the portal handle some strange tokens:
-- Fee-on-transfer tokens. Some tokens like USDT or PAXG can have fee on transfer enabled which means that on deposit we should be measuring real balance delta of the portal.
-- The standard USDT quirks: Missing return values, Non-zero → non-zero `approve` reverts
-
-Rebasing tokens are unsupported.
-If the user deposits rebasing token into the portal then RIP.
