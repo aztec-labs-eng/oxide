@@ -13,17 +13,17 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
+  DepositSubsidyManagerAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  SubsidyManagerAbi,
   deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
+  deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
-  deploySubsidyManager,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
@@ -48,10 +48,11 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_MIN_PROFIT stays above the store fee so the subsidy — and hence the manager's `release` transfer inside
-// the measured warm sweep — is nonzero at any basefee. Deliberately violates the production `minProfit <= fee`
-// farming rule. The max cap and budget are generous so neither binds across the two sweeps.
-const SUBSIDY_MIN_PROFIT = 5n * 10n ** 17n;
+// SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
+// profit and fee legs cancel and the subsidy is exactly the basefee-priced gas leg, nonzero at any positive
+// basefee; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
+// are generous so neither binds across the two sweeps.
+const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const FEED_DECIMALS = 8n;
@@ -67,7 +68,7 @@ interface DeployedDepositL1 {
   depositFeeStore: Address;
   portal: Address;
   resolver: Address;
-  subsidyManager: Address;
+  depositSubsidyManager: Address;
 }
 
 describe('e2e_deposit_relayer_submission', () => {
@@ -150,7 +151,7 @@ describe('e2e_deposit_relayer_submission', () => {
           gasSafetyMultiplier: 1.2,
           allowUnprofitable: true,
           depositSubmission: {
-            depositSubsidyManager: EthAddress.fromString(l1.subsidyManager),
+            depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
             minProfit: 0n,
             retryBackoffMs: 0,
           },
@@ -252,6 +253,9 @@ describe('e2e_deposit_relayer_submission', () => {
         }).read.depositFee([l1.token]);
         // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
         const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
+          if (depositFee < SUBSIDY_MIN_PROFIT) {
+            return 0n;
+          }
           const gasCost =
             (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
             (10n ** 18n * 10n ** FEED_DECIMALS);
@@ -269,7 +273,7 @@ describe('e2e_deposit_relayer_submission', () => {
         // The relayer earns the sender fee plus the manager's grant.
         const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
         expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
-        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1);
+        expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
         // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
         // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
@@ -287,16 +291,17 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
         expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
-        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
+        expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-        // Drift guard: the warm sweep's marginal gas (intrinsic excluded, proxying the attacker's batched cost)
-        // must stay at or above CHEAPEST_SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
+        // Drift guard: the single-tx re-sweep marginal (intrinsic excluded) is the batched amortized cost the
+        // constant tracks plus this measurement's cold-SLOAD premiums, so it lands at or above
+        // CHEAPEST_SIPA_SWEEP_GAS and within 6% of it. Below → lower the constant; above → raise it.
         const marginal = receipt2.gasUsed - 21_000n;
         logger.info(
           `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
         );
         expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
-        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 105n) / 100n);
+        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 106n) / 100n);
 
         await retryUntil(
           async () => {
@@ -460,19 +465,24 @@ async function deployDepositL1(
     Number(FEED_DECIMALS),
     FEED_ANSWER,
   ]);
-  const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), EthAddress.fromString(priceFeed))
+  const depositSubsidyManager = (
+    await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      EthAddress.fromString(priceFeed),
+    )
   ).toString() as Address;
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
-      address: subsidyManager,
-      abi: SubsidyManagerAbi,
+      address: depositSubsidyManager,
+      abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
     }),
   );
-  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_BUDGET]));
+  await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
@@ -499,7 +509,7 @@ async function deployDepositL1(
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
     resolver: l1Client.account.address,
-    subsidyManager,
+    depositSubsidyManager,
   };
 }
 

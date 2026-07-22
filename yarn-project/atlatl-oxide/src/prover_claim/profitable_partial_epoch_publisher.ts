@@ -25,7 +25,7 @@ export interface ProfitablePartialEpochPublisherConfig {
   proverNodeUrl?: string;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManager the Pool calls at settlement, shared across the portals. */
+  /** WithdrawalSubsidyManager the Pool calls at settlement, shared across the portals. */
   subsidyManagerAddress: EthAddress;
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;

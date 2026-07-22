@@ -19,7 +19,6 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
-  deploySubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -140,7 +139,7 @@ async function configureWithdrawalSubsidyManager(
     ]),
   );
 
-  const opConfig = { fixedProfitToken, maxSubsidyToken };
+  const opConfig = { fixedProfitToken, maxSubsidyToken, minTipToken: fixedProfitToken };
   await send(
     manager.write.setPricing([
       {
@@ -166,7 +165,7 @@ export interface DeployedPortalL1Contracts {
   portal: OxidePortalContract;
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
-  subsidyManagerAddress: EthAddress;
+  withdrawalSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -218,7 +217,6 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    subsidyManager = 'default',
     fixedProfitToken = 0n,
     maxSubsidyToken = 0n,
     subsidyBudget = 0n,
@@ -245,25 +243,19 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
-     * Which subsidy manager to deploy and bind to the portal. `default` matches the tip up to a cap;
-     * `withdrawal` deploys a `WithdrawalSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
-     * no subsidy; set `fixedProfitToken` (+ `maxSubsidyToken`, `subsidyBudget`) to make it pay.
-     */
-    subsidyManager?: 'default' | 'withdrawal';
-    /**
-     * For the `withdrawal` manager: the per-op profit target. When > 0 the manager is loaded with the measured
-     * gas model + funded on every selector. Combined with `gasPriceCeilingWei` + `tokenWeiPerEth` it reimburses
-     * gas on top of this profit, so a settled op nets `fixedProfitToken` after tx cost; with those left at 0 the
-     * gas term drops out and the subsidy is `fixedProfitToken − tip`.
+     * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
+     * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` +
+     * `tokenWeiPerEth` it reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx
+     * cost; with those left at 0 the gas term drops out and the subsidy is `fixedProfitToken − tip`.
      */
     fixedProfitToken?: bigint;
-    /** For the `withdrawal` manager: the per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
+    /** The per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
     maxSubsidyToken?: bigint;
-    /** For the `withdrawal` manager: underlying tokens minted to the manager so it can pay out. */
+    /** Underlying tokens minted to the withdrawal subsidy manager so it can pay out. */
     subsidyBudget?: bigint;
-    /** For the `withdrawal` manager: gas-price ceiling. > 0 turns on gas-cost reimbursement in the subsidy. */
+    /** Gas-price ceiling. > 0 turns on gas-cost reimbursement in the subsidy. */
     gasPriceCeilingWei?: bigint;
-    /** For the `withdrawal` manager: token-per-ETH rate for pricing gas. Ignored when the ceiling is 0. */
+    /** Token-per-ETH rate for pricing gas. Ignored when the ceiling is 0. */
     tokenWeiPerEth?: bigint;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
@@ -341,22 +333,24 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // Both managers price gas via this ETH/USD feed. The withdrawal subsidy manager derives its ETH→token rate from
-    // it, so set the feed's answer to report the requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The
-    // deposit SubsidyManager only needs a codeful feed (these suites never setDepositConfig, so its subsidy is 0).
-    const feedAnswer = subsidyManager === 'withdrawal' ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
+    // The manager derives its ETH→token rate from this ETH/USD feed, so set the feed's answer to report the
+    // requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The rate only matters when the gas leg is on
+    // (`gasPriceCeilingWei` > 0), so suites that leave it off get a codeful feed with a representative answer.
+    const feedAnswer = tokenWeiPerEth > 0n ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
     const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
       8,
       feedAnswer,
     ]);
 
-    const subsidyManagerAddress =
-      subsidyManager === 'withdrawal'
-        ? await deployWithdrawalSubsidyManager(l1Client, owner, portal.address, priceFeed)
-        : await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
+    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
+      l1Client,
+      owner,
+      portal.address,
+      priceFeed,
+    );
 
-    if (subsidyManager === 'withdrawal' && fixedProfitToken > 0n) {
-      await configureWithdrawalSubsidyManager(l1Client, subsidyManagerAddress, token, {
+    if (fixedProfitToken > 0n) {
+      await configureWithdrawalSubsidyManager(l1Client, withdrawalSubsidyManagerAddress, token, {
         fixedProfitToken,
         maxSubsidyToken,
         subsidyBudget,
@@ -446,7 +440,7 @@ export class PortalFactory {
       unprocessedDepositRefundVerifierAddress,
       portal,
       pool,
-      subsidyManagerAddress,
+      withdrawalSubsidyManagerAddress,
       token,
     };
     const portalInstance = new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer);

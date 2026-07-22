@@ -33,8 +33,8 @@ export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator
 export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
-export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
-export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
+export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
+export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';

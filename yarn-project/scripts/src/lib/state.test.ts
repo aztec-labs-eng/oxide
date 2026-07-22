@@ -369,8 +369,8 @@ describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
-    ssm.seed(st.versionParam('subsidy-manager'), '0xsubsidy');
-    ssm.seed(st.versionParam('exit-subsidy-manager'), '0xexitsubsidy');
+    ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
+    ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
     ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
     ssm.seed(

@@ -92,7 +92,7 @@ describe('Refund prover claim', () => {
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

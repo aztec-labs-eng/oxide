@@ -21,9 +21,9 @@ export {
   FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
-  SubsidyManagerAbi,
-  SubsidyManagerBytecode,
-  ISubsidyManagerAbi,
+  DepositSubsidyManagerAbi,
+  DepositSubsidyManagerBytecode,
+  IDepositSubsidyManagerAbi,
   WithdrawalSubsidyManagerAbi,
   WithdrawalSubsidyManagerBytecode,
   OxidePortalAbi,
@@ -41,7 +41,7 @@ export {
   deployNitroValidator,
   deployPool,
   deployFirstProverProofSubmitter,
-  deploySubsidyManager,
+  deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   deployOxidePortal,
 } from './deploy/index.js';
@@ -60,7 +60,7 @@ export {
   type RewardFloors,
   PoolContract,
 } from './pool.js';
-export { SubsidyManagerContract } from './subsidy_manager.js';
+export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 export { WithdrawalSubsidyManagerContract } from './withdrawal_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

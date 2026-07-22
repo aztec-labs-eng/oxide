@@ -4,8 +4,10 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
-import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -32,7 +34,9 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
-  ISubsidyManager internal subsidyManager;
+  IDepositSubsidyManager internal depositSubsidyManager;
+  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
+  IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -146,8 +150,9 @@ abstract contract OxidePortalBase is Test {
       GLOBAL_LIMIT
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    subsidyManager =
-      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
+    AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
+    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

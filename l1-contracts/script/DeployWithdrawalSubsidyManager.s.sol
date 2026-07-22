@@ -28,6 +28,10 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
  *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. \
  *        forge script
+ *
+ *      Per-selector overrides: OXIDE_FIXED_PROFIT_<suffix> / OXIDE_MAX_SUBSIDY_<suffix> / OXIDE_MIN_TIP_<suffix>
+ *      (the model-file suffixes, e.g. OXIDE_MAX_SUBSIDY_refundFrozenNotes) override the rail-wide values for
+ *      one selector. The min tip defaults to the selector's resolved fixed profit — the farm-safe floor.
  * script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
  */
@@ -93,7 +97,7 @@ contract DeployWithdrawalSubsidyManager is Script {
     string memory manifestPath =
       vm.envOr("OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH", string("out/oxide-subsidy-manager-manifest.json"));
     string memory obj = "oxideSubsidyManagerManifest";
-    string memory json = vm.serializeAddress(obj, "subsidyManager", _manager);
+    string memory json = vm.serializeAddress(obj, "withdrawalSubsidyManager", _manager);
     vm.writeJson(json, manifestPath);
   }
 
@@ -116,26 +120,40 @@ contract DeployWithdrawalSubsidyManager is Script {
     return WithdrawalSubsidyManager.GasModels({gasModel: GasModelConfig.gasModel(_cfg), processor: proc, prover: prov});
   }
 
-  /// @dev Assemble the pricing / economics: gas-to-token knobs (from env) plus per-selector profit config.
+  /// @dev Assemble the pricing / economics: gas-to-token knobs (from env) plus per-selector profit config,
+  ///      rail-wide values overridable per selector via OXIDE_FIXED_PROFIT_<suffix> / OXIDE_MAX_SUBSIDY_<suffix>.
   function _buildPricing(BusinessParams memory _p) internal view returns (WithdrawalSubsidyManager.Pricing memory) {
-    (bytes4[4] memory procSels,) = _processorSelectors();
+    (bytes4[4] memory procSels, string[4] memory procSuffixes) = _processorSelectors();
     WithdrawalSubsidyManager.SelectorConfig[] memory proc =
       new WithdrawalSubsidyManager.SelectorConfig[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
       proc[i] = WithdrawalSubsidyManager.SelectorConfig(
-        procSels[i], GasModelConfig.operationConfig(_p.processorFixedProfit, _p.processorMaxSubsidy)
+        procSels[i], _opConfig(procSuffixes[i], _p.processorFixedProfit, _p.processorMaxSubsidy)
       );
     }
-    (bytes4[1] memory provSels,) = _proverSelectors();
+    (bytes4[1] memory provSels, string[1] memory provSuffixes) = _proverSelectors();
     WithdrawalSubsidyManager.SelectorConfig[] memory prov =
       new WithdrawalSubsidyManager.SelectorConfig[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {
       prov[i] = WithdrawalSubsidyManager.SelectorConfig(
-        provSels[i], GasModelConfig.operationConfig(_p.proverFixedProfit, _p.proverMaxSubsidy)
+        provSels[i], _opConfig(provSuffixes[i], _p.proverFixedProfit, _p.proverMaxSubsidy)
       );
     }
     return WithdrawalSubsidyManager.Pricing({
       gasPriceCeilingWei: _p.gasPriceCeilingWei, maxPriorityFeeWei: _p.maxPriorityFeeWei, processor: proc, prover: prov
+    });
+  }
+
+  function _opConfig(string memory _suffix, uint256 _defaultProfit, uint256 _defaultMax)
+    internal
+    view
+    returns (WithdrawalSubsidyManager.OperationConfig memory)
+  {
+    uint256 profit = vm.envOr(string.concat("OXIDE_FIXED_PROFIT_", _suffix), _defaultProfit);
+    return WithdrawalSubsidyManager.OperationConfig({
+      fixedProfitToken: profit,
+      maxSubsidyToken: vm.envOr(string.concat("OXIDE_MAX_SUBSIDY_", _suffix), _defaultMax),
+      minTipToken: vm.envOr(string.concat("OXIDE_MIN_TIP_", _suffix), profit)
     });
   }
 
