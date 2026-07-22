@@ -223,28 +223,26 @@ The probability of this materializing is low, and since sequencers are likely to
 
 The Aztec Actions proposal — a standard for calling L1 contracts privately from Aztec — lists ten example flows and a set of product goals. How this design fares against them:
 
-| #   | Flow                                                             | Covered                                                           |
-| --- | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1   | Withdraw-and-swap funding an L1 payment link                     | ✓ swap executor with the SIPA address as receiver                 |
-| 2   | Vault deposit (Morpho), yield-bearing shares back on L2          | ✓ dedicated executor redepositing the shares under a commitment   |
-| 3   | CoW Swap limit order                                             | ✓ the [worked example](#worked-example-a-cow-swap-executor) below |
-| 4   | Withdraw-and-swap paid to an L2 account                          | ✓ swap output redeposited under the recipient's commitment        |
-| 5   | Funding an L2 escrow in a different asset                        | ✓ same shape as 4                                                 |
-| 6   | Leverage loop (swap → open Trove → mint), position managed later | partial — one-shot works; later management hits the auth gap      |
-| 7   | Shared Trove at fixed LTVs                                       | ✓ pooled position contract as target                              |
-| 8   | Lock-and-vote private governance (two transactions)              | ✗ the vote-registration call withdraws nothing                    |
-| 9   | Rollup-version migration trigger                                 | ✗ pure L1 call, no funds on the sending L2                        |
-| 10  | One-transaction deposit into Railgun / privacy pools             | ✓ the example executor's exact shape                              |
+| #   | Flow                                                             | Covered                                                                                |
+| --- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1   | Withdraw-and-swap funding an L1 payment link                     | ✓ swap executor with the SIPA address as receiver                                      |
+| 2   | Vault deposit (Morpho), yield-bearing shares back on L2          | ✓ dedicated executor redepositing the shares under a commitment                        |
+| 3   | CoW Swap limit order                                             | ✓ the [worked example](#worked-example-a-cow-swap-executor) below                      |
+| 4   | Withdraw-and-swap paid to an L2 account                          | ✓ swap output redeposited under the recipient's commitment                             |
+| 5   | Funding an L2 escrow in a different asset                        | ✓ same shape as 4                                                                      |
+| 6   | Leverage loop (swap → open Trove → mint), position managed later | partial — one-shot works; later management hits the auth gap                           |
+| 7   | Shared Trove at fixed LTVs                                       | ✓ pooled position contract as target                                                   |
+| 8   | Lock-and-vote private governance (two transactions)              | partial — the vote rides a fee-only withdrawal; authenticating it hits the auth gap    |
+| 9   | Rollup-version migration trigger                                 | partial — fee-only withdrawal, but a migrating user may hold nothing on the new rollup |
+| 10  | One-transaction deposit into Railgun / privacy pools             | ✓ the example executor's exact shape                                                   |
 
 The gaps behind the non-✓ rows and goals:
 
-- **Fund-less calls.** Every message withdraws `(asset, amount)` and the tip is paid from the withdrawn asset; a pure "call L1 privately" — registering a vote, triggering a migration — has nothing to withdraw and nothing to tip with. Whether `amount = 0` is valid is unspecified.
-- **Repeat interaction with an L1 position.** The target sees the executor as `msg.sender`, shared by every user, so a user-owned position contract cannot authenticate callers by address; auth has to live in the committed payload (e.g. a session key set when the position is created). Expressible, but unspecified periphery that flows 6 and 8 depend on.
+- **Fund-less calls.** An action that moves no principal — registering a vote, triggering a migration — rides a withdrawal whose `amount` is only `proverTip` plus the relayer tip: the executor pays the tip out and forwards the committed calldata with nothing left over.
+- **Repeat interaction with an L1 position.** The target sees the executor as `msg.sender`, shared by every user, so a user-owned position contract cannot authenticate callers by address; signature therefore has to live in the `userPayload` which is not a problem.
 - **Multi-asset input.** One message carries one `(asset, amount)`. Multi-asset _output_ is an executor redepositing several ERC20s; combining several _input_ assets into one action would need multiple messages finalised in one transaction feeding an accumulating executor, which nothing here specifies.
 - **Latency.** Fast flows depend on partial epoch proofs, a rollup-side concern outside this spec. Non-interactivity rests on the payload broadcast, which is TBD.
-- **Return leg.** Most flows end with assets back on L2; the deposit side they need is out of scope here, so the deposit-side spec is a prerequisite for most of the list.
-
-The remaining goals — generic L1 calls, fees paid in the withdrawn asset, self-relay, committed immutable intent, subsidy via executor — are satisfied directly.
+- **Return leg.** Most flows end with assets back on L2; the deposit side they need is out of scope here but is easily achievable by just querying a resolver for SIPA (as is convenient during swaps) or by having the executor redeposit to a `recipientCommitment`.
 
 ---
 
@@ -302,7 +300,5 @@ Note 3: There is no `minGas` here: the only branch in `execute` keys on `validTo
 
 Exactly one of two things happens to an order contract's escrow:
 
-- **A solver fills the order** before `validTo`: the vault relayer pulls the sell tokens and settlement pays the buy tokens directly to `receiver`; neither the executor nor the Portal is involved. `receiver` is a bare L1 address, which publicly links the swap's output to it — a privacy-preserving variant points `receiver` back at the order contract and redeposits the proceeds under a commitment through a second permissionless call shaped like `refund()`, with its own tip and post-freeze recipient.
-- **The order expires unfilled**: anyone calls `refund()` on the order contract, which clears the pre-signature, pays `refundTip` to the caller, and refunds the remainder. Settlement enforces `validTo` on-chain, so a refund can never race a fill.
-
-`refundTip` exists because expiry needs a transaction nobody is otherwise obligated to send. It should only just cover that transaction's gas: anyone positioned to claim it profits from the order expiring — a relayer placing just before `validTo` and then refunding collects both tips, which a gas-sized `refundTip` makes worthless. `lateRelayTip` prices a full finalisation and sits below `relayerTip`, so relaying late stays viable but never preferable.
+- **A solver fills the order** before `validTo`: the vault relayer pulls the sell tokens and settlement pays the buy tokens directly to `receiver`; neither the executor nor the Portal is involved. `receiver` is a bare L1 address (here we could have the user query our resolver and get a SIPA - this would give us a re-deposit with the current infra. Cool!).
+- **The order expires unfilled**: anyone calls `refund()` on the order contract, which clears the pre-signature, pays `refundTip` to the caller, and refunds the remainder. Settlement enforces `validTo` on-chain, so a refund can never race a fill. How to integrate this into some relayer network is not important now and is a TBD.
