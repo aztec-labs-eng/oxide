@@ -10,10 +10,8 @@ The purpose of this system is to make it possible for Aztec to be the privacy la
 This means that we need to achieve:
 - arbitrary intent can be executed using this system,
 - just like on Ethereum there are no whitelists and other related operational hassle, any standard ERC20 (i.e. non-rebasing token) can work with the system out of the box,
-- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it (if practical, e.g. portal will not be processor/relayer subsidy aware)
-
-> Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the design space in between releases.
-> With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
+- the relayers will want to use Flashbots Protect so let's just go all the way and make it core part of the spec and not worry about the "intent execution" reverts,
+- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it if practical (e.g. portal will not be processor/relayer subsidy aware). Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the design space in between releases. With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
 
 ---
 
