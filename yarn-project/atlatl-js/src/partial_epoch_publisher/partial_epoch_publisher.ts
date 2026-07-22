@@ -1,6 +1,7 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { ViemClient } from '@aztec/ethereum/types';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
@@ -213,7 +214,8 @@ export class PartialEpochPublisher {
     return !this.stopped && this.generation === generation;
   }
 
-  /** Poll `check` every `intervalMs` until it is true. Stops if the evaluation is not current or timed out. */
+  /** Poll `check` every `intervalMs` until it is true. Returns false if the evaluation stops being current or
+   *  the timeout elapses first. */
   private async waitUntil(
     check: () => Promise<boolean>,
     generation: number,
@@ -221,18 +223,25 @@ export class PartialEpochPublisher {
     timeoutMs: number,
     name: string,
   ): Promise<boolean> {
-    const { ready } = await retryUntil(
-      async () => {
-        if (!this.isCurrent(generation)) {
-          return { ready: false };
-        }
-        return (await check()) ? { ready: true } : undefined;
-      },
-      name,
-      timeoutMs / 1000,
-      intervalMs / 1000,
-    );
-    return ready;
+    try {
+      const { ready } = await retryUntil(
+        async () => {
+          if (!this.isCurrent(generation)) {
+            return { ready: false };
+          }
+          return (await check()) ? { ready: true } : undefined;
+        },
+        name,
+        timeoutMs / 1000,
+        intervalMs / 1000,
+      );
+      return ready;
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   /** Handle a reorg immediately - not behind the worker's (possibly long) proof wait. */

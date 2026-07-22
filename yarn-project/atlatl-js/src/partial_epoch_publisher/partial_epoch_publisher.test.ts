@@ -20,10 +20,11 @@ describe('PartialEpochPublisher', () => {
   let startProof: jest.Mock<() => Promise<string>>;
   let getJobs: jest.Mock<() => Promise<{ uuid: string; status: string; epochNumber: EpochNumber }[]>>;
   let getChainTips: jest.Mock<() => Promise<any>>;
+  let onError: jest.Mock<(error: unknown) => void>;
   let jobs: { uuid: string; status: string; epochNumber: EpochNumber }[];
   let tip: number;
 
-  const makePublisher = () => {
+  const makePublisher = (timings: { completionTimeoutMs?: number } = {}) => {
     const policy = { shouldSubmit } as unknown as PartialProofPolicy;
     const node = { getChainTips } as unknown as AztecNode;
     const proverNode = {
@@ -37,10 +38,12 @@ describe('PartialEpochPublisher', () => {
       proverNode,
       epochDuration: 32,
       fromBlock: BlockNumber(0),
+      onError,
       timings: {
         settleDelayMs: 1,
         completionPollIntervalMs: 1,
         completionTimeoutMs: 1_000,
+        ...timings,
       },
     };
     const publisher = new PartialEpochPublisher(options);
@@ -60,6 +63,7 @@ describe('PartialEpochPublisher', () => {
     jobs = [];
     tip = lastCheckpoint;
     shouldSubmit = jest.fn(() => Promise.resolve({ submit: true }));
+    onError = jest.fn();
     getJobs = jest.fn(() => Promise.resolve(jobs));
     // Each started proof appears as a completed job, so the completion wait exits immediately.
     startProof = jest.fn(() => {
@@ -179,6 +183,20 @@ describe('PartialEpochPublisher', () => {
 
     expect(startProof).toHaveBeenCalledTimes(1);
     expect(getJobs.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('treats a completion-wait timeout as a warning, not an error', async () => {
+    // The job never leaves a non-terminal state, so the wait runs out. A slow proof is not a failure: the worker
+    // must move on without reporting an error.
+    startProof = jest.fn(() => {
+      jobs.push({ uuid: 'job-stuck', status: 'awaiting-checkpoints', epochNumber: epoch });
+      return Promise.resolve('job-stuck');
+    });
+    const publisher = makePublisher({ completionTimeoutMs: 20 });
+    await run(publisher, evaluated);
+
+    expect(startProof).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('re-evaluates a previously decided prefix after a reorg', async () => {
