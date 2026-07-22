@@ -125,7 +125,8 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
         recoveryAddress,
         user.rollupVersion,
         resolver.depositPool,
-        resolver.depositFeeStore
+        resolver.depositFeeStore,
+        true // resweepable
     );
 
     return abi.encode(derived);
@@ -198,10 +199,11 @@ contract SIPABroadcaster {
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
+        resweepable: bool,
     ) {
-        create_sipa_note(recipient, shared_secret);
+        create_sipa_note(recipient, shared_secret, resweepable);
         let recipient_commitment = compute_recipient_commitment(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store]);
+        emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable]);
     }
 
 }
@@ -312,7 +314,9 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the five creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+
+SIPAs can be `resweepable` or not, a resweepable SIPA allows sweeping funds more than once, but some use cases, such as some L2 contracts don't allow claiming more than one deposit. Funds received on non resweepable sipas that have already been swept must be recovered through the recovery flow.
 
 ```solidity
 contract SIPA {
@@ -323,9 +327,12 @@ contract SIPA {
         uint256 rollupVersion;
         IDepositPool depositPool;
         address depositFeeStore;
+        bool resweepable;
     }
 
     mapping(bytes32 => bool) usedNonces;
+    // Set on the first sweep of a non-resweepable SIPA; blocks further sweeps.
+    bool swept;
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
     // alone — see "Lazy claiming" under Recipient.
@@ -337,6 +344,12 @@ contract SIPA {
 
         // The pool must still target the rollup version the recipient registered for.
         assert(args.depositPool.rollupVersion() == args.rollupVersion);
+
+        // A non-resweepable SIPA sweeps exactly once.
+        if (!args.resweepable) {
+            assert(!swept);
+            swept = true;
+        }
 
         // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
         uint256 balance = ERC20(token).balanceOf(this);
@@ -371,30 +384,32 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_commitment, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
+The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_commitment, recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then calls `sweep` with the pool-supported token to deposit (DAI when the funds arrived as USDC or USDT, since a DAI sweep swaps those in) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note only carries the shared secret salt. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
+The note carries the shared secret salt and the SIPA's `resweepable` flag. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
 struct SIPANote {
     shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
+    resweepable: bool,
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its five creation args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
 
 - `recipient_commitment = hash(shared_secret_salt || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
-These five values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
 #### Lazy claiming
 
@@ -411,14 +426,14 @@ contract Token {
         inbox_index: u32,
         amount: u128,
         recipient: AztecAddress, // owner of the SIPANote
-        note: SIPANote,
+        shared_secret_salt: Field, // from the SIPANote; all the claim needs
     ) {
         let message_hash = compute_deposit_message_hash(
             self.storage.portal_address.read(),
             self.context.chain_id(),
             self.context.this_address(),
             self.context.version(),
-            note.shared_secret_salt,
+            shared_secret_salt,
             recipient,
             amount,
             inbox_index as Field,
@@ -442,7 +457,7 @@ contract Token {
         CapsuleArray::at(UNCLAIMED_DEPOSITS_SLOT).push(UnclaimedDeposit {
             inbox_index,
             amount,
-            note,
+            shared_secret_salt,
         });
     }
 }

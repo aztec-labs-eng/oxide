@@ -5,7 +5,7 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPA} from "./SIPA.sol";
 
-/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the five per-SIPA values embedded in the
+/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the six per-SIPA values embedded in the
 /// proxy bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// them exactly as constructor args would, while deployment pays only for the small proxy. Kept as a linked library
 /// out of AccountRegistry to preserve AccountRegistry bytecode headroom under EIP-170.
@@ -16,11 +16,12 @@ library SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore
+    address depositFeeStore,
+    bool resweepable
   ) public view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
       implementation,
-      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore),
+      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
       bytes32(0)
     );
   }
@@ -31,11 +32,12 @@ library SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore
+    address depositFeeStore,
+    bool resweepable
   ) public returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
       implementation,
-      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore),
+      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
       bytes32(0)
     );
   }
@@ -46,7 +48,8 @@ library SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore
+    address depositFeeStore,
+    bool resweepable
   ) private pure returns (bytes memory) {
     return abi.encode(
       SIPA.Args({
@@ -54,7 +57,8 @@ library SIPAFactory {
         recoveryAddress: recoveryAddress,
         rollupVersion: rollupVersion,
         depositPool: IDepositPool(depositPool),
-        depositFeeStore: depositFeeStore
+        depositFeeStore: depositFeeStore,
+        resweepable: resweepable
       })
     );
   }

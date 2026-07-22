@@ -118,8 +118,7 @@ export class Portal {
     inboxIndex: bigint,
   ): Promise<void> {
     await this.contract.methods
-      // eslint-disable-next-line camelcase
-      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { shared_secret_salt: sharedSecretSalt })
+      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, sharedSecretSalt)
       .simulate({ from: recipient });
   }
 

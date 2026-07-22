@@ -189,5 +189,5 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, getSipaSweeps } from './sipa.js';
+export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';

@@ -176,6 +176,8 @@ KnownSIPA {
   rollupVersion
   depositPool
   depositFeeStore
+  resweepable         // false: the SIPA sweeps once, then it is retired
+  retiredAt           // set once a non-resweepable SIPA has been swept; retired SIPAs leave the watch set
   sipa
 }
 
@@ -317,7 +319,7 @@ many subsidy managers, selected by the relayer at sweep time
 The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
-2. Decodes `(recipient_commitment, recovery_address, deposit_pool, deposit_fee_store)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
+2. Decodes `(recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
 3. Checks that `(deposit_pool, deposit_fee_store)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
@@ -338,17 +340,18 @@ For each new supported ERC20 `Transfer` log after the discovery cursor, the rela
 
 For each due `(sipa, token)` target, the submitter:
 
-1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the link and, if the SIPA balance is zero, the target — a nonzero balance means a top-up landed after the sweep, so the target is rescheduled to re-sweep. Any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
-2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-3. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
-4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
-5. Simulates the deploy-and-sweep transaction.
-6. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
+1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the link and, if the SIPA balance is zero, the target — a nonzero balance means a top-up landed after the sweep, so the target is rescheduled to re-sweep. For a non-resweepable SIPA a `MINED` success instead retires the `KnownSIPA`: the contract rejects any further sweep, so the relayer stops watching it and any balance left behind is reachable only through the recovery flow. Any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
+2. If the SIPA is non-resweepable, deployed, and its on-chain `swept` flag is set (someone else swept it), retires the `KnownSIPA` and stops.
+3. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
+4. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
+5. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+6. Simulates the deploy-and-sweep transaction.
+7. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
 
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
-registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable);
 SIPA(sipa).sweep(token, relayer, subsidyManager);
 ```
 
@@ -356,7 +359,7 @@ The relayer address passed to `sweep` is the submitter EOA or a configured rewar
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
-**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
+**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
 
 The relayer is not a custodian. It executes the sweep the sender already committed to and protects only its own economics: it simulates the deploy-and-sweep and submits only when the reward it receives exceeds gas cost plus minimum profit. It does not verify the funds reach the bridge, because a pool that pays the relayer its fee has satisfied the only thing the relayer is exposed to. A malicious pool can pay that fee and keep the rest, but that outcome is bounded by the sender's pool choice, above.
 

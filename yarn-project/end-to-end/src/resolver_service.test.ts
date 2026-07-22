@@ -223,6 +223,7 @@ describe('resolver service e2e', () => {
         ROLLUP_VERSION,
         broadcast.depositPool.toString(),
         depositFeeStoreAddress,
+        broadcast.resweepable,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 
