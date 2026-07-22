@@ -7,8 +7,8 @@ import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxi
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 
-// Pack notes into batches bounded by both the per-proof note count and the per-tx amount cap. Each note is itself
-// <= TX_AMOUNT_CAP, so every note fits a batch and packing always advances.
+// Pack notes into batches bounded by size with MAX_FROZEN_NOTES_PER_REFUND 
+// and by amount with TX_AMOUNT_CAP
 function batchNotes<T extends { amount: { toBigInt(): bigint } }>(notes: T[]): T[][] {
   const batches: T[][] = [];
   let current: T[] = [];

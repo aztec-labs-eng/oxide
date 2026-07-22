@@ -610,21 +610,20 @@ describe('e2e_frozen_notes_refund', () => {
   });
 
   describe('discovery for balances the per-tx cap would block', () => {
-    // Regression for the frozen-notes refund discovery step. `getRefundableFrozenNotes` enumerates the owner's
-    // notes; it must handle balances that a single capped `withdraw` cannot express. Both are honestly reachable:
-    // individual notes are capped and a proof holds at most `MAX_FROZEN_NOTES_PER_REFUND`, but a holder's total
-    // balance and note count are unbounded. Enumerating a full withdraw of such a balance used to throw
-    // `amount exceeds cap` before any note surfaced.
+    // Regression for the frozen-notes refund discovery step. 
+    // User could not refund frozen deposits in these cases:
+    // 1) sum(unspent_notes) > TX_AMOUNT_CAP
+    // 2) unspent_notes.len() > MAX_FROZEN_NOTES_PER_REFUND
     let overCapPortal: Portal;
     let manyNotesPortal: Portal;
 
     // Two in-cap notes summing to just over the per-tx cap.
     const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
-    const SECOND_NOTE = 2n;
+    const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
     const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
 
     // More notes than a single refund proof accepts.
-    const MANY_NOTES = MAX_FROZEN_NOTES_PER_REFUND + 2;
+    const MANY_NOTES = MAX_FROZEN_NOTES_PER_REFUND * 3;
 
     // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
     // claims the deposit and mints a fresh note). Each transfer stays within the per-tx cap.

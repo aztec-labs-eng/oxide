@@ -45,8 +45,8 @@ export async function getRefundableFrozenNotes(
   const simulation = await contract.methods.enumerate_spendable_notes(owner).simulate({ from: owner });
   const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes;
 
-  // Drop notes already refunded on L1.
-  const alreadyRefunded = await Promise.all(
+  // Now we filter out notes that were already spent/withdrawn
+  const withdrawn = await Promise.all(
     candidates.map(async note => {
       const spendMeta = await resolveSpendMetadata(note);
       const nullifier = await computeNoteNullifier(
@@ -57,7 +57,7 @@ export async function getRefundableFrozenNotes(
       return portal.isRefundNullifierSpent(nullifier);
     }),
   );
-  return candidates.filter((_, i) => !alreadyRefunded[i]);
+  return candidates.filter((_, i) => !withdrawn[i]);
 }
 
 export async function buildFrozenNotesRefundProof(

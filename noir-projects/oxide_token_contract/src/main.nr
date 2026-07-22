@@ -184,11 +184,7 @@ pub contract OxideToken {
         );
     }
 
-    // Enumerates `owner`'s spendable notes for the frozen-notes refund builder by emitting a nullification effect per
-    // note. Read-only and enumeration-only: it destroys no notes and messages no portal, so it moves no funds even if
-    // executed — it exists to be `.simulate()`d for its offchain effects. Unlike `withdraw` it has no
-    // `amount <= TX_AMOUNT_CAP` assert, so it enumerates balances above the per-tx cap; the builder packs the notes
-    // into capped refund batches off-chain.
+    // Enumerates `owner`'s notes for the frozen-notes refund.
     #[external("private")]
     fn enumerate_spendable_notes(owner: AztecAddress) {
         self.internal._emit_note_effects(owner, 0);
