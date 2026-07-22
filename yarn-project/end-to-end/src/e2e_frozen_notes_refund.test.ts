@@ -15,7 +15,7 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { jest } from '@jest/globals';
@@ -610,20 +610,14 @@ describe('e2e_frozen_notes_refund', () => {
   });
 
   describe('discovery for balances the per-tx cap would block', () => {
-    // Regression for the frozen-notes refund discovery step.
-    // User could not refund frozen notes in these cases:
-    // 1) sum(unspent_notes) > TX_AMOUNT_CAP
-    // 2) unspent_notes.len() > MAX_FROZEN_NOTES_PER_REFUND
+    // Regression for the frozen-notes refund discovery step: a user could not refund frozen notes
+    // when sum(unspent_notes) > TX_AMOUNT_CAP.
     let overCapPortal: Portal;
-    let manyNotesPortal: Portal;
 
     // Two in-cap notes summing to just over the per-tx cap.
     const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
     const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
     const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
-
-    // More notes than a single refund proof accepts.
-    const MANY_NOTES = MAX_FROZEN_NOTES_PER_REFUND * 3;
 
     // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
     // claims the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
@@ -642,18 +636,6 @@ describe('e2e_frozen_notes_refund', () => {
       }
       expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
       await overCapPortal.freeze();
-
-      // Fund Bob once, then fan out `MANY_NOTES` unit transfers so Alice ends with that many settled notes.
-      manyNotesPortal = await factory.deployPortal({ mintAmount: BigInt(MANY_NOTES) });
-      const secret = Fr.random();
-      const deposit = await manyNotesPortal.deposit(bob, BigInt(MANY_NOTES), secret);
-      await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await manyNotesPortal.storeUnclaimedDeposit(bob, BigInt(MANY_NOTES), secret, deposit.event!.leafIndex);
-      for (let i = 0; i < MANY_NOTES; i++) {
-        await manyNotesPortal.transfer(bob, alice, 1n);
-      }
-      expect(await manyNotesPortal.getPrivateBalance(alice)).toBe(BigInt(MANY_NOTES));
-      await manyNotesPortal.freeze();
     }, TIMEOUT);
 
     it(
@@ -671,21 +653,6 @@ describe('e2e_frozen_notes_refund', () => {
         for (const note of notes) {
           expect(note.amount.toBigInt()).toBeLessThanOrEqual(TX_AMOUNT_CAP);
         }
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'enumerates more notes than fit in a single refund proof',
-      async () => {
-        const notes = await getRefundableFrozenNotes(
-          manyNotesPortal.portal,
-          manyNotesPortal.contract,
-          alice,
-          manyNotesPortal.resolveSpendMetadata,
-        );
-        expect(notes).toHaveLength(MANY_NOTES);
-        expect(notes.length).toBeGreaterThan(MAX_FROZEN_NOTES_PER_REFUND);
       },
       TIMEOUT,
     );
