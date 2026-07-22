@@ -56,7 +56,9 @@ describe('e2e_prover_early_submit', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1 });
+    // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
+    // proof atomically captures first-prover status in the Pool.
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, routeProofsThroughSubmitter: true });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
@@ -66,11 +68,6 @@ describe('e2e_prover_early_submit', () => {
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
     });
-
-    // Route the prover node's proof submissions through the wrapper so a partial proof atomically
-    // captures first-prover status in the Pool.
-    logger.info('Deploying FirstProverProofSubmitter and pointing the prover node at it');
-    await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
     logger.info('Alice deposits so she has a private balance to withdraw');
     const sharedSecretSalt = Fr.random();
@@ -85,7 +82,7 @@ describe('e2e_prover_early_submit', () => {
     // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
     const proverNode = rollupSetup.context.proverNode?.getProverNode();
     if (!proverNode) {
-      throw new Error('Prover node is required for this test (startProverNode must be enabled)');
+      throw new Error('Prover node is required for this test (routeProofsThroughSubmitter must be set)');
     }
 
     const nodeHandler = createNamespacedSafeJsonRpcServer({ aztec: [aztecNode, AztecNodeApiSchema] })

@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
+import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -82,18 +83,21 @@ contract DeployOxide is Script {
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
   }
 
-  function run()
-    external
-    returns (
-      OxidePortal portal,
-      address pool,
-      address depositSubsidyManager,
-      address frozenNotesVerifier,
-      address frozenDepositVerifier,
-      address unprocessedDepositVerifier,
-      address operationExecutor
-    )
-  {
+  /**
+   * The addresses `run` deploys; also written as the JSON manifest the TS deploy step reads back.
+   */
+  struct Deployment {
+    address portal;
+    address pool;
+    address depositSubsidyManager;
+    address frozenNotes;
+    address frozenDeposit;
+    address unprocessedDeposit;
+    address operationExecutor;
+    address firstProverProofSubmitter;
+  }
+
+  function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
 
     IRollup rollup = IRollup(address(i.registry.getRollup(i.rollupVersion)));
@@ -101,88 +105,71 @@ contract DeployOxide is Script {
     vm.startBroadcast();
 
     Pool poolContract = new Pool(rollup, i.owner);
-    operationExecutor = address(new OperationExecutor());
-    FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
-    FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
-    UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
+    d.pool = address(poolContract);
+    d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
+    d.operationExecutor = address(new OperationExecutor());
+    d.frozenNotes = address(new FrozenNotesRefundVerifier());
+    d.frozenDeposit = address(new FrozenDepositRefundVerifier());
+    d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
 
-    portal = new OxidePortal(
-      i.owner,
-      address(poolContract),
-      i.certManager,
-      i.nitroValidator,
-      i.token,
-      i.registry,
-      i.rollupVersion,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(notesVerifier)),
-        frozenDeposit: IVerifier(address(depositVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedVerifier))
-      }),
-      i.rate,
-      i.globalLimit
+    d.portal = address(
+      new OxidePortal(
+        i.owner,
+        d.pool,
+        i.certManager,
+        i.nitroValidator,
+        i.token,
+        i.registry,
+        i.rollupVersion,
+        OxidePortal.RefundVerifiers({
+          frozenNotes: IVerifier(d.frozenNotes),
+          frozenDeposit: IVerifier(d.frozenDeposit),
+          unprocessedDeposit: IVerifier(d.unprocessedDeposit)
+        }),
+        i.rate,
+        i.globalLimit
+      )
     );
-    DepositSubsidyManager depositSubsidyManagerContract =
-      new DepositSubsidyManager(i.owner, address(portal), i.priceFeed);
-    // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
     {
-      uint256 depositMinProfit = vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18));
+      DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
+      // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
-        uint128(depositMinProfit),
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
+      d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
 
-    poolContract.registerPortal(ITippedPortal(address(portal)));
+    poolContract.registerPortal(ITippedPortal(d.portal));
 
     vm.stopBroadcast();
 
-    pool = address(poolContract);
-    depositSubsidyManager = address(depositSubsidyManagerContract);
-    frozenNotesVerifier = address(notesVerifier);
-    frozenDepositVerifier = address(depositVerifier);
-    unprocessedDepositVerifier = address(unprocessedVerifier);
+    console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
+    console.log("Pool                             ", d.pool);
+    console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
+    console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
+    console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
+    console.log("OperationExecutor                ", d.operationExecutor);
+    console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
+    console.log("OxidePortal                        ", d.portal);
 
-    console.log("DepositSubsidyManager            ", depositSubsidyManager);
-    console.log("Pool                             ", pool);
-    console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
-    console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
-    console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
-    console.log("OperationExecutor                ", operationExecutor);
-    console.log("OxidePortal                        ", address(portal));
-
-    _writeManifest(
-      address(portal),
-      pool,
-      depositSubsidyManager,
-      frozenNotesVerifier,
-      frozenDepositVerifier,
-      unprocessedDepositVerifier,
-      operationExecutor
-    );
+    _writeManifest(d);
   }
 
-  function _writeManifest(
-    address _portal,
-    address _pool,
-    address _depositSubsidyManager,
-    address _frozenNotes,
-    address _frozenDeposit,
-    address _unprocessedDeposit,
-    address _operationExecutor
-  ) internal {
+  function _writeManifest(Deployment memory d) internal {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
-    vm.serializeAddress(obj, "portal", _portal);
-    vm.serializeAddress(obj, "pool", _pool);
-    vm.serializeAddress(obj, "depositSubsidyManager", _depositSubsidyManager);
-    vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
-    vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
-    vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);
-    string memory json = vm.serializeAddress(obj, "operationExecutor", _operationExecutor);
+    vm.serializeAddress(obj, "portal", d.portal);
+    vm.serializeAddress(obj, "pool", d.pool);
+    vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
+    vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
+    vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);
+    vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
+    vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
+    string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }
 }

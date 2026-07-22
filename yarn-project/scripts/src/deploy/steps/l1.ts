@@ -56,6 +56,8 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
+  /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
+  firstProverProofSubmitter: string;
 }
 
 /** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
@@ -220,6 +222,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
+    await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -310,6 +313,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
+    firstProverProofSubmitter,
     verifiers,
   ] = await Promise.all([
     state.chainId(),
@@ -320,6 +324,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
+    state.getFirstProverProofSubmitter(),
     state.getVerifiers(),
   ]);
   if (!portal) {
@@ -339,6 +344,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
+    firstProverProofSubmitter,
     ...verifiers,
   });
 }
@@ -352,6 +358,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
+    ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

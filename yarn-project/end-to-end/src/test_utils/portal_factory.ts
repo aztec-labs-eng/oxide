@@ -18,7 +18,6 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
-  deployPool,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -172,7 +171,7 @@ export interface DeployedPortalL1Contracts {
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode owned by the
+ * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
  * `RollupSetup`.
  *
  * Lifecycle:
@@ -261,7 +260,7 @@ export class PortalFactory {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const { registryAddress, rollupAddress } = context.deployL1ContractsValues.l1ContractAddresses;
+    const { registryAddress } = context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
     let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -314,10 +313,10 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const poolAddress = await deployPool(l1Client, EthAddress.fromString(rollupAddress.toString()), owner);
+    const pool = this.rollupSetup.pool;
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      pool: poolAddress,
+      pool: pool.address,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),
@@ -359,7 +358,6 @@ export class PortalFactory {
       });
     }
 
-    const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });
     logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 

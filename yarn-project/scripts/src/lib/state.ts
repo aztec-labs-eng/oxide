@@ -60,6 +60,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
+  'operation-executor',
+  'first-prover-proof-submitter',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -549,6 +551,14 @@ export class VersionState {
   }
   setOperationExecutor(address: string): Promise<void> {
     return this.put(this.versionParam('operation-executor'), address);
+  }
+  /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
+   * so a proof captures first-prover status in the Pool atomically with its submission. */
+  getFirstProverProofSubmitter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('first-prover-proof-submitter'));
+  }
+  setFirstProverProofSubmitter(address: string): Promise<void> {
+    return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
