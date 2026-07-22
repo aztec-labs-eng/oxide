@@ -47,7 +47,7 @@ export class ReorgSafeCursor {
     this.log = options.log ?? createLogger('watcher-lib:reorg-cursor');
   }
 
-  /** Computes the next scan's `from` block given the current chain tip. Does not persist anything. */
+  /** Computes the next scan's `from` block given the current chain tip. */
   async getScanFrom(chainTip: bigint): Promise<ScanFrom> {
     const { store, publicClient } = this.options;
     const cursor = await store.get();

@@ -5,15 +5,30 @@ import path from 'node:path';
 import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 
-import type { TransferEventStore } from './transfer_event_store.js';
 import type { TransferEvent } from './transfer_ingester.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 type Row = Record<string, unknown>;
 
 /**
+ * Persists ERC20 Transfer events ingested from L1 so a watcher can match its own candidate addresses against them
+ * locally
+ */
+export interface TransferEventStore {
+  /** Idempotent: re-inserting an already-stored `(txHash, logIndex)` is a no-op. */
+  insert(events: TransferEvent[]): Promise<void>;
+  /** Recipients among `candidates` that ever received a transfer of one of `tokens`. */
+  findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]>;
+  /** Purges rows at or above `block`. */
+  deleteFromBlock(block: bigint): Promise<void>;
+  /** Drops rows observed before `cutoff`. Returns the number of rows dropped. */
+  pruneObservedBefore(cutoff: Date): Promise<number>;
+  close(): Promise<void>;
+}
+
+/**
  * SQLite caps a query at 32766 bound parameters (`SQLITE_MAX_VARIABLE_NUMBER`). `findRecipients` binds one parameter
- * per candidate, so a large candidate set is chunked well under that limit rather than left to fail once it's crossed.
+ * per candidate, so a large candidate set is chunked.
  */
 export const MAX_CANDIDATES_PER_QUERY = 500;
 

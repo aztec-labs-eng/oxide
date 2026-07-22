@@ -2,8 +2,8 @@ import { createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import type { TransferEventStore } from '@oxide/watcher-lib/transfer_event_store.js';
-import type { TransferIngester } from '@oxide/watcher-lib/transfer_ingester.js';
+import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
+import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 
 import type { PublicClient } from 'viem';
 

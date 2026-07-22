@@ -51,8 +51,7 @@ export class TransferIngester {
 
   /**
    * Ingests Transfers up to `chainTip` and advances the cursor once the full range has been scanned. A failure
-   * partway through leaves the cursor untouched, so the next call rescans the whole range from the previous tip
-   * rather than resuming mid-range.
+   * leaves the cursor untouched, so the next call rescans the whole range from the previous tip.
    */
   async ingestUpTo(chainTip: bigint, chainTipHash: Hex): Promise<void> {
     const { from, rewound } = await this.cursor.getScanFrom(chainTip);

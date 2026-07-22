@@ -10,6 +10,9 @@
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "exports": {
+    "./event-store": "./dest/event_store.js",
+    "./cursor": "./dest/cursor.js",
+    "./ingester": "./dest/ingester.js",
     "./*": "./dest/*"
   },
   "dependencies": {

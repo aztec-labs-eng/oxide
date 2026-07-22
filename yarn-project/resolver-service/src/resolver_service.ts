@@ -1,10 +1,9 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createLogger } from '@aztec/foundation/log';
 
-import type { CursorStore } from '@oxide/watcher-lib/reorg_cursor.js';
-import { SqliteTransferEventStore } from '@oxide/watcher-lib/sqlite_transfer_event_store.js';
-import type { TransferEventStore } from '@oxide/watcher-lib/transfer_event_store.js';
-import { TransferIngester } from '@oxide/watcher-lib/transfer_ingester.js';
+import type { CursorStore } from '@oxide/watcher-lib/cursor';
+import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
+import { TransferIngester } from '@oxide/watcher-lib/ingester';
 
 import path from 'node:path';
 import { createPublicClient, http } from 'viem';

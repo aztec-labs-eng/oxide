@@ -2,8 +2,8 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
-import type { CursorStore } from '@oxide/watcher-lib/reorg_cursor.js';
-import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/transfer_ingester.js';
+import type { CursorStore } from '@oxide/watcher-lib/cursor';
+import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
 
 import type { PublicClient } from 'viem';
 
