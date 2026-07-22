@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -30,7 +31,7 @@ contract DeployOxideTest is OxidePortalBase {
       DepositSubsidyManager(depositSubsidyManagerAddr).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.5e18);
-    assertEq(minFee, 0.1e18); // defaults to the profit target
+    assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
     assertTrue(operationExecutor.code.length > 0);
   }
 

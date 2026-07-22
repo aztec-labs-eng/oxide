@@ -7,6 +7,7 @@ import {console} from "forge-std/console.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -129,8 +130,9 @@ contract DeployOxide is Script {
       depositSubsidyManagerContract.setDepositConfig(
         uint128(depositMinProfit),
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18))),
-        // The fee floor defaults to the profit target — the farm-safe minimum.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", depositMinProfit))
+        // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
+        // draws no subsidy.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
     }
 
