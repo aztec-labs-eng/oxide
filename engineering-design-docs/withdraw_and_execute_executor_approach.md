@@ -8,6 +8,7 @@ The protocol has no gas field: gas policy (such as `minGas`) lives in the user p
 
 The purpose of this system is to make it possible for Aztec to be the privacy layer of Ethereum.
 This means that we need to achieve:
+
 - arbitrary intent can be executed using this system,
 - just like on Ethereum there are no whitelists and other related operational hassle, any standard ERC20 (i.e. non-rebasing token) can work with the system out of the box,
 - the relayers will want to use Flashbots Protect so let's just go all the way and make it core part of the spec and not worry about the "intent execution" reverts,
@@ -22,6 +23,7 @@ The Portal must never be the `msg.sender` from which committed code runs, as tha
 The executor is a neutral contract with no privileged relationship with the Portal.
 
 Related notes:
+
 1. The portal is not subsidy aware as any subsidy can be handled by the executor,
 2. the executor should also handle recovery in case the relevant operation reverts. (Full executor design is not a concern of this spec),
 3. the relayer needs no understanding of the executor: profitability comes from simulation, payment safety from an assertion wrapper (see [Relayer compensation](#relayer-compensation)).
@@ -43,6 +45,7 @@ The payload itself is broadcasted on L2 to the relayer network; the Portal recom
 ## Portal processing
 
 At finalisation the Portal runs the usual withdrawal processing and then:
+
 1. transfers `amount − proverTip` to the message-committed `executor`,
 2. calls it, forwarding all remaining gas:
 
@@ -99,12 +102,11 @@ fn withdraw_and_execute(
 )
 ```
 
-
 ### Why the contract takes the hash, not the payload
 
 Noir has no dynamically sized types: every array length is a compile-time constant, and `BoundedVec<u8, MAX>` only gives a runtime length under a compile-time cap. So "arbitrary-length bytes" as a function argument does not exist. It is also unnecessary:
 
-- The hash *is* the user's intent — the user authorizes it via the authwit/entrypoint, so there is nothing for the circuit to verify. Constraining `user_payload_hash == sha256_to_field(payload)` in-circuit would only burn constraints (hashing arbitrary-size input is expensive in Noir) to check a value against itself.
+- The hash _is_ the user's intent — the user authorizes it via the authwit/entrypoint, so there is nothing for the circuit to verify. Constraining `user_payload_hash == sha256_to_field(payload)` in-circuit would only burn constraints (hashing arbitrary-size input is expensive in Noir) to check a value against itself.
 - The Portal is the party that enforces `Hash.sha256ToField(payload) == userPayloadHash` at finalisation, where hashing is a cheap precompile call.
 
 ### Broadcasting the payload
@@ -133,6 +135,7 @@ Self-relay is `relayerTip = 0` and calling `Portal::withdraw_and_execute` direct
 ### Token compatibility
 
 "Any ERC20 out of the box" means the Portal must handle some strange tokens:
+
 - Fee-on-transfer tokens. Some tokens like USDT or PAXG can have fee on transfer enabled, so deposits measure the Portal's real balance delta.
 - The standard USDT quirks: missing return values, non-zero → non-zero `approve` reverts.
 
@@ -188,7 +191,7 @@ The fallback path therefore pays the relayer less.
 Relaying is permissionless and the executor has a fallback path.
 Without a floor, anyone could relay with just enough gas that the `target` call fails, forcing the fallback redeposit — the message is consumed and the user's intent destroyed even though it would have succeeded with honest gas.
 
-The floor guards the gas *delivered to `target`*, so it sits immediately before that call.
+The floor guards the gas _delivered to `target`_, so it sits immediately before that call.
 EIP-150 forwards only 63/64 of the gas at a call site into the inner frame, and `execute` also spends on decoding and the approve, so `execute` reverts unless `gasleft() · 63/64 ≥ minGas` and then forwards `minGas`.
 
 ### Thin relayer wrapper
@@ -216,9 +219,38 @@ The probability of this materializing is low, and since sequencers are likely to
 
 ---
 
+## Aztec Actions coverage
+
+The Aztec Actions proposal — a standard for calling L1 contracts privately from Aztec — lists ten example flows and a set of product goals. How this design fares against them:
+
+| #   | Flow                                                             | Covered                                                           |
+| --- | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1   | Withdraw-and-swap funding an L1 payment link                     | ✓ swap executor with the SIPA address as receiver                 |
+| 2   | Vault deposit (Morpho), yield-bearing shares back on L2          | ✓ dedicated executor redepositing the shares under a commitment   |
+| 3   | CoW Swap limit order                                             | ✓ the [worked example](#worked-example-a-cow-swap-executor) below |
+| 4   | Withdraw-and-swap paid to an L2 account                          | ✓ swap output redeposited under the recipient's commitment        |
+| 5   | Funding an L2 escrow in a different asset                        | ✓ same shape as 4                                                 |
+| 6   | Leverage loop (swap → open Trove → mint), position managed later | partial — one-shot works; later management hits the auth gap      |
+| 7   | Shared Trove at fixed LTVs                                       | ✓ pooled position contract as target                              |
+| 8   | Lock-and-vote private governance (two transactions)              | ✗ the vote-registration call withdraws nothing                    |
+| 9   | Rollup-version migration trigger                                 | ✗ pure L1 call, no funds on the sending L2                        |
+| 10  | One-transaction deposit into Railgun / privacy pools             | ✓ the example executor's exact shape                              |
+
+The gaps behind the non-✓ rows and goals:
+
+- **Fund-less calls.** Every message withdraws `(asset, amount)` and the tip is paid from the withdrawn asset; a pure "call L1 privately" — registering a vote, triggering a migration — has nothing to withdraw and nothing to tip with. Whether `amount = 0` is valid is unspecified.
+- **Repeat interaction with an L1 position.** The target sees the executor as `msg.sender`, shared by every user, so a user-owned position contract cannot authenticate callers by address; auth has to live in the committed payload (e.g. a session key set when the position is created). Expressible, but unspecified periphery that flows 6 and 8 depend on.
+- **Multi-asset input.** One message carries one `(asset, amount)`. Multi-asset _output_ is an executor redepositing several ERC20s; combining several _input_ assets into one action would need multiple messages finalised in one transaction feeding an accumulating executor, which nothing here specifies.
+- **Latency.** Fast flows depend on partial epoch proofs, a rollup-side concern outside this spec. Non-interactivity rests on the payload broadcast, which is TBD.
+- **Return leg.** Most flows end with assets back on L2; the deposit side they need is out of scope here, so the deposit-side spec is a prerequisite for most of the list.
+
+The remaining goals — generic L1 calls, fees paid in the withdrawn asset, self-relay, committed immutable intent, subsidy via executor — are satisfied directly.
+
+---
+
 ## Worked example: a CoW Swap executor
 
-CoW Swap is a good stress test because its settlement is asynchronous: the relayer's transaction can only *place* an order; the swap lands later, in a solver's settlement transaction.
+CoW Swap is a good stress test because its settlement is asynchronous: the relayer's transaction can only _place_ an order; the swap lands later, in a solver's settlement transaction.
 That cannot be phrased as calldata against the generic example executor — it sweeps everything back into the Portal the moment the target call returns, and it approves `target` where CoW pulls sell tokens through its vault relayer — so it takes a dedicated **CoW executor**.
 This is the intended shape of the design: exotic intents become new executors.
 
@@ -243,18 +275,28 @@ struct CowSwapPayload {
 
 ### Placement
 
-A contract cannot produce an ECDSA signature, so the order is authorized by pre-signing: the order owner calls `setPreSignature(orderUid, true)` on the settlement contract (ERC-1271 would work equally; pre-signing is the simplest scheme).
+A CoW order is an off-chain intent — sell token, buy token, amounts, expiry, receiver — posted to CoW's orderbook.
+Nothing happens on-chain until a solver includes the order in a settlement transaction; at that moment CoW's settlement contract verifies that the order's owner authorized exactly these terms, pulls the sell tokens from the owner through an ERC-20 allowance granted to CoW's vault relayer, and pays the buy tokens to the receiver.
 
-Sell funds sit in escrow from placement until a solver settles, and escrows of concurrent orders must not commingle — with a shared balance the executor could not tell a fresh withdrawal apart from another order's escrow. Each order therefore lives in its own single-use **order contract**. `execute`:
+An EOA authorizes an order by ECDSA-signing its EIP-712 digest off-chain.
+A contract has no key to sign with, so it authorizes by **pre-signing**: the owner calls `setPreSignature(orderUid, true)` on the settlement contract, flipping an on-chain consent flag for that single order — the UID binds the order digest, owner, and expiry — and settlement checks the flag where it would check a signature.
+Authorization is `msg.sender`-based (only the owner can flip its flag), and clearing the flag cancels the order.
+Here that owner — and so the pre-signing `msg.sender` — is the single-use order contract holding the escrow: it flips its own flag inside the relay transaction, so the user sends no L1 transaction.
+ERC-1271 would work equally; pre-signing is the simplest of CoW's contract-compatible schemes.
 
-1. decodes both payloads. If `validTo` has already passed, it pays `lateRelayTip` to the relayer-named recipient and refunds the remainder — late relays stay live, so the message cannot lock up,
-2. otherwise pays `relayerTip` to the relayer-named recipient, deploys a minimal order contract, and moves the entire remaining `_asset` balance into it — the executor itself holds nothing between calls, so the sweep carries exactly this withdrawal's funds and nothing else,
-3. the order contract approves the vault relayer and pre-signs the GPv2 order it owns: sell its whole balance for at least `minBuyAmount` of `buyToken`, fill-or-kill, expiring at `validTo`, `feeAmount = 0` (the orderbook accepts only zero-fee orders; solvers take their fee from surplus). A distinct owner per order also keeps the UIDs of otherwise-identical concurrent orders distinct,
-4. emits the full order data, which the relayer — or anyone watching the event — posts to the CoW orderbook API: the post is permissionless and unauthenticated, and validity comes from the on-chain pre-signature, not from who posted. The orderbook's own on-chain placement indexing covers only contracts CoW's backend explicitly configures (its ETH-flow contract today), so the executor cannot rely on it.
+Each order will live in its own single-use **order escrow contract** where it will wait for settlement.
 
-Refunding means redepositing into the Portal under `refundRecipientCommitment`; if the Portal is frozen, the funds are transferred to `postFreezeRefundRecipient` instead.
+This is the order placement flow:
 
-Deployment reappears here as an implementation detail of one executor — periphery, not protocol surface. There is no `minGas`: the only branch in `execute` keys on `validTo`, never on gas, so an undergassed placement reverts as a whole and the message stays pending — gas starvation cannot force a cheaper path. The relayer's view is unchanged — simulate, submit through the wrapper with `_minTip` set to the path's tip — and its paid involvement ends at placement.
+1. The app offchain places the order into the cow.swap orderbook (all the info is known ahead of time due to CREATE2 in step 3),
+2. Our CoW executor decodes both payloads. If `validTo` has already passed, it pays `lateRelayTip` to the relayer-named recipient and refunds the remainder (either by redepositing to `refundRecipientCommitment` or by sending the funds to `postFreezeRefundRecipient`),
+3. otherwise pays `relayerTip` to the relayer-named recipient, deploys the order escrow contract at a CREATE2 address salted by the payload hash, and moves the entire remaining `_asset` balance into it — the executor itself holds nothing between calls, so the sweep carries exactly this withdrawal's funds and nothing else,
+4. the order escrow contract approves the vault relayer and pre-signs the order it owns: sell its whole balance for at least `minBuyAmount` of `buyToken`, fill-or-kill, expiring at `validTo`, `feeAmount = 0` (the orderbook accepts only zero-fee orders; solvers take their fee from surplus),
+5. at this point cow.swap notices the order as no longer pending and we are waiting for the solvers to do their thing and settle the order.
+
+Note 1: If the offchain order was never posted to the orderbook — the app crashed, or the wallet never implemented it — anyone can still post it after the relay has landed as all the info is onchain.
+Note 2: Identical payloads share a salt: a byte-identical duplicate withdrawal finds the address occupied and can only settle through the late-relay refund, so wallets keep every payload unique (e.g. a fresh `appData`).
+Note 3: There is no `minGas` here: the only branch in `execute` keys on `validTo`, never on gas, so an undergassed placement reverts as a whole and the message stays pending — gas starvation cannot force a cheaper path.
 
 ### Settlement or refund
 
@@ -264,4 +306,3 @@ Exactly one of two things happens to an order contract's escrow:
 - **The order expires unfilled**: anyone calls `refund()` on the order contract, which clears the pre-signature, pays `refundTip` to the caller, and refunds the remainder. Settlement enforces `validTo` on-chain, so a refund can never race a fill.
 
 `refundTip` exists because expiry needs a transaction nobody is otherwise obligated to send. It should only just cover that transaction's gas: anyone positioned to claim it profits from the order expiring — a relayer placing just before `validTo` and then refunding collects both tips, which a gas-sized `refundTip` makes worthless. `lateRelayTip` prices a full finalisation and sits below `relayerTip`, so relaying late stays viable but never preferable.
-
