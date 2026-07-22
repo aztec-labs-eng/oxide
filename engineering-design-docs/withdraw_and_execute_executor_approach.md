@@ -2,7 +2,7 @@
 
 An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in which the L2→L1 message commits to an arbitrary L1 call instead of a CREATE2 deployment. The committed call runs through a stateless **executor** contract the message names; anything the CREATE2 model expresses — including deploying a contract, via any factory — is expressible as calldata, so deployment stops being protocol surface.
 
-The protocol has no gas field: gas policy (such as `minGas`) lives in the user payload, which the message commits to only through `calldataHash`. A relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer fee lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
+The protocol has no gas field: gas policy (such as `minGas`) lives in the user payload, which the message commits to only through `calldataHash`. A relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer tip lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
 
 ## Design philosophy
 
@@ -65,12 +65,12 @@ Fallback mechanism is up to the executor to handle.
 
 ## Relayer compensation
 
-The Portal knows nothing about relayer fees.
-The user payload commits a fee amount; the executor pays it to a recipient the relayer names in `_relayerPayload`.
-How the fee interacts with recovery is executor design.
+The Portal knows nothing about relayer tips.
+The user payload commits a tip amount; the executor pays it to a recipient the relayer names in `_relayerPayload`.
+How the tip interacts with recovery is executor design.
 
 Relayers will use Flashbots Protect to protect themselves against paying for reverting transactions since they have no guarantee of being first to relay.
-The relayer will call the Portal through a thin wrapper contract and then `require` the fee recipient's asset-balance delta ≥ the expected fee, else revert (see [Thin relayer wrapper](#thin-relayer-wrapper)).
+The relayer will call the Portal through a thin wrapper contract and then `require` the tip recipient's asset-balance delta ≥ the expected tip, else revert (see [Thin relayer wrapper](#thin-relayer-wrapper)).
 With this pattern the relayer can treat the executor and payload as a black box.
 
 Revert protection is also what bounds the relayer's execution cost: the relayer prices the job by simulation and sets the transaction gas limit accordingly. If execution grows past that at inclusion time, the transaction runs out of gas, reverts, and is dropped unpaid — so a successful relay never costs more than the gas limit the relayer chose.
@@ -128,6 +128,12 @@ The Portal supports multiple assets in one contract — a per-asset portal canno
 The Pool-Portal separation existed to ease operations when each asset had its own portal; with one multi-asset Portal that motivation is gone, and the Pool's total control over Portal assets via `release` made the separation thin to begin with.
 Hence the two are merged: the Portal holds the funds and exposes the processing entry points directly.
 
+### Plain withdrawals
+
+Plain withdrawals are just `withdraw_and_execute` through a canonical **payout executor**: payload is `(recipient, relayerTip)`, `target` unused.
+The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw_and_execute` directly.
+
 ### Token compatibility
 
 "Any ERC20 out of the box" means the Portal must handle some strange tokens:
@@ -155,8 +161,8 @@ The user payload is an ABI-encoded struct the executor defines; the Portal never
 ```solidity
 struct UserPayload {
   bytes callData;                       // forwarded to target
-  uint128 fee;                          // paid to the relayer-named recipient on successful execution
-  uint128 fallbackFee;                  // paid instead of `fee` on any fallback path
+  uint128 relayerTip;                   // paid to the relayer-named recipient on successful execution
+  uint128 fallbackRelayerTip;           // paid instead of `relayerTip` on any fallback path
   bytes32 fallbackRecipientCommitment;  // fallback funds are redeposited into the Portal under this commitment
   address postFreezeFallbackRecipient;  // receives fallback funds directly when the Portal is frozen
   uint256 deadline;                     // after this timestamp the action is skipped
@@ -164,20 +170,20 @@ struct UserPayload {
 }
 ```
 
-`_relayerPayload` is just the fee recipient address. `execute` then:
+`_relayerPayload` is just the tip recipient address. `execute` then:
 
 1. decodes both payloads,
-2. if `block.timestamp > deadline`, pays `fallbackFee` to the fee recipient, falls back with the remaining balance and returns,
+2. if `block.timestamp > deadline`, pays `fallbackRelayerTip` to the tip recipient, falls back with the remaining balance and returns,
 3. approves `target` for the remaining balance, then — reverting unless `gasleft() · 63/64 ≥ minGas` — calls `target` with `callData`, forwarding `minGas`,
-4. if the call succeeded, pays `fee` to the fee recipient and falls back with any leftover; if it reverted, pays `fallbackFee` and falls back with everything.
+4. if the call succeeded, pays `relayerTip` to the tip recipient and falls back with any leftover; if it reverted, pays `fallbackRelayerTip` and falls back with everything.
 
 "Falling back" means redepositing the funds into the Portal under `fallbackRecipientCommitment`; if the Portal is frozen, the funds are transferred to `postFreezeFallbackRecipient` instead.
 
 The executor holds no state between calls and has no owner; a bad executor can only lose the funds of the messages that named it.
 
-#### Why the fee is path-dependent
+#### Why the tip is path-dependent
 
-A flat fee could make waiting out the deadline, or engineering a revert of the underlying call, rational.
+A flat tip could make waiting out the deadline, or engineering a revert of the underlying call, rational.
 The fallback path therefore pays the relayer less.
 
 #### Why `minGas` is needed
@@ -193,14 +199,14 @@ EIP-150 forwards only 63/64 of the gas at a call site into the inner frame, and 
 The wrapper turns "did I get paid" into a revert condition, which private submission converts into a dropped, unpaid transaction (see [Relayer compensation](#relayer-compensation)):
 
 ```solidity
-function relay(FinalizeArgs calldata _args, IERC20 _asset, address _feeRecipient, uint256 _minFee) external {
-  uint256 balanceBefore = _asset.balanceOf(_feeRecipient);
+function relay(FinalizeArgs calldata _args, IERC20 _asset, address _tipRecipient, uint256 _minTip) external {
+  uint256 balanceBefore = _asset.balanceOf(_tipRecipient);
   PORTAL.finalize(_args);
-  require(_asset.balanceOf(_feeRecipient) - balanceBefore >= _minFee);
+  require(_asset.balanceOf(_tipRecipient) - balanceBefore >= _minTip);
 }
 ```
 
-The relayer simulates the call to price it, submits it privately, and never needs to decode the user payload or know which executor implementation the message committed to. Against the example executor, a relayer targeting execution sets `_minFee` to the payload's `fee`: if state drift lands the call on a fallback path at inclusion time, only `fallbackFee` is paid, the wrapper reverts, and the transaction is dropped unpaid — the message stays pending instead of the relayer being underpaid.
+The relayer simulates the call to price it, submits it privately, and never needs to decode the user payload or know which executor implementation the message committed to. Against the example executor, a relayer targeting execution sets `_minTip` to the payload's `relayerTip`: if state drift lands the call on a fallback path at inclusion time, only `fallbackRelayerTip` is paid, the wrapper reverts, and the transaction is dropped unpaid — the message stays pending instead of the relayer being underpaid.
 
 ## Risks and side notes
 
