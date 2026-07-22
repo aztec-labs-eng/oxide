@@ -12,6 +12,9 @@ describe('EpochProfitTracker', () => {
   const l1Portal = EthAddress.random();
   const token = EthAddress.random();
   let discover: jest.Mock<() => Promise<DiscoveredClaim[]>>;
+  // Checkpoint -> L1 block the first-prover record landed in; absent means uncovered. Mutated per test to model
+  // reorgs and fresh captures.
+  let covered: Map<number, bigint>;
 
   // A single claim with a fixed tip; only `rewardContext.tip` is priced. Its checkpoint sits above the (zero)
   // covered watermark so it survives filtering.
@@ -25,8 +28,13 @@ describe('EpochProfitTracker', () => {
       leafId: 1n,
     }) as DiscoveredClaim;
 
-  const checkpoints = (count: number): Checkpoint[] =>
-    Array.from({ length: count }, (_, i) => ({ number: CheckpointNumber(i + 1) }) as unknown as Checkpoint);
+  // `fork` distinguishes content: the same checkpoint numbers on a different fork carry different archive roots,
+  // as after a reorg.
+  const checkpoints = (count: number, fork = 'a'): Checkpoint[] =>
+    Array.from(
+      { length: count },
+      (_, i) => ({ number: CheckpointNumber(i + 1), archive: { root: `0x${fork}${i + 1}` } }) as unknown as Checkpoint,
+    );
 
   const portal = {
     context: { l1Portal, token, l2Portal: undefined, subsidyManager: EthAddress.random() },
@@ -41,11 +49,23 @@ describe('EpochProfitTracker', () => {
     getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
   } as unknown as PriceOracle;
 
+  // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
+  // the block it landed in.
+  const HEAD = 1_000n;
+  const pool = {
+    client: { getBlockNumber: () => Promise.resolve(HEAD) },
+    firstProver: (checkpointNumber: CheckpointNumber, { blockNumber }: { blockNumber: bigint }) => {
+      const recordedAt = covered.get(Number(checkpointNumber));
+      return Promise.resolve(
+        recordedAt !== undefined && recordedAt <= blockNumber ? EthAddress.random() : EthAddress.ZERO,
+      );
+    },
+  } as any;
+
   const makeTracker = (provingCostPerCheckpoint: bigint) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
-      pool: {} as any,
-      rollup: {} as any,
+      pool,
       portals: [portal],
       priceOracle,
       defaultClaimPolicy: {
@@ -65,6 +85,7 @@ describe('EpochProfitTracker', () => {
     } satisfies EpochProfitTrackerOptions);
 
   beforeEach(() => {
+    covered = new Map();
     // Reward 1_000_000 vs claim-batch gas 200_000 leaves 800_000 profit before any proving cost.
     discover = jest.fn(() => Promise.resolve([claim(1_000_000n)]));
   });
@@ -92,5 +113,63 @@ describe('EpochProfitTracker', () => {
     const long = await makeTracker(300_000n).evaluate(EpochNumber(2), checkpoints(3));
     expect(long.submit).toBe(false);
     expect(long.details?.provingCostValue).toBe(900_000n);
+  });
+
+  it('declines a prefix with no tipped withdrawals without pricing it', async () => {
+    discover.mockImplementation(() => Promise.resolve([]));
+    const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
+    expect(decision.submit).toBe(false);
+    expect(decision.reason).toBe('no claimable tips');
+  });
+
+  it('excludes a claim whose checkpoint an on-chain first prover already covers', async () => {
+    covered.set(1, 900n);
+    const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
+    expect(decision.submit).toBe(false);
+    expect(decision.reason).toBe('no claimable tips');
+  });
+
+  it('respects a first-prover record landed in the newest head block', async () => {
+    // A capture in the head block itself must suppress submission: lagging the read behind the head would spend
+    // proving compute on an already-captured prefix.
+    covered.set(1, HEAD);
+    const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
+    expect(decision.submit).toBe(false);
+    expect(decision.reason).toBe('no claimable tips');
+  });
+
+  it('rediscovers instead of serving cached claims when a reorg replaced checkpoint content', async () => {
+    const tracker = makeTracker(0n);
+    const first = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+    expect(first.details?.profit).toBe(800_000n);
+
+    // A reorg replaces the epoch's content under the same checkpoint numbers. The tracker gets no external
+    // signal; the archive-root check alone must retire the cached claims and rediscover the entire delivered
+    // prefix from the new content.
+    discover.mockImplementation(() => Promise.resolve([claim(500_000n)]));
+    const afterReorg = await tracker.evaluate(EpochNumber(1), checkpoints(2, 'b'));
+
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect((discover.mock.calls[1] as unknown[])[1]).toHaveLength(2); // both checkpoints rediscovered
+    // 500_000 reward − 200_000 claim-batch gas: the stale 1_000_000 claim is gone from the estimate.
+    expect(afterReorg.details?.profit).toBe(300_000n);
+  });
+
+  it('re-includes the claim once a reorg drops the first-prover coverage', async () => {
+    const tracker = makeTracker(0n);
+
+    // First-prover coverage suppresses the only claim, so the prefix looks unprofitable.
+    covered.set(1, 900n);
+    const suppressed = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+    expect(suppressed.submit).toBe(false);
+
+    // An L1 reorg drops the FirstProverRecorded event without touching the checkpoints themselves. The next
+    // evaluation must re-read coverage and re-expose the cached claim rather than stay suppressed.
+    covered.delete(1);
+    const restored = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+    expect(restored.submit).toBe(true);
+    expect(restored.details?.profit).toBe(800_000n);
+    // The claim was discovered during the suppressed evaluation and served from cache here, not rediscovered.
+    expect(discover).toHaveBeenCalledTimes(1);
   });
 });

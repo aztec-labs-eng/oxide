@@ -1,12 +1,8 @@
-import { INITIAL_CHECKPOINT_NUMBER, MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
-
-import type { WatchContractEventReturnType } from 'viem';
 
 import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
@@ -24,15 +20,15 @@ import {
 const BPS_DENOMINATOR = 10_000n;
 
 interface EpochCache {
-  fromCheckpoint: CheckpointNumber;
   toCheckpoint: CheckpointNumber;
+  // Archive root of the checkpoint at `toCheckpoint` when the claims were discovered.
+  tipArchive: string;
   claims: DiscoveredClaim[];
 }
 
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
   pool: PoolContract;
-  rollup: RollupContract;
   portals: ProverPortalConfig[];
   priceOracle: PriceOracle;
   defaultClaimPolicy: ClaimPolicy;
@@ -47,9 +43,7 @@ export interface EpochProfitTrackerOptions {
 export class EpochProfitTracker {
   private readonly portals = new Map<string, ProverPortalConfig>();
   private cache = new Map<EpochNumber, EpochCache>();
-  private lastCovered = CheckpointNumber(0); // Initial checkpoint number is 1.
   private readonly log: Logger;
-  private unwatch?: WatchContractEventReturnType;
 
   constructor(private readonly options: EpochProfitTrackerOptions) {
     for (const portal of options.portals) {
@@ -57,39 +51,6 @@ export class EpochProfitTracker {
     }
 
     this.log = options.log ?? createLogger('atlatl:epoch-profit-tracker');
-  }
-
-  async start(): Promise<void> {
-    if (this.unwatch) {
-      throw new Error('EpochProfitTracker already started');
-    }
-    // Subscribe first so startup does not miss new captures.
-    this.unwatch = this.options.pool.listenToFirstProverRecorded(({ checkpointNumber }) => {
-      this.log.debug(`Checkpoint ${checkpointNumber} covered by a recorded first prover`);
-      this.lastCovered = CheckpointNumber(Math.max(this.lastCovered, checkpointNumber));
-    });
-    // Then backfill the highest first-prover checkpoint in the current epoch window.
-    const { pending, proven } = await this.options.rollup.getTips();
-    const minFirstCheckpoint = Math.max(pending - MAX_CHECKPOINTS_PER_EPOCH + 1, INITIAL_CHECKPOINT_NUMBER);
-    for (let checkpointNumber = proven; checkpointNumber >= minFirstCheckpoint; checkpointNumber--) {
-      const firstProver = await this.options.pool.firstProver(checkpointNumber);
-      if (!firstProver.isZero()) {
-        this.lastCovered = CheckpointNumber(Math.max(this.lastCovered, checkpointNumber));
-        break;
-      }
-    }
-  }
-
-  stop(): void {
-    this.unwatch?.();
-    this.unwatch = undefined;
-  }
-
-  handleReorg(): void {
-    if (this.cache.size > 0) {
-      this.log.debug(`Reorg: clearing discovery cache for ${this.cache.size} epoch(s)`);
-      this.cache.clear();
-    }
   }
 
   /**
@@ -102,40 +63,27 @@ export class EpochProfitTracker {
 
     this.evictEpochsBelow(epoch);
 
-    const fromCheckpoint = checkpoints[0].number;
-    const toCheckpoint = checkpoints[checkpoints.length - 1].number;
+    const cached = this.validCache(epoch, checkpoints) ?? { toCheckpoint: CheckpointNumber(0), claims: [] };
 
-    const lastCovered = this.lastCovered;
-
-    const cached = this.cache.get(epoch) ?? {
-      fromCheckpoint: CheckpointNumber(0),
-      toCheckpoint: CheckpointNumber(0),
-      claims: [],
-    };
-
-    // Excludes covered claims.
-    const claims = cached.claims.filter(claim => claim.checkpointNumber > lastCovered);
-    // Discovers claims for any newly-arrived uncovered checkpoints.
-    const newCheckpoints = checkpoints.filter(
-      checkpoint => checkpoint.number > cached.toCheckpoint && checkpoint.number > lastCovered,
-    );
+    // Discover claims for checkpoints not seen before.
+    let claims = cached.claims;
+    const newCheckpoints = checkpoints.filter(checkpoint => checkpoint.number > cached.toCheckpoint);
     if (newCheckpoints.length > 0) {
       const newClaims = await this.options.discoverer.discover(epoch, newCheckpoints, checkpoints);
-      claims.push(...newClaims);
+      claims = [...claims, ...newClaims];
     }
 
-    this.cache.set(epoch, {
-      fromCheckpoint,
-      toCheckpoint,
-      claims,
-    });
+    const tip = checkpoints.at(-1)!;
+    this.cache.set(epoch, { toCheckpoint: tip.number, tipArchive: tip.archive.root.toString(), claims });
 
-    // Reprices the claims to compute profit.
-    const { estimate, submit } = await this.computeProfit(claims, checkpoints.length);
-
-    if (this.lastCovered !== lastCovered) {
-      return { submit: false, reason: 'coverage changed during evaluation' };
+    // Skip claims at or below the highest checkpoint another prover has already captured.
+    const lastCovered = await this.coveredThrough(checkpoints);
+    const uncovered = claims.filter(claim => claim.checkpointNumber > lastCovered);
+    if (uncovered.length === 0) {
+      return { submit: false, reason: 'no claimable tips' };
     }
+
+    const { estimate, submit } = await this.computeProfit(uncovered, checkpoints.length);
 
     return {
       submit,
@@ -149,6 +97,47 @@ export class EpochProfitTracker {
         claimCount: estimate.claimCount,
       },
     };
+  }
+
+  /**
+   * The checkpoint at the cached tip number must exist and carry the cached archive root. A miss means a reorg
+   * dropped or replaced content the claims were discovered from, so the cache is dropped and the whole prefix
+   * is re-discovered.
+   */
+  private validCache(epoch: EpochNumber, checkpoints: Checkpoint[]): EpochCache | undefined {
+    const cached = this.cache.get(epoch);
+    if (!cached) {
+      return undefined;
+    }
+    const tip = checkpoints.find(c => c.number === cached.toCheckpoint);
+    if (tip && tip.archive.root.toString() === cached.tipArchive) {
+      return cached;
+    }
+    this.log.debug(`Epoch ${epoch} cached claims no longer match canonical content, rediscovering`);
+    this.cache.delete(epoch);
+    return undefined;
+  }
+
+  /**
+   * Highest checkpoint in `checkpoints` already covered by a recorded first prover, or 0 if none.
+   *
+   * Coverage is read fresh from the L1 head and never stored, so a record later dropped by a reorg suppresses at
+   * most the current decision; the next evaluation re-reads and recovers.
+   */
+  private async coveredThrough(checkpoints: Checkpoint[]): Promise<CheckpointNumber> {
+    const head = await this.options.pool.client.getBlockNumber();
+    // The common early-proof case has nothing covered, which reads every checkpoint; issue them concurrently.
+    // All reads are pinned to one block so the boundary comes from a single consistent snapshot.
+    const provers = await Promise.all(
+      checkpoints.map(c => this.options.pool.firstProver(c.number, { blockNumber: head })),
+    );
+    for (let i = checkpoints.length - 1; i >= 0; i--) {
+      if (!provers[i].isZero()) {
+        this.log.debug(`Checkpoint ${checkpoints[i].number} covered by a recorded first prover`);
+        return checkpoints[i].number;
+      }
+    }
+    return CheckpointNumber(0);
   }
 
   /** Drop cached claims for epochs older than `epoch`: once a newer epoch is being evaluated, the
