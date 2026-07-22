@@ -1,6 +1,6 @@
 # Withdraw-and-Execute: Executor Approach
 
-An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in which the L2→L1 message commits to an arbitrary L1 call instead of a CREATE2 deployment. The committed call runs through a shared, stateless **executor** contract; anything the CREATE2 model expresses — including deploying a contract, via any factory — is expressible as calldata, so deployment stops being protocol surface.
+An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in which the L2→L1 message commits to an arbitrary L1 call instead of a CREATE2 deployment. The committed call runs through a stateless **executor** contract the message names; anything the CREATE2 model expresses — including deploying a contract, via any factory — is expressible as calldata, so deployment stops being protocol surface.
 
 The message commits no gas budgets: a relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer fee lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
 
@@ -41,6 +41,7 @@ Related notes
 The L2→L1 message hash folds in the standard withdrawal fields — `amount`, `proverTip`, `randomness` — alongside:
 
 - `asset` - the asset we are withdrawing,
+- `executor` — the executor contract the Portal hands the funds to and calls,
 - `target` — the address the executor calls.
 - `calldataHash` — hash of the user payload, using the protocol's truncated-sha256 convention (`sha256_to_field` in aztec-nr, `Hash.sha256ToField` on L1) so it fits a single BN254 field on L2.
 
@@ -53,8 +54,8 @@ The payload itself is broadcasted on L2 to the relayer network; the Portal recom
 ## Portal processing
 
 At finalisation the Portal runs the usual processing it does now and then:
-1. transfers `amount − proverTip` to the executor,
-2. calls the executor, forwarding all remaining gas:
+1. transfers `amount − proverTip` to the message-committed `executor`,
+2. calls it, forwarding all remaining gas:
 
 ```solidity
 interface IExecutor {
@@ -62,7 +63,7 @@ interface IExecutor {
 }
 
 // in the Portal:
-EXECUTOR.execute(asset, target, userPayload, relayerPayload);
+IExecutor(executor).execute(asset, target, userPayload, relayerPayload);
 ```
 
 `_asset` tells the executor what it received and must sweep; `_target` and `_userPayload` come straight from the message. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for what's its purpose)
@@ -100,6 +101,7 @@ This is what the signature of the `withdraw_and_execute` function would look lik
 fn withdraw_and_execute(
     from: AztecAddress,
     asset: EthAddress,
+    executor: EthAddress,
     target: EthAddress,
     calldata_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
     amount: u128,
@@ -145,7 +147,8 @@ Note that checks-effects-interactions will not be sufficient here even though we
 
 # Periphery: example executor and thin relayer wrapper
 
-Neither contract below is enshrined — they only illustrate one way to fill the roles the spec leaves open. Both can be replaced without touching the Portal.
+Neither contract below is enshrined — they only illustrate one way to fill the roles the spec leaves open.
+Having this section here as a complete example makes it possible to evaluate viability of the core stuff.
 
 ## Example executor
 
