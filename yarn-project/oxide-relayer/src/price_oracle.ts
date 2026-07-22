@@ -20,7 +20,7 @@ export function assertProfitGateSupported(submissionEnabled: boolean, allowUnpro
 /**
  * V1 price oracle shared by deposit, withdrawal, and L1-operation profitability.
  *
- * TODO: wire a real token/ETH price feed and relayer min-profit policy. L1-operation payout tokens are
+ * TODO(GK-894): wire a real token/ETH price feed and relayer min-profit policy. L1-operation payout tokens are
  * broadcaster-chosen, so this might need to only whitelist some tokens.
  *
  * Until then this is an identity placeholder, so the profit-gated path is refused at startup by
