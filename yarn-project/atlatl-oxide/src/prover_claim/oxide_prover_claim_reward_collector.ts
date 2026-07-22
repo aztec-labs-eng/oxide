@@ -15,6 +15,7 @@ import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/in
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
 import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
+import { ProverClaimAdaptor } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -42,7 +43,10 @@ export interface OxideProverClaimRewardCollectorConfig {
 }
 
 export class OxideProverClaimRewardCollector {
-  private constructor(private readonly collector: ProverClaimRewardCollector) {}
+  private constructor(
+    private readonly collector: ProverClaimRewardCollector,
+    private readonly adaptors: ProverClaimAdaptor[],
+  ) {}
 
   /**
    * Build a collector whose subsidy is priced by the deployed `WithdrawalSubsidyManager` at
@@ -79,6 +83,7 @@ export class OxideProverClaimRewardCollector {
         });
       }),
     );
+    const adaptors = portals.map(b => b.adaptor);
 
     const collector = await ProverClaimRewardCollector.create({
       proverId: config.proverId,
@@ -94,7 +99,7 @@ export class OxideProverClaimRewardCollector {
       log: config.log,
     });
 
-    return new OxideProverClaimRewardCollector(collector);
+    return new OxideProverClaimRewardCollector(collector, adaptors);
   }
 
   async start(): Promise<void> {
@@ -102,6 +107,7 @@ export class OxideProverClaimRewardCollector {
   }
 
   async stop(): Promise<void> {
+    this.adaptors.forEach(adaptor => adaptor.stop());
     await this.collector.stop();
   }
 }
