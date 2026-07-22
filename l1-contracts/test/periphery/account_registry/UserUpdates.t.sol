@@ -42,11 +42,14 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateNameHash_movesReverseMapping() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
+    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
 
+    vm.expectEmit(address(registry));
+    emit AccountRegistry.NameClaimed(userAddr, newNameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserNameHashChange(userAddr, NAME_HASH, newNameHash);
     vm.prank(userAddr);
-    registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days));
+    registry.updateUserNameHash(newNameHash, domainAuth);
 
     assertEq(registry.getUser(userAddr).nameHash, newNameHash);
     assertEq(registry.userByNameHash(newNameHash), userAddr);

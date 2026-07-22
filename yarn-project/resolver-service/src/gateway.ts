@@ -59,7 +59,12 @@ function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs)` the AccountRegistry's `resolveWithProof` consumes.
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
+ * `resolveWithProof` consumes.
+ *
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
+ * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
+ * address.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
@@ -114,7 +119,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[]'), [bytesToHex(proof), publicInputs]);
+  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
 function clientIp(req: IncomingMessage): string {

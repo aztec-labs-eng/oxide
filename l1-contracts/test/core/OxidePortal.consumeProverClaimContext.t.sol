@@ -3,20 +3,17 @@ pragma solidity >=0.8.27;
 
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {Errors} from "@aztec/core/libraries/Errors.sol";
+import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
 contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
-  function _withdrawClaimData(WithdrawParams memory _p, bytes memory _sig) internal pure returns (bytes memory) {
+  function _claimData(WithdrawParams memory _p, bytes memory _sig) internal pure returns (bytes memory) {
     return abi.encodePacked(
       IOxidePortal.withdraw.selector,
       abi.encode(
         IOxidePortal.ProverClaimArgs({
           content: _content(_p),
-          epochNumber: _p.epochNumber,
-          leafIndex: _p.leafIndex,
           checkpointNumber: _p.checkpointNumber,
           withdrawalId: _p.withdrawalId,
           teeSignature: _sig
@@ -25,44 +22,41 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     );
   }
 
-  function _refundClaimData(WithdrawParams memory _p, bytes32[] memory _frozenPath, bytes memory _sig)
-    internal
-    pure
-    returns (bytes memory)
-  {
-    return abi.encodePacked(
-      IOxidePortal.refundWithdrawal.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimRefundWithdrawalArgs({
-          content: _content(_p),
-          epochNumber: _p.epochNumber,
-          leafIndex: _p.leafIndex,
-          checkpointNumber: _p.checkpointNumber,
-          frozenPath: _frozenPath,
-          withdrawalId: _p.withdrawalId,
-          teeSignature: _sig
-        })
-      )
-    );
-  }
-
-  function _frozenRefundDigest(WithdrawParams memory _p) internal view returns (bytes32) {
-    return _teeWithdrawalFinalDigest(portal.$freezeArchive(), _p.withdrawalId, _messageHash(_p));
+  /// @dev The Pool-supplied subsidy context the Portal reads for its freeze gates. Only
+  ///      `epochNumber` matters to the Portal; the rest mirrors the claim for realism.
+  function _ctx(WithdrawParams memory _p) internal pure returns (ITippedPortal.RewardContext memory) {
+    return ITippedPortal.RewardContext({
+      operationSelector: IOxidePortal.withdraw.selector,
+      epochNumber: _p.epochNumber,
+      messageLeafIndex: _p.leafIndex,
+      pathLength: 0,
+      tip: _p.proverTip,
+      policyData: ""
+    });
   }
 
   /// @dev `consumeProverClaimContext` is `onlyPool`; pranking the Pool is the only way to reach
   ///      it from a unit test that exercises the Portal directly.
-  function _callAsPool(bytes memory _data)
+  function _callAsPool(bytes memory _data, ITippedPortal.RewardContext memory _context, uint256 _proofLength)
     internal
     returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
   {
     vm.prank(address(pool));
-    return portal.consumeProverClaimContext(_data);
+    return portal.consumeProverClaimContext(_data, _context.epochNumber, _proofLength);
   }
 
-  // ── withdraw branch ──
+  /// @dev Freeze with the proven checkpoint mapped to `_epoch` and a single outbox root at depth
+  ///      `_checkpointCount`, so `$freezeEpochNumber == _epoch` and `$freezeCheckpointCount == _checkpointCount`.
+  function _freezeAtEpoch(uint256 _epoch, uint256 _checkpointCount) internal {
+    _setCheckpoint(_epoch);
+    outbox.setRoot(_epoch, _checkpointCount, bytes32(uint256(0xF11B)));
+    vm.prank(OWNER);
+    portal.freeze();
+  }
 
-  function test_GivenWithdrawSelectorAndValidClaim_WhenConsumeProverClaimContext()
+  // ── unfrozen ──
+
+  function test_GivenValidClaim_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-happy")
@@ -72,7 +66,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
-      _callAsPool(_withdrawClaimData(p, sig));
+      _callAsPool(_claimData(p, sig), _ctx(p), 1);
 
     assertEq(messageContent, _contentHash(p));
     assertEq(operationSelector, IOxidePortal.withdraw.selector);
@@ -80,7 +74,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     assertEq(tip, p.proverTip);
   }
 
-  function test_GivenWithdrawSelectorAndUnknownCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
+  function test_GivenUnknownCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-unknown-checkpoint")
@@ -91,68 +85,87 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__UnknownCheckpoint.selector);
-    _callAsPool(_withdrawClaimData(p, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
-  function test_GivenWithdrawSelectorAndUnregisteredTee_WhenConsumeProverClaimContext_ThenReverts()
+  function test_GivenUnprovenCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
+    givenTeeIsRegistered("tee-withdraw-unproven-checkpoint")
   {
+    // Anchor sits on the pending chain (archiveAt != 0) but above the proven tip, so it could still be pruned.
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = 1 ether;
+    p.checkpointNumber = rollup.getProvenCheckpointNumber() + 1;
+    rollup.setArchive(p.checkpointNumber, p.archiveRoot);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(CoreErrors.OxidePortal__UnprovenCheckpoint.selector);
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+  }
+
+  function test_GivenUnregisteredTee_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
     WithdrawParams memory p = _defaultWithdrawParams();
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unreg");
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__UnregisteredTEE.selector);
-    _callAsPool(_withdrawClaimData(p, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
-  function test_GivenWithdrawSelectorAndFrozenAtFreezeEpoch_WhenConsumeProverClaimContext_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-withdraw-freeze-epoch")
-    givenPortalIsFrozen
-  {
-    // Strict `<`: even epoch == freezeEpoch must go through the refundWithdrawal branch so the
-    // freeze-time out-hash membership check runs.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.epochNumber = portal.$freezeEpochNumber();
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+  // ── frozen ──
 
-    vm.expectRevert(CoreErrors.OxidePortal__EpochNotBeforeFreeze.selector);
-    _callAsPool(_withdrawClaimData(p, sig));
-  }
-
-  function test_GivenWithdrawSelectorAndFrozenBeforeFreeze_WhenConsumeProverClaimContext()
+  function test_GivenFrozenAndEpochBeforeFreeze_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-pre-freeze")
     givenPortalIsFrozen
   {
-    // Earlier epochs were sealed before freeze — the current outbox root for them is final, so
-    // the withdraw branch can validate against the per-checkpoint archive.
+    // Earlier epochs were sealed before freeze, so the withdraw path validates against the
+    // per-checkpoint archive without a membership check.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (,,, bytes memory policyData) = _callAsPool(_withdrawClaimData(p, sig));
+    (,,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 1);
     assertEq(abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData)).recipient, p.recipient);
   }
 
-  // ── refundWithdrawal branch ──
-
-  function test_GivenRefundSelectorNotFrozen_WhenConsumeProverClaimContext_ThenReverts()
+  function test_GivenFrozenAndFreezeEpochProofWithinFreezeDepth_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-refund-not-frozen")
+    givenTeeIsRegistered("tee-refund-freeze-epoch-ok")
   {
+    // Freeze epoch with checkpoint count 3; a claim whose proof length is at most that count is
+    // constrained to a root written before the freeze, so it is accepted.
     WithdrawParams memory p = _defaultWithdrawParams();
+    _freezeAtEpoch(p.epochNumber, 3);
+
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(CoreErrors.OxidePortal__NotFrozen.selector);
-    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
+    (, bytes4 operationSelector,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 3);
+    assertEq(operationSelector, IOxidePortal.withdraw.selector);
+    IOxidePortal.OxidePortalProverClaimPolicyData memory policy =
+      abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData));
+    assertEq(policy.recipient, p.recipient);
   }
 
-  function test_GivenRefundSelectorAndEpochAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
+  function test_GivenFrozenAndFreezeEpochProofDepthPastFreeze_WhenConsumeProverClaimContext_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-refund-freeze-epoch-deep")
+  {
+    // A proof length past the freeze checkpoint count would let the claim rely on a post-freeze root.
+    WithdrawParams memory p = _defaultWithdrawParams();
+    _freezeAtEpoch(p.epochNumber, 3);
+
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(CoreErrors.OxidePortal__ProofDepthPastFreeze.selector);
+    _callAsPool(_claimData(p, sig), _ctx(p), 4);
+  }
+
+  function test_GivenFrozenAndEpochAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-after-freeze")
@@ -160,77 +173,27 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = portal.$freezeEpochNumber() + 1;
-    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(CoreErrors.OxidePortal__NotFreezeEpoch.selector);
-    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
+    vm.expectRevert(CoreErrors.OxidePortal__EpochPastFreeze.selector);
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
-  function test_GivenRefundSelectorAndEpochBeforeFreeze_WhenConsumeProverClaimContext_ThenReverts()
+  function test_GivenFrozenAndCheckpointAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-refund-pre-freeze")
+    givenTeeIsRegistered("tee-refund-checkpoint-past-freeze")
     givenPortalIsFrozen
   {
-    // Epochs strictly older than the freeze epoch don't need the snapshot membership check and
-    // must use the withdraw branch instead. The refundWithdrawal branch only services freeze-epoch
-    // messages.
+    // Independent of the epoch gate: a checkpoint past the freeze boundary is rejected even for a
+    // pre-freeze epoch.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = portal.$freezeEpochNumber() - 1;
-    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
+    p.checkpointNumber = portal.$freezeCheckpointNumber() + 1;
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(CoreErrors.OxidePortal__NotFreezeEpoch.selector);
-    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
-  }
-
-  function test_GivenRefundSelectorAndFreezeEpochWithValidFrozenPath_WhenConsumeProverClaimContext()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-refund-freeze-epoch-ok")
-  {
-    // Build a depth-1 frozen tree placing the message at leaf 0, set its root as the freeze-time
-    // out-hash, then freeze and submit the claim against that snapshot.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.leafIndex = 0;
-
-    bytes32 messageHash = _messageHash(p);
-    bytes32[] memory frozenPath = new bytes32[](1);
-    frozenPath[0] = bytes32(uint256(0xF11B));
-    bytes32 frozenRoot = Hash.sha256ToField(bytes.concat(messageHash, frozenPath[0]));
-    _setCheckpoint(p.epochNumber, frozenRoot);
-
-    vm.prank(OWNER);
-    portal.freeze();
-
-    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
-
-    (, bytes4 operationSelector,, bytes memory policyData) = _callAsPool(_refundClaimData(p, frozenPath, sig));
-    assertEq(operationSelector, IOxidePortal.refundWithdrawal.selector);
-    IOxidePortal.OxidePortalProverClaimPolicyData memory policy =
-      abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData));
-    assertEq(policy.recipient, p.recipient);
-  }
-
-  function test_GivenRefundSelectorAndFreezeEpochWithBadFrozenPath_WhenConsumeProverClaimContext_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-refund-freeze-epoch-bad")
-  {
-    // Freeze with a snapshot root that doesn't match the claimed leaf — the frozen-path
-    // verification fails.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.leafIndex = 0;
-    _setCheckpoint(p.epochNumber, bytes32(uint256(0xBADF11B)));
-    vm.prank(OWNER);
-    portal.freeze();
-
-    bytes32[] memory frozenPath = new bytes32[](1);
-    frozenPath[0] = bytes32(uint256(0xF11B));
-
-    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
-
-    vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
-    _callAsPool(_refundClaimData(p, frozenPath, sig));
+    vm.expectRevert(CoreErrors.OxidePortal__CheckpointPastFreeze.selector);
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
   // ── dispatch ──
@@ -239,7 +202,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes4 fake = bytes4(0xDEADBEEF);
     bytes memory data = abi.encodePacked(fake);
     vm.expectRevert(abi.encodeWithSelector(CoreErrors.OxidePortal__UnsupportedOperation.selector, fake));
-    _callAsPool(data);
+    _callAsPool(data, _ctx(_defaultWithdrawParams()), 0);
   }
 
   function test_GivenNonPoolCaller_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
@@ -248,7 +211,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     // that actually pays out.
     bytes memory data = abi.encodePacked(IOxidePortal.withdraw.selector);
     vm.expectRevert(CoreErrors.OxidePortal__NotPool.selector);
-    portal.consumeProverClaimContext(data);
+    portal.consumeProverClaimContext(data, _ctx(_defaultWithdrawParams()).epochNumber, 0);
   }
 
   function test_GivenSameWithdrawalIdReused_WhenConsumeProverClaimContext_ThenReverts()
@@ -263,12 +226,12 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.proverTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    _callAsPool(_withdrawClaimData(p, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
     );
-    _callAsPool(_withdrawClaimData(p, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
   function test_GivenSameWithdrawalIdDifferentLeaf_WhenConsumeProverClaimContext_ThenReverts()
@@ -284,42 +247,13 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.proverTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    _callAsPool(_withdrawClaimData(p, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
 
     p.leafIndex = 11;
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
     );
-    _callAsPool(_withdrawClaimData(p, sig));
-  }
-
-  function test_GivenRefundWithdrawalSameWithdrawalIdReused_WhenConsumeProverClaimContext_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-refund-replay")
-  {
-    // Same replay-key gate on the refund-withdrawal branch.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.leafIndex = 0;
-    p.proverTip = 1 ether;
-
-    bytes32 messageHash = _messageHash(p);
-    bytes32[] memory frozenPath = new bytes32[](1);
-    frozenPath[0] = bytes32(uint256(0xF11B));
-    bytes32 frozenRoot = Hash.sha256ToField(bytes.concat(messageHash, frozenPath[0]));
-    _setCheckpoint(p.epochNumber, frozenRoot);
-
-    vm.prank(OWNER);
-    portal.freeze();
-
-    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
-
-    _callAsPool(_refundClaimData(p, frozenPath, sig));
-
-    vm.expectRevert(
-      abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
-    );
-    _callAsPool(_refundClaimData(p, frozenPath, sig));
+    _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
   function test_L2PortalReturnsInitializedAddress() external givenPortalIsInitialized {

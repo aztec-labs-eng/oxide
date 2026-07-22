@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 
 import { load as loadAccount } from '../lib/account_store.js';
 import { setupContext } from '../lib/setup.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
@@ -58,7 +57,7 @@ async function main() {
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const residual = JSON.parse(readFileSync(residualFile, 'utf8'));
 
-  const { accounts, node, wallet, paymentMethod, teeSigner, portal, l2Token, l1Client } = await setupContext({
+  const { accounts, node, teeSigner, portal, l2Token, l1Client } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -70,13 +69,6 @@ async function main() {
       `Portal ${portal.address} is not frozen; the unprocessed-deposit refund is only available after freeze.`,
     );
   }
-
-  // refundUnprocessedDeposit resolves the freeze archive, which needs the witness-reference block (freeze
-  // checkpoint end + 1). Right after the freeze the L2 tip can still sit at the freeze checkpoint, so wait
-  // for the tip to reach that block + 2, self-driving filler blocks if needed. Driving blocks past the
-  // freeze cannot absorb this deposit's pre-freeze inbox leaf into the frozen archive the proof verifies
-  // against, so the unprocessed-deposit invariant is preserved.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
 
   const l2Recipient = accounts[alias].address;
   if (AztecAddress.fromStringUnsafe(residual.recipient).toString() !== l2Recipient.toString()) {

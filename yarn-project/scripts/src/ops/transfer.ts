@@ -32,7 +32,7 @@ async function main() {
     signer: teeSigner!,
     operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
-    claimantMetadata: await buildSpendMetadataFor(fromAlias, TxHash.zero()),
+    resolveClaimantMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
   console.log(`  transfer tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 }

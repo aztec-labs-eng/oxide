@@ -7,6 +7,7 @@ import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
+import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
@@ -25,11 +26,12 @@ export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
 }
 
-export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
+export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
   const registry = await resolveEnvRegistry({
-    envRegistryUrl: config.envRegistryUrl,
-    version: config.version,
+    envRegistryUrl: runConfig.envRegistryUrl,
+    version: runConfig.version,
   });
+  const config = withResolvedSubsidyManagers(runConfig, registry.publicConfig);
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await getL1PublicClient(config.l1RpcUrl, node);
@@ -105,6 +107,33 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   } finally {
     await state.close();
   }
+}
+
+/**
+ * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the env registry's
+ * published defaults. Only resolves (and requires) the withdrawal manager when withdrawals mode is active
+ * and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
+ */
+function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvRegistryPublicConfig): RunConfig {
+  const depositSubmission = config.depositSubmission && {
+    ...config.depositSubmission,
+    depositSubsidyManager: resolveSubsidyManager({
+      cliValue: config.depositSubmission.depositSubsidyManager,
+      registryValue: publicConfig.depositSubsidyManager,
+      flag: '--deposit-subsidy-manager',
+      envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
+    }),
+  };
+  const withdrawalSubsidyManager =
+    config.modes.includes('withdrawals') && !config.disableSubmission
+      ? resolveSubsidyManager({
+          cliValue: config.withdrawalSubsidyManager,
+          registryValue: publicConfig.withdrawalSubsidyManager,
+          flag: '--withdrawal-subsidy-manager',
+          envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+        })
+      : config.withdrawalSubsidyManager;
+  return { ...config, depositSubmission, withdrawalSubsidyManager };
 }
 
 function relayerDeploymentFromConfig(

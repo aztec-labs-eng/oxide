@@ -68,8 +68,9 @@ contract WithdrawalSubsidyManagerGasTest is GasModelBase {
     assertGt(zeroBalanceRecipientGasPremium, 0, "zeroBalanceRecipientGasPremium");
     assertGt(processorColdStartGasPremium, 0, "processorColdStartGasPremium");
     assertGt(proverColdStartGasPremium, 0, "proverColdStartGasPremium");
-    // The processor rail first-touches more accounts (in-call transfers, outbox consume), so it pays more.
-    assertGt(processorColdStartGasPremium, proverColdStartGasPremium, "processor cold-start > prover cold-start");
+    // Both rails resolve the withdrawal anchor with the same `archiveAt` + `getProvenCheckpointNumber` reads and
+    // cool the same shared account set, so their once-per-batch cold-start premiums match.
+    assertEq(processorColdStartGasPremium, proverColdStartGasPremium, "processor cold-start == prover cold-start");
 
     // The batch-base and per-item sums the on-chain manager consumes decompose exactly into their Pool
     // and subsidy-manager parts, for both rails and both entrypoints (verified here since this test holds

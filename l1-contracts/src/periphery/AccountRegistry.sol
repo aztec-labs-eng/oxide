@@ -29,6 +29,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // logs alone. At creation the "old" value is the zero value for that field.
 
   event UserSignup(address indexed userAddress);
+  event NameClaimed(
+    address indexed userAddress, bytes32 indexed nameHash, uint256 nonce, uint256 deadline, bytes signature
+  );
   event UserNameHashChange(address indexed userAddress, bytes32 oldNameHash, bytes32 newNameHash);
   event UserL2AddressChange(
     address indexed userAddress,
@@ -196,12 +199,13 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return bytes32(data[4:36]);
   }
 
-  /// @notice EIP-3668 callback: verify the resolver's proof and return the CREATE2 deposit address.
+  /// @notice EIP-3668 callback: verify the resolver's proof and return the SIPA.
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
     (User storage user, Resolver storage resolver) = _loadResolutionRecords(nameHash);
 
-    (bytes memory proof, bytes32[] memory publicInputs) = abi.decode(response, (bytes, bytes32[]));
+    (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
+      abi.decode(response, (bytes, bytes32[], address));
     if (!verifier.verify(proof, publicInputs)) revert Errors.AccountRegistry__InvalidProof();
 
     ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
@@ -228,16 +232,20 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.AccountRegistry__ResolverRecordMismatch();
     }
 
-    return abi.encode(
-      SIPAFactory.computeSIPA(
-        sipaImplementation,
-        resolution.recipientCommitment,
-        resolution.recoveryAddress,
-        user.rollupVersion,
-        address(resolver.depositPool),
-        address(resolver.depositFeeStore)
-      )
+    address sipa = SIPAFactory.computeSIPA(
+      sipaImplementation,
+      resolution.recipientCommitment,
+      resolution.recoveryAddress,
+      user.rollupVersion,
+      address(resolver.depositPool),
+      address(resolver.depositFeeStore)
     );
+    // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
+    // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
+    // AccountRegistry between the resolver's response and this resolution.
+    if (sipa != expectedSIPA) revert Errors.AccountRegistry__SIPAMismatch(expectedSIPA, sipa);
+
+    return abi.encode(sipa);
   }
 
   function _deserializePublicInputs(bytes32[] memory publicInputs)
@@ -315,6 +323,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     usedDomainOwnerNonces[domainAuth.nonce] = true;
+
+    emit NameClaimed(userAddress, nameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the

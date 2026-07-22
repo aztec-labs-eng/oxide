@@ -27,10 +27,11 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 ///           `RESULT <name> <n> <subsidyGas> <bestActualGas> <worstActualGas>` (`n` = batch size)
 ///         `subsidyGas` is the released subsidy priced back to gas (the manager's static model estimate).
 ///         `bestActualGas` / `worstActualGas` bracket the realistic actual cost: `worst` is the deep path (17),
-///         all-non-zero calldata, fresh recipient end; `best` is the shallow path (5), zero-favorable calldata,
-///         pre-funded recipient end. The report's `worstOveragePct = (subsidyGas − worstActualGas) /
-///         worstActualGas` is the signal — negative means the static model under-covers that end and the fixed
-///         profit must clear the shortfall; `best` should stay covered at every batch size.
+///         all-non-zero calldata end; `best` is the shallow path (5), zero-favorable calldata end. Both ends use
+///         a pre-funded recipient (the model assumes non-zero balances). The report's `worstOveragePct =
+///         (subsidyGas − worstActualGas) / worstActualGas` is the signal — negative means the static model
+///         under-covers that end and the fixed profit must clear the shortfall; `best` should stay covered at
+///         every batch size.
 ///
 ///         Every row is a cold, fresh-epoch tx (production realism), so the bands are comparable. Batch size and
 ///         path depth are independent axes: multi-op batches spread across their own shallow epoch trees (see
@@ -356,7 +357,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     _loadConfigForPayout();
     _warmPrecompiles();
     (uint256 received, uint256 execGas,) = _runProcessorDenseBatch(PROC_MAX_N);
-    _emitBandN(_maxName("processor-dense", PROC_MAX_N), received, execGas, PROC_MAX_N, PROC_DEPTH, false);
+    _emitBandN(_maxName("processor-dense", PROC_MAX_N), received, execGas, PROC_MAX_N, _minTreeDepth(PROC_MAX_N), false);
   }
 
   /// @notice Sparse processor max batch — each withdrawal is a distinct message consumed from its own epoch's
@@ -519,15 +520,22 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     }
   }
 
-  /// @dev Dense processor batch (consecutive leaves, one shared outbox word). Used for the max-batch point,
-  ///      where sparse per-op spacing is neither feasible (2^15-leaf tree) nor realistic (a near-cap batch is
-  ///      dense). The model still charges the per-op outbox premium, so it over-covers here.
+  /// @dev Minimal Merkle depth holding `_n` leaves (`2^depth >= _n`).
+  function _minTreeDepth(uint256 _n) internal pure returns (uint256 d) {
+    while ((1 << d) < _n) d++;
+  }
+
+  /// @dev Dense processor batch (consecutive leaves, one shared outbox word) at the minimal tree depth that
+  ///      holds `_n` leaves — a near-cap batch's realistic shape. The model still charges the per-op outbox
+  ///      premium, so it over-covers the shared-word RESETs. Uses the pre-funded shared recipient, matching the
+  ///      model's funded-recipient assumption.
   function _runProcessorDenseBatch(uint256 _n)
     internal
     returns (uint256 received, uint256 execGas, bytes memory callData)
   {
+    if (underlying.balanceOf(BAND_RECIPIENT) == 0) underlying.mint(BAND_RECIPIENT, 1 ether);
     Pool.ProcessWithdrawalRequest[] memory batch =
-      _buildSpacedBatch(_freshEpoch(), _consecutiveIndices(_n), PROC_DEPTH, 0, address(0));
+      _buildSpacedBatch(_freshEpoch(), _consecutiveIndices(_n), _minTreeDepth(_n), 0, BAND_RECIPIENT);
     Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
     callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch, floors);
     uint256 balBefore = underlying.balanceOf(PROCESSOR);
@@ -590,24 +598,24 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   // ─── worst/best coverage band (plan A: the only active coverage) ───
 
   /// @dev Path lengths bracketing a real outbox proof: a ~17-deep epoch tree (worst; ~10 tps → 5 checkpoint
-  ///      bits + ~12 message bits) and a shallow 5-deep tree (best). The static folded model prices a fixed 10.
+  ///      bits + ~12 message bits) and a shallow 5-deep tree (best). The static folded model prices a fixed 5.
   uint256 internal constant WORST_PATH = 17;
   uint256 internal constant BEST_PATH = 5;
   /// @dev Per-op tip small enough a subsidy is still owed (so `received = tip + subsidy = the model's priced gas
   ///      cost, at zero profit`) but non-zero so the batch really exercises the escrow tip release the model prices.
   uint256 internal constant BAND_TIP = 0.001 ether;
-  address internal constant BAND_RECIPIENT = address(0xB0B); // pre-funded shared recipient for the best case
+  address internal constant BAND_RECIPIENT = address(0xB0B); // pre-funded shared recipient (both band ends)
 
-  /// @notice Emit the worst/best coverage band for a single-op `_forProver` batch: the manager's fixed released
+  /// @notice Emit the worst/best coverage band for an `_n`-op `_forProver` batch: the manager's fixed released
   ///         subsidy vs the actual gas at both extremes. Both ends are a cold, fresh-epoch tx (production
-  ///         realism, matching the `max/*` batches), so they differ only in path depth, calldata bytes, and the
-  ///         reward recipient: worst = pathLength 17, all-non-zero calldata, fresh zero-balance recipient; best
-  ///         = pathLength 5, zero-favorable calldata, pre-funded recipient. Each op pays a cold outbox SET in
-  ///         both (the warm-word case is its own, still-skipped test). No assertion — the report's `overagePct`
-  ///         band is the signal (`worstOveragePct ≥ 0` ⇒ the static model covers even the worst realistic
-  ///         batch). Single-op so the depth-17 tree stays a cheap zero-hash chain.
+  ///         realism, matching the `max/*` batches) with a pre-funded reward recipient — the model assumes
+  ///         non-zero recipient balances — so they differ only in path depth and calldata bytes: worst =
+  ///         pathLength 17, all-non-zero calldata; best = pathLength 5, zero-favorable calldata. Each op pays a
+  ///         cold outbox SET in both (the warm-word case is its own, still-skipped test). No assertion — the
+  ///         report's `overagePct` band is the signal (`worstOveragePct ≥ 0` ⇒ the static model covers even the
+  ///         worst realistic batch); `best` should stay covered at every batch size.
   function _emitBand(string memory _name, bool _forProver, uint256 _n) internal {
-    (uint256 worstExec, uint256 received) = _bandRun(_forProver, _n, WORST_PATH, address(0));
+    (uint256 worstExec, uint256 received) = _bandRun(_forProver, _n, WORST_PATH, BAND_RECIPIENT);
     (uint256 bestExec,) = _bandRun(_forProver, _n, BEST_PATH, BAND_RECIPIENT);
     uint256 subsidyGas = received * 1e18 / (GAS_PRICE * TOKEN_WEI_PER_ETH);
     uint256 worstActual = 21_000 + _scenarioCalldata(_forProver, _n, WORST_PATH, true) + worstExec;
@@ -677,8 +685,8 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
       execGas = vm.lastCallGas().gasTotalUsed;
       received = underlying.balanceOf(PROVER) - balBefore;
     } else {
-      // A non-zero `_recipient` (best case) is pre-funded, so its balance write is a non-zero RESET, not the
-      // zero-balance SSTORE_SET premium the fresh worst-case recipients pay.
+      // Pre-fund the shared recipient so its balance write is a non-zero RESET: the model assumes funded
+      // recipients (no zero→non-zero SSTORE_SET premium), so both band ends measure that case.
       if (_recipient != address(0) && underlying.balanceOf(_recipient) == 0) underlying.mint(_recipient, 1 ether);
       Pool.ProcessWithdrawalRequest[] memory batch = _buildMultiEpochBatch(_n, _depth, BAND_TIP, _recipient);
       uint256 balBefore = underlying.balanceOf(PROCESSOR);
@@ -929,8 +937,6 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
         abi.encode(
           IOxidePortal.ProverClaimArgs({
             content: _scenarioContent(_worst),
-            epochNumber: _scEpoch(_worst),
-            leafIndex: _scLeaf(_worst),
             checkpointNumber: _scCheckpoint(_worst),
             withdrawalId: _scField(_worst),
             teeSignature: _scSig(_worst)
@@ -939,6 +945,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
       ),
       path: path,
       proofLength: PROOF_LENGTH_PC,
+      checkpointNumber: _scCheckpoint(_worst),
       subsidyContext: _scenarioContext(_depth, _worst, IOxidePortal.withdraw.selector)
     });
   }
@@ -961,7 +968,6 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     return ITippedPortal.RewardContext({
       operationSelector: _selector,
       epochNumber: _scEpoch(_worst),
-      checkpointNumber: _scCheckpoint(_worst),
       messageLeafIndex: _scLeaf(_worst),
       pathLength: _depth,
       tip: _scTip(_worst),

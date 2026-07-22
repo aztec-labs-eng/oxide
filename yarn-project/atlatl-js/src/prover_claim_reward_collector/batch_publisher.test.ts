@@ -1,3 +1,4 @@
+import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
@@ -15,10 +16,10 @@ const claim: ProverClaim = {
   claimData: '0x',
   path: [],
   proofLength: 1n,
+  checkpointNumber: CheckpointNumber(1),
   subsidyContext: {
     operationSelector: '0x12345678',
     epochNumber: 1n as any,
-    checkpointNumber: 1n as any,
     messageLeafIndex: 0n,
     pathLength: 0n,
     tip: 1n,

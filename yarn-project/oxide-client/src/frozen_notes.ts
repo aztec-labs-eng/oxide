@@ -54,11 +54,11 @@ export async function getRefundableFrozenNotes(
   // rejects the zero recipient.
   const arbitraryRecipient = EthAddress.fromNumber(1);
   const simulation = await contract.methods
-    .withdraw(owner, arbitraryRecipient, balance, 0n, 0n)
+    .withdraw(owner, arbitraryRecipient, balance, 0n, 0n, 0n)
     .with({ capsules: [seedCapsule] })
     .simulate({ from: owner });
 
-  const candidates = collectTokenEffects(contract.address, simulation.offchainEffects).nullifiedNotes;
+  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes;
 
   // Now we filter out notes that were already spent/withdrawn
   const withdrawn = await Promise.all(
@@ -107,7 +107,7 @@ export async function buildFrozenNotesRefundProof(
   const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
     args.node,
     args.l2Token,
-    args.archive.checkpointEndBlock.header,
+    args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
     spendMetadata,
   );

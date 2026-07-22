@@ -47,6 +47,7 @@ export interface FrozenEvent {
   checkpointNumber: CheckpointNumber;
   epochNumber: EpochNumber;
   archive: Fr;
+  freezeCheckpointCount: bigint;
 }
 
 export interface DepositEvent {
@@ -160,8 +161,8 @@ export class OxidePortalContract {
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
   }
-  async getEpochOutHashAtFreezeTime(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.$epochOutHashAtFreezeTime());
+  getFreezeCheckpointCount(): Promise<bigint> {
+    return this.portal.read.$freezeCheckpointCount();
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
@@ -171,11 +172,17 @@ export class OxidePortalContract {
         onLogs: logs => {
           for (const log of logs) {
             const args = log.args;
-            if (args.checkpointNumber !== undefined && args.epochNumber !== undefined && args.archive !== undefined) {
+            if (
+              args.checkpointNumber !== undefined &&
+              args.epochNumber !== undefined &&
+              args.archive !== undefined &&
+              args.freezeCheckpointCount !== undefined
+            ) {
               callback({
                 checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
                 epochNumber: EpochNumber.fromBigInt(args.epochNumber),
                 archive: Fr.fromHexString(args.archive),
+                freezeCheckpointCount: args.freezeCheckpointCount,
               });
             }
           }
@@ -379,12 +386,6 @@ export class OxidePortalContract {
     return { ...base, event };
   }
 
-  /**
-   * Normal (non-frozen) L2->L1 withdraw finalisation. Caller must provide the outbox membership
-   * witness (`epochNumber` + `numCheckpointsInEpoch` + `leafIndex` + `siblingPath`), the proven
-   * checkpoint number, and the TEE-signed `withdrawalId` / `teeSignature`. `numCheckpointsInEpoch`
-   * is the partial-proof depth the path was built against, from the node's L2->L1 witness.
-   */
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
@@ -416,45 +417,6 @@ export class OxidePortalContract {
             leafIndex,
             path: siblingPath.map(p => p.toString()),
             checkpointNumber: BigInt(checkpointNumber),
-            withdrawalId: withdrawalId.toString(),
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
-    );
-  }
-
-  async refundWithdrawal(
-    recipient: EthAddress,
-    amount: bigint,
-    processorTip: bigint,
-    proverTip: bigint,
-    randomness: Fr,
-    epochNumber: EpochNumber,
-    numCheckpointsInEpoch: bigint,
-    leafIndex: bigint,
-    frozenPath: Fr[],
-    currentPath: Fr[],
-    withdrawalId: Buffer32,
-    teeSignature: Signature,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.refundWithdrawal([
-          {
-            content: {
-              recipient: recipient.toString(),
-              amount,
-              processorTip,
-              proverTip,
-              randomness: randomness.toBigInt(),
-            },
-            epochNumber: BigInt(epochNumber),
-            numCheckpointsInEpoch,
-            leafIndex,
-            frozenPath: frozenPath.map(p => p.toString()),
-            currentPath: currentPath.map(p => p.toString()),
             withdrawalId: withdrawalId.toString(),
             teeSignature: teeSignature.toString(),
           },

@@ -33,7 +33,7 @@ async function main() {
     signer: teeSigner,
     operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip: 0n, proverTip: 0n }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
-    claimantMetadata: await buildSpendMetadataFor(fromAlias, TxHash.zero()),
+    resolveClaimantMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
   // Machine-parseable sentinel so orchestrators capture the burn tx hash unambiguously, rather than

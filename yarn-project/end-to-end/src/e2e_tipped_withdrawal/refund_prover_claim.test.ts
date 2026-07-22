@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
-import { buildRefundProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
 
 import { jest } from '@jest/globals';
 
@@ -38,6 +38,8 @@ describe('Refund prover claim', () => {
     'refund prover claim succeeds for a withdrawal proven at an earlier checkpoint than the freeze checkpoint',
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      // Must precede proving: first-prover capture happens inside the proof-submission tx.
+      await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
       // Start from a clean epoch boundary so the burn lands early in a fresh 32-slot epoch, leaving
       // room to advance more checkpoints before the epoch ends.
@@ -70,11 +72,11 @@ describe('Refund prover claim', () => {
       expect(Number(freezeCheckpoint)).toBeGreaterThan(Number(burnCheckpoint));
       expect(Number(freezeEpoch)).toBe(Number(burnEpoch));
 
-      logger.info('Building refund prover claim for the earlier-checkpoint withdrawal');
+      logger.info('Building freeze-epoch prover claim for the earlier-checkpoint withdrawal');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      const proverClaim = await buildRefundProverClaim(
+      const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,
@@ -84,14 +86,9 @@ describe('Refund prover claim', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
 
-      // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
-      expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
+      // The claim must carry the burn's own checkpoint, not the freeze snapshot's.
+      expect(Number(proverClaim.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
-      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,

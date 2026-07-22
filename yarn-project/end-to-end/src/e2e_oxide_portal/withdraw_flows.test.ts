@@ -122,7 +122,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
 
       logger.info('Freezing OxidePortal');
       await portal.freeze();
-      await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
       // All three slices withdrawn: Bob's balance and the portal are drained.

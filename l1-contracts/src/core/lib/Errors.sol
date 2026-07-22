@@ -27,9 +27,9 @@ library Errors {
   error OxidePortal__NotFrozen();
   error OxidePortal__AlreadyFrozen();
   error OxidePortal__RollupStillCanonical();
-  error OxidePortal__NotFreezeEpoch();
-  error OxidePortal__EpochNotBeforeFreeze();
-  error OxidePortal__FrozenPathLengthMismatch();
+  error OxidePortal__CheckpointPastFreeze();
+  error OxidePortal__EpochPastFreeze();
+  error OxidePortal__ProofDepthPastFreeze();
   error OxidePortal__EmptyFrozenNotesRefundNullifiers();
   error OxidePortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
   error OxidePortal__ZeroRefundNullifier();

@@ -34,11 +34,10 @@ pub contract OxideToken {
         withdrawal::publish_withdrawal,
     };
     use aztec::{
-        authwit::auth::assert_current_call_valid_authwit,
         keys::getters::get_public_keys,
         macros::{
             events::event,
-            functions::{external, initializer, internal, only_self, view},
+            functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
         messages::delivery::MessageDelivery,
@@ -57,7 +56,10 @@ pub contract OxideToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
+    use oxide_lib::constants::{
+        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
+        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
+    };
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
     };
@@ -99,13 +101,9 @@ pub contract OxideToken {
             .call(self.context)
     }
 
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, _authwit_nonce: Field) {
-        let sender = self.msg_sender();
-        if (!from.eq(sender)) {
-            assert_current_call_valid_authwit::<4>(self.context, from);
-        }
-
+    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
@@ -141,6 +139,7 @@ pub contract OxideToken {
     //
     // `processor_tip` and `prover_tip` are user-funded amounts the L1 portal deducts from `amount` at settlement to
     // pay the withdrawal processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn withdraw(
         from: AztecAddress,
@@ -148,8 +147,8 @@ pub contract OxideToken {
         amount: u128,
         processor_tip: u128,
         prover_tip: u128,
+        authwit_nonce: Field,
     ) {
-        assert(from == self.msg_sender(), "caller must be sender");
         assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
@@ -229,7 +228,7 @@ pub contract OxideToken {
         for i in 0..tee_notes_payloads.max_len() {
             if i < tee_notes_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_NOTES_DA_TAG,
                     tee_notes_payloads.get_unchecked(i),
                 );
             }
@@ -241,7 +240,7 @@ pub contract OxideToken {
         for i in 0..required_nullifiers_payloads.max_len() {
             if i < required_nullifiers_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_REQUIRED_NULLIFIERS_DA_TAG,
                     required_nullifiers_payloads.get_unchecked(i),
                 );
             }
@@ -254,7 +253,7 @@ pub contract OxideToken {
         for i in 0..withdrawal_message_payloads.max_len() {
             if i < withdrawal_message_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
                     withdrawal_message_payloads.get_unchecked(i),
                 );
             }
@@ -268,14 +267,8 @@ pub contract OxideToken {
             )
         };
         let mut tee_metadata_payload = BoundedVec::new();
-        tee_metadata_payload.push(TEE_METADATA_DA_TAG);
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
-        self
-            .context
-            .emit_private_log_unsafe(
-                0, // We don't use note tags
-                tee_metadata_payload,
-            );
+        self.context.emit_private_log_unsafe(TEE_METADATA_DA_TAG, tee_metadata_payload);
     }
 
     #[external("private")]
