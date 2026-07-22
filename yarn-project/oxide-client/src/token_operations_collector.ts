@@ -1,3 +1,4 @@
+import { CallAuthorizationRequest } from '@aztec/aztec.js/authorization';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
@@ -25,7 +26,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { PermanentError } from './errors.js';
-import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
+import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
 /**
@@ -65,7 +66,7 @@ const WITHDRAWAL_EFFECT_LEN = 6;
 
 // ClaimEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
 const CLAIM_EFFECT_LEN = 6;
 
 export interface NullificationEffectData {
@@ -96,7 +97,7 @@ export interface InsertionEffectData {
 export interface ClaimEffectData {
   recipient: AztecAddress;
   amount: bigint;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   inboxIndex: bigint;
   messageHash: Fr;
 }
@@ -136,33 +137,29 @@ export interface SpendMetadata {
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
 
+/** Key material the TEE needs per deposit claim: the claimant's address preimage and the master nullifier hiding
+ *  key that derives the nhk_app keying the deposit-message nullifier. */
+export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
+
+/** Callback that maps a deposit claim's recipient to the claimant metadata the TEE needs to sign it. */
+export type ClaimantMetadataResolver = (recipient: AztecAddress) => Promise<ClaimantMetadata>;
+
 /**
- * Parses offchain effects for the given token contract into nullified and created note data.
- * Pure parsing — no node access, no hints — followed by transient-pair squashing.
- *
- * A create+nullify pair is squashed (dropped from both sides) when:
- *   1. The nullification effect's `creationTxHash` is `TxHash.ZERO` — i.e. the note was
- *      created in this same tx (the recipient's `note_handler` hasn't synced it yet, so
- *      there's no creation tx hash to record).
- *   2. The nullification effect's `metadataStage` is `PENDING_SAME_PHASE` — same execution
- *      phase as the nullification, so the kernel will make the note transient.
- *   3. An insertion effect with matching `(owner, randomness)` exists.
- *
- * The result has matching pairs cancelled out, which makes downstream hydration safe (no
- * attempt to look up creation effects for a `TxHash.ZERO` note that never landed).
+ * Parses offchain effects for the given token contract, then squashes transient create+nullify pairs so downstream we
+ * don't look up creation effects for a note that never landed.
  */
-export function collectTokenEffects(
+export async function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): CollectedTokenEffects {
-  // Offchain messages (events delivered via `self.emit(...).deliver_to(_, OFFCHAIN)` and
-  // notes delivered via `deliver_offchain_message`) go through the same `emit_offchain_effect`
-  // oracle as the token-effect serializations parsed here, but their payload is
-  // `[OFFCHAIN_MESSAGE_IDENTIFIER, recipient, ...ciphertext]` — the identifier is a poseidon
-  // hash that overflows `Fr.toNumber()` if treated as a u8 effect type. Skip them; they're
-  // consumed by the recipient's `process_message` flow, not by the token-effect collector.
+): Promise<CollectedTokenEffects> {
+  // Offchain messages or call authorization requests go through the same `emit_offchain_effect` oracle as
+  // the token-effect serializations parsed here so we need to filter them out.
+  const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField();
   const tokenOffchainEffects = offchainEffects.filter(
-    e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
+    e =>
+      e.contractAddress.equals(tokenAddress) &&
+      !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER) &&
+      !e.data[0]?.equals(callAuthwitSelector),
   );
   if (tokenOffchainEffects.length === 0) {
     throw new PermanentError(`No offchain effects found for contract ${tokenAddress}`);
@@ -251,13 +248,13 @@ export async function buildTokenOperation(
   const spentNotes: SpendValidationData[] = await Promise.all(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i];
-      const { effects: creationEffects, hints } = await produceAncestorEffectsHints(
+      const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
         node,
         metadata.creationTxHash,
         anchorBlockHash,
       );
 
-      const creationMetadata = extractMetadata(creationEffects);
+      const creationMetadata = await extractMetadata(creationEffects, tokenAddress);
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
@@ -360,7 +357,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]),
     amount: data[2].toBigInt(),
-    messageSecret: data[3],
+    sharedSecretSalt: data[3],
     inboxIndex: data[4].toBigInt(),
     messageHash: data[5],
   };

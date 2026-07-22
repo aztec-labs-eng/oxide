@@ -30,11 +30,11 @@ import { webAuthnSign } from '../lib/webauthn.js';
  *      the account contract class) and rewrite `.accounts/<alias>.json`,
  *   2. deploy the account contract at that address on the rollup `AZTEC_NODE_URL` serves (sponsored,
  *      skipped when already initialized),
- *   3. call the Registry's `updateUserL2Address(address, rollupVersion)` from the account's L1 smart
+ *   3. call the AccountRegistry's `updateUserL2Address(address, rollupVersion)` from the account's L1 smart
  *      account as a sponsored, r1/WebAuthn-signed UserOp.
  *
- * Requires a prior `ops:register-name` (the smart account and Registry record must exist). Idempotent:
- * exits before the L2 deploy and L1 update when the Registry record already matches.
+ * Requires a prior `ops:register-name` (the smart account and AccountRegistry record must exist). Idempotent:
+ * exits before the L2 deploy and L1 update when the AccountRegistry record already matches.
  *
  *   ops:upgrade-account --env dev --alias alice
  */
@@ -71,7 +71,7 @@ export async function run(): Promise<void> {
   if (!contracts) {
     throw new Error('no env contracts recorded — run the env deploy first.');
   }
-  const registry = getAddress(contracts.registry);
+  const registry = getAddress(contracts.accountRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
@@ -83,22 +83,22 @@ export async function run(): Promise<void> {
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const base = accountServiceUrl.replace(/\/$/, '');
 
-  // 2. Locate the L1 smart account (same derivation as register-name) and its Registry record.
+  // 2. Locate the L1 smart account (same derivation as register-name) and its AccountRegistry record.
   const bootstrap = deriveBootstrapKey(stored.secret);
   const { scalar: r1Scalar } = deriveR1Key(stored.secret);
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   const user = await getUser(publicClient, registry, account);
   if (user.nameHash === zeroHash) {
-    throw new Error(`smart account ${account} has no Registry record — run ops:register-name first.`);
+    throw new Error(`smart account ${account} has no AccountRegistry record — run ops:register-name first.`);
   }
   if (user.l2Address.toLowerCase() === l2Address.toLowerCase() && user.rollupVersion === rollupVersion) {
-    log(`Registry already at l2=${l2Address} rollupVersion=${rollupVersion} — done.`);
+    log(`AccountRegistry already at l2=${l2Address} rollupVersion=${rollupVersion} — done.`);
     return;
   }
 
-  // 3. Make sure the account contract is live at the new address before pointing the Registry at it.
+  // 3. Make sure the account contract is live at the new address before pointing the AccountRegistry at it.
   // Runs on every non-idempotent pass (not just when the address changed) so a rerun after a failed
-  // deploy still deploys instead of skipping straight to the Registry update.
+  // deploy still deploys instead of skipping straight to the AccountRegistry update.
   const ctx = await setupContext();
   if (BigInt(ctx.info.rollupVersion) !== rollupVersion) {
     throw new Error(
@@ -119,7 +119,7 @@ export async function run(): Promise<void> {
 
   // 4. account.execute(updateUserL2Address) as a sponsored, r1-signed UserOp.
   log(
-    `updating Registry: l2 ${user.l2Address} -> ${l2Address}, rollupVersion ${user.rollupVersion} -> ${rollupVersion}...`,
+    `updating AccountRegistry: l2 ${user.l2Address} -> ${l2Address}, rollupVersion ${user.rollupVersion} -> ${rollupVersion}...`,
   );
   const info = (await getJson(`${base}/bundler/info`)) as { entryPoint: Address };
   const entryPoint = getAddress(info.entryPoint);
@@ -135,7 +135,7 @@ export async function run(): Promise<void> {
   await retryUntilConsistent(async () => {
     const after = await getUser(publicClient, registry, account);
     if (after.l2Address.toLowerCase() !== l2Address.toLowerCase() || after.rollupVersion !== rollupVersion) {
-      throw new Error(`tx ${txHash} landed but the Registry record did not update.`);
+      throw new Error(`tx ${txHash} landed but the AccountRegistry record did not update.`);
     }
   });
   log(`upgraded '${alias}' → l2=${l2Address} rollupVersion=${rollupVersion} (tx ${txHash}).`);

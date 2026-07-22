@@ -13,6 +13,7 @@ contract MockOutbox is IOutbox {
     uint256 recipientChainId;
     bytes32 content;
     uint256 epoch;
+    uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
     uint256 pathLength;
   }
@@ -37,7 +38,7 @@ contract MockOutbox is IOutbox {
   function consume(
     DataStructures.L2ToL1Msg calldata _message,
     Epoch _epoch,
-    uint256,
+    uint256 _numCheckpointsInEpoch,
     uint256 _leafIndex,
     bytes32[] calldata _path
   ) external override {
@@ -55,6 +56,7 @@ contract MockOutbox is IOutbox {
         recipientChainId: _message.recipient.chainId,
         content: _message.content,
         epoch: Epoch.unwrap(_epoch),
+        numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,
         pathLength: _path.length
       })

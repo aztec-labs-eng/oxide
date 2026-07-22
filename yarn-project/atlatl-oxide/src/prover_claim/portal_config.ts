@@ -42,10 +42,10 @@ export async function createPortalConfig(options: CreatePortalConfigOptions): Pr
 /** Config for the claim collector: its adaptor can also assemble claims for submission. */
 export async function createClaimPortalConfig(
   options: CreatePortalConfigOptions & { adaptorDeps: ProverClaimAdaptorDeps },
-): Promise<ProverClaimPortalConfig> {
+): Promise<ProverClaimPortalConfig & { adaptor: ProverClaimAdaptor }> {
   return {
     context: await buildContext(options),
-    adaptor: new ProverClaimAdaptor(options.adaptorDeps),
+    adaptor: await ProverClaimAdaptor.create(options.adaptorDeps),
     subsidyModel: options.subsidyModel,
     policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...options.policy },
   };

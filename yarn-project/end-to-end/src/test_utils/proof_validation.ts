@@ -74,7 +74,11 @@ export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffe
 export async function recipientPreimageAndTsk(
   rollupSetup: RollupSetup,
   l2Recipient: AztecAddress,
-): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
+): Promise<{
+  addressPreimage: CompleteAddress;
+  masterTaggingSecretKey: GrumpkinScalar;
+  masterNullifierHidingKey: GrumpkinScalar;
+}> {
   const entry = rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
   if (!entry) {
     throw new Error(`No fundedAccounts entry for ${l2Recipient}`);
@@ -89,5 +93,9 @@ export async function recipientPreimageAndTsk(
     // TEE rejects the spend.
     initializerless: entry.type === 'schnorr_initializerless',
   });
-  return { addressPreimage: meta.ownerAddressPreimage, masterTaggingSecretKey: meta.masterTaggingSecretKey };
+  return {
+    addressPreimage: meta.ownerAddressPreimage,
+    masterTaggingSecretKey: meta.masterTaggingSecretKey,
+    masterNullifierHidingKey: meta.masterNullifierHidingKey,
+  };
 }

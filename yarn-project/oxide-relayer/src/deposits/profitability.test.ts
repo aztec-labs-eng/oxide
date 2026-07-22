@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { estimateDepositReward, evaluateProfit } from './profitability.js';
+import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
 
 const TOKEN = EthAddress.random();
 const PORTAL = EthAddress.random();
@@ -85,5 +85,49 @@ describe('evaluateProfit', () => {
       maxFeePerGasCap: 50n,
     });
     expect(result).toMatchObject({ ok: false, reason: 'gas_too_high' });
+  });
+});
+
+describe('computeProfitAwareMaxFeePerGas', () => {
+  const base = {
+    minProfit: 0n,
+    gasLimit: 100_000n,
+    nativeUnitPrice: 1n,
+    networkMaxFeePerGas: 10n,
+  };
+
+  it('raises the cap up to what the reward can still afford above minProfit', () => {
+    // (2_000_000 - 500_000) / 1 / 100_000 = 15, above the network's 10.
+    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, minProfit: 500_000n });
+    expect(result).toBe(15n);
+  });
+
+  it('never drops below the network estimate even when the reward affords less', () => {
+    // (2_000_000 - 0) / 3 / 100_000 = 6, below the network's 10.
+    const result = computeProfitAwareMaxFeePerGas({
+      ...base,
+      rewardValue: 2_000_000n,
+      nativeUnitPrice: 3n,
+    });
+    expect(result).toBe(10n);
+  });
+
+  it('falls back to the network estimate when there is no profit budget at all', () => {
+    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 500_000n, minProfit: 500_000n });
+    expect(result).toBe(10n);
+  });
+
+  it('respects an operator cap even when the reward could afford more', () => {
+    const result = computeProfitAwareMaxFeePerGas({
+      ...base,
+      rewardValue: 2_000_000n,
+      maxFeePerGasCap: 12n,
+    });
+    expect(result).toBe(12n);
+  });
+
+  it('falls back to the network estimate when the native unit price is unknown (zero)', () => {
+    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, nativeUnitPrice: 0n });
+    expect(result).toBe(10n);
   });
 });

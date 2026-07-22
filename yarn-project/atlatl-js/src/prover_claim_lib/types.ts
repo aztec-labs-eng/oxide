@@ -30,6 +30,12 @@ export interface ProverClaimDiscoveryPortalAdaptor {
   buildProverClaims(tx: ObservedTx, portal: PortalContext): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
+/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
+ *  cut off by a freeze). */
+export type BuildProverClaimResult =
+  | { status: 'success'; proverClaim: ProverClaim }
+  | { status: 'error'; reason: string };
+
 /** Extends discovery with claim assembly. Required by the reward collector to submit claims. */
 export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdaptor {
   /** Assemble the data to be sent to the portal contract's `consumeProverClaimContext` for the withdrawal at
@@ -39,7 +45,7 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
     withdrawalIndex: number,
     proofLength: bigint,
     portal: PortalContext,
-  ): Promise<ProverClaim>;
+  ): Promise<BuildProverClaimResult>;
 }
 
 export interface ClaimPolicy {

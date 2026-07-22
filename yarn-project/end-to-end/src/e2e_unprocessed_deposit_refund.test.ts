@@ -110,7 +110,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
       await portal.refundUnprocessedDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        messageSecret: bobSecret,
+        sharedSecretSalt: bobSecret,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.event!.leafIndex,
       });
@@ -132,13 +132,13 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Bob cannot replay the same unprocessed-deposit refund to drain twice',
     async () => {
-      // A second submission with the same `(messageSecret, l2Recipient, amount, messageLeafIndex)` tuple produces the
+      // A second submission with the same `(sharedSecretSalt, l2Recipient, amount, messageLeafIndex)` tuple produces the
       // same siloed nullifier the previous test already spent, so the portal rejects the replay.
       await expect(
         portal.refundUnprocessedDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobSecret,
+          sharedSecretSalt: bobSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.event!.leafIndex,
         }),
@@ -160,7 +160,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         portal.refundUnprocessedDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          messageSecret: aliceSecret,
+          sharedSecretSalt: aliceSecret,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.event!.leafIndex,
         }),

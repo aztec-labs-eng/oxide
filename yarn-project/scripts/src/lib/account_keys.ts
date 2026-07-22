@@ -32,7 +32,7 @@ export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKe
   return { scalar, key: privateR1KeyToPublicKey(scalar) };
 }
 
-/** The secp256k1 stealth key recorded in the Registry */
+/** The secp256k1 stealth key recorded in the AccountRegistry */
 export function deriveStealthKey(masterSecret: Fr): { scalar: bigint; publicKey: K1PointArg } {
   const scalar = deriveScalar(masterSecret, 'oxide:user-stealth', secp256k1.CURVE.n);
   const point = Secp256k1Point.fromSec1(libsecp256k1.publicKeyCreate(hexToBytes(bytes32(scalar)), false));

@@ -237,7 +237,6 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
       subsidyContext: ITippedPortal.RewardContext({
         operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: p.epochNumber,
-        checkpointNumber: p.checkpointNumber,
         messageLeafIndex: p.leafIndex,
         pathLength: path.length,
         tip: p.processorTip,

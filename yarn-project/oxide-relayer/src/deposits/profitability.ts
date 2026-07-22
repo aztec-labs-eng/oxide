@@ -68,6 +68,41 @@ export interface ProfitEvaluation {
   reason?: PendingSIPASweepReason;
 }
 
+interface ProfitAwareFeeCapParams {
+  /** Sweep reward converted to the oracle's common quote currency, quoted at the current block. */
+  rewardValue: bigint;
+  /** Minimum acceptable profit in the oracle's common quote currency. */
+  minProfit: bigint;
+  /** Gas units the sweep is expected to consume. */
+  gasLimit: bigint;
+  /** Quote-currency value of one wei of the native gas token (the oracle's per-wei native-token price). */
+  nativeUnitPrice: bigint;
+  networkMaxFeePerGas: bigint;
+  maxFeePerGasCap?: bigint;
+}
+
+/**
+ * The highest `maxFeePerGas` a sweep can afford and still clear `minProfit`, based on the reward already quoted at
+ * the current block.
+ *
+ * Floor at `networkMaxFeePerGas` as minimum needed for inclusion.
+ */
+export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams): bigint {
+  const { rewardValue, minProfit, gasLimit, nativeUnitPrice, networkMaxFeePerGas, maxFeePerGasCap } = params;
+  if (gasLimit <= 0n || nativeUnitPrice <= 0n) {
+    return networkMaxFeePerGas;
+  }
+
+  const affordableValue = rewardValue - minProfit;
+  if (affordableValue <= 0n) {
+    return networkMaxFeePerGas;
+  }
+
+  const feeCeiling = affordableValue / nativeUnitPrice / gasLimit;
+  const capped = maxFeePerGasCap === undefined || feeCeiling < maxFeePerGasCap ? feeCeiling : maxFeePerGasCap;
+  return capped > networkMaxFeePerGas ? capped : networkMaxFeePerGas;
+}
+
 /**
  * Decide whether a sweep clears the operator's profit floor. Reward and gas cost are quote-currency values when the
  * profit check is enabled.

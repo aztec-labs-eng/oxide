@@ -6,7 +6,7 @@ import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver
 /** By default builds an UNFUNDED resolution record with placeholder fields; let's caller override defaults. */
 export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
   return {
-    recipientHash: '0x',
+    recipientCommitment: '0x',
     sharedSecret: '0x',
     recoveryAddress: EthAddress.ZERO,
     recipientL2Address: '0x',

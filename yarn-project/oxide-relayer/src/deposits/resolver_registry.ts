@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { RegistryAbi } from '@oxide/l1-contracts';
+import { AccountRegistryAbi } from '@oxide/l1-contracts';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
@@ -83,7 +83,7 @@ export class ResolverRegistryReader {
 
     const resolvers = await deps.publicClient.readContract({
       address: deps.registry.toString(),
-      abi: RegistryAbi,
+      abi: AccountRegistryAbi,
       functionName: 'getResolvers',
     });
     const normalized = resolvers.map(resolver => resolver.toLowerCase());
@@ -99,7 +99,7 @@ export class ResolverRegistryReader {
   ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
-      abi: RegistryAbi,
+      abi: AccountRegistryAbi,
       functionName: 'getResolver',
       args: [resolver],
     });

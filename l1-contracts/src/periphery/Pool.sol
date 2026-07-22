@@ -137,11 +137,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // TODO(GK-746): swap the swept stablecoin into the portal token here before forwarding; this path
   // forwards the swept token directly. Deferred — not needed for the initial release.
   // https://linear.app/aztec-labs/issue/GK-746
-  function tippedDeposit(
+  function relayedDeposit(
     address token,
     address relayer,
     uint256 amount,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
@@ -158,7 +158,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     erc20.safeTransferFrom(msg.sender, address(this), amount);
 
     forwardedAmount = amount - fee;
-    (key, index) = portal.deposit(recipientHash, forwardedAmount);
+    (key, index) = portal.deposit(recipientCommitment, forwardedAmount);
 
     // Reward the relayer with the sender-funded fee plus a subsidy
     uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
@@ -434,8 +434,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   {
     require(
       _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
-        && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex
-        && _a.pathLength == _b.pathLength && _a.tip == _b.tip && keccak256(_a.policyData) == keccak256(_b.policyData),
+        && _a.messageLeafIndex == _b.messageLeafIndex && _a.pathLength == _b.pathLength && _a.tip == _b.tip
+        && keccak256(_a.policyData) == keccak256(_b.policyData),
       Errors.Pool__ContextMismatch()
     );
   }

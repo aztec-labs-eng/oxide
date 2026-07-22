@@ -7,13 +7,23 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
+import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
-import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { WithdrawalAdaptor } from './adaptor.js';
+
+// The adaptor derives its siloed tag from `getL2Portal()`, so mock portals return this and logs carry the
+// matching siloed tag as their first field.
+let l2Portal: AztecAddress;
+let siloedTag: Fr;
+
+beforeAll(async () => {
+  l2Portal = await AztecAddress.random();
+  siloedTag = await computeSiloedWithdrawalTag(l2Portal);
+});
 
 const message = (): DiscoveredMessage => ({
   content: Fr.random(),
@@ -28,11 +38,10 @@ const message = (): DiscoveredMessage => ({
 });
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
-// [_, tag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
+// [siloedTag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
 const withdrawalLog = (amount: bigint, processorTip: bigint, proverTip: bigint) => ({
   fields: [
-    Fr.ZERO,
-    new Fr(WITHDRAWAL_PUBLISHING_TAG),
+    siloedTag,
     EthAddress.random().toField(),
     new Fr(amount),
     new Fr(processorTip),
@@ -57,7 +66,11 @@ const observedTx = (logs: Array<ReturnType<typeof withdrawalLog>>): ObservedTx =
 const liveAdaptor = () =>
   WithdrawalAdaptor.create(
     {} as any,
-    { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any,
+    {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any,
     {} as any,
     {} as any,
   );
@@ -78,7 +91,11 @@ const makePortalContext = async (): Promise<PortalContext> => ({
 
 describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
   it('routes a pre-freeze withdrawal to the withdraw path, deferring until the archive reference block exists', async () => {
-    const portal = { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
     const archiveRoot = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(archiveRoot)) } as any;
     // The withdraw path resolves the tx's checkpoint archive; report no block for it yet so it defers with 'retry'.
@@ -92,31 +109,32 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     expect(node.getBlockData).toHaveBeenCalledWith({ archive: archiveRoot });
   });
 
-  it('routes a freeze-epoch withdrawal to the refund path, deferring until the freeze archive block exists', async () => {
-    const freezeArchive = Fr.random();
+  it('anchors an in-boundary freeze-epoch withdrawal on the burn checkpoint, deferring until its block exists', async () => {
+    const burnArchive = Fr.random();
     const portal = {
       isFrozen: () => Promise.resolve(true),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
-      getFreezeArchive: () => Promise.resolve(freezeArchive),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
-    // The refund rebuild first resolves the freeze archive block; return none so it defers with 'retry'.
+    // Resolves the burn checkpoint's archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
-    const rollup = { archiveAt: jest.fn() } as any;
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(burnArchive)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
-    const result = await adaptor.buildProcessData(txRef(2, 5), message(), await makePortalContext());
+    // Freeze epoch (2), checkpoint 3 at or before the freeze checkpoint (5): within the boundary.
+    const result = await adaptor.buildProcessData(txRef(2, 3), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
-    expect(node.getBlockData).toHaveBeenCalledWith({ archive: freezeArchive });
-    // The refund path anchors on the freeze archive from the portal, never the tx's own checkpoint archive.
-    expect(rollup.archiveAt).not.toHaveBeenCalled();
+    expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(3));
+    expect(node.getBlockData).toHaveBeenCalledWith({ archive: burnArchive });
   });
 
-  it('re-derives the operation on each call: a live withdrawal is rebuilt onto the refund path after the freeze', async () => {
+  it('cuts off a withdrawal past the freeze boundary, re-derived on each call', async () => {
     // The processor discovers the withdrawal while the portal is live and builds it as an ordinary withdraw. When
     // its settlement reverts on the now-frozen portal the job is rebuilt, and this second `buildProcessData` must
-    // re-derive the operation from the freeze snapshot and route the same tx to the refund path.
+    // re-check the freeze boundary and drop the burn now past it.
     let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
     const portal = {
       isFrozen: () => Promise.resolve(false),
@@ -124,12 +142,10 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
         onFrozen = cb;
         return () => {};
       },
+      getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
     const ordinaryArchive = Fr.random();
-    const freezeArchive = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(ordinaryArchive)) } as any;
-    // Both paths defer at the archive-block lookup, so neither reaches the request builder; the routing is
-    // observable from which archive root each attempt resolves.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
@@ -140,15 +156,52 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(5));
     expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: ordinaryArchive });
 
-    // Portal freezes mid-flight, in the burn's epoch and at/after its checkpoint.
+    // Portal freezes mid-flight in the burn's epoch but at an earlier checkpoint, cutting the burn off.
     expect(onFrozen).toBeDefined();
-    onFrozen!({ checkpointNumber: CheckpointNumber(5), epochNumber: EpochNumber(2), archive: freezeArchive });
+    onFrozen!({
+      checkpointNumber: CheckpointNumber(4),
+      epochNumber: EpochNumber(2),
+      archive: Fr.random(),
+      freezeCheckpointCount: 4n,
+    });
     rollup.archiveAt.mockClear();
 
-    const frozen = await adaptor.buildProcessData(tx, message(), await makePortalContext());
-    expect(frozen.status).toBe('retry');
+    const cutOff = await adaptor.buildProcessData(tx, message(), await makePortalContext());
+    expect(cutOff.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
-    expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: freezeArchive });
+  });
+
+  it('catches a freeze that lands during startup, between subscribing and the isFrozen read', async () => {
+    let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
+    const portal = {
+      listenToFrozen: (cb: (event: FrozenEvent) => unknown) => {
+        onFrozen = cb;
+        return () => {};
+      },
+      // The Frozen event fires while `isFrozen()` is being awaited; the listener attached first must capture it,
+      // even though this read still returns false. (With the old subscribe-after-read order, `onFrozen` would be
+      // undefined here and the freeze would be missed.)
+      isFrozen: () => {
+        onFrozen!({
+          checkpointNumber: CheckpointNumber(5),
+          epochNumber: EpochNumber(2),
+          archive: Fr.random(),
+          freezeCheckpointCount: 5n,
+        });
+        return Promise.resolve(false);
+      },
+      getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
+      getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
+    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+
+    // A burn past the freeze boundary is cut off, proving the freeze registered despite `isFrozen()` returning false.
+    const result = await adaptor.buildProcessData(txRef(2, 6), message(), await makePortalContext());
+    expect(result.status).toBe('error');
+    expect(rollup.archiveAt).not.toHaveBeenCalled();
   });
 });
 
@@ -180,7 +233,11 @@ describe('WithdrawalAdaptor.buildProcessData error classification', () => {
       getBlockData: jest.fn(() => Promise.resolve({})),
       getTxEffect,
     } as any;
-    const portal = { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
     return adaptor.buildProcessData(txRef(1, 3), message(), await makePortalContext());
   };

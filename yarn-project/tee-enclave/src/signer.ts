@@ -19,8 +19,10 @@ import {
   extractWithdrawalMessageHashes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  computeClaimMessageHash,
-  computeClaimMessageNullifier,
+  computeDepositMessageHash,
+  computeSiloedDepositMessageNullifier,
+} from '@oxide/oxide-lib/deposit_message_hashing.js';
+import {
   computeNoteNullifier,
   computeSignerApprovalLeafSlot,
   computeSiloedNoteHash,
@@ -63,7 +65,6 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
-import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } from './check_ancestor_effects_hints.js';
 import {
   buildFrozenDepositRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
@@ -73,6 +74,7 @@ import {
   buildWithdrawalOperationDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
  * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
@@ -294,34 +296,34 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * For each deposit, rebuild the L1->L2 message hash from the claim preimage + portal
-   * context, prove the message hash is a leaf in the l1ToL2MessageTree rooted in the
-   * operation's anchor block header, and compute the matching claim nullifier. The
-   * nullifier is folded into `requiredNullifiers` by `signTokenOperation` so the
-   * existing TeeSignedData preimage already binds the signature to which specific
-   * deposits the TEE attested (no preimage extension needed for deposits).
+   * Validates spent deposits are legitimate and returns the resulting nullifiers and deposit amount.
+   *
+   * @dev The returned nullifiers are then checked to actually exist in the corresponding tx effect.
+   * @dev The returned amount feeds the operation's balance invariant:
+   *      sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
    */
   private async validateDeposits(
     deposits: DepositClaim[],
     anchorBlockHeader: BlockHeader,
-  ): Promise<{ depositClaimNullifiers: Fr[]; amountDeposited: bigint }> {
+  ): Promise<{ depositMessageNullifiers: Fr[]; amountDeposited: bigint }> {
     if (deposits.length === 0) {
-      return { depositClaimNullifiers: [], amountDeposited: 0n };
+      return { depositMessageNullifiers: [], amountDeposited: 0n };
     }
     const portal = this.portalContext;
     const l1ToL2Root = anchorBlockHeader.state.l1ToL2MessageTree.root;
 
-    const depositClaimNullifiers: Fr[] = [];
+    const depositMessageNullifiers: Fr[] = [];
     let amountDeposited = 0n;
 
     for (const deposit of deposits) {
-      const claim = {
-        messageSecret: deposit.messageSecret,
+      // For each deposit we first validate that the deposit message in the tree
+      const preimage = {
+        sharedSecretSalt: deposit.sharedSecretSalt,
         recipient: deposit.recipient,
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
       };
-      const messageHash = computeClaimMessageHash(portal, claim);
+      const messageHash = await computeDepositMessageHash(portal, preimage);
 
       const witness = new MembershipWitness(L1_TO_L2_MSG_TREE_HEIGHT, deposit.messageLeafIndex, deposit.siblingPath);
       await verifyL1ToL2MessageMembership({
@@ -331,17 +333,21 @@ export class LocalTeeSigner implements TeeSigner {
         label: 'deposit message',
       });
 
-      // Same nullifier the L2 claim() will emit when it consumes this message. Binding
-      // it into the signed preimage via `requiredNullifiers` forces the tx to actually
-      // consume this exact deposit - swapping in a different claim breaks signature
-      // verification on the spend side (because `validateRequiredNullifiers` on the
-      // creation tx will not find the swapped-in nullifier).
-      const claimNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
-      depositClaimNullifiers.push(claimNullifier);
+      // Then we recompute the nullifier
+      // - first we need to constrain that the provided nullifier hiding key matches the recipient
+      await this.validateOwnerPreimage(deposit.recipient, deposit.recipientAddressPreimage);
+      await this.validateMasterNullifierHidingKey(deposit.masterNullifierHidingKey, deposit.recipientAddressPreimage);
+
+      const nullifier = await computeSiloedDepositMessageNullifier(
+        portal.l2Portal,
+        messageHash,
+        deposit.masterNullifierHidingKey,
+      );
+      depositMessageNullifiers.push(nullifier);
       amountDeposited += deposit.amount;
     }
 
-    return { depositClaimNullifiers, amountDeposited };
+    return { depositMessageNullifiers, amountDeposited };
   }
 
   /** Compute each withdrawal's L2->L1 message hash and enforce the per-withdrawal cap. */
@@ -394,17 +400,17 @@ export class LocalTeeSigner implements TeeSigner {
       const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
 
       // Authenticate the note's creation tx and decode its effects from the committed block blob fields.
-      const creationEffects = await checkAncestorEffectsHints(spend.hints, anchorBlockHeader);
+      const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
 
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
-      const creationTeeNotes = extractTeeNotes(creationEffects);
+      const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
       this.validateSiloedNoteHashInTeeNotes(siloedNoteHash, creationTeeNotes);
 
-      const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+      const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
       this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
-      const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
+      const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
       // We do the whole TEE dance because we can't fully trust the outbox - it inherits
       // trust from circuits that may be buggy. So independently verify that every withdrawal
       // the TEE attested in the creation preimage actually shows up as an L2->L1 message
@@ -412,7 +418,7 @@ export class LocalTeeSigner implements TeeSigner {
       // gets caught here, at the first spend of any note produced by that tx.
       this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-      const creationMetadata = extractMetadata(creationEffects);
+      const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
       await this.validateSignerApproval(
         creationMetadata,
         spend.signerApprovalWitness,
@@ -496,14 +502,14 @@ export class LocalTeeSigner implements TeeSigner {
       operation.spentNotes,
       anchorBlockHeader,
     );
-    const { depositClaimNullifiers, amountDeposited } = await this.validateDeposits(
+    const { depositMessageNullifiers, amountDeposited } = await this.validateDeposits(
       operation.deposits,
       anchorBlockHeader,
     );
     const { withdrawalMessageHashes, amountWithdrawn } = this.validateWithdrawals(operation.withdrawals);
 
-    // Deposit claim nullifiers fold into `requiredNullifiers`, which every TEE signature commits to.
-    const requiredNullifiers = [...spendNullifiers, ...depositClaimNullifiers];
+    // Deposit-message nullifiers fold into `requiredNullifiers`, which every TEE signature commits to.
+    const requiredNullifiers = [...spendNullifiers, ...depositMessageNullifiers];
 
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
       const amount = createdNote.amount.toBigInt();
@@ -612,22 +618,22 @@ export class LocalTeeSigner implements TeeSigner {
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
-    const creationEffects = await checkAncestorEffectsHintsAtArchiveRoot(input.hints, input.archiveRoot);
+    const creationEffects = await verifyAndDecodeArchivedTxEffects(input.hints, input.archiveRoot);
 
-    const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(creationEffects);
+    const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
 
-    const creationRequiredNullifiers = extractRequiredNullifiers(creationEffects);
+    const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
     this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
     this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-    const creationTeeNotes = extractTeeNotes(creationEffects);
+    const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
 
-    const creationMetadata = extractMetadata(creationEffects);
+    const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
 
     // input.hints.txBlockHeader is already authenticated against archiveRoot by
-    // checkAncestorEffectsHintsAtArchiveRoot above, so we can trust its public data tree root.
+    // verifyAndDecodeArchivedTxEffects above, so we can trust its public data tree root.
     await this.validateSignerApproval(
       creationMetadata,
       input.signerApprovalWitness,
@@ -737,17 +743,7 @@ export class LocalTeeSigner implements TeeSigner {
     return { nullifiers, publicInputs, finalDigest, signature };
   }
 
-  /**
-   * Sign an frozen-deposit escape: prove and attest that a single L1->L2 deposit message exists
-   * in the inbox at `archiveRoot` but has not been consumed on L2 yet. Pair with the matching
-   * `frozen_deposit_refund` Noir proof; the L1 portal verifies both at
-   * `refundFrozenDeposit` and refunds `amount` to `l1Recipient`.
-   *
-   * Defense-in-depth: the signer recomputes everything the circuit recomputes — the inbox
-   * membership of the message and the non-inclusion of the claim nullifier — and uses its own
-   * bound `portalContext.{l1Portal, l1ChainId, l2Portal, rollupVersion}` for those derivations, so
-   * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
-   */
+  /** Validates a frozen deposit and signs a refund. */
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
@@ -755,18 +751,17 @@ export class LocalTeeSigner implements TeeSigner {
       throw new Error('Refund l1Recipient is the zero address');
     }
     const portal = this.portalContext;
-    const claim = {
-      messageSecret: input.messageSecret,
+    const preimage = {
+      sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: new Fr(input.messageMembershipWitness.leafIndex),
     };
 
-    // 1. Recompute the deposit's L1->L2 message hash using the bound portal context (never the
-    //    caller's claim of l1_portal — that's the implicit l1_portal binding we rely on).
-    const messageHash = computeClaimMessageHash(portal, claim);
+    // 1. Recompute the deposit message hash.
+    const messageHash = await computeDepositMessageHash(portal, preimage);
 
-    // 2. Verify the message is in the anchor block's L1->L2 message tree.
+    // 2. Verify the message is in the anchor block.
     await verifyL1ToL2MessageMembership({
       messageHash,
       witness: input.messageMembershipWitness,
@@ -774,10 +769,13 @@ export class LocalTeeSigner implements TeeSigner {
       label: 'frozen deposit',
     });
 
-    // 3. Compute the siloed claim nullifier and verify it is unspent in the frozen archive's
-    //    final nullifier state. This both pins the anchor block as the frozen-archive tip and
-    //    checks non-inclusion against that tip's nullifier tree.
-    const siloedNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
+    // 3. Compute the siloed deposit-message nullifier and verify it is unspent in the frozen archive.
+    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientAddressPreimage);
+    const siloedNullifier = await computeSiloedDepositMessageNullifier(
+      portal.l2Portal,
+      messageHash,
+      input.l2RecipientNhkM,
+    );
     await this.validateNullifiersUnspentInFrozenArchive(
       [siloedNullifier],
       input.anchorBlockHeader,
@@ -848,8 +846,8 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.1 Recompute the deposit's L1->L2 message hash using the bound portal context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
-    const messageHash = computeClaimMessageHash(portal, {
-      messageSecret: input.messageSecret,
+    const messageHash = await computeDepositMessageHash(portal, {
+      sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: input.messageLeafIndex,
@@ -876,7 +874,12 @@ export class LocalTeeSigner implements TeeSigner {
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    const siloedNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
+    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientAddressPreimage);
+    const siloedNullifier = await computeSiloedDepositMessageNullifier(
+      portal.l2Portal,
+      messageHash,
+      input.l2RecipientNhkM,
+    );
 
     // 3.2 Build public inputs in the layout `OxidePortal.refundUnprocessedDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({

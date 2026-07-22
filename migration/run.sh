@@ -2,7 +2,7 @@
 # v4→v5 oxide migration on Sepolia: one reproducible end-to-end orchestrator.
 #
 # Runs against the REAL Aztec testnet rollups (v4 non-canonical, v5 canonical, both live) and the
-# standing `dev` env, whose shared layer (Registry, ENS domain, resolver-service, account-service,
+# standing `dev` env, whose shared layer (AccountRegistry, ENS domain, resolver-service, account-service,
 # paymaster) it assumes deployed. Every flow is stealth/SIPA: deposits resolve a name to a fresh SIPA
 # and a relayer sweeps it; the v4 exit refunds recover straight into freshly resolved v5 SIPAs, so the
 # drain and the v5 funding are the same act. There are no withdrawals: v4's only exit is recovery, and
@@ -20,7 +20,7 @@
 #   5  deploy-v5         redeploy the `v5` label; its resolver cutover moves the env's deposits to v5 —
 #                        the migration pivot
 #   6  upgrade-accounts  ops:upgrade-account per alias: deploy each account on v5 + repoint its
-#                        Registry record (updateUserL2Address)
+#                        AccountRegistry record (updateUserL2Address)
 #   7  drain-v4          recover every residual category — frozen notes (op, bob), swept-unclaimed
 #                        (carol), claim-erased (dave), unprocessed (erin) — each paying to a freshly
 #                        resolved — now v5 — SIPA. The v4 tree only proves and encodes each refund;
@@ -199,7 +199,7 @@ do_deploy_v5() {
 }
 
 do_upgrade_accounts() {
-  step "6  upgrade accounts to v5 (deploy on v5 + Registry updateUserL2Address)"
+  step "6  upgrade accounts to v5 (deploy on v5 + AccountRegistry updateUserL2Address)"
   ensure_aliases
   [[ -n "$(jget '.v4.opSwept')" ]] || die "no use-v4 state recorded — run use-v4 first"
   # The upgrade runs from the v5 tree (it deploys the account under the v5 class and rewrites the

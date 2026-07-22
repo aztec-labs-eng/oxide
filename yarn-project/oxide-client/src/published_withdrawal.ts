@@ -1,9 +1,10 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
 import { FieldReader } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
+import { SiloedTag, Tag } from '@aztec/stdlib/logs';
 import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
@@ -12,7 +13,7 @@ import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
 import { PermanentError } from './errors.js';
 
-const TAG_INDEX = 1;
+const TAG_INDEX = 0;
 
 export interface PublishedWithdrawal {
   l1Recipient: EthAddress;
@@ -23,8 +24,13 @@ export interface PublishedWithdrawal {
   signature: K1NoteSignature;
 }
 
-export function extractWithdrawalMessages(effect: TxEffect): PublishedWithdrawal[] {
-  const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(new Fr(WITHDRAWAL_PUBLISHING_TAG)));
+export async function computeSiloedWithdrawalTag(l2Portal: AztecAddress): Promise<Fr> {
+  const siloedTag = await SiloedTag.computeFromTagAndApp(new Tag(new Fr(WITHDRAWAL_PUBLISHING_TAG)), l2Portal);
+  return siloedTag.value;
+}
+
+export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): PublishedWithdrawal[] {
+  const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(siloedTag));
   if (matches.length > MAX_L2_TO_L1_MSGS_PER_TX) {
     // More tagged logs than a tx can carry L2-to-L1 messages: malformed by construction.
     throw new PermanentError(
@@ -34,7 +40,7 @@ export function extractWithdrawalMessages(effect: TxEffect): PublishedWithdrawal
   try {
     return matches.map(log => {
       const reader = new FieldReader(log.fields);
-      // Skip the tag to read the rest of the log.
+      // Skip the siloed tag to read the rest of the log.
       reader.skip(TAG_INDEX + 1);
       return {
         l1Recipient: reader.readObject(EthAddress),
@@ -66,6 +72,7 @@ export function extractWithdrawalMessages(effect: TxEffect): PublishedWithdrawal
 export async function fetchPublishedWithdrawals(
   node: AztecNode,
   txHash: TxHash,
+  l2Portal: AztecAddress,
 ): Promise<{ withdrawals: PublishedWithdrawal[]; anchorBlockHash: BlockHash }> {
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -73,10 +80,10 @@ export async function fetchPublishedWithdrawals(
   }
   const effect = indexedTxEffect.data;
 
-  const withdrawals = extractWithdrawalMessages(effect);
+  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Portal));
   let metadata;
   try {
-    metadata = extractMetadata(effect);
+    metadata = await extractMetadata(effect, l2Portal);
   } catch (error) {
     // The metadata DA log is part of the immutable tx effect; failing to decode it can never become valid.
     throw new PermanentError(`Failed to extract metadata from tx ${txHash}: ${error}`);
