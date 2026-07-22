@@ -611,7 +611,7 @@ describe('e2e_frozen_notes_refund', () => {
 
   describe('discovery for balances the per-tx cap would block', () => {
     // Regression for the frozen-notes refund discovery step.
-    // User could not refund frozen deposits in these cases:
+    // User could not refund frozen notes in these cases:
     // 1) sum(unspent_notes) > TX_AMOUNT_CAP
     // 2) unspent_notes.len() > MAX_FROZEN_NOTES_PER_REFUND
     let overCapPortal: Portal;
