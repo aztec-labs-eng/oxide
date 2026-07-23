@@ -209,7 +209,11 @@ export class Portal {
    * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
    * finalize with a different approved enclave than the one that burned the withdrawal.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number, signer: TeeSigner = this.signer): Promise<void> {
+  async completeWithdrawPublished(
+    burnTxHash: TxHash,
+    withdrawalIndex: number,
+    signer: TeeSigner = this.signer,
+  ): Promise<void> {
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(

@@ -47,7 +47,12 @@ export async function registerTeeSigner(params: {
     encPubKeyX: signer.encryptionPublicKey.x,
     encPubKeyY: signer.encryptionPublicKey.y,
   });
-  const attestationCose = signCoseAttestation(chain, { pcr0, userData, timestampMillis, moduleId: 'see attestation.cose' });
+  const attestationCose = signCoseAttestation(chain, {
+    pcr0,
+    userData,
+    timestampMillis,
+    moduleId: 'see attestation.cose',
+  });
 
   logger?.info('Registering TEE on L1 portal against the real Nitro pipeline');
   // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging map
