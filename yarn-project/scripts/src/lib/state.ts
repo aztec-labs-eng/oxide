@@ -131,6 +131,9 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
+   *  status in the Pool. Absent on versions that predate it. */
+  firstProverProofSubmitter?: string;
 }
 
 /**
@@ -672,6 +675,7 @@ export class VersionState {
       );
     }
     const operationExecutor = await this.getOperationExecutor();
+    const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -689,6 +693,7 @@ export class VersionState {
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
+      ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
     };
   }
 }
