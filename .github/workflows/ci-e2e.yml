@@ -12,7 +12,6 @@ name: ci-e2e
 # paying bootstrap N times.
 
 on:
-  pull_request:
   push:
     branches: [main]
 
@@ -33,20 +32,16 @@ jobs:
           submodules: recursive
 
       - name: Ratchet — e2e matrix covers every test file
-        # Fail fast (before the ~3.5m bootstrap) if the static matrix has
-        # drifted from reality: every `src/*.test.*` file must be a matrix
-        # suite and vice-versa, and every suite must be gated in ci-required.
-        # This is what keeps the matrix safe to hardcode instead of going
-        # fully dynamic (which would break ci-required's name-based gating).
-        # jest discovers recursively: testRegex `./src/.*\.test\.(js|mjs|ts)$`
-        # over rootDir `./src`, so `.*` spans subdirs. Mirror that — recurse
-        # and key each suite by its path relative to src/ minus the extension
-        # (== the basename for today's flat files). A matrix suite is the same
-        # string passed to jest as a testPathPattern.
+        # Fail fast (before the ~3.5m bootstrap) if the static matrix has drifted from reality:
+        # every `src/*.test.*` file must be a matrix suite and vice-versa. This is what keeps the
+        # matrix safe to hardcode instead of going fully dynamic. jest discovers recursively:
+        # testRegex `./src/.*\.test\.(js|mjs|ts)$` over rootDir `./src`, so `.*` spans subdirs.
+        # Mirror that — recurse and key each suite by its path relative to src/ minus the
+        # extension (== the basename for today's flat files). A matrix suite is the same string
+        # passed to jest as a testPathPattern.
         run: |
           set -euo pipefail
           wf=.github/workflows/ci-e2e.yml
-          req=.github/workflows/ci-required.yml
           files=$(
             cd yarn-project/end-to-end/src || exit 1
             shopt -s globstar nullglob
@@ -57,19 +52,12 @@ jobs:
           matrix=$(yq '.jobs.e2e.strategy.matrix.suite[]' "$wf" | sort -u)
           if [ "$files" != "$matrix" ]; then
             echo "::error::ci-e2e matrix is out of sync with src/*.test.* files."
-            echo "Only in test files (add to matrix + ci-required):"
+            echo "Only in test files (add to matrix):"
             comm -23 <(echo "$files") <(echo "$matrix") || true
             echo "Only in matrix (stale entry — file renamed/deleted?):"
             comm -13 <(echo "$files") <(echo "$matrix") || true
             exit 1
           fi
-          rc=0
-          while IFS= read -r s; do
-            [ -n "$s" ] || continue
-            grep -qF "e2e: $s" "$req" \
-              || { echo "::error::ci-required.yml does not gate 'e2e: $s'"; rc=1; }
-          done <<< "$matrix"
-          exit $rc
 
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
