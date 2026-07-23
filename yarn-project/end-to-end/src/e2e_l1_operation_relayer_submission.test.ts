@@ -38,7 +38,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ setupOptions: { startProverNode: false } });
+    rollupSetup = await RollupSetup.create({ pipelinedSequencer: true });
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

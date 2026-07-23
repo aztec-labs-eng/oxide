@@ -192,6 +192,7 @@ export class Portal {
    * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
+    this.assertProverNodeForOutbox('completeWithdraw');
     await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
@@ -202,6 +203,7 @@ export class Portal {
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
   async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
+    this.assertProverNodeForOutbox('completeWithdrawPublished');
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
@@ -209,6 +211,20 @@ export class Portal {
       { txHash: burnTxHash, archiveRoot, withdrawalIndex },
       { waitForReceipt: true },
     );
+  }
+
+  /**
+   * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
+   * fast when the suite has neither (pipelined sequencer with no prover node).
+   */
+  private assertProverNodeForOutbox(flow: string): void {
+    const ctx = this.rollupSetup.context;
+    if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
+      throw new Error(
+        `${flow} consumes an L1 outbox message, but this setup runs no prover node and no ` +
+          'AutomineSequencer, so nothing ever inserts outbox roots.',
+      );
+    }
   }
 
   /**
