@@ -124,17 +124,29 @@ export class RollupSetup {
       180,
       5,
     );
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const poolAddress = await deployPool(
-      l1Client,
-      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
-      EthAddress.fromString(l1Client.account.address),
-    );
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, new PoolContract(l1Client, poolAddress));
+    const pool = await RollupSetup.deployPoolFor(ctx);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool);
     if (opts.routeProofsThroughSubmitter) {
       await rollupSetup.routeProofsThroughSubmitter();
     }
     return rollupSetup;
+  }
+
+  private static async deployPoolFor(ctx: EndToEndContext): Promise<PoolContract> {
+    const l1Client = ctx.deployL1ContractsValues.l1Client;
+    const address = await deployPool(
+      l1Client,
+      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
+      EthAddress.fromString(l1Client.account.address),
+    );
+    return new PoolContract(l1Client, address);
+  }
+
+  /**
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
+   */
+  deployPool(): Promise<PoolContract> {
+    return RollupSetup.deployPoolFor(this.context);
   }
 
   /**

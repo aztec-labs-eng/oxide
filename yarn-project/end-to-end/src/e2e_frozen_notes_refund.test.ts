@@ -142,7 +142,12 @@ describe('e2e_frozen_notes_refund', () => {
     // Portal C reuses portal A's underlying ERC20 *and* TEE signer — same L1 token + same TEE,
     // distinct L2 contract / portal. No mint or deposit here; we only need C to exist and be
     // freezable for the cross-portal replay test.
-    portalC = await factory.deployPortal({ token: portalA.token, signer: portalA.signer });
+    // Shares portalA's token, so it can't register on the suite's shared pool (one portal per token).
+    portalC = await factory.deployPortal({
+      token: portalA.token,
+      signer: portalA.signer,
+      pool: await rollupSetup.deployPool(),
+    });
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;
 

@@ -172,7 +172,7 @@ export interface DeployedPortalL1Contracts {
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
  * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
- * `RollupSetup`.
+ * `RollupSetup`, unless `deployPortal` is given its own `pool`.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
@@ -216,6 +216,7 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
+    pool: existingPool,
     fixedProfitToken = 0n,
     maxSubsidyToken = 0n,
     subsidyBudget = 0n,
@@ -241,6 +242,12 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
+    /**
+     * Pool to register the portal on instead of the suite's shared `rollupSetup.pool`. Required when the
+     * portal reuses another portal's token — the Pool binds one portal per token; get a fresh one from
+     * `rollupSetup.deployPool()`.
+     */
+    pool?: PoolContract;
     /**
      * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
      * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` +
@@ -313,7 +320,7 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const pool = this.rollupSetup.pool;
+    const pool = existingPool ?? this.rollupSetup.pool;
     const portal = await deployOxidePortal(l1Client, {
       owner,
       pool: pool.address,
