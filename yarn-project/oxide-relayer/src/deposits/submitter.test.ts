@@ -37,6 +37,7 @@ const KNOWN_SIPA: KnownSIPA = {
   rollupVersion: 4n,
   depositPool: POOL,
   depositFeeStore: FEE_STORE,
+  resweepable: true,
   sipa: SIPA,
 };
 
@@ -58,6 +59,7 @@ interface FakeClientOpts {
   /** Balance returned from the second read on (failed-simulation re-read, mined-sweep reconcile), if different. */
   balanceAfter?: bigint;
   deployed?: boolean;
+  swept?: boolean;
   rollupVersion?: number;
   depositFee?: bigint;
   depositSubsidy?: bigint;
@@ -84,6 +86,9 @@ function fakeClient(opts: FakeClientOpts = {}) {
       }
       if (args.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.depositSubsidy ?? 0n);
+      }
+      if (args.functionName === 'swept') {
+        return Promise.resolve(opts.swept ?? false);
       }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
@@ -311,6 +316,47 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.deleted).toBe(1);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('retires a non-resweepable SIPA already swept by someone else', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, resweepable: false });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      // Deployed, swept on-chain, and topped up again: the balance is unsweepable.
+      const client = fakeClient({ deployed: true, swept: true, balance: 1_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { client, l1 }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ retiredAt: expect.any(Date) });
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('sweeps an unswept non-resweepable SIPA, then retires it once confirmed', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, resweepable: false });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      // Top-up lands after the sweep: the leftover balance must not requeue a non-resweepable SIPA.
+      const client = fakeClient({ deployed: true, swept: false, balanceAfter: 500n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { client, l1, dateProvider });
+
+      const summary = await submitter.runOnce();
+      expect(summary.submitted).toBe(1);
+
+      dateProvider.advanceTimeMs(31_000);
+      l1.setStateOutcome(0, TxUtilsState.MINED, { status: 'success' });
+
+      const second = await submitter.runOnce();
+      expect(second.confirmed).toBe(1);
+      expect(second.deleted).toBe(1);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ retiredAt: expect.any(Date) });
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });

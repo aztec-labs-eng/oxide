@@ -2,10 +2,32 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
+
+// Pack notes into batches bounded by size with MAX_FROZEN_NOTES_PER_REFUND
+// and by amount with TX_AMOUNT_CAP
+function batchNotes<T extends { amount: { toBigInt(): bigint } }>(notes: T[]): T[][] {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let sum = 0n;
+  for (const note of notes) {
+    const amt = note.amount.toBigInt();
+    if (current.length > 0 && (current.length >= MAX_FROZEN_NOTES_PER_REFUND || sum + amt > TX_AMOUNT_CAP)) {
+      batches.push(current);
+      current = [];
+      sum = 0n;
+    }
+    current.push(note);
+    sum += amt;
+  }
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
+}
 
 async function main() {
   const ownerAlias = process.argv[2];
@@ -36,23 +58,23 @@ async function main() {
     throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}`);
   }
 
-  if (refundableNotes.length > MAX_FROZEN_NOTES_PER_REFUND) {
-    console.log(
-      `  ${refundableNotes.length} refundable notes available; spending the first ${MAX_FROZEN_NOTES_PER_REFUND} (the per-proof cap). Re-run to drain the rest.`,
-    );
-  }
-
-  const notesToRefund = refundableNotes.slice(0, MAX_FROZEN_NOTES_PER_REFUND);
-
-  const amount = notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
-  console.log(`Refunding ${notesToRefund.length} note(s), total ${amount} → L1 ${l1Recipient.toString()}`);
-
-  const { txHash } = await l1Ops.refundFrozenNotes(
-    { portal, node, signer: teeSigner, l2Token: l2Token.address },
-    { l1Recipient, notesToRefund, resolveSpendMetadata },
-    { waitForReceipt: true },
+  const batches = batchNotes(refundableNotes);
+  console.log(
+    `Refunding ${refundableNotes.length} note(s) in ${batches.length} batch(es) → L1 ${l1Recipient.toString()}`,
   );
-  console.log(`Done. L1 refundFrozenNotes tx: ${txHash}`);
+
+  // Batches hold disjoint notes and each L1 refund marks its notes spent, so a crash mid-loop is resumable: a
+  // re-run re-enumerates and discovery drops the already-refunded notes.
+  for (const [i, notesToRefund] of batches.entries()) {
+    const amount = notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+    console.log(`  batch ${i + 1}/${batches.length}: ${notesToRefund.length} note(s), total ${amount}`);
+    const { txHash } = await l1Ops.refundFrozenNotes(
+      { portal, node, signer: teeSigner, l2Token: l2Token.address },
+      { l1Recipient, notesToRefund, resolveSpendMetadata },
+      { waitForReceipt: true },
+    );
+    console.log(`  batch ${i + 1} done: ${txHash}`);
+  }
 }
 
 main().catch(err => {

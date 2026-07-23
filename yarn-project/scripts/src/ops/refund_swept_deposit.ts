@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -75,11 +75,11 @@ async function main() {
     AztecAddress.fromStringUnsafe((await readResolver(publicClient, registry, user.resolver)).l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
-  const secrets = await fetchSipaNoteSecrets(broadcaster, recipient);
-  if (secrets.length === 0) {
+  const notes = await fetchSipaNotes(broadcaster, recipient);
+  if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
   }
-  console.log(`${alias}: ${secrets.length} SIPA note(s); scanning portal Deposit events...`);
+  console.log(`${alias}: ${notes.length} SIPA note(s); scanning portal Deposit events...`);
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks.
   const head = await publicClient.getBlockNumber();
@@ -87,7 +87,8 @@ async function main() {
   const fromBlock = head > lookback ? head - lookback : 0n;
 
   let refunded = 0n;
-  for (const sharedSecretSalt of secrets) {
+  for (const note of notes) {
+    const sharedSecretSalt = note.sharedSecretSalt;
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,
@@ -112,8 +113,7 @@ async function main() {
       if (!assumeUnclaimed) {
         try {
           await l2Token.methods
-            // eslint-disable-next-line camelcase
-            .store_unclaimed_deposit(new Fr(leafIndex), amount, recipient, { shared_secret_salt: sharedSecretSalt })
+            .store_unclaimed_deposit(new Fr(leafIndex), amount, recipient, sharedSecretSalt)
             .simulate({ from: recipient });
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);

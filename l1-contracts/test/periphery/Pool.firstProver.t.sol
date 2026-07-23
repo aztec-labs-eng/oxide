@@ -289,7 +289,7 @@ contract PoolFirstProverTest is OxidePortalBase {
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenFirstProverSet_WhenSameProverClaims_ThenSucceeds()
@@ -313,7 +313,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
@@ -339,7 +339,7 @@ contract PoolFirstProverTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenCaptureBeyondClaimantProofLength_WhenClaims_ThenReverts()
@@ -382,7 +382,7 @@ contract PoolFirstProverTest is OxidePortalBase {
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenCapturedProverClaimsWithShorterProofLength_ThenReverts()
@@ -420,7 +420,7 @@ contract PoolFirstProverTest is OxidePortalBase {
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenFirstProverInNextEpoch_ThenClaimReverts()
@@ -461,7 +461,7 @@ contract PoolFirstProverTest is OxidePortalBase {
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenProofLengthReachesNextEpochCapture_ThenClaimRevertsBeforeHonouringCapture()
@@ -492,6 +492,6 @@ contract PoolFirstProverTest is OxidePortalBase {
       abi.encodeWithSelector(Errors.ProverClaim__ProofCheckpointNotInEpoch.selector, nextEpochCheckpoint, CLAIM_EPOCH)
     );
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 }

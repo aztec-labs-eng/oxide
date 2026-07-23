@@ -28,10 +28,11 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
-  // The shared subsidy-manager interface — off-chain readers (SubsidyManagerContract) bind to this so
-  // they work with any policy implementation, not one concrete contract.
-  ISubsidyManager:    { root: FOUNDRY_OUT, rel: 'ISubsidyManager.sol/ISubsidyManager.json' },
-  SubsidyManager: { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
+  IDepositSubsidyManager: {
+    root: FOUNDRY_OUT,
+    rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
+  },
+  DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
   WithdrawalSubsidyManager: {
     root: FOUNDRY_OUT,
     rel: 'WithdrawalSubsidyManager.sol/WithdrawalSubsidyManager.json',
@@ -94,7 +95,7 @@ const TARGETS = {
   ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
   MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
-  // Chainlink feed stub — SubsidyManager requires a feed with code, so tests deploy this.
+  // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
 };
 

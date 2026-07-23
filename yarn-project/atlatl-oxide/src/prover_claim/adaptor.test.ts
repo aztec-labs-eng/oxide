@@ -1,10 +1,11 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 
-import { ObservedTx, TxRef } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
+import { ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps } from './adaptor.js';
@@ -47,24 +48,27 @@ const deps = (portal: any): ProverClaimAdaptorDeps => ({
   signer: {} as any,
 });
 
+// Discovery reads only `l2Portal`; the freeze gate short-circuits before it for cut-off claims.
+const portalContext = { l2Portal: AztecAddress.ZERO } as unknown as PortalContext;
+
 describe('ProverClaimAdaptor freeze gating', () => {
   it('does not cut off any claim while the portal is live', async () => {
     const portal = { isFrozen: () => Promise.resolve(false), listenToFrozen: () => () => {} } as any;
     const adaptor = await ProverClaimAdaptor.create(deps(portal));
-    expect(adaptor.buildProverClaims(observedTx(9, 9))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(9, 9), portalContext)).toEqual([]);
   });
 
   it('drops a claim whose burn lands past the freeze boundary', async () => {
     const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
     // A later epoch, and the freeze epoch beyond the freeze checkpoint, are both cut off.
-    expect(adaptor.buildProverClaims(observedTx(3, 1))).toEqual([]);
-    expect(adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(3, 1), portalContext)).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 6), portalContext)).toEqual([]);
   });
 
   it('keeps a claim whose burn is within the freeze boundary', async () => {
     const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
     // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5): the tag-free tx yields no messages.
-    expect(adaptor.buildProverClaims(observedTx(2, 5))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 5), portalContext)).toEqual([]);
   });
 
   it('returns an error result for a cut-off claim without fetching its archive', async () => {
@@ -99,6 +103,6 @@ describe('ProverClaimAdaptor freeze gating', () => {
       getFreezeCheckpointCount: () => Promise.resolve(5n),
     } as any;
     const adaptor = await ProverClaimAdaptor.create(deps(portal));
-    expect(adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 6), portalContext)).toEqual([]);
   });
 });
