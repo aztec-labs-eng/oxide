@@ -247,7 +247,6 @@ export interface StateStore extends IL1TxStore {
   listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
-  /** Drops sipa_sweep_triggers recorded at or above `block`. Called before rescanning a rewound reorg range. */
   deleteSIPASweepTriggersFromBlock(block: bigint): Promise<number>;
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
