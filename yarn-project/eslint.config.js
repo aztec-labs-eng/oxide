@@ -104,6 +104,17 @@ export default [
           ],
         },
       ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          // Zod parses every element of an array before running the `.length()` check, so a fixed-length
+          // `z.array(x).length(n)` on untrusted input (enclave RPC params) is an issue-amplification DoS vector.
+          // Use `boundedArray`, which rejects oversized input before parsing elements.
+          selector:
+            "CallExpression[callee.property.name='length'][callee.object.callee.object.name='z'][callee.object.callee.property.name='array']",
+          message: 'Do not chain .length() on z.array(); use boundedArray(el, n, field, { exact: true }) instead.',
+        },
+      ],
       'import-x/no-unresolved': 'error',
       'import-x/no-extraneous-dependencies': 'error',
       // this unfortunately doesn't block `fit` and `fdescribe`
