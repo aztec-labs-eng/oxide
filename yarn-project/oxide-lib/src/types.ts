@@ -533,6 +533,11 @@ export interface UnprocessedDepositRefundFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
   /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
+  // TODO(benesjan): Using the anchor naming here is bad because in the Aztec.nr land any block header that is in
+  // archive is a valid block to anchor against while in this case it must be the right-most block header. So the
+  // naming here is ambiguous. Rename it to archiveTipBlockHeader or coin a completely new term just like was done
+  // for "anchor". Do the rename also in the other refund flows and in Noir. In the circuit this value is called just
+  // `block_header` which is better than `anchorBlockHeader` but not descriptive enough.
   anchorBlockHeader: BlockHeader;
   /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
