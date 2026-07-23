@@ -30,7 +30,7 @@ import {
   computeWithdrawMessageHash,
 } from '@oxide/oxide-lib/hash.js';
 import {
-  verifyAnchorBlockIsFrozenArchiveTip,
+  assertBlockHeaderIsFrozenArchiveTip,
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
@@ -677,11 +677,11 @@ export class LocalTeeSigner implements TeeSigner {
     }
 
     // The following root is verified on L1 upon refund's finalization
-    const frozenArchiveRoot = publicInput(input.archiveRoot, "frozen archive root is the refund's root of trust");
-    const anchorBlockHeader = await verifyAnchorBlockIsFrozenArchiveTip(
+    const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
+    const anchorBlockHeader = await assertBlockHeaderIsFrozenArchiveTip(
+      frozenArchiveRoot,
       input.anchorBlockHeader,
       input.anchorBlockHashMembershipWitness,
-      frozenArchiveRoot,
     );
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
       input.notes,
@@ -730,7 +730,7 @@ export class LocalTeeSigner implements TeeSigner {
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
       portal: this.portalContext,
-      archiveRoot: input.archiveRoot,
+      frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
@@ -761,11 +761,11 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2. Anchor the block header to the frozen archive tip and verify the message is in it.
     // The following root is verified on L1 upon refund's finalization
-    const frozenArchiveRoot = publicInput(input.archiveRoot, "frozen archive root is the refund's root of trust");
-    const anchorBlockHeader = await verifyAnchorBlockIsFrozenArchiveTip(
+    const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
+    const anchorBlockHeader = await assertBlockHeaderIsFrozenArchiveTip(
+      frozenArchiveRoot,
       input.anchorBlockHeader,
       input.anchorBlockHashMembershipWitness,
-      frozenArchiveRoot,
     );
     await verifyL1ToL2MessageMembership(
       messageHash,
@@ -795,7 +795,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
       portal,
-      archiveRoot: input.archiveRoot,
+      frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
@@ -826,10 +826,10 @@ export class LocalTeeSigner implements TeeSigner {
     // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
-    const blockHeader = await verifyAnchorBlockIsFrozenArchiveTip(
-      input.blockHeader,
-      input.blockHeaderArchiveMembershipWitness,
+    const anchorBlockHeader = await assertBlockHeaderIsFrozenArchiveTip(
       frozenArchiveRoot,
+      input.anchorBlockHeader,
+      input.anchorBlockHashMembershipWitness,
     );
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
@@ -837,7 +837,7 @@ export class LocalTeeSigner implements TeeSigner {
     // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
     // the tree of the provided block header.
 
-    const nextAvailableLeafIndex = BigInt(blockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
+    const nextAvailableLeafIndex = BigInt(anchorBlockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
     if (input.messageLeafIndex.toBigInt() < nextAvailableLeafIndex) {
       throw new Error(
         `attempting to claim a processed message via the unprocessed deposit refund: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,

@@ -135,7 +135,7 @@ export async function buildFrozenDepositRefundProof(
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
   //    bound portal context, so the digest is implicitly bound to the right portal.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
-    archiveRoot: args.archive.root,
+    frozenArchiveRoot: args.archive.root,
     amount: args.amount,
     processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
