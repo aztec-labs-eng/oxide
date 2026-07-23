@@ -8,18 +8,17 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
-import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
+import { CandidateWithdrawalJob, ProvenWithdrawalJob, RewardFloors, WithdrawalJob } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
+
+const FLOOR_REVERT_NAMES = ['Pool__BatchProcessorRewardBelowFloor', 'Pool__ProcessorRewardBelowFloor'];
 
 export interface BatchPublisherOptions {
   store: WithdrawalJobStore;
   pool: PoolContract;
   outbox: OutboxContract;
-  portals: PortalConfig[];
   allowSkip: boolean;
   l1TxUtils: L1TxUtils;
-  defaultMinWithdrawalReward: bigint;
-  defaultMinBatchReward: bigint;
   maxRetries: number;
   deferralBackoffMs: number;
   onError?: (error: unknown) => void | Promise<void>;
@@ -28,17 +27,9 @@ export interface BatchPublisherOptions {
 
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
-  private readonly floorsByPortal = new Map<string, { perOp: bigint; batch: bigint }>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
-    for (const { context, policy } of options.portals) {
-      this.floorsByPortal.set(portalId(context.l1Portal), {
-        perOp: policy?.minWithdrawalReward ?? options.defaultMinWithdrawalReward,
-        batch: policy?.minBatchReward ?? options.defaultMinBatchReward,
-      });
-    }
-
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
   }
 
@@ -46,9 +37,9 @@ export class BatchPublisher {
     this.publishQueue.start();
   }
 
-  addBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): void {
+  addBatch(batch: CandidateWithdrawalJob[], floors: RewardFloors): void {
     this.publishQueue
-      .put(() => this.publishBatch(batch, reassess))
+      .put(() => this.publishBatch(batch, floors))
       .catch(error => {
         console.error('Error publishing batch', error);
       });
@@ -58,14 +49,13 @@ export class BatchPublisher {
     await this.publishQueue.cancel();
   }
 
-  private async publishBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): Promise<void> {
+  private async publishBatch(batch: CandidateWithdrawalJob[], floors: RewardFloors): Promise<void> {
     if (batch.length === 0) {
       return;
     }
 
     // A stale batch (a job dropped from candidates, e.g. by a re-org) was never ours to submit: return its survivors
-    // to the proven pool with the budget intact. No backoff — staleness is a structural change, not a price one, so
-    // the reselected batch (minus the dropped job) is ready on the next poll.
+    // to the proven pool with the budget intact, ready for the next poll.
     if (await this.isBatchStale(batch)) {
       this.log.warn('Skipping batch: some jobs are no longer candidates');
       await this.deferBatch(batch);
@@ -73,7 +63,6 @@ export class BatchPublisher {
     }
 
     const { l1Portal, subsidyManager } = batch[0].portal;
-    const floors = this.floorsByPortal.get(portalId(l1Portal))!;
     const withdrawals = batch.map(toWithdrawalRequest);
     const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals, floors] as const;
     const contract = this.options.pool.getContract();
@@ -90,17 +79,15 @@ export class BatchPublisher {
         data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
       }
 
-      // Final economic gate: a batch can sit in the queue behind other portals' submissions long enough for the
-      // price to move, so re-check profitability against current prices just before spending gas. A batch that no
-      // longer clears was a deliberate skip — defer it to be re-priced after the backoff.
-      if (!(await reassess())) {
-        this.log.warn('Skipping batch: no longer profitable at submission time');
+      await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
+    } catch (error) {
+      // A floor revert is a deliberate economic skip (the reward declined below the pinned floor since selection),
+      // not a failure: defer the batch to be re-priced after the backoff.
+      if (isFloorRevert(error)) {
+        this.log.warn('Skipping batch: reward below pinned floor at submission time');
         await this.deferBatch(batch, Date.now() + this.options.deferralBackoffMs);
         return;
       }
-
-      await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
-    } catch (error) {
       this.log.error(`Error publishing batch: ${error}`);
       await this.options.onError?.(error);
     }
@@ -135,11 +122,16 @@ export class BatchPublisher {
     await this.options.store.updateJobs(toUpdate);
   }
 
-  // Defer a batch we declined to submit with its retry budget intact. `deferredUntil` holds it out of re-evaluation
-  // until then — set for a profitability decline (re-price only once quotes could have moved), left undefined for a
-  // stale batch (eligible immediately). Consumed jobs are reconciled by the manager's next poll.
+  // Return a declined batch to the proven pool with the retry budget intact. `deferredUntil` holds it out of
+  // re-evaluation until then — set for an economic decline (re-price only once quotes could have moved), left
+  // undefined for a stale batch (eligible immediately).
   private async deferBatch(batch: CandidateWithdrawalJob[], deferredUntil?: number): Promise<void> {
-    await this.options.store.updateJobs(batch.map(job => ({ ...job, status: 'proven', deferredUntil })));
+    // A batch can be stale because a re-org dropped one of its jobs: updateJobs skips any id no longer in the store.
+    const throwIfMissing = false;
+    await this.options.store.updateJobs(
+      batch.map(job => ({ ...job, status: 'proven', deferredUntil })),
+      throwIfMissing,
+    );
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
@@ -149,6 +141,18 @@ export class BatchPublisher {
     const candidateIds = new Set(candidateJobs.map(job => job.id));
     return batch.some(job => !candidateIds.has(job.id));
   }
+}
+
+// Walk the error's cause chain for a decoded Pool floor revert. Viem includes the decoded custom error name (the
+// PoolAbi defines these errors) in the message; check `errorName` too for the structured revert error.
+function isFloorRevert(error: unknown): boolean {
+  for (let e: any = error; e && typeof e === 'object'; e = e.cause) {
+    const text = `${e.data?.errorName ?? ''} ${e.message ?? ''}`;
+    if (FLOOR_REVERT_NAMES.some(name => text.includes(name))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {

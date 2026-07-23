@@ -25,6 +25,11 @@ export function portalId(portal: EthAddress): string {
   return portal.toString().toLowerCase();
 }
 
+/** Copy of `obj` without `undefined`-valued entries, so spreading it over defaults cannot clobber them. */
+export function omitUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined)) as Partial<T>;
+}
+
 export interface PortalContext {
   l1Portal: EthAddress;
   l2Portal: AztecAddress;

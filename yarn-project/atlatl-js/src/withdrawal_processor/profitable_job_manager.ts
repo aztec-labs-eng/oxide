@@ -13,7 +13,9 @@ import {
   PortalConfig,
   PriceOracle,
   ProvenWithdrawalJob,
+  RewardFloors,
   TransactionPolicy,
+  omitUndefined,
 } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -28,7 +30,7 @@ export interface ProfitableJobManagerOptions {
   defaultBatchingPolicy: BatchingPolicy;
   intervalMs: number;
   deferralBackoffMs: number;
-  onProfitableBatch: (jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void;
+  publisher: { addBatch(batch: CandidateWithdrawalJob[], floors: RewardFloors): void };
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -108,7 +110,7 @@ export class ProfitableJobManager {
       return;
     }
 
-    const { batch, reassess } = await this.findProfitableJobs(portal, candidates);
+    const { batch, floors } = await this.findProfitableJobs(portal, candidates);
     if (batch.length === 0) {
       // An empty batch means even the highest-tip candidate misses the floor, so the whole set is unprofitable: hold
       // the evaluated jobs out of re-pricing until quotes could have moved. A non-empty batch's unselected remainder
@@ -121,7 +123,7 @@ export class ProfitableJobManager {
     try {
       // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
       await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
-      this.options.onProfitableBatch(candidateJobs, reassess);
+      this.options.publisher.addBatch(candidateJobs, floors);
     } catch (error: any) {
       this.log.debug(`Error updating candidate jobs: ${error}`);
     }
@@ -136,14 +138,14 @@ export class ProfitableJobManager {
   private async findProfitableJobs(
     { context, subsidyModel, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
-  ): Promise<{ batch: ProvenWithdrawalJob[]; reassess: () => Promise<boolean> }> {
+  ): Promise<{ batch: ProvenWithdrawalJob[]; floors: RewardFloors }> {
     const policy = {
       ...this.options.defaultBatchingPolicy,
-      ...portalPolicy,
+      ...omitUndefined(portalPolicy ?? {}),
     };
 
     const allowingSkip = this.options.transactionPolicy.allowSkip;
-    const floors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
+    const configuredFloors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
 
@@ -163,7 +165,7 @@ export class ProfitableJobManager {
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
-        floors,
+        configuredFloors,
       ] as const;
       // Gas estimation is still needed to honour the batch gas cap.
       const totalGas = allowingSkip
@@ -185,32 +187,59 @@ export class ProfitableJobManager {
 
     // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
     const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await this.options.priceOracle.getGasCost(1n);
-    const batch = await selectProfitableBatch(candidates, jobs => quote(jobs, gasPriceAtSelection), {
-      tipOf: job => job.message.processorTip,
-      maxItemsPerBatch: policy.maxItemsPerBatch,
-      maxBatchGas: this.options.transactionPolicy.maxBatchGas,
-      isBatchProfitable,
-    });
+    const { batch, quote: selectedQuote } = await selectProfitableBatch(
+      candidates,
+      jobs => quote(jobs, gasPriceAtSelection),
+      {
+        tipOf: job => job.message.processorTip,
+        maxItemsPerBatch: policy.maxItemsPerBatch,
+        maxBatchGas: this.options.transactionPolicy.maxBatchGas,
+        isBatchProfitable,
+      },
+    );
 
-    // Called before submission to reassess profitability.
-    const reassess = async (): Promise<boolean> => {
-      if (policy.allowUnprofitable) {
-        // Submitting regardless of profit: no re-quote or re-price needed.
-        return true;
-      }
-      // Gas price is the dominant, effectively monotonic driver of a fixed batch's profit — if it has not risen
-      // since selection, the batch is at least as profitable as when it cleared, so we skip the re-quote.
-      // A prompt submission within oracle's TTL reads the same cached gas price and short-circuits.
-      const gasPriceNow = await this.options.priceOracle.getGasCost(1n);
-      if (gasPriceNow <= gasPriceAtSelection) {
-        return true;
-      }
-      const { totalGas, subsidy } = await quote(batch, gasPriceNow);
-      const reward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + subsidy;
-      return isBatchProfitable(totalGas, reward);
+    // A non-empty batch already cleared the profit policy during selection, so derive the floors from that same
+    // quote. `allowUnprofitable` submits regardless of profit, so it pins only the operator's configured floors.
+    if (policy.allowUnprofitable || batch.length === 0) {
+      return { batch, floors: configuredFloors };
+    }
+    const batchFloor = await this.computeBatchFloor(context.token, selectedQuote.totalGas, policy);
+    // Round-up in the quote->token conversion can push the computed floor just above the reward that cleared
+    // selection; cap it at that reward so the pinned floor never rejects the very state it was derived from.
+    const selectionReward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + selectedQuote.subsidy;
+    return {
+      batch,
+      floors: { perOp: configuredFloors.perOp, batch: max(configuredFloors.batch, min(batchFloor, selectionReward)) },
     };
+  }
 
-    return { batch, reassess };
+  // Minimum batch reward, in portal-token units, that still clears the operator's profit policy at `gas`. Pinned as
+  // the Pool's batch reward floor, it makes a batch whose reward no longer clears the profit policy revert — free
+  // under a private mempool, and never a silent loss on the public one.
+  private async computeBatchFloor(
+    token: EthAddress,
+    gas: bigint,
+    policy: Pick<BatchingPolicy, 'minBatchProfit' | 'minBatchProfitMarginBps'>,
+  ): Promise<bigint> {
+    const oracle = this.options.priceOracle;
+
+    // Flat constraint: the reward must cover gas plus the minimum absolute profit.
+    const gasValue = await oracle.getNativeTokenPrice(await oracle.getGasCost(gas));
+    const fromProfit = gasValue + policy.minBatchProfit;
+
+    // The margin rule requires profit to be at least `margin` bps of the reward:
+    // `profit / reward >= margin`, which gives `reward >= gasValue * 10000 / (10000 - margin)`.
+    const margin = policy.minBatchProfitMarginBps;
+    const fromMargin = margin > 0n && margin < 10_000n ? ceilDiv(gasValue * 10_000n, 10_000n - margin) : 0n;
+
+    // The binding floor is whichever constraint demands the larger reward.
+    const floorValue = max(fromProfit, fromMargin);
+
+    // Convert quote currency -> token: go via native and round up to keep the floor conservative (never below the
+    // true break-even).
+    const unitNative = await oracle.getNativeTokenPrice(1n);
+    const floorNative = unitNative === 0n ? 0n : ceilDiv(floorValue, unitNative);
+    return oracle.getTokenAmountForNative(token, floorNative, /* roundUp */ true);
   }
 
   private async isProfitable({
@@ -237,6 +266,18 @@ export class ProfitableJobManager {
 
     return profit * 10_000n >= rewardPrice * minProfitMarginBps;
   }
+}
+
+function max(a: bigint, b: bigint): bigint {
+  return a > b ? a : b;
+}
+
+function min(a: bigint, b: bigint): bigint {
+  return a < b ? a : b;
+}
+
+function ceilDiv(a: bigint, b: bigint): bigint {
+  return (a + b - 1n) / b;
 }
 
 function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
