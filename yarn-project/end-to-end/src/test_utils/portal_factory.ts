@@ -296,8 +296,7 @@ export class PortalFactory {
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
     // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
-    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib. Issue the
-    // certs an hour before that so they are already valid at the block timestamps `registerTee` checks.
+    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
     const l1Block = await l1Client.getBlock();
     const timestampMillis = Number(l1Block.timestamp) * 1000;
     const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });

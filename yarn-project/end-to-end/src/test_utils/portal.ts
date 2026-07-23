@@ -223,12 +223,6 @@ export class Portal {
     );
   }
 
-  /**
-   * Register and return a fresh enclave signer as an interchangeable peer on this portal: it attests
-   * against the same cert chain + PCR0, so it lands in the token's `approved_signers` and L1 accepts
-   * its finalization signatures. Its secp256k1 key is independent of {@link signer}, so it models the
-   * cross-signer failover the published-withdrawal path must support.
-   */
   async registerPeerSigner(): Promise<LocalTeeSigner> {
     const peer = LocalTeeSigner.random(this.portalContext);
     await registerTeeSigner({

@@ -13,9 +13,7 @@ import { type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
 import type { RollupSetup } from './rollup_setup.js';
 
-/** The cert chain + PCR0 + attestation timestamp a portal was deployed against. Any number of peer
- *  signers can be registered against it: they share the deployed `TestCertManager` root and approved
- *  PCR0, so they differ only in the pubkeys their COSE attestation binds. */
+/** The cert chain + PCR0 + attestation timestamp a portal was deployed against. */
 export interface TeeAttestationChain {
   chain: TestCertChain;
   pcr0: Buffer;
@@ -23,10 +21,7 @@ export interface TeeAttestationChain {
 }
 
 /**
- * Register a TEE signer on an already-deployed portal against `attestation`'s shared cert chain: sign
- * a COSE attestation binding the signer's keys, stage the Nitro verification (idempotent for the
- * chain-shared CA + leaf certs), `registerTee` on L1, then consume the mirrored registration on L2.
- * Called once per signer, so a portal can hold several interchangeable approved peers.
+ * Register a TEE signer on an already-deployed portal against `attestation`'s shared cert chain.
  */
 export async function registerTeeSigner(params: {
   portal: OxidePortalContract;
@@ -55,16 +50,10 @@ export async function registerTeeSigner(params: {
   });
 
   logger?.info('Registering TEE on L1 portal against the real Nitro pipeline');
-  // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging map
-  // key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
   const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestationCose);
 
   await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });
 
-  // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the cert
-  // manager / validator so `registerTee` only does CBOR parsing + storage writes. Under EIP-7883
-  // (osaka) the COSE verify must be split across two staging txs to fit per-tx limits; mirrors
-  // `scripts/src/deploy/register_enclave.ts`.
   const { ca, client, leafCertHash } = getCertStagingEntries(attestationCose);
   for (const { cert, parentCertHash } of ca) {
     await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
