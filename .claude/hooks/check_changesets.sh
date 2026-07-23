@@ -63,8 +63,7 @@ done <"$TABLE"
 # Enumerate dirty paths. Combine staged + unstaged changes vs. HEAD with
 # untracked-not-ignored files. `git status --porcelain` collapses untracked
 # directories to their prefix, which misses files inside; the two queries
-# below stay file-granular without needing -uall (which the design-check hook
-# warns against on large repos).
+# below stay file-granular without needing -uall (slow on large repos).
 mapfile -t dirty < <(
   { git diff --name-only HEAD 2>/dev/null
     git ls-files --others --exclude-standard 2>/dev/null
