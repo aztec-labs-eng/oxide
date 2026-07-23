@@ -11,8 +11,7 @@
 # Scope: ONLY the workspaces that publish to npm and therefore benefit from
 # Changesets-driven semver + CHANGELOGs. All other workspaces (proxy, scripts,
 # infra, registration UI) are bundled into the repo-wide `dev-v*`
-# tag and do not participate in Changesets. Contracts + TEE source paths go
-# through check_design.sh, not this table.
+# tag and do not participate in Changesets.
 #
 ^yarn-project/oxide-client/	@oxide/oxide-client
 ^yarn-project/tee-attestation/	@oxide/tee-attestation
