@@ -16,8 +16,8 @@ name: ci-required
 on:
   pull_request:
     # labeled/unlabeled: the env-wide change guard flips on the `environment-breaking` label, so the
-    # umbrella must re-evaluate when labels change.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # umbrella must re-evaluate when labels change. ready_for_review: re-poll once e2e actually
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
   push:
     branches: [main]
 
