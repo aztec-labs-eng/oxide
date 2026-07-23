@@ -454,17 +454,15 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   // ─── price-feed validation (GK-840) ───
 
-  function test_GivenNegativeFeedPrice_WhenPricingQueried_ThenReverts() external {
+  function test_GivenNegativeFeedPrice_WhenPricingQueried_ThenZeroRate() external {
     priceFeed.setAnswer(-1);
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__NegativePrice.selector);
-    fm.getPricing();
+    assertEq(fm.getPricing().tokenWeiPerEth, 0); // negative reading: zero rate
   }
 
-  function test_GivenStaleFeed_WhenPricingQueried_ThenReverts() external {
+  function test_GivenStaleFeed_WhenPricingQueried_ThenZeroRate() external {
     vm.warp(10 hours);
     priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1)); // one second past the max age
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__StalePrice.selector);
-    fm.getPricing();
+    assertEq(fm.getPricing().tokenWeiPerEth, 0); // stale reading: zero rate
   }
 
   function test_GivenFeedExactlyAtMaxAge_WhenPricingQueried_ThenAccepted() external {

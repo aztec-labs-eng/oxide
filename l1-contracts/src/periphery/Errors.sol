@@ -95,14 +95,10 @@ library Errors {
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
-  error DepositSubsidyManager__NegativePrice();
-  error DepositSubsidyManager__StalePrice();
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
   error WithdrawalSubsidyManager__FeedWithoutCode();
-  error WithdrawalSubsidyManager__NegativePrice();
-  error WithdrawalSubsidyManager__StalePrice();
 }
