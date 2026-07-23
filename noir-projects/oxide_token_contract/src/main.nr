@@ -187,6 +187,12 @@ pub contract OxideToken {
         );
     }
 
+    // Enumerates `owner`'s notes for the frozen-notes refund.
+    #[external("private")]
+    fn enumerate_spendable_notes(owner: AztecAddress) {
+        self.internal._emit_note_effects(owner, 0);
+    }
+
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
     // id in public storage.
     #[external("public")]
@@ -280,6 +286,34 @@ pub contract OxideToken {
             RECURSIVE_TRANSFER_CALL_MAX_NOTES,
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
         )
+    }
+
+    #[external("private")]
+    #[only_self]
+    fn recurse_emit_note_effects_internal(owner: AztecAddress, offset: u32) {
+        self.internal._emit_note_effects(owner, offset);
+    }
+
+    /// Emits a nullification effect for one page of `owner`'s notes.
+    /// Needed for frozen notes refund.
+    #[internal("private")]
+    fn _emit_note_effects(owner: AztecAddress, offset: u32) {
+        let options = NoteGetterOptions::new().set_offset(offset);
+        let notes = self.storage.balances.at(owner).get_notes(options);
+
+        for i in 0..options.limit {
+            if i < notes.len() {
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
+                };
+            }
+        }
+
+        // A full page may not be the last; walk the next window.
+        if notes.len() == options.limit {
+            self.call_self.recurse_emit_note_effects_internal(owner, offset + options.limit);
+        }
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
