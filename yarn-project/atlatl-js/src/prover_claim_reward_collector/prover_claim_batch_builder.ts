@@ -62,7 +62,14 @@ export class ProverClaimBatchBuilder {
     const proofLength = BigInt(range.epochCheckpoints.length);
     const confirmed: Promise<void>[] = [];
     for (const [id, portalClaims] of byPortal) {
-      confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
+      try {
+        confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
+      } catch (err) {
+        // A portal-scoped failure must not block the range: the other portals still publish and the
+        // checkpoint still advances. The failed portal's claims in this range are skipped; they stay
+        // claimable through the Pool by hand.
+        this.log.error(`Failed to build prover claim batch for portal ${id}: ${err}`);
+      }
     }
 
     // The captured checkpoint is the last in the proven prefix. Persist it off the submission path, but only after
