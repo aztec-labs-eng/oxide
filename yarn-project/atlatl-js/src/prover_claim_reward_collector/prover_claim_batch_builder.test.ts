@@ -6,7 +6,7 @@ import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ClaimPolicy, DiscoveredClaim } from '../prover_claim_lib/index.js';
+import { BuildProverClaimResult, ClaimPolicy, DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
@@ -254,13 +254,16 @@ describe('ProverClaimBatchBuilder', () => {
 
     const adaptor = {
       buildProverClaims: () => Promise.resolve([]),
-      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<ProverClaim> =>
+      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<BuildProverClaimResult> =>
         Promise.resolve({
-          claimData: '0x',
-          path: [],
-          proofLength,
-          checkpointNumber: CheckpointNumber(1),
-          subsidyContext: byBlock.get(txRef.blockNumber)!,
+          status: 'success',
+          proverClaim: {
+            claimData: '0x',
+            path: [],
+            proofLength,
+            checkpointNumber: CheckpointNumber(1),
+            subsidyContext: byBlock.get(txRef.blockNumber)!,
+          },
         }),
     };
     const makePortal = (ctx: any) =>
