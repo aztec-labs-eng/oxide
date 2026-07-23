@@ -26,6 +26,12 @@ export function ccipGatewayUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
 }
 
+/** Challenge-step variant of {@link ccipGatewayUrl}: the URL template the two-step CCIP flow fetches its
+ * challenge from. The gateway serves `GET /challenge/{sender}/{data}.json`. */
+export function ccipChallengeGatewayUrl(base: string): string {
+  return `${base.replace(/\/+$/, '')}/challenge/{sender}/{data}.json`;
+}
+
 const DEFAULT_REGION = 'us-east-1';
 
 /** The env-level contract addresses the env deploy writes, read back by the publish + resolver steps. */

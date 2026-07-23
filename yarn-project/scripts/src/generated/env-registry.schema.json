@@ -15,7 +15,6 @@
     "versions": {
       "description": "All deployed versions, keyed by version label (e.g. `v4`). Each has a live `current` and append-only `history`.",
       "type": "object",
-      "minProperties": 1,
       "patternProperties": {
         "^[a-z][a-z0-9-]{0,30}$": {
           "type": "object",

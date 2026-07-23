@@ -1,6 +1,13 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
+import {
+  readDomainOwner,
+  readResolver,
+  readResolverChallengeUrl,
+  resolverSignup,
+  transferDomainOwnership,
+  updateResolverChallengeURL,
+} from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
@@ -13,6 +20,7 @@ import {
   EnvState,
   PLACEHOLDER_DEPOSIT_POOL,
   PLACEHOLDER_RESOLVER_L2_ADDRESS,
+  ccipChallengeGatewayUrl,
   ccipGatewayUrl,
 } from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
@@ -26,7 +34,8 @@ import type { StepOpts } from '../cli_args.js';
  *
  * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
  * `stealthPublicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
- * exists for the owner.
+ * exists for the owner. The record's challenge URL (two-step CCIP test flow) is also pointed at the
+ * gateway's /challenge route; `ops:set-ccip-challenge --disable` turns the flow back off.
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
  * `domain-owner-multisig` SSM param), the step then hands `AccountRegistry.domainOwner` from the hot
@@ -55,6 +64,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
 
+  const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
+
   const existing = await readResolver(publicClient, registry as Address, owner.address);
   if (existing.url && existing.url.length > 0) {
     console.log(`Resolver record for ${owner.address} already exists (url=${existing.url}).`);
@@ -63,7 +74,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     const publicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(hexToBytes(circuitKey as Hex), false));
     const url = ccipGatewayUrl(serviceBase);
 
-    const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
     await resolverSignup(wallet, publicClient, registry as Address, {
       stealthPublicKey: publicKey.toCoordinates(),
@@ -73,6 +83,17 @@ export async function run(opts?: StepOpts): Promise<void> {
       depositFeeStore: depositFeeStore as Address,
     });
     console.error('Resolver signup confirmed.');
+  }
+
+  // Challenge-flow (test instrumentation) URL: keep the record pointed at the gateway's /challenge route.
+  const challengeUrl = ccipChallengeGatewayUrl(serviceBase);
+  const existingChallengeUrl = await readResolverChallengeUrl(publicClient, registry as Address, owner.address);
+  if (existingChallengeUrl === challengeUrl) {
+    console.log(`Resolver challenge URL already set (${challengeUrl}).`);
+  } else {
+    console.error(`Setting resolver challenge URL to ${challengeUrl}...`);
+    await updateResolverChallengeURL(wallet, publicClient, registry as Address, challengeUrl);
+    console.error('Resolver challenge URL set.');
   }
 
   const multisig = parseStringFlag(process.argv, 'domain-owner-multisig') ?? (await state.getDomainOwnerMultisig());

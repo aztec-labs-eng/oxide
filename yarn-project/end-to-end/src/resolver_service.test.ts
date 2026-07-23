@@ -10,7 +10,14 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
-import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
+import {
+  TestERC20Abi,
+  TestERC20Bytecode,
+  deployContract,
+  predictSIPA,
+  setChallengeHashRounds,
+  updateResolverChallengeURL,
+} from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
@@ -229,6 +236,37 @@ describe('resolver service e2e', () => {
       // The recipient's SIPANote was inserted in the broadcasting tx.
       const txEffect = await node.getTxEffect(broadcast.txHash);
       expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'resolves through the two-step challenge flow when the resolver has a challenge URL',
+    async () => {
+      // The resolver record is owned by the deployer; the rounds knob is permissionless, so the user sets it.
+      await updateResolverChallengeURL(
+        deployerWallet,
+        publicClient,
+        registryAddress,
+        `http://127.0.0.1:${service.gatewayPort}/challenge/{sender}/{data}.json`,
+      );
+      await setChallengeHashRounds(userWallet, publicClient, registryAddress, 1_000n);
+
+      try {
+        // viem auto-follows both OffchainLookup hops: challenge fetch → resolveWithChallenge (keccak burn) →
+        // proof fetch → resolveWithProof.
+        const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
+        const result = await publicClient.readContract({
+          address: registryAddress,
+          abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+          functionName: 'resolve',
+          args: [NAME, resolveData],
+        });
+        const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
+        expect(BigInt(resolvedSipa)).not.toBe(0n);
+      } finally {
+        await updateResolverChallengeURL(deployerWallet, publicClient, registryAddress, '');
+      }
     },
     TIMEOUT,
   );

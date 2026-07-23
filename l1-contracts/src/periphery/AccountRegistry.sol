@@ -18,7 +18,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // Errors
   // ---------------------------------------------------------------------------
 
-  /// @notice EIP-3668: directs the client to the user's resolver URL, then back to `resolveWithProof`.
+  /// @notice EIP-3668: directs the client to an off-chain gateway, then back into `callbackFunction`.
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
   // ---------------------------------------------------------------------------
@@ -58,6 +58,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   event ResolverStealthPublicKeyChange(
     address indexed resolver, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
   );
+  event ResolverChallengeURLChange(address indexed resolver, string oldUrl, string newUrl);
+  event ChallengeHashRoundsChange(uint256 oldRounds, uint256 newRounds);
 
   // ---------------------------------------------------------------------------
   // Types and constants
@@ -125,6 +127,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   mapping(bytes32 => address) public userByNameHash; // nameHash => account address
   mapping(address => Resolver) public resolvers;
   address[] private resolverAddresses;
+  // Test instrumentation for a two-step CCIP flow: a resolver with a challenge URL makes resolution fetch a
+  // challenge there first, and the callback burns `challengeHashRounds` keccaks inside the client's eth_call.
+  mapping(address => string) public resolverChallengeUrls;
+  uint256 public challengeHashRounds;
   // Domain-owner authorization nonces
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
@@ -176,13 +182,64 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @inheritdoc IExtendedResolver
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     bytes32 nameHash = _extractNameHash(data);
+    (User storage user, Resolver storage resolver) = _loadResolutionRecords(nameHash);
+
+    string[] memory urls = new string[](1);
+
+    // Challenge-enabled resolvers get a two-step lookup: fetch a challenge first; resolveWithChallenge then
+    // re-reverts into the proof lookup.
+    string memory challengeUrl = resolverChallengeUrls[user.resolver];
+    if (bytes(challengeUrl).length != 0) {
+      urls[0] = challengeUrl;
+      revert OffchainLookup(
+        address(this),
+        urls,
+        abi.encodeWithSignature("getChallenge(bytes,bytes)", name, data),
+        this.resolveWithChallenge.selector,
+        abi.encode(nameHash, name, data)
+      );
+    }
+
+    urls[0] = resolver.url;
+    bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
+    revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
+  }
+
+  /// @notice EIP-3668 callback for the challenge step: iterates keccak over the gateway's challenge
+  ///         `challengeHashRounds` times inside the client's eth_call, then reverts into the regular proof
+  ///         lookup. The chained hash and gas readings ride along in the callData purely as gateway telemetry;
+  ///         nothing verifies them.
+  function resolveWithChallenge(bytes calldata response, bytes calldata extraData)
+    external
+    view
+    returns (bytes memory)
+  {
+    uint256 gasAtEntry = gasleft();
+    bytes32 hashed = abi.decode(response, (bytes32));
+    (bytes32 nameHash, bytes memory name, bytes memory data) = abi.decode(extraData, (bytes32, bytes, bytes));
     (, Resolver storage resolver) = _loadResolutionRecords(nameHash);
+
+    uint256 rounds = challengeHashRounds;
+    assembly ("memory-safe") {
+      mstore(0x00, hashed)
+      for { let i := 0 } lt(i, rounds) { i := add(i, 1) } { mstore(0x00, keccak256(0x00, 0x20)) }
+      hashed := mload(0x00)
+    }
+    uint256 gasAfterHashing = gasleft();
 
     string[] memory urls = new string[](1);
     urls[0] = resolver.url;
-
-    bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
+    bytes memory callData = abi.encodeWithSignature(
+      "resolveWithChallengeResult(bytes,bytes,bytes32,uint256,uint256)", name, data, hashed, gasAtEntry, gasAfterHashing
+    );
     revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
+  }
+
+  /// @notice Test knob for the challenge flow: keccak rounds `resolveWithChallenge` burns inside the client's
+  ///         eth_call. Deliberately permissionless; exists to probe client-side CCIP gas budgets on test envs.
+  function setChallengeHashRounds(uint256 rounds) external {
+    emit ChallengeHashRoundsChange(challengeHashRounds, rounds);
+    challengeHashRounds = rounds;
   }
 
   /// @dev Extracts the ENS namehash (`node`) from an ENSIP-10 inner resolution call. `data` is the
@@ -455,6 +512,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverURLChange(msg.sender, resolver.url, url);
     resolver.url = url;
+  }
+
+  /// @notice Sets the calling resolver's challenge-gateway URL. Empty disables the challenge step.
+  function updateResolverChallengeURL(string calldata url) external onlyRegisteredResolver {
+    emit ResolverChallengeURLChange(msg.sender, resolverChallengeUrls[msg.sender], url);
+    resolverChallengeUrls[msg.sender] = url;
   }
 
   /// @notice Updates the calling resolver's L2 broadcasting account.

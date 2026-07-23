@@ -277,6 +277,60 @@ export async function updateResolverDepositPool(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Set the caller's resolver record challenge-gateway URL; empty disables the two-step challenge flow.
+export async function updateResolverChallengeURL(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  url: string,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'updateResolverChallengeURL',
+    args: [url],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+export async function readResolverChallengeUrl(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  resolver: Address,
+): Promise<string> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'resolverChallengeUrls',
+    args: [resolver],
+  } as any)) as string;
+}
+
+/// Test knob: keccak rounds `resolveWithChallenge` burns inside the client's eth_call. Permissionless.
+export async function setChallengeHashRounds(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  rounds: bigint,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'setChallengeHashRounds',
+    args: [rounds],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+export async function readChallengeHashRounds(publicClient: PublicClient, accountRegistry: Address): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'challengeHashRounds',
+    args: [],
+  } as any)) as bigint;
+}
+
 /// Current `AccountRegistry.domainOwner` — the EOA whose EIP-712 signature authorizes name claims.
 export async function readDomainOwner(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
   return (await publicClient.readContract({
