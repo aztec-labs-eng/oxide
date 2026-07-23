@@ -452,6 +452,26 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(zfm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
   }
 
+  // ─── price-feed validation (GK-840) ───
+
+  function test_GivenNegativeFeedPrice_WhenPricingQueried_ThenZeroRate() external {
+    priceFeed.setAnswer(-1);
+    assertEq(fm.getPricing().tokenWeiPerEth, 0); // negative reading: zero rate
+  }
+
+  function test_GivenStaleFeed_WhenPricingQueried_ThenZeroRate() external {
+    vm.warp(10 hours);
+    priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1)); // one second past the max age
+    assertEq(fm.getPricing().tokenWeiPerEth, 0); // stale reading: zero rate
+  }
+
+  function test_GivenFeedExactlyAtMaxAge_WhenPricingQueried_ThenAccepted() external {
+    vm.warp(10 hours);
+    priceFeed.setUpdatedAt(block.timestamp - 1 hours); // exactly the max age is still fresh
+    WithdrawalSubsidyManager.PricingScalars memory p = fm.getPricing();
+    assertEq(p.tokenWeiPerEth, TOKEN_WEI_PER_ETH);
+  }
+
   // ─── isolation between processor / prover configs ───
 
   function test_GivenProcessorConfigOnly_WhenBatchProverQueried_ThenZero() external {

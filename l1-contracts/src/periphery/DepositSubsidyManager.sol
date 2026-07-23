@@ -58,6 +58,9 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
 
+  /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
+  uint256 internal constant MAX_PRICE_AGE = 1 hours;
+
   Config public $depositConfig;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
@@ -89,7 +92,11 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
     // 1. Cost in USD of the cheapest achievable sweep (the contract docs explain why the cheapest case is the
     // reference).
-    (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
+    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
+    // Bad reading (negative/stale): set subsidy to 0.
+    if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
+      return 0;
+    }
     uint256 depositGasCostUsd =
       (uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
       / (1e18 * 10 ** PRICE_FEED.decimals());

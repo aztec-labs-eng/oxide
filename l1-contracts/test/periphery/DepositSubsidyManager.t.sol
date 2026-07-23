@@ -266,6 +266,52 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     sm.depositSubsidy(address(portal), IERC20(address(other)), FEE);
   }
 
+  // ─── depositSubsidy: price-feed validation (GK-840) ───
+
+  function test_GivenNegativeFeedPrice_WhenDepositSubsidyQueried_ThenReturnsZero() external {
+    vm.fee(GAS_LEG_UNIT_FEE); // a valid feed would yield GAS_LEG here
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    feed.setAnswer(-1);
+    assertEq(_query(FEE), 0); // negative reading: no subsidy
+  }
+
+  function test_GivenStaleFeed_WhenDepositSubsidyQueried_ThenReturnsZero() external {
+    vm.fee(GAS_LEG_UNIT_FEE); // a valid feed would yield GAS_LEG here
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    vm.warp(10 hours);
+    feed.setUpdatedAt(block.timestamp - (1 hours + 1)); // one second past the max age
+    assertEq(_query(FEE), 0); // stale reading: no subsidy
+  }
+
+  function test_GivenFeedExactlyAtMaxAge_WhenDepositSubsidyQueried_ThenAccepted() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    vm.warp(10 hours);
+    feed.setUpdatedAt(block.timestamp - 1 hours); // exactly the max age is still fresh
+    assertEq(_query(FEE), GAS_LEG);
+  }
+
+  function test_GivenZeroFeedPrice_WhenDepositSubsidyQueried_ThenGasLegIsZero() external {
+    // Zero is allowed: gas leg clamps to zero, only the approximateMinProfit − fee leg remains.
+    vm.fee(GAS_LEG_UNIT_FEE); // basefee irrelevant once the price is zero
+    _newSm(address(feed));
+    vm.prank(OWNER);
+    sm.setDepositConfig(2 * FEE, type(uint128).max, FEE);
+    _fund(10e18);
+
+    feed.setAnswer(0);
+    assertEq(_query(FEE), FEE); // 2*FEE target − FEE fee, no gas leg
+  }
+
   // ─── defund ───
 
   function test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner() external {
