@@ -1,5 +1,4 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -25,17 +24,15 @@ import {
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { PROCESSOR_SELECTORS, PROVER_SELECTORS } from '@oxide/oxide-client/selectors.js';
-import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
-import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
+import { type PortalContext, type TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
-import { generateTestAttestation } from './gen_test_attestation.js';
+import { LOCAL_DEV_PCR0, generateTestCertChain } from './gen_test_attestation.js';
 import { Portal } from './portal.js';
+import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -296,25 +293,20 @@ export class PortalFactory {
     };
     const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalContext);
 
-    logger.info('Generating Nitro attestation fixture pinned to the TEE signer keys');
+    logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
     // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
-    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
+    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib. Issue the
+    // certs an hour before that so they are already valid at the block timestamps `registerTee` checks.
     const l1Block = await l1Client.getBlock();
-    const fixture = generateTestAttestation({
-      pubKeyX: draftSigner.publicKey.x,
-      pubKeyY: draftSigner.publicKey.y,
-      encPubKeyX: draftSigner.encryptionPublicKey.x,
-      encPubKeyY: draftSigner.encryptionPublicKey.y,
-      timestampMillis: Number(l1Block.timestamp) * 1000,
-      cabundleCount: 1,
-    });
-    const pcr0 = fixture.summary.pcr0;
+    const timestampMillis = Number(l1Block.timestamp) * 1000;
+    const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });
+    const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
 
     logger.info(
       'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, OxidePortal)',
     );
-    const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
+    const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
 
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
@@ -387,49 +379,15 @@ export class PortalFactory {
     };
     const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalContext(portalContext) : draftSigner;
 
-    logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
-    // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
-    // map key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
-    const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(fixture.attestationCose);
-
-    await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });
-
-    // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the
-    // cert manager / validator so `registerTee` only does CBOR parsing + storage writes. Under
-    // EIP-7883 (osaka) the COSE verify must be split across two staging txs to fit per-tx limits;
-    // mirrors `scripts/src/deploy/register_enclave.ts`.
-    const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose);
-    for (const { cert, parentCertHash } of ca) {
-      await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
-    }
-    await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
-    await portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true });
-    await portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true });
-
-    const { event: teeAddedEvent } = await portal.registerTee(
-      attestationTbs,
-      signature,
-      signer.publicKey.x,
-      signer.publicKey.y,
-      signer.encryptionPublicKey.x,
-      signer.encryptionPublicKey.y,
-      { waitForReceipt: true },
-    );
-    if (!teeAddedEvent) {
-      throw new Error('Could not locate TEEAdded event in L1 receipt');
-    }
-    const registrationMessageKey = teeAddedEvent.messageKey;
-    const registrationLeafIndex = teeAddedEvent.leafIndex;
-
-    logger.info('Advancing L2 so the registration message is indexed and consumable');
-    await this.rollupSetup.makeInboxMessageConsumable(registrationMessageKey);
-
-    logger.info('Consuming registration message on L2');
-    const { hi: xHi, lo: xLo } = splitSecpCoord(signer.publicKey.x);
-    const { hi: yHi, lo: yLo } = splitSecpCoord(signer.publicKey.y);
-    await contract.methods
-      .consume_signer_registration(xHi, xLo, yHi, yLo, new Fr(registrationLeafIndex))
-      .send({ from: deployer });
+    await registerTeeSigner({
+      portal,
+      l2Token: contract,
+      rollupSetup: this.rollupSetup,
+      deployer,
+      attestation,
+      signer,
+      logger,
+    });
 
     if (mintAmount > 0n) {
       logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);
@@ -449,7 +407,15 @@ export class PortalFactory {
       subsidyManagerAddress,
       token,
     };
-    const portalInstance = new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer);
+    const portalInstance = new Portal(
+      this.rollupSetup,
+      l1Contracts,
+      contract,
+      portalContext,
+      signer,
+      deployer,
+      attestation,
+    );
     this._portals.push(portalInstance);
     return portalInstance;
   }
