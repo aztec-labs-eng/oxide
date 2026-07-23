@@ -7,7 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -16,32 +16,36 @@ import {Errors} from "@periphery/Errors.sol";
  * @title WithdrawalSubsidyManager
  * @notice Subsidy policy that targets a fixed token profit per operation on top of the batch's gas cost.
  *
- *         The subsidy is computed as:
+ *         The subsidy is computed per operation and summed:
  *
- *           gasPrice     = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
+ *           gasPrice   = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
  *           tokenWeiPerEth = usdPerEth * 10**tokenDecimals / 10**feedDecimals;
- *           gasCostToken = totalGas * gasPrice * tokenWeiPerEth / 1e18;
- *           required     = $fixedProfit + gasCostToken;
- *           uncapped     = required > tip ? required - tip : 0;
- *           subsidy      = min(uncapped, $maxSubsidy);
+ *           opGasCost  = (opGas + perItemGas + batchBaseGas / batchSize) * gasPrice * tokenWeiPerEth / 1e18;
+ *           required   = $fixedProfit + opGasCost;
+ *           subsidy    = Σ min(max(0, required - tip), $maxSubsidy);
  *
- *         `totalGas` is the whole batch's measured gas (Pool + Portal + this manager, including calldata).
+ *         Ops tipped below their selector's `minTipToken` are excluded from the quote entirely to avoid the
+ *         subsidy manager being farmed; `minTipToken` is farm-safe while it is at least `fixedProfitToken`.
+ *
+ *         The gas model is the batch's measured gas (Pool + Portal + this manager, including calldata).
  *         Basefee is reimbursed in full; `$maxPriorityFeeWei` caps the submitter-controlled tip so an
  *         inflated tip can't drain the reserve, and `$gasPriceCeilingWei` is an absolute backstop against
  *         basefee spikes. The ETH→token rate is priced live from a Chainlink ETH/USD feed (the token is
  *         treated as USD-pegged).
  *
  *         Governance configures:
- *           per rail: fixedProfitToken, maxSubsidyToken
+ *           per selector: fixedProfitToken, maxSubsidyToken, minTipToken
  *           global: gasPriceCeilingWei, maxPriorityFeeWei
  */
-contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
+contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
-  /// @notice Selector-specific subsidy economics: the fixed token profit target and per-op subsidy cap.
+  /// @notice Selector-specific subsidy economics: the fixed token profit target, per-op subsidy cap, and the
+  ///         tip floor below which an op gets no subsidy.
   struct OperationConfig {
     uint256 fixedProfitToken;
     uint256 maxSubsidyToken;
+    uint256 minTipToken;
   }
 
   struct RailGasModel {
@@ -154,10 +158,6 @@ contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
     emit PricingSet(_p);
   }
 
-  function depositSubsidy(address, IERC20, uint256) external pure override returns (uint256) {
-    return 0;
-  }
-
   function withdrawalSubsidy(address, ITippedPortal.RewardContext calldata, uint256)
     external
     pure
@@ -208,32 +208,33 @@ contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
     ITippedPortal.RewardContext[] memory _contexts
   ) internal view returns (uint256) {
     require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
+    if (_contexts.length == 0) {
+      return 0;
+    }
 
-    uint256 totalGas = _rail.batchBaseGas;
-    uint256 totalTip = 0;
-    uint256 summedProfit = 0;
-    uint256 summedMaxSubsidy = 0;
+    uint256 baseShareGas = _rail.batchBaseGas / _contexts.length;
+    uint256 gasPrice = Math.min(tx.gasprice, Math.min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
+    uint256 tokenRate = _tokenWeiPerEth();
+
+    uint256 quoted = 0;
     for (uint256 i = 0; i < _contexts.length; i++) {
       ITippedPortal.RewardContext memory ctx = _contexts[i];
       OperationConfig storage cfg = _configs[ctx.operationSelector];
-      totalGas += _rail.perItemGas + _opGas[ctx.operationSelector];
-      totalTip += ctx.tip;
-      summedProfit += cfg.fixedProfitToken;
-      summedMaxSubsidy += cfg.maxSubsidyToken;
+      // Avoid farming; farm-safe while minTipToken >= fixedProfitToken.
+      if (ctx.tip < cfg.minTipToken) {
+        continue;
+      }
+      uint256 opGasUnits = _rail.perItemGas + _opGas[ctx.operationSelector] + baseShareGas;
+      uint256 required = cfg.fixedProfitToken + Math.mulDiv(opGasUnits * gasPrice, tokenRate, 1e18);
+      if (required > ctx.tip) {
+        quoted += Math.min(required - ctx.tip, cfg.maxSubsidyToken);
+      }
     }
 
-    uint256 gasCostToken = _priceGas(totalGas);
-    uint256 required = summedProfit + gasCostToken;
-    uint256 quoted = required > totalTip ? Math.min(required - totalTip, summedMaxSubsidy) : 0;
     if (TOKEN.balanceOf(address(this)) < quoted) {
       return 0;
     }
     return quoted;
-  }
-
-  function _priceGas(uint256 _gasUnits) internal view returns (uint256) {
-    uint256 gasPrice = Math.min(tx.gasprice, Math.min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
-    return Math.mulDiv(_gasUnits * gasPrice, _tokenWeiPerEth(), 1e18);
   }
 
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).

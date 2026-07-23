@@ -65,7 +65,7 @@ export class SIPASyncer {
     if (logs.length > 0) {
       const pools = await this.deps.resolverReader.inScopePools();
       for (const log of logs) {
-        const { recipientCommitment, recoveryAddress, depositPool, depositFeeStore } = log;
+        const { recipientCommitment, recoveryAddress, depositPool, depositFeeStore, resweepable } = log;
         const txHash = log.txHash.toString();
 
         const match = pools.match(depositPool, depositFeeStore);
@@ -86,6 +86,7 @@ export class SIPASyncer {
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
+          resweepable,
         });
 
         const known: KnownSIPA = {
@@ -98,6 +99,7 @@ export class SIPASyncer {
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
+          resweepable,
           sipa: sipa,
         };
         await this.deps.store.upsertKnownSIPA(known);
@@ -110,6 +112,7 @@ export class SIPASyncer {
           recoveryAddress: recoveryAddress.toString().toLowerCase(),
           resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
           rollupVersion: this.deps.rollupVersion.toString(),
+          resweepable,
           l2LogId: known.l2LogId,
         });
       }

@@ -125,6 +125,7 @@ describe('name resolution', () => {
       ROLLUP_VERSION,
       depositPoolAddress,
       depositFeeStoreAddress,
+      true,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
       bytesToHex(generated.proof),

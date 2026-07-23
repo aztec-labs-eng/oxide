@@ -23,11 +23,10 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 1_000n;
 const WITHDRAW_AMOUNT = 400n;
 const PROCESSOR_TIP = 0n;
-const PROVER_TIP = 20n;
-
-// The withdrawal subsidy manager offers a non-zero prover subsidy on top of the tip. It must exceed
-// PROVER_TIP so the subsidy is positive; the factory leaves the gas-price ceiling at 0, so the prover's net
-// take is topped up to exactly FIXED_PROFIT_TOKEN (a subsidy of `FIXED_PROFIT_TOKEN − PROVER_TIP`).
+// The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
+// factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
+// (the oracle prices gas as free); the publisher still consults the manager on the quoting path under test.
+const PROVER_TIP = 50n;
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
 const SUBSIDY_BUDGET = 1_000_000n;
@@ -63,7 +62,6 @@ describe('e2e_prover_early_submit', () => {
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      subsidyManager: 'withdrawal',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
@@ -113,7 +111,7 @@ describe('e2e_prover_early_submit', () => {
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
-      subsidyManagerAddresses: [portal.subsidyManagerAddress],
+      subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Publisher error: ${error}`),

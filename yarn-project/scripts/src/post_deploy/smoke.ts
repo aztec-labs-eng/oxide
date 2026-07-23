@@ -191,8 +191,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('  Storing the deposit hint in the PXE...');
   const balanceBefore = await balanceOf(l2Token, operator.address);
   await l2Token.methods
-    // eslint-disable-next-line camelcase
-    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, { shared_secret_salt: sharedSecretSalt })
+    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, sharedSecretSalt)
     .simulate({ from: operator.address });
 
   const balanceAfterStore = await balanceOf(l2Token, operator.address);

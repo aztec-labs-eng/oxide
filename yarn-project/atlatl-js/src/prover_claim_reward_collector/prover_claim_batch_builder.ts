@@ -99,17 +99,24 @@ export class ProverClaimBatchBuilder {
       return confirmed;
     }
 
-    const built = await Promise.all(
-      unclaimed.map(async claim => ({
-        ...claim,
-        proverClaim: await portal.adaptor.buildProverClaimData(
+    const assembled = await Promise.all(
+      unclaimed.map(async claim => {
+        const result = await portal.adaptor.buildProverClaimData(
           claim.txRef,
           claim.withdrawalIndex,
           proofLength,
           portal.context,
-        ),
-      })),
+        );
+        if (result.status === 'error') {
+          this.log.warn(`Excluding prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}`, {
+            reason: result.reason,
+          });
+          return undefined;
+        }
+        return { ...claim, proverClaim: result.proverClaim };
+      }),
     );
+    const built = assembled.filter((claim): claim is NonNullable<typeof claim> => claim !== undefined);
 
     const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
     const floors = { perOp: policy.minClaimReward, batch: policy.minBatchReward };

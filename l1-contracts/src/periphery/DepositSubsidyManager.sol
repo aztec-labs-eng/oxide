@@ -7,14 +7,14 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
-import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-/// @notice Subsidy manager exists to ensure that relaying stays profitable even in expensive network conditions
-/// (within limits).
+/// @notice Subsidy manager exists to ensure that deposit relaying stays profitable even in expensive network
+/// conditions (within limits).
 ///
 /// @dev Deposit-subsidy security model — why the gas model prices the CHEAPEST sweep and why `approximateMinProfit`
 ///      must stay below the deposit fee:
@@ -35,22 +35,17 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///      apart), so the shortfall on expensive sweeps is deliberately left to the fee. The fee is sized to cover a
 ///      deploy+sweep at typical basefees; when basefee spikes past what the fee covers, expensive sweeps go
 ///      unprofitable and relayers defer them until fees calm down.
-contract SubsidyManager is ISubsidyManager, Ownable {
+contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
-  // TODO(benesjan): clean up the ambiguous naming here Config vs DepositConfig, _computeSubsidy etc.
   struct Config {
-    uint256 base;
-    uint256 matchBps;
-    uint256 max;
-  }
-
-  struct DepositConfig {
     /// @notice Min profit guaranteed to a relayer sweeping in the cheapest regime, in underlying token units.
     ///         Approximate: priority fee is not modeled.
     uint128 approximateMinProfit;
     /// @notice Maximum subsidy denominated in the underlying token units.
     uint128 max;
+    /// @notice Fee floor below which a deposit gets no subsidy.
+    uint128 minFee;
   }
 
   // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
@@ -63,12 +58,10 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
 
-  mapping(bytes4 selector => Config config) public $processorConfig;
-  mapping(bytes4 selector => Config config) public $proverConfig;
-  DepositConfig public $depositConfig;
+  Config public $depositConfig;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.SubsidyManager__FeedWithoutCode());
+    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
@@ -79,23 +72,20 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  function setProcessorConfig(bytes4 _selector, uint256 _base, uint256 _matchBps, uint256 _max) external onlyOwner {
-    $processorConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
+    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
   }
 
-  function setProverConfig(bytes4 _selector, uint256 _base, uint256 _matchBps, uint256 _max) external onlyOwner {
-    $proverConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
-  }
-
-  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max) external onlyOwner {
-    $depositConfig = DepositConfig({approximateMinProfit: _approximateMinProfit, max: _max});
-  }
-
-  /// @inheritdoc ISubsidyManager
+  /// @inheritdoc IDepositSubsidyManager
   function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
-    require(_portal == PORTAL, Errors.SubsidyManager__WrongPortal());
-    require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
-    DepositConfig memory cfg = $depositConfig;
+    require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
+    require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
+    Config memory cfg = $depositConfig;
+
+    // Avoid farming; farm-safe while minFee >= _approximateMinProfit
+    if (_fee < cfg.minFee) {
+      return 0;
+    }
 
     // 1. Cost in USD of the cheapest achievable sweep (the contract docs explain why the cheapest case is the
     // reference).
@@ -115,63 +105,10 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
 
-  function withdrawalSubsidy(
-    address _portal,
-    ITippedPortal.RewardContext calldata _context,
-    uint256 _totalProcessorSubsidy
-  ) external view override returns (uint256) {
-    return _computeSubsidy(_portal, $processorConfig[_context.operationSelector], _context.tip, _totalProcessorSubsidy);
-  }
-
-  function proverSubsidy(address _portal, ITippedPortal.RewardContext calldata _context, uint256 _totalProverSubsidy)
-    external
-    view
-    override
-    returns (uint256)
-  {
-    return _computeSubsidy(_portal, $proverConfig[_context.operationSelector], _context.tip, _totalProverSubsidy);
-  }
-
-  // This policy grants subsidy per operation, not per batch; the Pool's batch-level query returns zero.
-  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
-    external
-    pure
-    override
-    returns (uint256)
-  {
-    return 0;
-  }
-
-  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, address)
-    external
-    pure
-    override
-    returns (uint256)
-  {
-    return 0;
-  }
-
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.SubsidyManager__UnauthorizedPool());
-    require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
+    require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
+    require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
-  }
-
-  function _computeSubsidy(address _portal, Config storage _cfg, uint256 _tip, uint256 _totalAlreadyAllocated)
-    internal
-    view
-    returns (uint256)
-  {
-    require(_portal == PORTAL, Errors.SubsidyManager__WrongPortal());
-    uint256 computed = _cfg.base + (_tip * _cfg.matchBps) / 10_000;
-    if (computed > _cfg.max) {
-      computed = _cfg.max;
-    }
-    uint256 availableBudget = TOKEN.balanceOf(address(this));
-    if (availableBudget >= _totalAlreadyAllocated + computed) {
-      return computed;
-    }
-    return 0;
   }
 
   function defund() external onlyOwner {

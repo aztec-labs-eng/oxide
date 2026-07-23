@@ -11,11 +11,18 @@ async function main() {
   const fromAlias = process.argv[2];
   const l1RecipientStr = process.argv[3];
   const amountStr = process.argv[4];
-  if (!fromAlias || !l1RecipientStr || !amountStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount>');
+  const processorTipStr = process.argv[5];
+  const proverTipStr = process.argv[6];
+  if (!fromAlias || !l1RecipientStr || !amountStr || !processorTipStr || !proverTipStr) {
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount> ' +
+        '<processor-tip> <prover-tip> (tips in token base units; below the subsidy floors means no relaying)',
+    );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const amount = BigInt(amountStr);
+  const processorTip = BigInt(processorTipStr);
+  const proverTip = BigInt(proverTipStr);
 
   const ctx = await setupContext({
     aliases: [fromAlias],
@@ -26,12 +33,15 @@ async function main() {
   const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
 
-  console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
+  console.log(
+    `Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()} ` +
+      `(processorTip=${processorTip}, proverTip=${proverTip})`,
+  );
 
   const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip: 0n, proverTip: 0n }],
+    operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip, proverTip }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveClaimantMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

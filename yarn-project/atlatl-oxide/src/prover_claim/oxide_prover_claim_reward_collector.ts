@@ -15,6 +15,7 @@ import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/in
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
 import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.js';
+import { ProverClaimAdaptor } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -22,7 +23,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   proverId: EthAddress;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManagers the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
+  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
   subsidyManagerAddresses: EthAddress[];
   /** Subsidy economics the estimator prices prover claims against, one per portal, aligned with `portalAddresses`. */
   subsidyModels: SubsidyModel[];
@@ -42,7 +43,10 @@ export interface OxideProverClaimRewardCollectorConfig {
 }
 
 export class OxideProverClaimRewardCollector {
-  private constructor(private readonly collector: ProverClaimRewardCollector) {}
+  private constructor(
+    private readonly collector: ProverClaimRewardCollector,
+    private readonly adaptors: ProverClaimAdaptor[],
+  ) {}
 
   /**
    * Build a collector whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
@@ -86,6 +90,7 @@ export class OxideProverClaimRewardCollector {
         });
       }),
     );
+    const adaptors = portals.map(b => b.adaptor);
 
     const collector = await ProverClaimRewardCollector.create({
       proverId: config.proverId,
@@ -101,7 +106,7 @@ export class OxideProverClaimRewardCollector {
       log: config.log,
     });
 
-    return new OxideProverClaimRewardCollector(collector);
+    return new OxideProverClaimRewardCollector(collector, adaptors);
   }
 
   async start(): Promise<void> {
@@ -109,6 +114,7 @@ export class OxideProverClaimRewardCollector {
   }
 
   async stop(): Promise<void> {
+    this.adaptors.forEach(adaptor => adaptor.stop());
     await this.collector.stop();
   }
 }

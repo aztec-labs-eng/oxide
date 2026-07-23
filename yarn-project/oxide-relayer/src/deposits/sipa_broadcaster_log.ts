@@ -15,6 +15,7 @@ class SipaBroadcastLog {
     public readonly recoveryAddress: EthAddress,
     public readonly depositPool: EthAddress,
     public readonly depositFeeStore: EthAddress,
+    public readonly resweepable: boolean,
     public readonly blockNumber: number,
     public readonly txHash: TxHash,
     /** 0-based index of this log within its tx, across all the tx's logs. Stable identifier component. */
@@ -30,6 +31,7 @@ class SipaBroadcastLog {
       reader.readObject(EthAddress),
       reader.readObject(EthAddress),
       reader.readObject(EthAddress),
+      reader.readBoolean(),
       log.blockNumber,
       log.txHash,
       log.logIndexWithinTx,

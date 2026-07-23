@@ -99,8 +99,12 @@ contract SIPATest is Test {
   }
 
   function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (SIPA) {
+    return _deployWithArgs(recoveryAddress, pool_, true);
+  }
+
+  function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable) internal returns (SIPA) {
     bytes memory args =
-      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"));
+      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"), resweepable);
     return SIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }
 
@@ -126,6 +130,45 @@ contract SIPATest is Test {
     SIPA deposit = _deploy(makeAddr("recovery"));
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     deposit.sweep(address(token), relayer, subsidyManager);
+  }
+
+  function test_resweepableSweepsTwice() public {
+    SIPA deposit = _deploy(makeAddr("recovery"));
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    assertEq(portal.escrowed(), 2 * DEPOSIT_AMOUNT);
+    assertFalse(deposit.swept());
+  }
+
+  function test_nonResweepableSecondSweepReverts() public {
+    SIPA deposit = _deployWithArgs(makeAddr("recovery"), pool, false);
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+    assertTrue(deposit.swept());
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    vm.expectRevert(Errors.SIPA__AlreadySwept.selector);
+    deposit.sweep(address(token), relayer, subsidyManager);
+  }
+
+  // The sweep gate does not block recovery: funds stranded after a non-resweepable sweep stay recoverable.
+  function test_nonResweepableRecoverAfterSweep() public {
+    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
+    SIPA deposit = _deployWithArgs(recovery, pool, false);
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
+    deposit.recoverERC20(sig, target, address(token), nonce);
+
+    assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {

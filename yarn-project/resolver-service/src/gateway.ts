@@ -102,6 +102,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       user.rollupVersion,
       resolver.depositPool,
       resolver.depositFeeStore,
+      true, // CCIP resolutions always produce resweepable SIPAs.
     ),
   ]);
 
