@@ -3,7 +3,11 @@
 declare const constrainedBrand: unique symbol;
 
 /**
- * A type that represents a value constrained against public inputs or a public input itself.
+ * A value that is a public input or has been checked against one, possibly through a chain of branded values.
+ *
+ * The brand certifies TS-side checks only and makes no claim about any Noir circuit: the circuit may compute the
+ * corresponding witness in unconstrained code, and circuit soundness must be audited in Noir, not inferred from this
+ * type.
  *
  * @dev Casting into the brand is banned by eslint (no-restricted-syntax).
  */
