@@ -3,6 +3,7 @@
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
 import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
+import type { AztecNodeService } from '@aztec/aztec-node';
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
@@ -10,6 +11,7 @@ import { L1_DIRECT_WRITE_ACCOUNT_INDEX, PIPELINING_SETUP_OPTS } from '@aztec/end
 import {
   type EndToEndContext,
   type SetupOptions,
+  createAndSyncProverNode,
   getPrivateKeyFromIndex,
   setup,
 } from '@aztec/end-to-end/fixtures/utils.js';
@@ -22,26 +24,40 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
-import { PoolContract, deployFirstProverProofSubmitter } from '@oxide/l1-contracts';
+import { PoolContract, deployFirstProverProofSubmitter, deployPool } from '@oxide/l1-contracts';
 
+import path from 'node:path';
 import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
   numberOfAccounts?: number;
-  /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to `{ startProverNode: true }`. */
+  /**
+   * Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to `{ startProverNode: true }`
+   * (or `{}` when `routeProofsThroughSubmitter` is set).
+   */
   setupOptions?: SetupOptions;
+  /**
+   * Deploy a `FirstProverProofSubmitter` bound to the suite's pool and start the prover node with its
+   * proof submissions routed through the submitter, so every proof captures first-prover status in the
+   * Pool.
+   */
+  routeProofsThroughSubmitter?: boolean;
 }
 
 export class RollupSetup {
   /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
 
+  private proverNode?: AztecNodeService;
+
   private constructor(
     public readonly context: EndToEndContext,
     /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
     public readonly fundedAccounts: InitialAccountData[],
+    /** The suite's Pool; `PortalFactory` registers every portal on it. */
+    public readonly pool: PoolContract,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -65,8 +81,11 @@ export class RollupSetup {
     const setupOptions: SetupOptions = {
       ...PIPELINING_SETUP_OPTS,
       aztecProofSubmissionEpochs: 16,
-      ...(opts.setupOptions ?? { startProverNode: true }),
+      ...(opts.setupOptions ?? (opts.routeProofsThroughSubmitter ? {} : { startProverNode: true })),
     };
+    if (opts.routeProofsThroughSubmitter && setupOptions.startProverNode) {
+      throw new Error('routeProofsThroughSubmitter starts its own prover node; do not set startProverNode');
+    }
     const ctx = await setup(0, {
       ...setupOptions,
       additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
@@ -105,7 +124,29 @@ export class RollupSetup {
       180,
       5,
     );
-    return new RollupSetup(ctx, fundedAccounts);
+    const pool = await RollupSetup.deployPoolFor(ctx);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool);
+    if (opts.routeProofsThroughSubmitter) {
+      await rollupSetup.routeProofsThroughSubmitter();
+    }
+    return rollupSetup;
+  }
+
+  private static async deployPoolFor(ctx: EndToEndContext): Promise<PoolContract> {
+    const l1Client = ctx.deployL1ContractsValues.l1Client;
+    const address = await deployPool(
+      l1Client,
+      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
+      EthAddress.fromString(l1Client.account.address),
+    );
+    return new PoolContract(l1Client, address);
+  }
+
+  /**
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
+   */
+  deployPool(): Promise<PoolContract> {
+    return RollupSetup.deployPoolFor(this.context);
   }
 
   /**
@@ -295,42 +336,40 @@ export class RollupSetup {
   }
 
   /**
-   * Point the bundled prover node's `submitEpochRootProof` txs at `target` (e.g. a deployed
-   * `FirstProverProofSubmitter`) instead of the rollup. Sets the publisher factory's
-   * `proofSubmissionTarget` dep (the runtime form of the `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`
-   * config, which cannot be used here because `target` is only known after setup). Publishers are
-   * created per proof job, so all submissions after this call go through `target`.
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup and the pool, then start the prover node
+   * with `proofSubmissionTargetAddress` pointed at it.
    */
-  setProofSubmissionTarget(target: EthAddress): void {
-    const proverNode = this.context.proverNode?.getProverNode();
-    if (!proverNode) {
-      throw new Error('Prover node is required (startProverNode must be enabled)');
+  private async routeProofsThroughSubmitter(): Promise<void> {
+    if (this.context.proverNode) {
+      throw new Error('Prover node already running; create the RollupSetup with `startProverNode: false`');
     }
-    const factory = (proverNode as unknown as { publisherFactory?: { deps?: { proofSubmissionTarget?: EthAddress } } })
-      .publisherFactory;
-    if (!factory?.deps) {
-      throw new Error('Prover node publisher internals changed; cannot set the proof submission target');
-    }
-    factory.deps.proofSubmissionTarget = target;
-  }
-
-  /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and `pool` and route the prover node's
-   * proof submissions through it, so every proof captures first-prover status in the Pool. Returns
-   * the submitter address.
-   */
-  async routeProofsThroughSubmitter(pool: EthAddress): Promise<EthAddress> {
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      pool,
+      this.pool.address,
     );
-    this.setProofSubmissionTarget(submitter);
-    return submitter;
+    const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
+    // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since the
+    // suite runs with `startProverNode: false`.
+    const proverNodePrivateKey = getPrivateKeyFromIndex(2)!;
+    const configOverrides = {
+      dataDirectory: path.join(directoryToCleanup, 'prover-node'),
+      proofSubmissionTargetAddress: submitter,
+    };
+    ({ proverNode: this.proverNode } = await createAndSyncProverNode(
+      `0x${proverNodePrivateKey.toString('hex')}`,
+      config,
+      configOverrides,
+      { dateProvider, p2pClientDeps: { rpcTxProviders: [aztecNodeService] }, telemetry: telemetryClient },
+      { genesis },
+    ));
+    this.context.proverNode = this.proverNode;
   }
 
-  /** Tears down the upstream Aztec environment. */
+  /** Tears down the prover node started by `routeProofsThroughSubmitter` (if any) and the upstream
+   * Aztec environment. */
   async teardown(): Promise<void> {
+    await this.proverNode?.stop();
     await this.context.teardown();
   }
 }

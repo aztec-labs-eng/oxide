@@ -60,6 +60,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
+  'operation-executor',
+  'first-prover-proof-submitter',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -129,6 +131,9 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
+   *  status in the Pool. Absent on versions that predate it. */
+  firstProverProofSubmitter?: string;
 }
 
 /**
@@ -550,6 +555,14 @@ export class VersionState {
   setOperationExecutor(address: string): Promise<void> {
     return this.put(this.versionParam('operation-executor'), address);
   }
+  /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
+   * so a proof captures first-prover status in the Pool atomically with its submission. */
+  getFirstProverProofSubmitter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('first-prover-proof-submitter'));
+  }
+  setFirstProverProofSubmitter(address: string): Promise<void> {
+    return this.put(this.versionParam('first-prover-proof-submitter'), address);
+  }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
@@ -662,6 +675,7 @@ export class VersionState {
       );
     }
     const operationExecutor = await this.getOperationExecutor();
+    const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -679,6 +693,7 @@ export class VersionState {
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
+      ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
     };
   }
 }
