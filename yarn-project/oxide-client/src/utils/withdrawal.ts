@@ -277,10 +277,9 @@ export async function signWithdrawFinalization(
 
   const hints = await produceArchivedTxEffectsHints(node, args.txHash, args.archive);
 
-  // The enclave validates the approval witness against the signer named in the burn effects, not the
-  // finalizing signer, so any approved peer can finalize another's withdrawal. Derive the key from
-  // those same effects. The burn block (hints.txEffectsHints.txBlockHeader) is authenticated against
-  // archive.root by the enclave, so its public data tree root is trusted as the witness anchor.
+  // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
+  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
+  // root directly.
   const burnEffect = await node.getTxEffect(args.txHash);
   if (!burnEffect) {
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
