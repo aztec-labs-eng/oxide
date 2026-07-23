@@ -34,7 +34,6 @@ export class ResolverService {
     const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
     const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
 
-    // The watcher's scan cursor is the same LMDB singleton it always was; watcher-lib just owns the reorg logic now.
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),
       set: ref => store.setLastScannedBlock(ref.block, ref.hash),
