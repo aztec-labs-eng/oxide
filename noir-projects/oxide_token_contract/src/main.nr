@@ -63,7 +63,6 @@ pub contract OxideToken {
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
     };
-    use sipa_broadcaster_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -187,6 +186,12 @@ pub contract OxideToken {
         );
     }
 
+    // Enumerates `owner`'s notes for the frozen-notes refund.
+    #[external("private")]
+    fn enumerate_spendable_notes(owner: AztecAddress) {
+        self.internal._emit_note_effects(owner, 0);
+    }
+
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
     // id in public storage.
     #[external("public")]
@@ -282,6 +287,34 @@ pub contract OxideToken {
         )
     }
 
+    #[external("private")]
+    #[only_self]
+    fn recurse_emit_note_effects_internal(owner: AztecAddress, offset: u32) {
+        self.internal._emit_note_effects(owner, offset);
+    }
+
+    /// Emits a nullification effect for one page of `owner`'s notes.
+    /// Needed for frozen notes refund.
+    #[internal("private")]
+    fn _emit_note_effects(owner: AztecAddress, offset: u32) {
+        let options = NoteGetterOptions::new().set_offset(offset);
+        let notes = self.storage.balances.at(owner).get_notes(options);
+
+        for i in 0..options.limit {
+            if i < notes.len() {
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
+                };
+            }
+        }
+
+        // A full page may not be the last; walk the next window.
+        if notes.len() == options.limit {
+            self.call_self.recurse_emit_note_effects_internal(owner, offset + options.limit);
+        }
+    }
+
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
     /// `account` as a note by the calling function.
     #[internal("private")]
@@ -332,7 +365,7 @@ pub contract OxideToken {
                 consume_deposit_message(
                     self.context,
                     portal,
-                    deposit.note.shared_secret_salt,
+                    deposit.shared_secret_salt,
                     account,
                     deposit.amount,
                     deposit.inbox_index,
@@ -343,7 +376,7 @@ pub contract OxideToken {
                     emit_claim_effect(
                         account,
                         deposit.amount,
-                        deposit.note.shared_secret_salt,
+                        deposit.shared_secret_salt,
                         deposit.inbox_index,
                         deposit.message_hash,
                     )
@@ -370,7 +403,7 @@ pub contract OxideToken {
         inbox_index: Field,
         amount: u128,
         recipient: AztecAddress,
-        note: SIPANote,
+        shared_secret_salt: Field,
     ) {
         let portal = self.storage.portal_address.read();
         crate::unclaimed::store_unclaimed_deposit(
@@ -379,7 +412,7 @@ pub contract OxideToken {
             inbox_index,
             amount,
             recipient,
-            note,
+            shared_secret_salt,
         );
     }
 

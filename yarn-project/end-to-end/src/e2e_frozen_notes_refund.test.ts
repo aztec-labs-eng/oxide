@@ -15,6 +15,7 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { jest } from '@jest/globals';
@@ -603,6 +604,55 @@ describe('e2e_frozen_notes_refund', () => {
             signer: portalC.signer,
           }),
         ).rejects.toThrow(/Unique note hash not found/);
+      },
+      TIMEOUT,
+    );
+  });
+
+  describe('discovery for balances the per-tx cap would block', () => {
+    // Regression for the frozen-notes refund discovery step: a user could not refund frozen notes
+    // when sum(unspent_notes) > TX_AMOUNT_CAP.
+    let overCapPortal: Portal;
+
+    // Two in-cap notes summing to just over the per-tx cap.
+    const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
+    const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
+    const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
+
+    // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
+    // claims the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
+    async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
+      const secret = Fr.random();
+      const deposit = await portal.deposit(sender, amount, secret);
+      await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
+      await portal.storeUnclaimedDeposit(sender, amount, secret, deposit.event!.leafIndex);
+      await portal.transfer(sender, recipient, amount);
+    }
+
+    beforeAll(async () => {
+      overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
+      for (const amount of [FIRST_NOTE, SECOND_NOTE]) {
+        await materializeNote(overCapPortal, bob, alice, amount);
+      }
+      expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
+      await overCapPortal.freeze();
+    }, TIMEOUT);
+
+    it(
+      'enumerates every note of an over-cap balance',
+      async () => {
+        const notes = await getRefundableFrozenNotes(
+          overCapPortal.portal,
+          overCapPortal.contract,
+          alice,
+          overCapPortal.resolveSpendMetadata,
+        );
+        expect(notes).toHaveLength(2);
+        expect(notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)).toBe(OVER_CAP);
+        // Each note is itself within the per-tx cap, so a cap-aware builder can pack them into valid refunds.
+        for (const note of notes) {
+          expect(note.amount.toBigInt()).toBeLessThanOrEqual(TX_AMOUNT_CAP);
+        }
       },
       TIMEOUT,
     );

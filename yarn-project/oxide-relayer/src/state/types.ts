@@ -83,6 +83,8 @@ export interface KnownSIPA {
   rollupVersion: bigint;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
+  resweepable: boolean;
+  retiredAt?: Date;
   sipa: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
@@ -232,9 +234,11 @@ export interface StateStore extends IL1TxStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  /** Filters `recipients` down to known SIPAs that are neither blocked nor retired. */
   findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
   listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;
   markSIPABalanceChecked(sipa: EthAddress, at?: Date): Promise<void>;
+  retireKnownSIPA(sipa: EthAddress): Promise<boolean>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;

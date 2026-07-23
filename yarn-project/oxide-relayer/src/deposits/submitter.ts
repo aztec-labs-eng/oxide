@@ -6,7 +6,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { TestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -110,17 +110,39 @@ export class DepositSweepSubmitter {
       return;
     }
 
+    // A due target for a retired SIPA is a leftover, drop it.
+    if (known.retiredAt) {
+      await this.deleteTarget(target);
+      summary.deleted++;
+      return;
+    }
+
     // Reconcile an in-flight tx before considering a fresh send.
     const link = await this.deps.store.getDepositTxLink({
       sipa: target.sipa,
       token: target.token,
     });
     if (link) {
-      const handled = await this.reconcile(target, link, summary);
+      const handled = await this.reconcile(target, known, link, summary);
       if (handled) {
         return;
       }
       // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
+    }
+
+    const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
+
+    // A non-resweepable SIPA that anyone already swept can never be swept again: stop watching it. Funds it
+    // still holds (or later receives) are only recoverable via the recovery flow.
+    if (!known.resweepable && deployed && (await readSipaSwept(this.deps.publicClient, target.sipa.toString()))) {
+      this.log.info('Non-resweepable SIPA already swept; retiring SIPA', {
+        event: 'deposit_sweep_dropped',
+        cause: 'already_swept',
+        ...sweepLogFields(target),
+      });
+      await this.deps.store.retireKnownSIPA(target.sipa);
+      summary.deleted++;
+      return;
     }
 
     const balance = await this.readBalance(target.sipa);
@@ -185,7 +207,6 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
     const call = this.buildCall(known, target, deployed);
     const sender = this.txSenderAddress();
 
@@ -345,7 +366,12 @@ export class DepositSweepSubmitter {
    * Reconcile a target against its persisted L1TxState. Returns true when the target was handled.
    * Returns false when the link was cleared.
    */
-  private async reconcile(target: PendingSIPASweep, link: DepositTxLink, summary: SweepRunSummary): Promise<boolean> {
+  private async reconcile(
+    target: PendingSIPASweep,
+    known: KnownSIPA,
+    link: DepositTxLink,
+    summary: SweepRunSummary,
+  ): Promise<boolean> {
     const state = await this.deps.l1TxStore.loadState(link.account, link.stateId);
     if (!state) {
       // Lost track of the state. Drop the link to re-evaluate
@@ -387,7 +413,19 @@ export class DepositSweepSubmitter {
         remainingBalance: remainingBalance.toString(),
         ...sweepLogFields(target),
       });
-      if (remainingBalance === 0n) {
+      if (!known.resweepable) {
+        // A swept non-resweepable SIPA can never be swept again: stop watching it. Any remaining balance is
+        // only recoverable via the recovery flow.
+        if (remainingBalance > 0n) {
+          this.log.warn('Balance left on swept non-resweepable SIPA; recoverable only via recovery flow', {
+            event: 'deposit_sweep_stranded_balance',
+            remainingBalance: remainingBalance.toString(),
+            ...sweepLogFields(target),
+          });
+        }
+        await this.deps.store.retireKnownSIPA(target.sipa);
+        summary.deleted++;
+      } else if (remainingBalance === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
@@ -435,6 +473,7 @@ export class DepositSweepSubmitter {
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
         depositFeeStore: known.depositFeeStore.toString(),
+        resweepable: known.resweepable,
       },
       sweepArgs: {
         token: target.token.toString(),

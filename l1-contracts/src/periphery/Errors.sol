@@ -88,12 +88,13 @@ library Errors {
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
+  error SIPA__AlreadySwept();
 
-  // ── SubsidyManager ──
-  error SubsidyManager__UnauthorizedPool();
-  error SubsidyManager__WrongPortal();
-  error SubsidyManager__WrongToken();
-  error SubsidyManager__FeedWithoutCode();
+  // ── DepositSubsidyManager ──
+  error DepositSubsidyManager__UnauthorizedPool();
+  error DepositSubsidyManager__WrongPortal();
+  error DepositSubsidyManager__WrongToken();
+  error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();

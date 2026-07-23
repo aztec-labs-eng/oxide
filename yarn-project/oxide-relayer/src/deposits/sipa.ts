@@ -11,6 +11,7 @@ export interface SIPAConstructorArgs {
   rollupVersion: bigint;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
+  resweepable: boolean;
 }
 
 export async function predictSIPA(
@@ -26,6 +27,7 @@ export async function predictSIPA(
     args.rollupVersion,
     args.depositPool.toString(),
     args.depositFeeStore.toString(),
+    args.resweepable,
   );
   return EthAddress.fromString(address);
 }

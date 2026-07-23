@@ -15,9 +15,9 @@ export interface EnvRegistryPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
-  /** Deposit-flow SubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  /** DepositSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
   depositSubsidyManager: EthAddress;
-  /** Withdrawal-flow SubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  /** WithdrawalSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
   withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
 }

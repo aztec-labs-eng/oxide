@@ -253,7 +253,7 @@ abstract contract GasModelBase is OxidePortalBase {
     WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
     cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30, minTipToken: 0})
     );
     vm.prank(OWNER);
     fpm.setPricing(
@@ -656,7 +656,7 @@ abstract contract GasModelBase is OxidePortalBase {
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
     WithdrawalSubsidyManager.OperationConfig memory cfg =
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0, minTipToken: 0});
     // Configure every selector whose per-context quote runs, so config SLOADs stay warm and equal across
     // the withdraw baseline and the refund-selector slopes.
     bytes4[2] memory selectors = [IOxidePortal.withdraw.selector, IOxidePortal.refundFrozenNotes.selector];
@@ -1131,7 +1131,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
     return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector, address(portal), subsidyManager, _batch, Pool.RewardFloors({perOp: 0, batch: 0})
+      Pool.processWithdrawals.selector,
+      address(portal),
+      withdrawalSubsidyManager,
+      _batch,
+      Pool.RewardFloors({perOp: 0, batch: 0})
     );
   }
 
@@ -1139,7 +1143,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processWithdrawalsAllowingSkip.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1149,7 +1153,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processProverClaims.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );

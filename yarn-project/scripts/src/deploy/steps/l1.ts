@@ -49,8 +49,8 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   pool: string;
-  /** The deposit-flow SubsidyManager DeployOxide deploys alongside the portal. */
-  subsidyManager: string;
+  /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
+  depositSubsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
@@ -58,8 +58,8 @@ interface DeployManifest {
   operationExecutor: string;
 }
 
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed exit subsidy manager. */
-type VerifyManifest = Partial<DeployManifest> & { exitSubsidyManager?: string };
+/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
+type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -213,12 +213,12 @@ export async function run(opts?: StepOpts): Promise<void> {
       OXIDE_PORTAL: manifest.portal,
       OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
     });
-    const exitSubsidyManager = readExitSubsidyManager();
+    const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
-    await state.setSubsidyManager(manifest.subsidyManager);
-    await state.setExitSubsidyManager(exitSubsidyManager);
+    await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
+    await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
@@ -230,14 +230,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setAztecDeployment(aztecDeployment);
 
     console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${manifest.subsidyManager} ` +
-        `exitSubsidyManager=${exitSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
+        `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
+        `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, exitSubsidyManager });
+      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager });
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -267,7 +268,7 @@ function readManifest(): DeployManifest {
   for (const field of [
     'portal',
     'pool',
-    'subsidyManager',
+    'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
     'unprocessedDeposit',
@@ -280,17 +281,20 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the exit subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
-function readExitSubsidyManager(): string {
+/** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
+function readWithdrawalSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let manager: string | undefined;
   try {
-    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
+    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { withdrawalSubsidyManager?: string })
+      .withdrawalSubsidyManager;
   } catch (err: unknown) {
-    throw new Error(`could not read exit-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+    throw new Error(`could not read withdrawal-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
   }
   if (!manager || !/^0x[0-9a-fA-F]{40}$/.test(manager)) {
-    throw new Error(`exit-subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${manager}`);
+    throw new Error(
+      `withdrawal-subsidy-manager manifest ${manifestPath} missing/invalid 'withdrawalSubsidyManager': ${manager}`,
+    );
   }
   return manager;
 }
@@ -303,8 +307,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     etherscanKey,
     portal,
     pool,
-    subsidyManager,
-    exitSubsidyManager,
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
     operationExecutor,
     verifiers,
   ] = await Promise.all([
@@ -313,8 +317,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.etherscanApiKey(),
     state.getPortal(),
     state.getPool(),
-    state.getSubsidyManager(),
-    state.getExitSubsidyManager(),
+    state.getDepositSubsidyManager(),
+    state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
     state.getVerifiers(),
   ]);
@@ -332,8 +336,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   verifyContracts(forgeEnv, chainId, {
     portal,
     pool,
-    subsidyManager,
-    exitSubsidyManager,
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
     operationExecutor,
     ...verifiers,
   });
@@ -345,8 +349,8 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
-    ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
-    ['exitSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
+    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
+    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],

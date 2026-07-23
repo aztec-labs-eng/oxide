@@ -89,6 +89,7 @@ export class SipaBroadcaster {
         record.recoveryAddress,
         record.depositPool,
         record.depositFeeStore,
+        true, // CCIP resolutions always produce resweepable SIPAs.
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod } });
     this.log.info(`broadcast sipa ${record.sipa}`);

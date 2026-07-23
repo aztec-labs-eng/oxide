@@ -41,11 +41,12 @@ pub contract SIPABroadcaster {
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
+        resweepable: bool,
     ) {
         // A note that informs the `recipient` about the existence of the SIPA contract. Unconstrained delivery is
         // sufficient here as the resolver is trusted to broadcast honestly - see the trust model in
         // engineering-design-docs/sipa.md#resolver.
-        let note = SIPANote { shared_secret_salt };
+        let note = SIPANote { shared_secret_salt, resweepable };
         self.storage.notes.at(recipient).insert(note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
@@ -58,6 +59,7 @@ pub contract SIPABroadcaster {
             recovery_address.to_field(),
             deposit_pool.to_field(),
             deposit_fee_store.to_field(),
+            resweepable as Field,
         ]);
         self.context.emit_private_log_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
     }

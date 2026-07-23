@@ -12,7 +12,7 @@ import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
-import { createPriceOracle } from './price_oracle.js';
+import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
 import { startEarlyProofPublisher } from './prover/early_submit.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -169,6 +169,7 @@ async function startDepositRelayer(
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
+  assertProfitGateSupported(!!config.depositSubmission, config.allowUnprofitable, 'Deposit sweep');
   const priceOracle = config.depositSubmission
     ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
     : undefined;
@@ -207,6 +208,7 @@ function startL1OperationRelayer(
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
 ): L1OperationRelayer {
+  assertProfitGateSupported(!!config.l1OperationsSubmission, config.allowUnprofitable, 'L1 operation');
   const priceOracle = config.l1OperationsSubmission
     ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
     : undefined;

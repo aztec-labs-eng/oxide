@@ -87,8 +87,10 @@ L1 (testnet: minutes to hours). Step 1 burns notes on L2 and prints a base64 res
 blob; step 2 consumes the blob, waits for proven, and submits `portal.withdraw`.
 
 ```bash
-# Burn 100 from bob, sending the L1 funds to <l1-recipient>.
-yarn workspace @oxide/scripts ops:withdraw-initiate bob <l1-recipient> 100
+# Burn 100 from bob, sending the L1 funds to <l1-recipient>. Tips (processor, prover; base units) are
+# required: below the subsidy managers' fixedProfit floors the withdrawal gets no subsidy and the relayer
+# skips it — finalize it yourself or tip at least the floors.
+yarn workspace @oxide/scripts ops:withdraw-initiate bob <l1-recipient> 100 0 0
 # → prints `ops:withdraw-finalize bob <blob>`
 
 # Once the burn epoch is proven (the script polls; you can leave it running):

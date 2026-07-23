@@ -7,7 +7,7 @@
 #   /oxide/<env>/l1/test-token-address   legacy alias of token-address, still written on test envs
 #   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<env>/l1/nitro-validator      NitroValidator
-#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (SubsidyManager input)
+#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
 # broadcasts real L1 transactions from the funded deployer EOA and verifies the
@@ -280,8 +280,7 @@ if [ -z "$PRICE_FEED" ]; then
     *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
   esac
 fi
-# SubsidyManager rejects a feed that doesn't answer; catch a wrong one before anything is published. A
-# fresh local anvil (RPC override) has no feed to answer, so only the env's real chain is checked.
+# Catch misconfigured price feeds for the subisdy managers.
 if [ -z "$RPC_OVERRIDE" ]; then
   (cd "$L1_DIR" && cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
     || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."

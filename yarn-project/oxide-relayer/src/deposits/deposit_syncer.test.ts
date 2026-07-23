@@ -26,6 +26,7 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
   depositFeeStore: EthAddress.random(),
+  resweepable: true,
   sipa,
 });
 
@@ -144,6 +145,25 @@ describe('DepositSyncer', () => {
     });
   });
 
+  it('does not watch a retired SIPA even with a nonzero balance', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.retireKnownSIPA(SIPA);
+      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect(client.readContract).not.toHaveBeenCalled();
+    });
+  });
+
   it('matches transfer recipients via an indexed DB lookup, never loading every known SIPA into memory', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
@@ -194,6 +214,28 @@ describe('DepositSyncer', () => {
       const client = fakeClient({
         head: 11n,
         logs: [transfer(BLOCKED_SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
+      });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('excludes a retired SIPA from transfer matching even though it receives a transfer', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.retireKnownSIPA(SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const client = fakeClient({
+        head: 11n,
+        logs: [transfer(SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
       });
 
       await new DepositSyncer({

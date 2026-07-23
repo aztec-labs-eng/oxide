@@ -165,14 +165,16 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--deposit-subsidy-manager <address>',
     description:
-      'SubsidyManager for deposit sweeps (defaults from the env registry; required if unpublished and deposits submit)',
+      'DepositSubsidyManager for deposit sweeps (defaults from the env registry; required if unpublished and ' +
+      'deposits submit)',
     env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'deposit subsidy manager'),
   },
   {
     flags: '--withdrawal-subsidy-manager <address>',
     description:
-      'SubsidyManager for Pool withdrawal batches (defaults from the env registry; required if unpublished and withdrawals submit)',
+      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env registry; required if ' +
+      'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },

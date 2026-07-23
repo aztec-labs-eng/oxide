@@ -131,13 +131,21 @@ export interface SipaDeployArgs {
   rollupVersion: bigint;
   depositPool: Address;
   depositFeeStore: Address;
+  resweepable: boolean;
 }
 
 export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi,
     functionName: 'deploySIPAContract',
-    args: [args.recipientCommitment, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
+    args: [
+      args.recipientCommitment,
+      args.recoveryAddress,
+      args.rollupVersion,
+      args.depositPool,
+      args.depositFeeStore,
+      args.resweepable,
+    ],
   });
 }
 
@@ -193,12 +201,13 @@ export async function predictSIPA(
   rollupVersion: bigint,
   depositPool: Address,
   depositFeeStore: Address,
+  resweepable: boolean,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
-    args: [recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore],
+    args: [recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
   } as any)) as Address;
 }
 

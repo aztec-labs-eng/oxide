@@ -6,7 +6,7 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -98,11 +98,11 @@ async function main() {
     AztecAddress.fromStringUnsafe((await readResolver(publicClient, registry, user.resolver)).l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
-  const secrets = await fetchSipaNoteSecrets(broadcaster, recipient);
-  if (secrets.length === 0) {
+  const notes = await fetchSipaNotes(broadcaster, recipient);
+  if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
   }
-  console.log(`${alias}: ${secrets.length} SIPA note(s); scanning portal Deposit events...`);
+  console.log(`${alias}: ${notes.length} SIPA note(s); scanning portal Deposit events...`);
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks. The leaf's subtree filled at
   // sweep time, so the same window bounds the MessageSent scan.
@@ -114,7 +114,8 @@ async function main() {
   const inbox = new InboxContract(l1Client, inboxAddress);
 
   let refunded = 0n;
-  for (const sharedSecretSalt of secrets) {
+  for (const note of notes) {
+    const sharedSecretSalt = note.sharedSecretSalt;
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,
