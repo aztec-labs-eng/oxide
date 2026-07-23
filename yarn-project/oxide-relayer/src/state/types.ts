@@ -57,7 +57,6 @@ export interface BaseLogCursor {
 
 export interface L1LogCursor extends BaseLogCursor {
   address: EthAddress;
-  /** Hash of `blockNumber`, used to detect reorgs and rewind. Only set for `l1TransferDiscovery`. */
   blockHash?: Hex;
 }
 
