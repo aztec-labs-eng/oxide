@@ -191,7 +191,7 @@ export class SqliteStateStore implements StateStore {
       cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
-      undefined,
+      undefined, // L2 cursors don't use block hash. Only L1 cursors do, for reorg detection
       cursor.lastPolledAt ?? cursor.updatedAt,
     );
   }
