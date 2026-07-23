@@ -296,38 +296,22 @@ export class RollupSetup {
 
   /**
    * Point the bundled prover node's `submitEpochRootProof` txs at `target` (e.g. a deployed
-   * `FirstProverProofSubmitter`) instead of the rollup. Back-port of the prover node's
-   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config, which is on aztec-packages `next` but not in
-   * the pinned release: the publisher factory's rollup handle is swapped for a proxy that reports
-   * `target` as its address (the tx destination) while every read still hits the real rollup.
-   * Publishers are created per proof job, so all submissions after this call go through `target`.
-   *
-   * TODO: remove this once the pinned release is updated to allow setting the
-   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config.
+   * `FirstProverProofSubmitter`) instead of the rollup. Sets the publisher factory's
+   * `proofSubmissionTarget` dep (the runtime form of the `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`
+   * config, which cannot be used here because `target` is only known after setup). Publishers are
+   * created per proof job, so all submissions after this call go through `target`.
    */
   setProofSubmissionTarget(target: EthAddress): void {
     const proverNode = this.context.proverNode?.getProverNode();
     if (!proverNode) {
       throw new Error('Prover node is required (startProverNode must be enabled)');
     }
-    const factory = (proverNode as unknown as { publisherFactory?: { deps?: { rollupContract?: RollupContract } } })
+    const factory = (proverNode as unknown as { publisherFactory?: { deps?: { proofSubmissionTarget?: EthAddress } } })
       .publisherFactory;
-    const deps = factory?.deps;
-    const rollupContract = deps?.rollupContract;
-    if (!deps || !rollupContract) {
-      throw new Error(
-        'Prover node publisher internals changed; set proofSubmissionTargetAddress in the prover node config instead',
-      );
+    if (!factory?.deps) {
+      throw new Error('Prover node publisher internals changed; cannot set the proof submission target');
     }
-    deps.rollupContract = new Proxy(rollupContract, {
-      get: (contract, prop) => {
-        if (prop === 'address') {
-          return target.toString();
-        }
-        const value = Reflect.get(contract, prop);
-        return typeof value === 'function' ? value.bind(contract) : value;
-      },
-    });
+    factory.deps.proofSubmissionTarget = target;
   }
 
   /**
