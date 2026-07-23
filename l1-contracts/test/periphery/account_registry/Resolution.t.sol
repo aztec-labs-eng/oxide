@@ -76,7 +76,7 @@ contract ResolutionTest is AccountRegistryTestBase {
     address feeStore
   ) internal view returns (address) {
     return registry.predictSIPA(
-      resolution.recipientCommitment, resolution.recoveryAddress, rollupVersion, pool, feeStore
+      resolution.recipientCommitment, resolution.recoveryAddress, rollupVersion, pool, feeStore, true
     );
   }
 
@@ -176,14 +176,24 @@ contract ResolutionTest is AccountRegistryTestBase {
     assertEq(
       sipa,
       registry.predictSIPA(
-        resolution.recipientCommitment, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        resolution.recipientCommitment,
+        recoveryAddr,
+        ROLLUP_VERSION,
+        address(depositPool),
+        address(depositFeeStore),
+        true
       )
     );
 
     // The returned address is where the deposit actually lands.
     assertEq(
       registry.deploySIPAContract(
-        resolution.recipientCommitment, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        resolution.recipientCommitment,
+        recoveryAddr,
+        ROLLUP_VERSION,
+        address(depositPool),
+        address(depositFeeStore),
+        true
       ),
       sipa
     );

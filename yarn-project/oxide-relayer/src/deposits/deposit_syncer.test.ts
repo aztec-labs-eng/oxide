@@ -24,6 +24,7 @@ const KNOWN_SIPA: KnownSIPA = {
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
   depositFeeStore: EthAddress.random(),
+  resweepable: true,
   sipa: SIPA,
 };
 
@@ -142,6 +143,25 @@ describe('DepositSyncer', () => {
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('does not watch a retired SIPA even with a nonzero balance', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.retireKnownSIPA(SIPA);
+      const client = fakeClient(10n, [], { [SIPA.toString().toLowerCase()]: 42n });
+
+      await new DepositSyncer({
+        publicClient: client,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect(client.readContract).not.toHaveBeenCalled();
     });
   });
 

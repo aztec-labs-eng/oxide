@@ -23,7 +23,14 @@ const SIPA = EthAddress.random();
 const SILOED_SIPA_BROADCAST_TAG = Fr.random();
 
 function logData(): Fr[] {
-  return [SILOED_SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
+  return [
+    SILOED_SIPA_BROADCAST_TAG,
+    RECIPIENT_HASH,
+    RECOVERY.toField(),
+    POOL.toField(),
+    FEE_STORE.toField(),
+    new Fr(1n),
+  ];
 }
 
 function fakeNode(head: number, proven: number) {
@@ -79,6 +86,7 @@ describe('SIPASyncer', () => {
         depositFeeStore: FEE_STORE,
         rollupVersion: 4n,
         resolver: RESOLVER,
+        resweepable: true,
         l2LogId: '5:0xtx:0',
       });
 
@@ -116,6 +124,18 @@ describe('SIPASyncer', () => {
       await expect(buildSyncer(store, true, 10, 6).runOnce()).resolves.toBe(1);
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n });
+    });
+  });
+
+  it('does not revive a retired SIPA when the unproven window is re-scanned', async () => {
+    await withStore(async store => {
+      // The broadcast at block 5 stays past the proven tip, so every poll re-scans it.
+      await buildSyncer(store, true, 10, 4).runOnce();
+      await store.retireKnownSIPA(SIPA);
+
+      await buildSyncer(store, true, 10, 4).runOnce();
+      const known = await store.getKnownSIPA(SIPA);
+      expect(known?.retiredAt).toBeDefined();
     });
   });
 

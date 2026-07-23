@@ -63,7 +63,6 @@ pub contract OxideToken {
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
     };
-    use sipa_broadcaster_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -366,7 +365,7 @@ pub contract OxideToken {
                 consume_deposit_message(
                     self.context,
                     portal,
-                    deposit.note.shared_secret_salt,
+                    deposit.shared_secret_salt,
                     account,
                     deposit.amount,
                     deposit.inbox_index,
@@ -377,7 +376,7 @@ pub contract OxideToken {
                     emit_claim_effect(
                         account,
                         deposit.amount,
-                        deposit.note.shared_secret_salt,
+                        deposit.shared_secret_salt,
                         deposit.inbox_index,
                         deposit.message_hash,
                     )
@@ -404,7 +403,7 @@ pub contract OxideToken {
         inbox_index: Field,
         amount: u128,
         recipient: AztecAddress,
-        note: SIPANote,
+        shared_secret_salt: Field,
     ) {
         let portal = self.storage.portal_address.read();
         crate::unclaimed::store_unclaimed_deposit(
@@ -413,7 +412,7 @@ pub contract OxideToken {
             inbox_index,
             amount,
             recipient,
-            note,
+            shared_secret_salt,
         );
     }
 

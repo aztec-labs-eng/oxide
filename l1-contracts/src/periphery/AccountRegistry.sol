@@ -238,7 +238,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       resolution.recoveryAddress,
       user.rollupVersion,
       address(resolver.depositPool),
-      address(resolver.depositFeeStore)
+      address(resolver.depositFeeStore),
+      true // CCIP resolutions always produce resweepable SIPAs
     );
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
     // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
@@ -287,10 +288,11 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore
+    address depositFeeStore,
+    bool resweepable
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
@@ -299,10 +301,11 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore
+    address depositFeeStore,
+    bool resweepable
   ) external returns (address) {
     return SIPAFactory.deploy(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
