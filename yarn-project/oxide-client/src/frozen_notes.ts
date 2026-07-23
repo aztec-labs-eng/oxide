@@ -3,7 +3,7 @@ import type { Contract } from '@aztec/aztec.js/contracts';
 import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
@@ -22,7 +22,6 @@ import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_re
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { buildSeedCapsule } from './capsules.js';
 import { PermanentError } from './errors.js';
 import { signFrozenNotesRefundAuth } from './refund_signature.js';
 import {
@@ -43,22 +42,18 @@ export async function getRefundableFrozenNotes(
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
-  // To get the notes we simulate withdrawal of full balance and return the nullification effects.
-  const balance: bigint = (await contract.methods.balance_of(owner).simulate({ from: owner })).result;
-  if (balance === 0n) {
+  const simulation = await contract.methods.enumerate_spendable_notes(owner).simulate({ from: owner });
+  // No notes emits no effects, and `collectTokenEffects` rejects an empty set — short-circuit so owners with no
+  // funds (or only unclaimed deposits, which the deposit-refund flows cover) get [] rather than a throw.
+  if (simulation.offchainEffects.length === 0) {
     return [];
   }
 
-  const seedCapsule = buildSeedCapsule(contract.address);
-  // The recipient doesn't affect which notes get nullified, so any non-zero placeholder works here — `withdraw`
-  // rejects the zero recipient.
-  const arbitraryRecipient = EthAddress.fromNumber(1);
-  const simulation = await contract.methods
-    .withdraw(owner, arbitraryRecipient, balance, 0n, 0n, 0n)
-    .with({ capsules: [seedCapsule] })
-    .simulate({ from: owner });
-
-  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes;
+  // Drop 0-amount notes: they carry no value, and the refund circuit reserves amount==0 as its padding sentinel, so
+  // a single `transfer(_, owner, 0)` dust note would otherwise brick discovery for `owner`.
+  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes.filter(
+    note => note.amount.toBigInt() !== 0n,
+  );
 
   // Now we filter out notes that were already spent/withdrawn
   const withdrawn = await Promise.all(

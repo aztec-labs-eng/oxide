@@ -10,10 +10,14 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     address recoveryAddress,
     uint256 rollupVersion,
     address pool,
-    address feeStore
+    address feeStore,
+    bool resweepable
   ) public {
-    address predicted = registry.predictSIPA(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore);
-    address deployed = registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore);
+    address predicted = registry.predictSIPA(
+      recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable
+    );
+    address deployed =
+      registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable);
 
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
@@ -24,6 +28,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertEq(deposit.rollupVersion(), rollupVersion);
     assertEq(address(deposit.depositPool()), pool);
     assertEq(address(deposit.depositFeeStore()), feeStore);
+    assertEq(deposit.resweepable(), resweepable);
   }
 
   // Salt is constant zero, so the same parameters always map to one address; a second deployment
@@ -33,12 +38,12 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     address recovery = makeAddr("recovery");
 
     registry.deploySIPAContract(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
     );
 
     vm.expectRevert();
     registry.deploySIPAContract(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
     );
   }
 
@@ -47,32 +52,39 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     bytes32 recipientCommitment = keccak256("recipient-commitment");
     address recovery = makeAddr("recovery");
     address base = registry.predictSIPA(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
     );
 
     assertNotEq(
       registry.predictSIPA(
-        keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
       ),
       base
     );
     assertNotEq(
       registry.predictSIPA(
-        recipientCommitment, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
+        recipientCommitment, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
       ),
       base
     );
     assertNotEq(
       registry.predictSIPA(
-        recipientCommitment, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore)
+        recipientCommitment, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore), true
       ),
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore)), base
+      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore), true),
+      base
     );
     assertNotEq(
-      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(1)), base
+      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(1), true), base
+    );
+    assertNotEq(
+      registry.predictSIPA(
+        recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), false
+      ),
+      base
     );
   }
 }

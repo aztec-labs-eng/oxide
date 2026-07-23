@@ -88,6 +88,7 @@ library Errors {
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
+  error SIPA__AlreadySwept();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();

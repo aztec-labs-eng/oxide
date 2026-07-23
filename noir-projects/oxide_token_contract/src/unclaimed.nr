@@ -18,7 +18,6 @@ use aztec::{
 use oxide_token_lib::deposit_message_hashing::{
     compute_deposit_message_hash, compute_deposit_message_nullifier,
 };
-use sipa_broadcaster_contract::sipa_note::SIPANote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());
@@ -30,7 +29,7 @@ pub global MAX_DEPOSITS_PER_CALL: u32 = MAX_NULLIFIERS_PER_CALL;
 pub struct UnclaimedDeposit {
     pub inbox_index: Field,
     pub amount: u128,
-    pub note: SIPANote,
+    pub shared_secret_salt: Field,
     // The following values are stored just so that we don't waste time to re-deriving them
     pub message_hash: Field,
     pub claim_nullifier: Field,
@@ -49,7 +48,7 @@ pub unconstrained fn store_unclaimed_deposit(
     inbox_index: Field,
     amount: u128,
     recipient: AztecAddress,
-    note: SIPANote,
+    shared_secret_salt: Field,
 ) {
     let contract_address = context.this_address();
 
@@ -63,7 +62,7 @@ pub unconstrained fn store_unclaimed_deposit(
         context.chain_id(),
         contract_address,
         context.version(),
-        note.shared_secret_salt,
+        shared_secret_salt,
         recipient,
         amount,
         inbox_index,
@@ -95,7 +94,7 @@ pub unconstrained fn store_unclaimed_deposit(
         UnclaimedDeposit {
             inbox_index,
             amount,
-            note,
+            shared_secret_salt,
             message_hash,
             claim_nullifier: inner_nullifier,
         },

@@ -173,6 +173,7 @@ describe('e2e_deposit_relayer_submission', () => {
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
             EthAddress.fromString(l1.depositFeeStore),
+            true, // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
           )
           .send({ from: recipient });
 
