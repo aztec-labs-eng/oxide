@@ -58,6 +58,7 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
       }
       return value;
     },
+    // eslint-disable-next-line no-restricted-syntax -- the guard above rejects oversized input before this runs.
     opts?.exact ? z.array(element).length(max) : z.array(element),
   );
 }
@@ -66,8 +67,8 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
 const poseidon2SpongeSchema = z
   .object({
-    cache: z.array(schemas.Fr).length(3),
-    state: z.array(schemas.Fr).length(4),
+    cache: boundedArray(schemas.Fr, 3, 'sponge.cache', { exact: true }),
+    state: boundedArray(schemas.Fr, 4, 'sponge.state', { exact: true }),
     cacheSize: schemas.Integer,
     squeezeMode: z.boolean(),
   })
