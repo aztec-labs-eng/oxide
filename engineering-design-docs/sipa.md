@@ -259,55 +259,9 @@ interface IDepositFeeStore {
 }
 ```
 
-Since zk.money will not accept all the stablecoins the `relayedDeposit` function is then expected to handle swap to the target one (DAI).
-This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than a counterfactual SIPA, and keeping it out of SIPA keeps SIPA's bytecode lean and stable.
+The portal escrows a single token (mainnet: BOLD) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
 
-```solidity
-// The Pool's deposit side; the same contract handles tipped withdrawals and prover claims.
-contract Pool is IDepositPool {
-    // Input stablecoins; DAI is the swap target for the ones without a portal.
-    address constant DAI = ...;
-    address constant USDC = ...;
-    address constant USDT = ...;
-
-    // Curve 3pool (DAI/USDC/USDT), coins: (0) DAI, (1) USDC, (2) USDT.
-    ICurvePool constant CURVE_3POOL = ...;
-    int128 constant DAI_IDX = 0;
-    int128 constant USDC_IDX = 1;
-    int128 constant USDT_IDX = 2;
-
-    uint256 constant MIN_STABLE_6DEC = ...; // dust floor: below this a swap doesn't amortize its gas
-    uint256 constant SLIPPAGE_BPS = 50; // 0.5% per swap
-    uint256 constant SIX_TO_EIGHTEEN = 1e12; // USDC/USDT are 6-decimal, DAI is 18-decimal
-
-    ...
-
-    function sweep(address token, address relayer) {
-        // The pool must still target the rollup version the recipient registered for.
-        assert(depositPool.rollupVersion() == rollupVersion);
-
-        if (token == USDC || token == USDT) {
-            uint256 usdcBalance = ERC20(USDC).balanceOf(this);
-            if (usdcBalance >= MIN_STABLE_6DEC) {
-                uint256 minDai = usdcBalance * SIX_TO_EIGHTEEN * (10_000 - SLIPPAGE_BPS) / 10_000;
-                ERC20(USDC).approve(address(CURVE_3POOL), usdcBalance);
-                CURVE_3POOL.exchange(USDC_IDX, DAI_IDX, usdcBalance, minDai);
-            }
-
-            uint256 usdtBalance = ERC20(USDT).balanceOf(this);
-            if (usdtBalance >= MIN_STABLE_6DEC) {
-                uint256 minDai = usdtBalance * SIX_TO_EIGHTEEN * (10_000 - SLIPPAGE_BPS) / 10_000;
-                ERC20(USDT).approve(address(CURVE_3POOL), usdtBalance);
-                CURVE_3POOL.exchange(USDT_IDX, DAI_IDX, usdtBalance, minDai);
-            }
-        }
-
-       uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(token);
-       assert(amount > fee);
-
-       // handle subsidy and actual deposit
-    }
-```
 
 ### SIPA contract
 
@@ -385,9 +339,9 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_commitment, recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
+The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (BOLD, USDC or USDT).
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then calls `sweep` with the pool-supported token to deposit (DAI when the funds arrived as USDC or USDT, since a DAI sweep swaps those in) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 

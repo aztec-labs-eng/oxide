@@ -259,11 +259,27 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     sm.depositSubsidy(address(0xDEAD), IERC20(address(underlying)), FEE);
   }
 
-  function test_GivenWrongToken_WhenDepositSubsidyQueried_ThenReverts() external {
+  function test_GivenTokenWithoutSweepGas_WhenDepositSubsidyQueried_ThenZero() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
     TestERC20 other = new TestERC20("Other", "OT", address(this));
 
-    vm.expectRevert(Errors.DepositSubsidyManager__WrongToken.selector);
-    sm.depositSubsidy(address(portal), IERC20(address(other)), FEE);
+    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE), 0);
+  }
+
+  function test_GivenMainnetSwapRouteToken_WhenDepositSubsidyQueried_ThenHardcodedRouteGasPriced() external {
+    // USDC/USDT match the hardcoded mainnet route gas by address alone — no code needs to live there.
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(10e18);
+    IERC20 usdcAddr = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
+    IERC20 usdtAddr = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
+
+    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE), 205_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE), 253_000 * 1e12);
   }
 
   // ─── depositSubsidy: price-feed validation (GK-840) ───
