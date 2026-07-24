@@ -7,6 +7,8 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import { type Constrained, derive, markConstrained } from './constrained.js';
+
 type Hasher = (left: Fr, right: Fr) => Promise<Fr>;
 
 function makeHasher(separator: number): Hasher {
@@ -36,138 +38,91 @@ async function computeRootFromSiblingPath(
   return result;
 }
 
-async function verifyMembership<N extends number>({
-  leaf,
-  witness,
-  expectedRoot,
-  label,
-  hasher,
-}: {
-  leaf: Fr;
-  witness: MembershipWitness<N>;
-  expectedRoot: Fr;
-  label: string;
-  hasher: Hasher;
-}): Promise<void> {
+async function verifyMembership<N extends number>(
+  leaf: Fr,
+  witness: MembershipWitness<N>,
+  expectedRoot: Constrained<Fr>,
+  label: string,
+  hasher: Hasher,
+): Promise<void> {
   const computedRoot = await computeRootFromSiblingPath(leaf, witness.siblingPath, witness.leafIndex, hasher);
   if (!computedRoot.equals(expectedRoot)) {
     throw new Error(`Membership witness verification failed for ${label}`);
   }
 }
 
-export async function verifyArchiveMembership({
-  blockHash,
-  witness,
-  expectedRoot,
-  label,
-}: {
-  blockHash: BaseFr;
-  witness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  expectedRoot: Fr;
-  label: string;
-}): Promise<void> {
-  await verifyMembership<typeof ARCHIVE_HEIGHT>({
-    leaf: new Fr(blockHash.toBuffer()),
-    witness,
-    expectedRoot,
-    label,
-    hasher: merkleHash,
-  });
+export async function verifyArchiveMembership(
+  blockHash: BaseFr,
+  witness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
+  expectedRoot: Constrained<Fr>,
+): Promise<void> {
+  await verifyMembership(new Fr(blockHash.toBuffer()), witness, expectedRoot, `block hash ${blockHash}`, merkleHash);
+}
+
+/** Verifies `header`'s hash is a leaf under a constrained archive root; returns the header constrained. */
+export async function verifyBlockHeaderInArchive(
+  header: BlockHeader,
+  witness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
+  expectedRoot: Constrained<Fr>,
+): Promise<Constrained<BlockHeader>> {
+  await verifyArchiveMembership(await header.hash(), witness, expectedRoot);
+  return markConstrained(header, 'archive membership');
 }
 
 /**
- * TS-side mirror of `refund_lib::assert_block_header_is_frozen_archive_tip`. Constrains
- * `anchorBlockHeader` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`.
+ * Constrains `anchorBlockHeader` to be the right-most leaf of the archive whose root is `archiveRoot`,
+ * and returns it constrained.
+ *
+ * TS-side mirror of `refund_lib::assert_block_header_is_frozen_archive_tip`.
  */
-export async function verifyAnchorBlockIsFrozenArchiveTip({
-  anchorBlockHeader,
-  archiveMembershipWitness,
-  frozenArchiveRoot,
-}: {
-  anchorBlockHeader: BlockHeader;
-  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  frozenArchiveRoot: Fr;
-}): Promise<void> {
+export async function assertBlockHeaderIsFrozenArchiveTip(
+  frozenArchiveRoot: Constrained<Fr>,
+  anchorBlockHeader: BlockHeader,
+  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
+): Promise<Constrained<BlockHeader>> {
   const blockHash = await anchorBlockHeader.hash();
   const witness = new MembershipWitness<typeof ARCHIVE_HEIGHT>(
     ARCHIVE_HEIGHT,
     BigInt(anchorBlockHeader.getBlockNumber()),
     archiveMembershipWitness.siblingPath,
   );
-  await verifyArchiveMembership({
-    blockHash,
+  await verifyArchiveMembership(blockHash, witness, frozenArchiveRoot);
+  const constrainedHeader = markConstrained(anchorBlockHeader, 'archive membership: frozen archive tip');
+  await verifyArchiveMembership(
+    Fr.zero(),
     witness,
-    expectedRoot: frozenArchiveRoot,
-    label: 'frozen archive tip',
-  });
-  await verifyArchiveMembership({
-    blockHash: Fr.zero(),
-    witness,
-    expectedRoot: anchorBlockHeader.lastArchive.root,
-    label: 'frozen archive tip was previously zero',
-  });
+    derive(constrainedHeader, h => h.lastArchive.root),
+  );
+  return constrainedHeader;
 }
 
-/**
- * Verify `messageHash` is the leaf at `witness.leafIndex` of the L1->L2 message tree rooted at
- * `expectedRoot`. The sibling-path height is enforced at the type level by
- * `MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>`.
- */
-export async function verifyL1ToL2MessageMembership({
-  messageHash,
-  witness,
-  expectedRoot,
-  label,
-}: {
-  messageHash: Fr;
-  witness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
-  expectedRoot: Fr;
-  label: string;
-}): Promise<void> {
-  await verifyMembership<typeof L1_TO_L2_MSG_TREE_HEIGHT>({
-    leaf: messageHash,
-    witness,
+export async function verifyL1ToL2MessageMembership(
+  messageHash: Fr,
+  witness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>,
+  expectedRoot: Constrained<Fr>,
+): Promise<void> {
+  await verifyMembership(messageHash, witness, expectedRoot, `L1->L2 message ${messageHash}`, merkleHash);
+}
+
+export async function verifyPublicDataMembership(
+  witness: PublicDataWitness,
+  expectedRoot: Constrained<Fr>,
+): Promise<void> {
+  const leafHash = await poseidon2Hash(witness.leafPreimage.toHashInputs());
+  await verifyMembership(
+    leafHash,
+    witness.withoutPreimage(),
     expectedRoot,
-    label,
-    hasher: merkleHash,
-  });
+    `public data leaf at slot ${witness.leafPreimage.leaf.slot}`,
+    publicDataMerkleHash,
+  );
 }
 
-/**
- * Verify a `PublicDataWitness` against `expectedRoot`. The leaf is the
- * `poseidon2(leafPreimage.toHashInputs())` the public-data tree stores; sibling-path height is
- * pinned to `PUBLIC_DATA_TREE_HEIGHT` by the witness type.
- */
-export async function verifyPublicDataMembership(args: {
-  witness: PublicDataWitness;
-  expectedRoot: Fr;
-  label: string;
-}): Promise<void> {
-  const leafHash = await poseidon2Hash(args.witness.leafPreimage.toHashInputs());
-  await verifyMembership({
-    leaf: leafHash,
-    witness: args.witness.withoutPreimage(),
-    expectedRoot: args.expectedRoot,
-    label: args.label,
-    hasher: publicDataMerkleHash,
-  });
-}
-
-/**
- * Prove that `nullifier` is NOT a leaf in the nullifier tree rooted at `nullifierRoot`, using the
- * low-leaf witness.
- */
-export async function verifyNullifierNonMembership({
-  nullifier,
-  lowLeafWitness,
-  nullifierRoot,
-  label = `low-nullifier for ${nullifier}`,
-}: {
-  nullifier: Fr;
-  lowLeafWitness: NullifierMembershipWitness;
-  nullifierRoot: Fr;
-  label?: string;
-}): Promise<void> {
+export async function verifyNullifierNonMembership(
+  nullifier: Fr,
+  lowLeafWitness: NullifierMembershipWitness,
+  nullifierRoot: Constrained<Fr>,
+): Promise<void> {
   // 1. `nullifier != 0` — `Fr.zero()` is the canonical empty-slot sentinel and cannot be proven absent,
   if (nullifier.isZero()) {
     throw new Error('Cannot prove non-inclusion for zero nullifier');
@@ -196,11 +151,11 @@ export async function verifyNullifierNonMembership({
 
   // 5. the low leaf is actually in the tree (membership proof of its `poseidon2(toHashInputs())`).
   const leafHash = await poseidon2Hash(leafPreimage.toHashInputs());
-  await verifyMembership({
-    leaf: leafHash,
-    witness: lowLeafWitness.withoutPreimage(),
-    expectedRoot: nullifierRoot,
-    label,
-    hasher: nullifierMerkleHash,
-  });
+  await verifyMembership(
+    leafHash,
+    lowLeafWitness.withoutPreimage(),
+    nullifierRoot,
+    `low-nullifier for ${nullifier}`,
+    nullifierMerkleHash,
+  );
 }

@@ -409,34 +409,13 @@ export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationO
   }),
 );
 
-/**
- * Common anchor-binding inputs every post-freeze finalization carries. Both refund routes
- * pin themselves to the same shape: the freeze archive root, the anchor block whose state roots
- * the witness checks run against, and the membership proof that the anchor block sits in that
- * archive. Kept as a shared shape so the two finalization inputs and their zod schemas can't
- * drift on the common fields.
- */
-export interface FrozenAnchorInput {
+export interface FrozenNotesRefundFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
-  archiveRoot: Fr;
-  /** Anchor block whose state roots the per-witness checks run against. Must be a descendant of `archiveRoot`. */
+  frozenArchiveRoot: Fr;
+  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
   anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is a leaf of `archiveRoot`. */
+  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-}
-
-const frozenAnchorInputSchemaShape = {
-  archiveRoot: schemas.Fr,
-  anchorBlockHeader: BlockHeader.schema,
-  anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-} as const;
-
-/**
- * Input to `signFrozenNotesRefundFinalization`. The signer validates `notes` against the
- * `FrozenAnchorInput`'s anchor block the same way it validates a normal spend, then signs the
- * frozen-notes refund value that L1 will release.
- */
-export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
   /** Notes being refunded, with their per-note ancestry + signer-approval witnesses. */
   notes: SpendValidationData[];
   /** L1 address the portal will pay (prover-chosen). */
@@ -455,7 +434,9 @@ export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
 
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
   z.object({
-    ...frozenAnchorInputSchemaShape,
+    frozenArchiveRoot: schemas.Fr,
+    anchorBlockHeader: BlockHeader.schema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
@@ -489,7 +470,13 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
   }),
 );
 
-export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput {
+export interface FrozenDepositRefundFinalizationInput {
+  /** Pinned freeze archive the proof + signature verify against. */
+  frozenArchiveRoot: Fr;
+  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
+  anchorBlockHeader: BlockHeader;
+  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
+  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -505,7 +492,9 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
 
 export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
   z.object({
-    ...frozenAnchorInputSchemaShape,
+    frozenArchiveRoot: schemas.Fr,
+    anchorBlockHeader: BlockHeader.schema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
@@ -541,7 +530,17 @@ export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositR
 );
 
 export interface UnprocessedDepositRefundFinalizationInput {
+  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
+  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
+  // TODO(benesjan): Using the anchor naming here is bad because in the Aztec.nr land any block header that is in
+  // archive is a valid block to anchor against while in this case it must be the right-most block header. So the
+  // naming here is ambiguous. Rename it to archiveTipBlockHeader or coin a completely new term just like was done
+  // for "anchor". Do the rename also in the other refund flows and in Noir. In the circuit this value is called just
+  // `block_header` which is better than `anchorBlockHeader` but not descriptive enough.
+  anchorBlockHeader: BlockHeader;
+  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
+  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -551,14 +550,14 @@ export interface UnprocessedDepositRefundFinalizationInput {
   l2RecipientTpkM: PublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
-  blockHeader: BlockHeader;
-  blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   authSignature: GrumpkinPoseidonSignature;
 }
 
 export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
+    anchorBlockHeader: BlockHeader.schema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
@@ -568,8 +567,6 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
-    blockHeader: BlockHeader.schema,
-    blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
     authSignature: GrumpkinPoseidonSignatureSchema,
   }),
 );
@@ -592,16 +589,6 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
   }),
 );
 
-/**
- * Preimage the TEE signs per (created-note | withdrawal-message) in a TokenOperation.
- *
- * The `signedCommitment` slot carries a siloed note hash for a per-note signature,
- * or an L2->L1 message hash for a per-withdrawal signature. `withdrawalMessageHashes` is the
- * full padded set of withdrawals the operation produces, so every signature (note or withdrawal)
- * binds to the same withdrawal set - a verifier rebuilding the preimage from DA must
- * recover this array too. `domain` separates the two signature types so they
- * cannot be cross-used.
- */
 export class TeeSignedData {
   constructor(
     public readonly domain: number,
@@ -626,22 +613,11 @@ export class TeeSignedData {
   }
 }
 
-/**
- * Uncompressed secp256k1 public key as a pair of 32-byte big-endian coordinates. Each coordinate
- * is wider than a BN254 field, so anything that has to feed the pubkey into a Noir/poseidon
- * digest must split each coordinate into two big-endian `u128` halves first — see
- * `secpPubKeyToFieldHalves` and the `TEEMetadata` mirror on the Noir side.
- */
 export interface SecpPublicKey {
   x: Buffer32;
   y: Buffer32;
 }
 
-/**
- * Split a 32-byte big-endian secp256k1 coordinate into a pair of `Fr`s each holding the high
- * (bytes 0..16) and low (bytes 16..32) 128 bits. Mirrors the (hi, lo) field-pair layout the
- * L2 contract uses for `TEEMetadata` and for `approved_signers` keying.
- */
 export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   const buf = coord.toBuffer();
   const hiBuf = Buffer.alloc(32);
@@ -650,12 +626,6 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
-
-/**
- * Surface a TEE signer implementation must expose to the rest of the system.
- * Lets consumers (oxide-client operations, portal fixtures) depend only on this contract so
- * the local in-process signer can be swapped for e.g. a remote TEE attestation service.
- */
 export interface TeeSigner {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
@@ -674,12 +644,6 @@ export interface TeeSigner {
   ): Promise<UnprocessedDepositRefundFinalizationOutput>;
 }
 
-/**
- * On-wire shape of `da::TEEMetadata` in the L2 token contract: each secp256k1 coordinate of the
- * enclave's signing pubkey is split into a (hi, lo) pair of 128-bit-bounded fields (big-endian
- * halves of the 32-byte coordinate). The capsule carries the 5 fields in this struct's order, and
- * `validation.nr` feeds the (hi, lo) pairs into `k1_verify::safe_verify_signature` as `[u128; 2]`.
- */
 export class TEEMetadata {
   constructor(
     public readonly pubKeyXHi: Fr,
