@@ -8,12 +8,12 @@ Maintain a comprehensive view of the state of the whole system, so we can see wh
 
 ## Component groupings
 
-- Oxide core (L1 and L2) [scorecard](oxide-core-scorecard.md)
-- Oxide Periphery (L1 and L2): SIPA, pools, account registry, CCIP resolvers, OxideAccount [scorecard](oxide-periphery-scorecard.md)
-- TEE [scorecard](tee-scorecard.md)
-- Relayer [scorecard](relayer-scorecard.md)
-- Resolver [scorecard](resolver-scorecard.md)
-- Env-registry [scorecard](env-registry-scorecard.md)
+- Oxide core (L1 and L2) ([scorecard](oxide-core-scorecard.md))
+- Oxide Periphery (L1 and L2): SIPA, pools, account registry, CCIP resolvers, OxideAccount ([scorecard](oxide-periphery-scorecard.md))
+- TEE ([scorecard](tee-scorecard.md))
+- Relayer ([scorecard](relayer-scorecard.md))
+- Resolver ([scorecard](resolver-scorecard.md))
+- Env-registry ([scorecard](env-registry-scorecard.md))
 - Docs / Recovery Kit
 
 Each card defines its own scope under **Component Description** and **Interfaces**.
