@@ -82,7 +82,7 @@ export interface FrozenNotesRefundProofInput {
   rollupVersion: bigint;
   l1Portal: EthAddress;
   l2Token: AztecAddress;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;

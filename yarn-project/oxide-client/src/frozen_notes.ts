@@ -117,9 +117,9 @@ export async function buildFrozenNotesRefundProof(
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
-  const archiveRoot = args.archive.root;
+  const frozenArchiveRoot = args.archive.root;
   logger.info(
-    `Building refund spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
+    `Building refund spend witness against archive ${frozenArchiveRoot} (${args.notes.length} notes, total ${amount})`,
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
@@ -156,7 +156,7 @@ export async function buildFrozenNotesRefundProof(
     anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
+    throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${frozenArchiveRoot}`);
   }
 
   // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `tpkMHash`, so
@@ -175,7 +175,7 @@ export async function buildFrozenNotesRefundProof(
   );
 
   const finalization = await args.signer.signFrozenNotesRefundFinalization({
-    archiveRoot,
+    frozenArchiveRoot,
     notes: spentNotes,
     l1Recipient: args.l1Recipient,
     processorTip: args.processorTip,
@@ -203,7 +203,7 @@ export async function buildFrozenNotesRefundProof(
       rollupVersion: await portal.getRollupVersion(),
       l1Portal: portal.address,
       l2Token: args.l2Token,
-      archiveRoot,
+      frozenArchiveRoot,
       amount,
       processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
