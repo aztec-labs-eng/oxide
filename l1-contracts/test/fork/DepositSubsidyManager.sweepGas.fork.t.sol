@@ -23,14 +23,16 @@ import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 /// @notice Measures `DepositSubsidyManager.SWEEP_GAS_USDC` / `SWEEP_GAS_USDT` — the cheapest achievable
 ///         swap-inclusive SIPA sweep — and guards them against drift.
 ///
-///         Regime (matching how `CHEAPEST_SIPA_SWEEP_GAS` is priced): SIPA already deployed, batched sweeps so the
-///         intrinsic tx gas amortizes away and every shared account/slot is warm. Each route runs a warm-up sweep,
-///         then re-funded re-sweeps of the same resweepable SIPA measured as `gasTotalUsed - gasRefunded` (a batched
-///         farmer collects the EIP-3529 refunds, so they are part of the real cost).
+///         Matching how `CHEAPEST_SIPA_SWEEP_GAS` is priced: SIPA contract already deployed, batched sweeps so the
+///         intrinsic tx gas amortizes away and every slot is warm. Each route runs a warm-up sweep, then re-funded
+///         re-sweeps of the same resweepable SIPA contract.
 ///
-///         The direct BOLD sweep is measured in the same harness and only the swap-route marginal is kept:
-///         `constant = CHEAPEST_SIPA_SWEEP_GAS + (swap route - direct route)`. Harness-specific costs shared by all
-///         routes (MockInbox insert, mock rollup reads) cancel in the difference.
+///         A swap-route sweep is a direct BOLD sweep plus the Curve swap. This harness runs against mocks (MockInbox
+///         insert, mock rollup reads), so the sweeps it measures don't cost what real ones do — the real base cost is
+///         `CHEAPEST_SIPA_SWEEP_GAS`, measured e2e against the real portal. Only the same-harness difference is
+///         trusted: `swap route - direct route` cancels the mock overhead (identical in both routes) and leaves the
+///         pure swap gas, which is grafted onto the real base:
+///         `constant = CHEAPEST_SIPA_SWEEP_GAS + (swap route - direct route)`.
 contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   /// @dev Mainnet Chainlink ETH/USD proxy; fresh (< `MAX_PRICE_AGE`) at `FORK_BLOCK`, so the measured sweeps quote
   ///      through the production feed.
