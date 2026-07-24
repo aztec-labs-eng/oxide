@@ -34,24 +34,34 @@ import path from 'node:path';
 import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+/** How the suite mines L2 blocks and settles epochs. */
+export type SequencerMode =
+  /**
+   * Deterministic AutomineSequencer: one L2 block per submitted tx, synchronous L1 publish, no wall-clock waits.
+   * Epochs are settled synthetically via cheat codes; no prover node.
+   */
+  | 'automine'
+  /**
+   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 12s aztec / 4s
+   * L1 slots so suites using this setting fit CI timeouts.
+   */
+  | 'pipelined'
+  /**
+   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
+   * Pool so every proof records first-prover status.
+   */
+  | 'prover';
+
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
   numberOfAccounts?: number;
-  /** Merged over the suite defaults and forwarded to upstream `setup(numberOfAccounts, opts)`. */
+  /**
+   * Merged over the mode's preset and forwarded to upstream `setup(numberOfAccounts, opts)`. May not set
+   * `startProverNode` — pick a `mode` instead.
+   */
   setupOptions?: SetupOptions;
-  /**
-   * Deploy a `FirstProverProofSubmitter` bound to the suite's pool and start the prover node with its
-   * proof submissions routed through the submitter, so every proof captures first-prover status in the
-   * Pool.
-   */
-  routeProofsThroughSubmitter?: boolean;
-  /**
-   * Run the production pipelined sequencer (real wall-clock slots, interval-mined L1) without a
-   * prover node. For suites whose subject is off-chain behavior against a realistic chain cadence —
-   * e.g. the relayer suites, whose pinned gas-band measurements are calibrated under interval
-   * mining. Implied by `startProverNode` / `routeProofsThroughSubmitter`.
-   */
-  pipelinedSequencer?: boolean;
+  /** Defaults to `'automine'`. */
+  mode?: SequencerMode;
 }
 
 export class RollupSetup {
@@ -81,24 +91,18 @@ export class RollupSetup {
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
     const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
-    const wantsRealProver = opts.routeProofsThroughSubmitter || opts.setupOptions?.startProverNode;
-    const pipelined = wantsRealProver || opts.pipelinedSequencer;
-    // Pipelined suites run the production sequencer at CI-budget timing (12s aztec / 4s L1 slots,
-    // inboxLag 2, empty checkpoints allowed) — without it the v5 checkpoint pipeline misses its
-    // slots on CI runners and nothing mines. The wide proof-submission window keeps a slow-proving
-    // epoch (a suite's whole setup can land in one epoch, taking many minutes of wasm proving)
-    // from expiring its window and pruning the chain.
-    //
-    // Everything else runs the deterministic AutomineSequencer: one L2 block per submitted tx,
-    // synchronous L1 publish, no wall-clock slot waits. Epochs are settled synthetically through
-    // {@link waitForReceiptProven}. Caller options override either preset.
+    const mode = opts.mode ?? 'automine';
+    const pipelined = mode !== 'automine';
+    if (opts.setupOptions?.startProverNode !== undefined) {
+      throw new Error("Do not set startProverNode; use `mode: 'prover'` to run with a prover node");
+    }
+    // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
+    // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
+    // preset.
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
       ...opts.setupOptions,
     };
-    if (opts.routeProofsThroughSubmitter && setupOptions.startProverNode) {
-      throw new Error('routeProofsThroughSubmitter starts its own prover node; do not set startProverNode');
-    }
     const ctx = await setup(0, {
       ...setupOptions,
       additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
@@ -146,8 +150,8 @@ export class RollupSetup {
     );
     const pool = await RollupSetup.deployPoolFor(ctx);
     const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool);
-    if (opts.routeProofsThroughSubmitter) {
-      await rollupSetup.routeProofsThroughSubmitter();
+    if (mode === 'prover') {
+      await rollupSetup.startProverWithSubmitter();
     }
     return rollupSetup;
   }
@@ -244,7 +248,7 @@ export class RollupSetup {
       if (!automine) {
         throw new Error(
           'waitForReceiptProven needs a prover node or the AutomineSequencer; create the RollupSetup with ' +
-            '`startProverNode: true` or leave the automine default in place.',
+            "`mode: 'prover'` or leave the automine default in place.",
         );
       }
       await automine.prove();
@@ -313,8 +317,7 @@ export class RollupSetup {
   async findProverSubmissionForReceipt(receipt: TxReceipt): Promise<{ prover: EthAddress; proofLength: bigint }> {
     if (!this.context.proverNode) {
       throw new Error(
-        'findProverSubmissionForReceipt reads real proof submissions; create the RollupSetup with ' +
-          '`startProverNode: true` or `routeProofsThroughSubmitter`.',
+        "findProverSubmissionForReceipt reads real proof submissions; create the RollupSetup with `mode: 'prover'`.",
       );
     }
     const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
@@ -382,9 +385,9 @@ export class RollupSetup {
    * Deploy a `FirstProverProofSubmitter` bound to this rollup and the pool, then start the prover node
    * with `proofSubmissionTargetAddress` pointed at it.
    */
-  private async routeProofsThroughSubmitter(): Promise<void> {
+  private async startProverWithSubmitter(): Promise<void> {
     if (this.context.proverNode) {
-      throw new Error('Prover node already running; create the RollupSetup with `startProverNode: false`');
+      throw new Error('Prover node already running');
     }
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
@@ -392,8 +395,8 @@ export class RollupSetup {
       this.pool.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
-    // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since the
-    // suite runs with `startProverNode: false`.
+    // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since
+    // upstream never starts a prover node.
     const proverNodePrivateKey = getPrivateKeyFromIndex(2)!;
     const configOverrides = {
       dataDirectory: path.join(directoryToCleanup, 'prover-node'),
@@ -409,8 +412,7 @@ export class RollupSetup {
     this.context.proverNode = this.proverNode;
   }
 
-  /** Tears down the prover node started by `routeProofsThroughSubmitter` (if any) and the upstream
-   * Aztec environment. */
+  /** Tears down the prover node started under `mode: 'prover'` (if any) and the upstream Aztec environment. */
   async teardown(): Promise<void> {
     await this.proverNode?.stop();
     await this.context.teardown();

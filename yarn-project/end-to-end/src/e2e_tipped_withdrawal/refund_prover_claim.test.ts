@@ -27,7 +27,7 @@ describe('Refund prover claim', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ routeProofsThroughSubmitter: true });
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
   }, TIMEOUT);

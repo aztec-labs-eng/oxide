@@ -78,7 +78,7 @@ describe('e2e_deposit_relayer_submission', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ pipelinedSequencer: true });
+    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
