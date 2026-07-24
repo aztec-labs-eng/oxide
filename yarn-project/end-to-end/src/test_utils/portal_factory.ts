@@ -1,5 +1,4 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -18,23 +17,20 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
-  deployPool,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { PROCESSOR_SELECTORS, PROVER_SELECTORS } from '@oxide/oxide-client/selectors.js';
-import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
-import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
+import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
-import { generateTestAttestation } from './gen_test_attestation.js';
+import { LOCAL_DEV_PCR0, generateTestCertChain } from './gen_test_attestation.js';
 import { Portal } from './portal.js';
+import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -172,8 +168,8 @@ export interface DeployedPortalL1Contracts {
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode owned by the
- * `RollupSetup`.
+ * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
+ * `RollupSetup`, unless `deployPortal` is given its own `pool`.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
@@ -217,6 +213,7 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
+    pool: existingPool,
     fixedProfitToken = 0n,
     maxSubsidyToken = 0n,
     subsidyBudget = 0n,
@@ -243,6 +240,12 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
+     * Pool to register the portal on instead of the suite's shared `rollupSetup.pool`. Required when the
+     * portal reuses another portal's token — the Pool binds one portal per token; get a fresh one from
+     * `rollupSetup.deployPool()`.
+     */
+    pool?: PoolContract;
+    /**
      * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
      * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` +
      * `tokenWeiPerEth` it reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx
@@ -261,7 +264,7 @@ export class PortalFactory {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const { registryAddress, rollupAddress } = context.deployL1ContractsValues.l1ContractAddresses;
+    const { registryAddress } = context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
     let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -288,25 +291,19 @@ export class PortalFactory {
     };
     const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalContext);
 
-    logger.info('Generating Nitro attestation fixture pinned to the TEE signer keys');
+    logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
     // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
     // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
     const l1Block = await l1Client.getBlock();
-    const fixture = generateTestAttestation({
-      pubKeyX: draftSigner.publicKey.x,
-      pubKeyY: draftSigner.publicKey.y,
-      encPubKeyX: draftSigner.encryptionPublicKey.x,
-      encPubKeyY: draftSigner.encryptionPublicKey.y,
-      timestampMillis: Number(l1Block.timestamp) * 1000,
-      cabundleCount: 1,
-    });
-    const pcr0 = fixture.summary.pcr0;
+    const timestampMillis = Number(l1Block.timestamp) * 1000;
+    const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });
+    const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
 
     logger.info(
       'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, OxidePortal)',
     );
-    const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
+    const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
 
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
@@ -314,10 +311,10 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const poolAddress = await deployPool(l1Client, EthAddress.fromString(rollupAddress.toString()), owner);
+    const pool = existingPool ?? this.rollupSetup.pool;
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      pool: poolAddress,
+      pool: pool.address,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),
@@ -359,7 +356,6 @@ export class PortalFactory {
       });
     }
 
-    const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });
     logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 
@@ -381,49 +377,15 @@ export class PortalFactory {
     };
     const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalContext(portalContext) : draftSigner;
 
-    logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
-    // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
-    // map key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
-    const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(fixture.attestationCose);
-
-    await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });
-
-    // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the
-    // cert manager / validator so `registerTee` only does CBOR parsing + storage writes. Under
-    // EIP-7883 (osaka) the COSE verify must be split across two staging txs to fit per-tx limits;
-    // mirrors `scripts/src/deploy/register_enclave.ts`.
-    const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose);
-    for (const { cert, parentCertHash } of ca) {
-      await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
-    }
-    await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
-    await portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true });
-    await portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true });
-
-    const { event: teeAddedEvent } = await portal.registerTee(
-      attestationTbs,
-      signature,
-      signer.publicKey.x,
-      signer.publicKey.y,
-      signer.encryptionPublicKey.x,
-      signer.encryptionPublicKey.y,
-      { waitForReceipt: true },
-    );
-    if (!teeAddedEvent) {
-      throw new Error('Could not locate TEEAdded event in L1 receipt');
-    }
-    const registrationMessageKey = teeAddedEvent.messageKey;
-    const registrationLeafIndex = teeAddedEvent.leafIndex;
-
-    logger.info('Advancing L2 so the registration message is indexed and consumable');
-    await this.rollupSetup.makeInboxMessageConsumable(registrationMessageKey);
-
-    logger.info('Consuming registration message on L2');
-    const { hi: xHi, lo: xLo } = splitSecpCoord(signer.publicKey.x);
-    const { hi: yHi, lo: yLo } = splitSecpCoord(signer.publicKey.y);
-    await contract.methods
-      .consume_signer_registration(xHi, xLo, yHi, yLo, new Fr(registrationLeafIndex))
-      .send({ from: deployer });
+    await registerTeeSigner({
+      portal,
+      l2Token: contract,
+      rollupSetup: this.rollupSetup,
+      deployer,
+      attestation,
+      signer,
+      logger,
+    });
 
     if (mintAmount > 0n) {
       logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);
@@ -443,7 +405,15 @@ export class PortalFactory {
       withdrawalSubsidyManagerAddress,
       token,
     };
-    const portalInstance = new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer);
+    const portalInstance = new Portal(
+      this.rollupSetup,
+      l1Contracts,
+      contract,
+      portalContext,
+      signer,
+      deployer,
+      attestation,
+    );
     this._portals.push(portalInstance);
     return portalInstance;
   }

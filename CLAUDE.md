@@ -14,8 +14,6 @@ Any change to:
 
 MUST be reflected in engineering-design-docs/oxide.md in the same change. Changes to `yarn-project/oxide-relayer/**` (relayer watchers, submitter, CLI/config) MUST instead be reflected in engineering-design-docs/relayer.md. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 
-The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but no `engineering-design-docs/` doc did. Treat that reminder as blocking until you've either updated engineering-design-docs/oxide.md or recorded why no update is needed.
-
 ## Design-doc style
 
 BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF.

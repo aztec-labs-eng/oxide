@@ -4,7 +4,7 @@ v5 deploys as an additional version onto the live prod environment. Everything v
 
 ## 0. One-time machine setup
 
-Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=5.0.1 bash`), then confirm `aztec --version` reports `5.0.1` (an older install earlier in `PATH` can shadow it).
+Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=5.1.0 bash`), then confirm `aztec --version` reports `5.1.0` (an older install earlier in `PATH` can shadow it).
 
 Clone the repo and build:
 
