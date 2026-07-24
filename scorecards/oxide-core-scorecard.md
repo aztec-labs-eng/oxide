@@ -5,7 +5,7 @@
 1. **Component group:** Oxide core
 2. **Owner:** Alvaro
 3. **Backup owner:** none
-4. **Component group status:** red
+4. **Component group status:** RED
 5. **Last reviewed:** 2026-07-24
 
 ## Component Description
