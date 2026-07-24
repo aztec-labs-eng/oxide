@@ -215,22 +215,16 @@ export class RollupSetup {
   }
 
   /**
-   * Advance the rollup's proven tip past `receipt`'s block. Idempotent: returns immediately if the
-   * block is already proven.
+   * Advance the rollup's proven tip past `receipt`'s block. Idempotent: returns immediately if the block is already
+   * proven.
    *
-   * With a prover node running, ends epochs until the prover has published an L1 proof covering the
-   * block. Epochs are ended one at a time: the receipt's checkpoint may live in an epoch L1 has not
-   * seen yet (so its epoch can't be read off the rollup), and warping several epochs in one jump
-   * can expire an earlier epoch's proof-submission window and prune the very chain segment the
-   * receipt is on.
+   * An epoch is open while L1 time is inside it, and the prover only proves closed epochs. So with a prover node
+   * running, this warps L1 time forward one epoch at a time, waiting after each warp for the prover's proof to land
+   * on L1, until the receipt's block is proven. Warping several epochs in one jump could expire an unproven epoch's
+   * proof-submission window, pruning the unproven chain — possibly including the receipt's block.
    *
-   * Under the AutomineSequencer, settles the covering epochs synthetically instead: the epoch out
-   * hashes are written into the L1 Outbox (so the receipt's L2-to-L1 messages become consumable)
-   * and the proven tip is advanced, with no real proof.
-   *
-   * Used before `portal.freeze()` so the freeze captures a proven archive that includes the
-   * receipt's block — without this, an operation's anchor block won't be in the freeze archive
-   * and `signWithdrawFinalization` rejects.
+   * Under the AutomineSequencer there is no prover: cheat codes settle the epochs synthetically, writing the epoch
+   * out hashes to the L1 Outbox (so the receipt's L2-to-L1 messages become consumable) and advancing the proven tip.
    */
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode, cheatCodes } = this.context;
@@ -259,11 +253,9 @@ export class RollupSetup {
       if ((await aztecNode.getBlockNumber('proven')) >= target) {
         return;
       }
-      // Ending an epoch while an older epoch's proof is still in flight can expire that proof's
-      // submission window and prune the chain. Every checkpoint that exists at warp time belongs
-      // to an epoch the warp ends, so requiring the proven tip to cover all of them before the
-      // next warp guarantees no proof is in flight then. Generous budget — a large epoch takes
-      // many minutes to prove on a slow runner.
+      // Before warping again, wait until everything checkpointed so far is proven: those checkpoints all sit in
+      // epochs this warp closed, so once they're proven no proof is left in flight for the next warp to expire.
+      // Generous budget — a large epoch takes many minutes to prove on a slow runner.
       const checkpointedAtWarp = await aztecNode.getCheckpointNumber('checkpointed');
       await cheatCodes.rollup.advanceToNextEpoch();
       await retryUntil(
