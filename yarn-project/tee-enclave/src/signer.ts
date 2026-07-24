@@ -605,11 +605,7 @@ export class LocalTeeSigner implements TeeSigner {
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
-    // The following root is verified on L1 upon withdrawal finalization
-    const archiveRoot = publicInput(
-      input.archiveRoot,
-      "anchor block header is the withdrawal finalization's root of trust",
-    );
+    const archiveRoot = publicInput(input.archiveRoot, 'archive root is verified on L1 upon withdrawal finalization');
     const { txEffect: creationEffects, txBlockHeader } = await verifyAndDecodeArchivedTxEffects(
       input.hints,
       archiveRoot,
