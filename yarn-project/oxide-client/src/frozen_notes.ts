@@ -2,13 +2,14 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
 import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
+import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { type PublicKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import type { OffchainEffect } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
@@ -42,16 +43,25 @@ export async function getRefundableFrozenNotes(
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
-  const simulation = await contract.methods.enumerate_spendable_notes(owner).simulate({ from: owner });
+  const offchainEffects: OffchainEffect[] = [];
+  for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
+    const { offchainEffects: page } = await contract.methods
+      .enumerate_spendable_notes(owner, offset)
+      .simulate({ from: owner });
+    offchainEffects.push(...page);
+    if (page.length < MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
+      break;
+    }
+  }
   // No notes emits no effects, and `collectTokenEffects` rejects an empty set — short-circuit so owners with no
   // funds (or only unclaimed deposits, which the deposit-refund flows cover) get [] rather than a throw.
-  if (simulation.offchainEffects.length === 0) {
+  if (offchainEffects.length === 0) {
     return [];
   }
 
   // Drop 0-amount notes: they carry no value, and the refund circuit reserves amount==0 as its padding sentinel, so
   // a single `transfer(_, owner, 0)` dust note would otherwise brick discovery for `owner`.
-  const candidates = (await collectTokenEffects(contract.address, simulation.offchainEffects)).nullifiedNotes.filter(
+  const candidates = (await collectTokenEffects(contract.address, offchainEffects)).nullifiedNotes.filter(
     note => note.amount.toBigInt() !== 0n,
   );
 
