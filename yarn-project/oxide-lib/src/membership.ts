@@ -70,24 +70,24 @@ export async function verifyBlockHeaderInArchive(
 }
 
 /**
- * Constrains `anchorBlockHeader` to be the right-most leaf of the archive whose root is `archiveRoot`,
+ * Constrains `frozenTip` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`,
  * and returns it constrained.
  *
- * TS-side mirror of `refund_lib::assert_block_header_is_frozen_archive_tip`.
+ * TS-side mirror of `refund_lib::assert_is_frozen_tip`.
  */
-export async function assertBlockHeaderIsFrozenArchiveTip(
+export async function assertIsFrozenTip(
   frozenArchiveRoot: Constrained<Fr>,
-  anchorBlockHeader: BlockHeader,
+  frozenTip: BlockHeader,
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
 ): Promise<Constrained<BlockHeader>> {
-  const blockHash = await anchorBlockHeader.hash();
+  const blockHash = await frozenTip.hash();
   const witness = new MembershipWitness<typeof ARCHIVE_HEIGHT>(
     ARCHIVE_HEIGHT,
-    BigInt(anchorBlockHeader.getBlockNumber()),
+    BigInt(frozenTip.getBlockNumber()),
     archiveMembershipWitness.siblingPath,
   );
   await verifyArchiveMembership(blockHash, witness, frozenArchiveRoot);
-  const constrainedHeader = markConstrained(anchorBlockHeader, 'archive membership: frozen archive tip');
+  const constrainedHeader = markConstrained(frozenTip, 'archive membership: frozen archive tip');
   await verifyArchiveMembership(
     Fr.zero(),
     witness,

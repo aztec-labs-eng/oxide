@@ -5,20 +5,20 @@ use aztec::protocol::{
     traits::Hash,
 };
 
-// Constrain `block_header` to be the right-most (latest) leaf of the archive whose root is
-// `frozen_archive_root`. Both refund circuits need this anchor: without it an attacker
+// Constrain `frozen_tip` to be the right-most (latest) leaf of the archive whose root is
+// `frozen_archive_root`. Both refund circuits need this: without it an attacker
 // could spend a note / claim a message before the rollup got frozen and then re-spend it via
 // the refund by picking an older block header that pre-dates the spend's nullifier.
 //
 // We constrain the provided header to be the right-most header in archive by:
 //      i.  proving the block header is a leaf in the frozen archive,
-//      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
+//      ii. proving there is zero leaf at that same index in `frozen_tip.last_archive` using the same sibling
 //          path as in point i.
 //
 // Sketch: the two proofs share one sibling path. Height-3 archive shown for brevity (real depth = ARCHIVE_HEIGHT);
 // block header lives at idx N=4, with sibling-path nodes labelled [S0], [S1], [S2]:
 //
-//       Frozen archive  R_F                          block_header.last_archive  R_LA
+//       Frozen archive  R_F                          frozen_tip.last_archive  R_LA
 //       (H is the latest entry)                      (snapshot just before H was appended)
 //
 //                R_F                                            R_LA
@@ -29,30 +29,28 @@ use aztec::protocol::{
 //                  / \                                            / \
 //                 H  [S0]                                        0  [S0]
 //
-// If H was not the right-most leaf in the tree then `block_header.last_archive` would need to have some leaves
+// If H was not the right-most leaf in the tree then `frozen_tip.last_archive` would need to have some leaves
 // modified right of H which would result in S0 or S1 to be different and the merkle proof could not pass with
 // the same sibling path.
-pub fn assert_block_header_is_frozen_archive_tip(
-    block_header: BlockHeader,
-    archive_sibling_path: [Field; ARCHIVE_HEIGHT],
+pub fn assert_is_frozen_tip(
+    frozen_tip: BlockHeader,
+    sibling_path: [Field; ARCHIVE_HEIGHT],
     frozen_archive_root: Field,
 ) {
-    let archive_witness = MembershipWitness {
-        leaf_index: block_header.block_number() as Field,
-        sibling_path: archive_sibling_path,
-    };
+    let archive_witness =
+        MembershipWitness { leaf_index: frozen_tip.block_number() as Field, sibling_path };
     assert(
-        check_membership(block_header.hash(), archive_witness, frozen_archive_root),
-        "block header is not in the archive",
+        check_membership(frozen_tip.hash(), archive_witness, frozen_archive_root),
+        "frozen tip is not in the archive",
     );
     assert(
-        check_membership(0, archive_witness, block_header.last_archive.root),
-        "block_header is not the latest block in the frozen archive",
+        check_membership(0, archive_witness, frozen_tip.last_archive.root),
+        "frozen tip is not the latest block in the frozen archive",
     );
 }
 
 mod tests {
-    use super::assert_block_header_is_frozen_archive_tip;
+    use super::assert_is_frozen_tip;
     use aztec::protocol::{
         abis::block_header::BlockHeader,
         constants::ARCHIVE_HEIGHT,
@@ -97,10 +95,10 @@ mod tests {
         let frozen_archive_root =
             root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp);
 
-        assert_block_header_is_frozen_archive_tip(header, sp, frozen_archive_root);
+        assert_is_frozen_tip(header, sp, frozen_archive_root);
     }
 
-    #[test(should_fail_with = "block_header is not the latest block in the frozen archive")]
+    #[test(should_fail_with = "frozen tip is not the latest block in the frozen archive")]
     fn rejects_non_tip_header() {
         // Realistic non-tip scenario: H sits at idx 7 in the frozen archive, with blocks 0..6 to its left and a
         // *later* block H' appended at idx 8. `H.last_archive` is the snapshot before H was appended: same blocks
@@ -125,6 +123,6 @@ mod tests {
         let frozen_archive_root =
             root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp_frozen);
 
-        assert_block_header_is_frozen_archive_tip(header, sp_frozen, frozen_archive_root);
+        assert_is_frozen_tip(header, sp_frozen, frozen_archive_root);
     }
 }

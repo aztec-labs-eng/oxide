@@ -22,8 +22,8 @@ export interface UnprocessedDepositRefundProofInput {
   messageHash: Fr;
   messageLeafIndex: Fr;
   l2Token: AztecAddress;
-  blockHeader: BlockHeader;
-  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;

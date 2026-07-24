@@ -28,8 +28,8 @@ export interface FrozenDepositRefundProofInput {
   processorTip: bigint;
   l1Recipient: EthAddress;
   // Private inputs.
-  blockHeader: BlockHeader;
-  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   l1Portal: EthAddress;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;

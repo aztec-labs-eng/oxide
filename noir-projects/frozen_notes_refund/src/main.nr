@@ -28,7 +28,7 @@ use oxide_lib::constants::{
     BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND,
 };
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
-use refund_lib::assert_block_header_is_frozen_archive_tip;
+use refund_lib::assert_is_frozen_tip;
 
 // One note to spend, plus hints and the owner's auth signature.
 pub struct InputNote {
@@ -65,24 +65,20 @@ fn main(
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
-    block_header: BlockHeader,
-    block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
+    frozen_tip: BlockHeader,
+    frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
     notes: [InputNote; MAX_FROZEN_NOTES_PER_REFUND],
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
-    // 1. ANCHORING THE BLOCK HEADER TO THE FROZEN ARCHIVE
+    // 1. CONSTRAINING THE FROZEN TIP
     //
     // Without this, an attacker could double-spend a note by spending it before the rollup got frozen and
     // then re-escaping it here against an older block header whose nullifier tree predates the original spend.
-    assert_block_header_is_frozen_archive_tip(
-        block_header,
-        block_header_archive_sibling_path,
-        frozen_archive_root,
-    );
-    let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
-    let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
+    assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
+    let note_hash_tree_root = frozen_tip.state.partial.note_hash_tree.root;
+    let nullifier_tree_root = frozen_tip.state.partial.nullifier_tree.root;
 
     // 2. CONSTRAINING EACH NOTE
 

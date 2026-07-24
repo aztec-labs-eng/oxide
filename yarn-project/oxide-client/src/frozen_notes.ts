@@ -99,14 +99,14 @@ export async function buildFrozenNotesRefundProof(
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
-  const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
+  const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.node,
     args.l2Token,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
     spendMetadata,
   );
-  const anchorBlockHash = await anchorBlockHeader.hash();
+  const frozenTipHash = await frozenTip.hash();
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
@@ -116,7 +116,7 @@ export async function buildFrozenNotesRefundProof(
   const lowNullifierMembershipWitnesses = await Promise.all(
     noteNullifiers.map(async nullifier => {
       try {
-        const witness = await args.node.getLowNullifierMembershipWitness(anchorBlockHash, nullifier);
+        const witness = await args.node.getLowNullifierMembershipWitness(frozenTipHash, nullifier);
         if (!witness) {
           throw new Error(`Missing low-nullifier witness for frozen note nullifier ${nullifier}`);
         }
@@ -127,12 +127,12 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
-    anchorBlockHash,
+    frozenTipHash,
   );
-  if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${frozenArchiveRoot}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${frozenArchiveRoot}`);
   }
 
   // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `tpkMHash`, so
@@ -155,8 +155,8 @@ export async function buildFrozenNotesRefundProof(
     notes: spentNotes,
     l1Recipient: args.l1Recipient,
     processorTip: args.processorTip,
-    anchorBlockHeader,
-    anchorBlockHashMembershipWitness,
+    frozenTip,
+    frozenTipMembershipWitness,
     lowNullifierMembershipWitnesses,
     tpkMs,
     authSignatures,
@@ -167,7 +167,7 @@ export async function buildFrozenNotesRefundProof(
     args.notes,
     spentNotes,
     lowNullifierMembershipWitnesses,
-    anchorBlockHash,
+    frozenTipHash,
     tpkMs,
     authSignatures,
   );
@@ -183,8 +183,8 @@ export async function buildFrozenNotesRefundProof(
       amount,
       processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
-      blockHeader: anchorBlockHeader,
-      blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       notes: proofInputNotes,
     },
     { logger },
@@ -199,15 +199,15 @@ async function buildProofInputNotes(
   inputNotes: NullificationEffectData[],
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
-  anchorBlockHash: BlockHash,
+  frozenTipHash: BlockHash,
   tpkMs: PublicKey[],
   authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
-      const noteMembershipWitness = await node.getNoteHashMembershipWitness(anchorBlockHash, n.provenNoteHash);
+      const noteMembershipWitness = await node.getNoteHashMembershipWitness(frozenTipHash, n.provenNoteHash);
       if (!noteMembershipWitness) {
-        throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${anchorBlockHash}`);
+        throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${frozenTipHash}`);
       }
 
       const spend = inputNotesSpendMetadata[i];
