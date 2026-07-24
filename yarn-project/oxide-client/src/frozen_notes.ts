@@ -36,10 +36,10 @@ const logger = createLogger('oxide-client:frozen_notes');
 /**
  * Get frozen notes refundable by the `owner`, judged against the portal's frozen archive.
  *
- * A note is refundable iff, at the frozen archive tip, it was (1) present in the note-hash tree,
- * (2) not yet nullified, and (3) not already refunded on L1 — the same predicate the refund circuit
- * enforces. Each page batches its archive lookups into one node call per tree, so an owner with a long
- * note history costs a bounded handful of round-trips per page rather than three per note.
+ * A note is refundable if:
+ * 1) unspent before the freeze
+ * 2) present in the frozen archive
+ * 3) and not already refunded on L1.
  */
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
