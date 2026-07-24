@@ -186,10 +186,22 @@ pub contract OxideToken {
         );
     }
 
-    // Enumerates `owner`'s notes for the frozen-notes refund.
+    // Emits nullification effects for one page of `owner`'s notes from `offset`, for the frozen-notes refund. Each
+    // note costs a note-hash read request; the client pages by advancing `offset` so no single simulation exceeds the
+    // per-tx read-request cap. A short page (fewer than the getter's per-call limit) marks the end of the active set.
     #[external("private")]
-    fn enumerate_spendable_notes(owner: AztecAddress) {
-        self.internal._emit_note_effects(owner, 0);
+    fn enumerate_spendable_notes(owner: AztecAddress, offset: u32) {
+        let options = NoteGetterOptions::new().set_offset(offset);
+        let notes = self.storage.balances.at(owner).get_notes(options);
+
+        for i in 0..options.limit {
+            if i < notes.len() {
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
+                };
+            }
+        }
     }
 
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
@@ -285,34 +297,6 @@ pub contract OxideToken {
             RECURSIVE_TRANSFER_CALL_MAX_NOTES,
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
         )
-    }
-
-    #[external("private")]
-    #[only_self]
-    fn recurse_emit_note_effects_internal(owner: AztecAddress, offset: u32) {
-        self.internal._emit_note_effects(owner, offset);
-    }
-
-    /// Emits a nullification effect for one page of `owner`'s notes.
-    /// Needed for frozen notes refund.
-    #[internal("private")]
-    fn _emit_note_effects(owner: AztecAddress, offset: u32) {
-        let options = NoteGetterOptions::new().set_offset(offset);
-        let notes = self.storage.balances.at(owner).get_notes(options);
-
-        for i in 0..options.limit {
-            if i < notes.len() {
-                // Safety: Offchain effects are by definition unconstrained.
-                unsafe {
-                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
-                };
-            }
-        }
-
-        // A full page may not be the last; walk the next window.
-        if notes.len() == options.limit {
-            self.call_self.recurse_emit_note_effects_internal(owner, offset + options.limit);
-        }
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the

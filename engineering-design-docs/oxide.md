@@ -536,6 +536,8 @@ The two parallel chains (left: the message sits in the L1→L2 message tree at `
 This is for notes that were created on L2 before the freeze and never spent.
 The rollup is frozen so the owner can no longer submit an L2 withdrawal, but the note's siloed hash sits in the frozen archive and its nullifier does not.
 
+The owner discovers candidate notes by querying the token contract page by page: each note read costs one note-hash read request against the per-tx cap, so a single call only covers one bounded page, and the client walks successive pages by offset until a short page marks the end of the owner's active notes. This discovery step is unconstrained; the circuit below is what actually proves each candidate's validity.
+
 This refund flow must ensure that each note was created following the rules an enclave enforces on spend, that none have already been nullified, that their amounts sum to the refund the portal will release, and that the note owner has authorized this refund.
 A Noir circuit and the TEE together perform these four checks (both are anchored to the frozen archive tip):
 
