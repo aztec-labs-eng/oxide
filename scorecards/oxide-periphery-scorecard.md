@@ -10,7 +10,7 @@
 
 ## Component Description
 
-The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy managers and fee store, the `AccountRegistry` CCIP-read resolver, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
+The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy managers and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
 
 ## Interfaces
 
@@ -19,6 +19,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
    - SIPA stealth deposit addresses + deposit `Pool` (permissionless sweeps, tipped deposits)
    - `AccountRegistry`, `sipa_broadcaster` L2 contract
+   - Resolver circuit (`resolver_circuit`) proved by the resolver service, verified on L1 by the pinned verifier
    - ERC-4337 stack: `OxideAccount` + factory (account used for name registration)
    - Tipped withdrawals and prover rewards: `OperationExecutor`, subsidy managers, prover-claim submitters
    - Clientside library (oxide-client)
@@ -41,7 +42,7 @@ Anything a user or developer can interact with, directly or indirectly.
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** Pools hold user deposits before they reach the portal and subsidy reserves hold protocol funds, so a bug in sweep or tip accounting results in loss of funds.
+2. **Justification:** Pools hold user deposits before they reach the portal and subsidy reserves hold protocol funds, so a bug in sweep or tip accounting results in loss of funds. A soundness bug in the resolver circuit or its pinned verifier would let an attacker bind a name to their own keys and misdirect deposits.
 
 ## CI/CD
 
