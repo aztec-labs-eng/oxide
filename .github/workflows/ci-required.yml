@@ -68,6 +68,7 @@ jobs:
               { name: 'e2e: e2e_oxide_portal/lazy_claiming' },
               { name: 'e2e: e2e_oxide_portal/multi_operation' },
               { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
+              { name: 'e2e: e2e_oxide_portal/two_signer_withdrawal' },
               { name: 'e2e: e2e_frozen_notes_refund' },
               { name: 'e2e: e2e_frozen_deposit_refund' },
               { name: 'e2e: e2e_unprocessed_deposit_refund' },

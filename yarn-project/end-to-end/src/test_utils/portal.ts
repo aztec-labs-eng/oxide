@@ -25,11 +25,13 @@ import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
+import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -96,6 +98,8 @@ export class Portal {
     public readonly signer: TeeSigner,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
+    /** Cert chain + PCR0 the portal attests against; lets {@link registerPeerSigner} add more peers. */
+    private readonly attestation: TeeAttestationChain,
   ) {
     this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
@@ -192,6 +196,7 @@ export class Portal {
    * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
+    this.assertProverNodeForOutbox('completeWithdraw');
     await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
@@ -200,15 +205,50 @@ export class Portal {
    * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
    * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
+   *
+   * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
+   * finalize with a different approved enclave than the one that burned the withdrawal.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
+  async completeWithdrawPublished(
+    burnTxHash: TxHash,
+    withdrawalIndex: number,
+    signer: TeeSigner = this.signer,
+  ): Promise<void> {
+    this.assertProverNodeForOutbox('completeWithdrawPublished');
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
-      this.l1Ctx(),
+      this.l1Ctx(signer),
       { txHash: burnTxHash, archiveRoot, withdrawalIndex },
       { waitForReceipt: true },
     );
+  }
+
+  async registerPeerSigner(): Promise<LocalTeeSigner> {
+    const peer = LocalTeeSigner.random(this.portalContext);
+    await registerTeeSigner({
+      portal: this.portal,
+      l2Token: this.contract,
+      rollupSetup: this.rollupSetup,
+      deployer: this.deployer,
+      attestation: this.attestation,
+      signer: peer,
+    });
+    return peer;
+  }
+
+  /**
+   * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
+   * fast when the suite has neither (pipelined sequencer with no prover node).
+   */
+  private assertProverNodeForOutbox(flow: string): void {
+    const ctx = this.rollupSetup.context;
+    if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
+      throw new Error(
+        `${flow} consumes an L1 outbox message, but this setup runs no prover node and no ` +
+          'AutomineSequencer, so nothing ever inserts outbox roots.',
+      );
+    }
   }
 
   /**
@@ -450,12 +490,12 @@ export class Portal {
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. */
-  private l1Ctx(): l1Ops.L1SubmitContext {
+  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
+  private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       node: this.rollupSetup.context.aztecNode,
-      signer: this.signer,
+      signer,
       l2Token: this.contract.address,
     };
   }

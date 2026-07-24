@@ -49,11 +49,11 @@ export async function buildUnprocessedDepositRefundProof(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.frozenArchive.witnessReferenceBlockNumber,
     anchorBlockHash,
   );
-  if (!blockHeaderArchiveMembershipWitness) {
+  if (!anchorBlockHashMembershipWitness) {
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.frozenArchive.root}`);
   }
 
@@ -91,8 +91,8 @@ export async function buildUnprocessedDepositRefundProof(
     l2RecipientTpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    blockHeader: anchorBlockHeader,
-    blockHeaderArchiveMembershipWitness,
+    anchorBlockHeader,
+    anchorBlockHashMembershipWitness,
     authSignature,
   });
 
@@ -109,10 +109,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       blockHeader: anchorBlockHeader,
-      blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
-        Fr,
-        typeof ARCHIVE_HEIGHT
-      >,
+      blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,

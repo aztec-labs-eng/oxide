@@ -114,6 +114,18 @@ export default [
             "CallExpression[callee.property.name='length'][callee.object.callee.object.name='z'][callee.object.callee.property.name='array']",
           message: 'Do not chain .length() on z.array(); use boundedArray(el, n, field, { exact: true }) instead.',
         },
+        {
+          selector: "TSAsExpression[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "TSTypeAssertion[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "CallExpression[callee.name='testConstrained']",
+          message: 'testConstrained() is for test fixtures only. Use a verifier or publicInput().',
+        },
       ],
       'import-x/no-unresolved': 'error',
       'import-x/no-extraneous-dependencies': 'error',
@@ -128,6 +140,18 @@ export default [
     files: ['**/*.test.ts'],
     rules: {
       'jsdoc/require-jsdoc': 'off',
+      // Same as the base rule minus the testConstrained() ban — tests may build fixtures with it.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "TSAsExpression[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "TSTypeAssertion[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+      ],
     },
   },
 ];
