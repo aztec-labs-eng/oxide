@@ -1,5 +1,7 @@
 # Oxide core - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 ## Overview
 
 1. **Component group:** Oxide core
@@ -132,3 +134,5 @@ Every component or component group this one depends on. Both external and intern
 1. Ethereum L1 - external - when it fails: no deposits, withdrawals, refunds or freezes can execute.
 2. Aztec rollup - external - when it halts: no L2 transfers or withdrawals, when compromised: freeze + refund paths are the escape hatch
 3. TEE - internal - when it fails: notes cannot be spent and withdrawals cannot be finalized
+
+[← All scorecards](README.md#component-groupings)

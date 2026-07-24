@@ -1,5 +1,7 @@
 # Resolver - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 ## Overview
 
 1. **Component group:** Resolver
@@ -130,3 +132,5 @@ Every component or component group this one depends on. Both external and intern
 2. Aztec L2 RPC - external - when it fails: SIPA broadcasts can't land; recipients can't discover funded deposits without recovery
 3. Oxide Periphery (`AccountRegistry` + resolver record) - internal - when the record is wrong or repointed: resolutions fail on-chain proof verification or route deposits to the wrong pool
 4. AWS (EC2 + CloudFront) - external - when it fails: full service outage; only runs on AWS
+
+[← All scorecards](README.md#component-groupings)

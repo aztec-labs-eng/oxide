@@ -1,5 +1,7 @@
 # `<group>` - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 **This template is meant to be copied to `<component>-scorecard.md`.**
 
 Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per pillar. Every check gets a **value**, a **status** (green, yellow, red), and a **one-line justification** (further details should be linked). **Unknown = red, never blank.**
@@ -138,3 +140,5 @@ Every component or component group this one depends on. Both external and intern
 3. _(example for Relayer)_ TEE / enclave - internal - when it fails: relayer cannot obtain the enclave co-signature needed to finalize a withdrawal
 4. _(example for Relayer)_ Resolver - internal - when it fails: no new SIPA broadcasts to act on, but in-flight relays unaffected
 5. ...
+
+[← All scorecards](README.md#component-groupings)

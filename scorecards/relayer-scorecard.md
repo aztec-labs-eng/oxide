@@ -1,5 +1,7 @@
 # Relayer - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 ## Overview
 
 1. **Component group:** Relayer
@@ -133,3 +135,5 @@ Every component or component group this one depends on. Both external and intern
 4. Resolver - internal - when it fails: no new SIPA broadcasts to act on
 5. Env-registry - internal - when stale or wrong: the relayer configures itself against the wrong contracts at startup
 6. Oxide Periphery (subsidy managers) - internal - when subsidy run dry: work turns unprofitable and is deferred, or eventually tombstoned for withdrawals
+
+[← All scorecards](README.md#component-groupings)

@@ -1,5 +1,7 @@
 # TEE - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 ## Overview
 
 1. **Component group:** TEE
@@ -133,3 +135,5 @@ Every component or component group this one depends on. Both external and intern
 1. Ethereum L1 RPC - external - when it fails: no TEEs can be registered
 2. Aztec L2 RPC - external - when it fails: users can't create witnesses for the TEE
 3. AWS - external - when it fails: The TEE suffers an outage: can only run on AWS.
+
+[← All scorecards](README.md#component-groupings)

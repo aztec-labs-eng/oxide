@@ -1,5 +1,7 @@
 # Env-registry - Scorecard
 
+[← All scorecards](README.md#component-groupings)
+
 ## Overview
 
 1. **Component group:** Env-registry
@@ -125,3 +127,5 @@ Every component or component group this one depends on. Both external and intern
 
 1. AWS (S3 + CloudFront + KMS) - external - when it fails: new client sessions can't start; cached copies keep working
 2. Deploy pipeline + SSM state - internal - when it fails: the registry goes stale or cannot be regenerated from source data
+
+[← All scorecards](README.md#component-groupings)
