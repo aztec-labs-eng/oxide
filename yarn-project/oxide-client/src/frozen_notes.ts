@@ -8,7 +8,7 @@ import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { type PublicKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
-import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
@@ -35,6 +35,11 @@ const logger = createLogger('oxide-client:frozen_notes');
 
 /**
  * Get frozen notes refundable by the `owner`, judged against the portal's frozen archive.
+ *
+ * A note is refundable iff, at the frozen archive tip, it was (1) present in the note-hash tree,
+ * (2) not yet nullified, and (3) not already refunded on L1 — the same predicate the refund circuit
+ * enforces. Each page batches its archive lookups into one node call per tree, so an owner with a long
+ * note history costs a bounded handful of round-trips per page rather than three per note.
  */
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
@@ -46,7 +51,6 @@ export async function getRefundableFrozenNotes(
   const archive = await resolveArchive(node, await portal.getFreezeArchive());
   const anchorBlockHash = await archive.checkpointEndBlockHeader.hash();
 
-  // Filter per page so we never hold more than one page of candidates plus the kept notes — an active owner's
   const refundable: NullificationEffectData[] = [];
   for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
     const { offchainEffects } = await contract.methods.enumerate_owned_notes(owner, offset).simulate({ from: owner });
@@ -54,12 +58,32 @@ export async function getRefundableFrozenNotes(
       break;
     }
 
-    // Drop 0-amount notes
-    const collected = await collectTokenEffects(contract.address, offchainEffects);
-    const candidates = collected.nullifiedNotes.filter(note => note.amount.toBigInt() !== 0n);
-    for (const note of candidates) {
-      if (await isRefundableAtArchive(portal, node, contract.address, anchorBlockHash, note, resolveSpendMetadata)) {
-        refundable.push(note);
+    // Drop 0-amount notes: the refund circuit reserves amount==0 as its padding sentinel.
+    const candidates = (await collectTokenEffects(contract.address, offchainEffects)).nullifiedNotes.filter(
+      note => note.amount.toBigInt() !== 0n,
+    );
+
+    const nullifiers = await Promise.all(
+      candidates.map(async note => {
+        const spendMeta = await resolveSpendMetadata(note);
+        return computeNoteNullifier(note.provenNoteHash, contract.address, spendMeta.masterNullifierHidingKey);
+      }),
+    );
+
+    // One batched existence lookup per tree covers the whole page; the L1 refund-set reads run concurrently.
+    const [inArchive, spentBeforeFreeze, refundedOnL1] = await Promise.all([
+      node.findLeavesIndexes(
+        anchorBlockHash,
+        MerkleTreeId.NOTE_HASH_TREE,
+        candidates.map(note => note.provenNoteHash),
+      ),
+      node.findLeavesIndexes(anchorBlockHash, MerkleTreeId.NULLIFIER_TREE, nullifiers),
+      Promise.all(nullifiers.map(nullifier => portal.isRefundNullifierSpent(nullifier))),
+    ]);
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (inArchive[i] !== undefined && spentBeforeFreeze[i] === undefined && !refundedOnL1[i]) {
+        refundable.push(candidates[i]!);
       }
     }
 
@@ -68,31 +92,6 @@ export async function getRefundableFrozenNotes(
     }
   }
   return refundable;
-}
-
-/**
- * True if `note` is refundable against the frozen archive at `anchorBlockHash`:
- * 1) unspent before the freeze
- * 2) present in the frozen archive
- * 3) and not already refunded on L1.
- */
-async function isRefundableAtArchive(
-  portal: OxidePortalContract,
-  node: AztecNode,
-  l2Token: AztecAddress,
-  anchorBlockHash: BlockHash,
-  note: NullificationEffectData,
-  resolveSpendMetadata: SpendMetadataResolver,
-): Promise<boolean> {
-  const spendMeta = await resolveSpendMetadata(note);
-  const nullifier = await computeNoteNullifier(note.provenNoteHash, l2Token, spendMeta.masterNullifierHidingKey);
-
-  const nullifierSpentBefore = (await node.getNullifierMembershipWitness(anchorBlockHash, nullifier)) !== undefined;
-  const noteInFrozenArchive =
-    (await node.getNoteHashMembershipWitness(anchorBlockHash, note.provenNoteHash)) !== undefined;
-  const noteSpentInPortal = await portal.isRefundNullifierSpent(nullifier);
-
-  return !nullifierSpentBefore && noteInFrozenArchive && !noteSpentInPortal;
 }
 
 export async function buildFrozenNotesRefundProof(
