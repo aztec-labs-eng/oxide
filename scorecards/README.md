@@ -9,7 +9,7 @@ Maintain a comprehensive view of the state of the whole system, so we can see wh
 ## Component groupings
 
 - Oxide core (L1 and L2)
-- Oxide Periphery (L1 and L2): SIPA, pools, account registry, CCIP resolvers
+- Oxide Periphery (L1 and L2): SIPA, pools, account registry, CCIP resolvers, OxideAccount
 - TEE
 - Relayer
 - Resolver
