@@ -43,9 +43,6 @@ export async function getRefundableFrozenNotes(
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
-  // Page from the client: each note costs one note-hash read request, so enumerating the whole set in a single
-  // simulation would exceed the per-tx read-request cap. Advance `offset` until a page comes back shorter than the
-  // getter's per-call limit, which marks the end of `owner`'s active notes.
   const offchainEffects: OffchainEffect[] = [];
   for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
     const { offchainEffects: page } = await contract.methods

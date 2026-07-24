@@ -186,9 +186,8 @@ pub contract OxideToken {
         );
     }
 
-    // Emits nullification effects for one page of `owner`'s notes from `offset`, for the frozen-notes refund. Each
-    // note costs a note-hash read request; the client pages by advancing `offset` so no single simulation exceeds the
-    // per-tx read-request cap. A short page (fewer than the getter's per-call limit) marks the end of the active set.
+    /// Emits nullification effects for one page of `owner`'s notes from `offset`.
+    /// Used for the frozen-notes refund.
     #[external("private")]
     fn enumerate_spendable_notes(owner: AztecAddress, offset: u32) {
         let options = NoteGetterOptions::new().set_offset(offset);
