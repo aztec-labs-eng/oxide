@@ -32,7 +32,45 @@ export interface ProverClaimAdaptorDeps {
 
 /** Discovery-only adaptor for the early-submit policy: finds prover-claimable messages; no signer needed. */
 export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAdaptor {
+  private unwatch?: WatchContractEventReturnType;
+
+  protected constructor(
+    /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
+    protected freeze: ProverClaimFreeze | undefined,
+  ) {}
+
+  static async create({ portal }: Pick<ProverClaimAdaptorDeps, 'portal'>): Promise<ProverClaimDiscoveryAdaptor> {
+    const adaptor = new ProverClaimDiscoveryAdaptor(undefined);
+    await adaptor.watchFreeze(portal);
+    return adaptor;
+  }
+
+  /** Snapshot the freeze boundary, or watch for it on a live portal. */
+  protected async watchFreeze(portal: OxidePortalContract): Promise<void> {
+    this.unwatch = portal.listenToFrozen(event => {
+      this.freeze = event;
+      this.stop();
+    });
+    if (await portal.isFrozen()) {
+      const [checkpointNumber, epochNumber, freezeCheckpointCount] = await Promise.all([
+        portal.getFreezeCheckpointNumber(),
+        portal.getFreezeEpochNumber(),
+        portal.getFreezeCheckpointCount(),
+      ]);
+      this.freeze = { checkpointNumber, epochNumber, freezeCheckpointCount };
+      this.stop();
+    }
+  }
+
+  stop(): void {
+    this.unwatch?.();
+    this.unwatch = undefined;
+  }
+
   async buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
+    if (this.isCutOffByFreeze(tx)) {
+      return [];
+    }
     const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
@@ -51,52 +89,28 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
       withdrawalIndex,
     }));
   }
+
+  protected isCutOffByFreeze(tx: Pick<TxRef, 'epochNumber' | 'checkpointNumber'>): boolean {
+    if (!this.freeze) {
+      return false;
+    }
+    return (
+      tx.epochNumber > this.freeze.epochNumber ||
+      (tx.epochNumber === this.freeze.epochNumber && tx.checkpointNumber > this.freeze.checkpointNumber)
+    );
+  }
 }
 
 /** Discovery + claim assembly for the claim collector. Requires the TEE signer and chain handles. */
 export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements ProverClaimPortalAdaptor {
-  private unwatch?: WatchContractEventReturnType;
-
-  private constructor(
-    private readonly deps: ProverClaimAdaptorDeps,
-    /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
-    private freeze: ProverClaimFreeze | undefined,
-  ) {
-    super();
+  private constructor(private readonly deps: ProverClaimAdaptorDeps) {
+    super(undefined);
   }
 
   static async create(deps: ProverClaimAdaptorDeps): Promise<ProverClaimAdaptor> {
-    const adaptor = new ProverClaimAdaptor(deps, undefined);
-    // Subscribe before reading `isFrozen` so a freeze landing during startup is caught by one path or the other.
-    adaptor.unwatch = deps.portal.listenToFrozen(event => {
-      adaptor.freeze = event;
-      adaptor.unwatch?.();
-      adaptor.unwatch = undefined;
-    });
-    if (await deps.portal.isFrozen()) {
-      const [checkpointNumber, epochNumber, freezeCheckpointCount] = await Promise.all([
-        deps.portal.getFreezeCheckpointNumber(),
-        deps.portal.getFreezeEpochNumber(),
-        deps.portal.getFreezeCheckpointCount(),
-      ]);
-      adaptor.freeze = { checkpointNumber, epochNumber, freezeCheckpointCount };
-      adaptor.unwatch?.();
-      adaptor.unwatch = undefined;
-    }
+    const adaptor = new ProverClaimAdaptor(deps);
+    await adaptor.watchFreeze(deps.portal);
     return adaptor;
-  }
-
-  stop(): void {
-    this.unwatch?.();
-    this.unwatch = undefined;
-  }
-
-  /** Drop claims whose burn lands past the freeze boundary at discovery, so they never enter a batch. */
-  override buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
-    if (this.isCutOffByFreeze(tx)) {
-      return Promise.resolve([]);
-    }
-    return super.buildProverClaims(tx, portal);
   }
 
   async buildProverClaimData(
@@ -124,15 +138,5 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
     );
     return { status: 'success', proverClaim };
-  }
-
-  private isCutOffByFreeze(tx: Pick<TxRef, 'epochNumber' | 'checkpointNumber'>): boolean {
-    if (!this.freeze) {
-      return false;
-    }
-    return (
-      tx.epochNumber > this.freeze.epochNumber ||
-      (tx.epochNumber === this.freeze.epochNumber && tx.checkpointNumber > this.freeze.checkpointNumber)
-    );
   }
 }
