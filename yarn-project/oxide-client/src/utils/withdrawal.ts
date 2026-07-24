@@ -7,6 +7,7 @@ import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import type {
   K1NoteSignature,
@@ -279,10 +280,15 @@ export async function signWithdrawFinalization(
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
   // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
   // root directly.
+  const burnEffect = await node.getTxEffect(args.txHash);
+  if (!burnEffect) {
+    throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
+  }
+  const creationMetadata = await extractMetadata(burnEffect.data, l2Token);
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,
     l2Token,
-    signer.publicKey,
+    creationMetadata.publicKey(),
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
 

@@ -13,6 +13,7 @@ name: ci-e2e
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -25,6 +26,7 @@ concurrency:
 jobs:
   build:
     name: e2e build (bootstrap)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -129,6 +131,7 @@ jobs:
           - e2e_oxide_portal/lazy_claiming
           - e2e_oxide_portal/multi_operation
           - e2e_oxide_portal/multi_withdrawal_collision
+          - e2e_oxide_portal/two_signer_withdrawal
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
