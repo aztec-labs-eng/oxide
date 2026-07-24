@@ -61,7 +61,7 @@ Anything a user or developer can interact with, directly or indirectly.
 
 1. Secrets securely and consistently handled?
    1. **Value:** partially
-   2. **Status:** yellow
+   2. **Status:** YELLOW
    3. **Justification:** Signing keys never leave the enclave, and we implemented security team changes to hardening. The key that can approve keys is stored on AWS secrets manager, with no rotation.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown

@@ -4,14 +4,14 @@
 
 **This template is meant to be copied to `<component>-scorecard.md`.**
 
-Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per pillar. Every check gets a **value**, a **status** (green, yellow, red), and a **one-line justification** (further details should be linked). **Unknown = red, never blank.**
+Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per pillar. Every check gets a **value**, a **status** (GREEN, YELLOW, RED), and a **one-line justification** (further details should be linked). **Unknown = RED, never blank.**
 
 ## Overview
 
 1. **Component group:** Oxide core / Oxide Periphery / TEE / Relayer / Resolver / Env-registry / Docs & Recovery Kit
 2. **Owner:** name / none
 3. **Backup owner:** name / none
-4. **Component group status:** green, yellow, red = worst check below (not average)
+4. **Component group status:** GREEN, YELLOW, RED = worst check below (not average)
 5. **Last reviewed:** YYYY-MM-DD
 
 ## Component Description

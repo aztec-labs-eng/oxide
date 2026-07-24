@@ -21,7 +21,7 @@ Each card defines its own scope under **Component Description** and **Interfaces
 ## Filling out a card
 
 - Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per pillar.
-- Every check gets a value, a status of green, yellow or red, and a one line justification.
-- Unknown is red, never blank.
+- Every check gets a value, a status of GREEN, YELLOW or RED, and a one line justification.
+- Unknown is RED, never blank.
 - Group status is the worst check, not the average.
 - Re-review on an agreed cadence and update **Last reviewed**.
