@@ -85,7 +85,7 @@ describe('e2e_frozen_notes_refund', () => {
     const resolveSpendMetadata = opts.resolveSpendMetadata ?? portal.resolveSpendMetadata;
     const notes =
       opts.notes ??
-      (await getRefundableFrozenNotes(portal.portal, portal.contract, aztecNode, owner, resolveSpendMetadata));
+      (await getRefundableFrozenNotes(portal.portal, portal.contract, aztecNode, owner, resolveSpendMetadata, archive));
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
@@ -188,16 +188,24 @@ describe('e2e_frozen_notes_refund', () => {
       aliceNoteSecretB,
       aliceNoteDepositB.event!.leafIndex,
     );
-    await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
+    const aliceMaterializeReceiptB = await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
-    // Capture Alice's spendable note on portal B *before* the transfer nullifies it, so the test
-    // below can attempt to build a refund proof with the (now-nullified) note.
+    // Capture Alice's original portal-B deposit note against a proven archive that predates the
+    // transfer below: the note is present and unspent there, so discovery returns it. The transfer then
+    // nullifies it, so it is spent-before-freeze relative to portal B's actual freeze archive — exactly
+    // the note the negative test below needs.
+    await rollupSetup.waitForReceiptProven(aliceMaterializeReceiptB);
+    const preTransferArchive = await resolveArchive(
+      aztecNode,
+      await rollupSetup.rollup.archiveAt(await rollupSetup.rollup.getProvenCheckpointNumber()),
+    );
     const aliceNotesBeforeTransfer = await getRefundableFrozenNotes(
       portalB.portal,
       portalB.contract,
       aztecNode,
       alice,
       portalB.resolveSpendMetadata,
+      preTransferArchive,
     );
     expect(aliceNotesBeforeTransfer).toHaveLength(1);
     aliceOriginalDepositOnPortalB = aliceNotesBeforeTransfer[0];
@@ -236,13 +244,15 @@ describe('e2e_frozen_notes_refund', () => {
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       // Snapshot Alice's refundable notes before any refund drains them on L1; the negative tests
-      // below run after the refund and would otherwise see an empty candidate set.
+      // below run after the refund and would otherwise see an empty candidate set. Portal A isn't
+      // frozen yet, so discovery runs against the archive it will freeze to.
       aliceNotesOnPortalA = await getRefundableFrozenNotes(
         portalA.portal,
         portalA.contract,
         aztecNode,
         alice,
         portalA.resolveSpendMetadata,
+        frozenArchive,
       );
 
       const { proof, finalization } = await buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {

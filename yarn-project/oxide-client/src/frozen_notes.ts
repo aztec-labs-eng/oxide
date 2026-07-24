@@ -1,6 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
-import type { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
@@ -34,7 +34,8 @@ import {
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
- * Get frozen notes refundable by the `owner`, judged against the portal's frozen archive.
+ * Get frozen notes refundable by the `owner`, judged against `archive` (default: the portal's freeze
+ * archive, which is only set once the portal is frozen).
  *
  * A note is refundable if:
  * 1) unspent before the freeze
@@ -47,9 +48,19 @@ export async function getRefundableFrozenNotes(
   node: AztecNode,
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
+  archive?: ArchiveRef,
 ): Promise<NullificationEffectData[]> {
-  const archive = await resolveArchive(node, await portal.getFreezeArchive());
-  const anchorBlockHash = await archive.checkpointEndBlockHeader.hash();
+  let resolvedArchive = archive;
+  if (resolvedArchive === undefined) {
+    const freezeArchiveRoot = await portal.getFreezeArchive();
+    if (freezeArchiveRoot.equals(Fr.ZERO)) {
+      throw new Error(
+        'Cannot get refundable frozen notes: portal is not frozen (pass an explicit archive to run pre-freeze).',
+      );
+    }
+    resolvedArchive = await resolveArchive(node, freezeArchiveRoot);
+  }
+  const anchorBlockHash = await resolvedArchive.checkpointEndBlockHeader.hash();
 
   const refundable: NullificationEffectData[] = [];
   for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
