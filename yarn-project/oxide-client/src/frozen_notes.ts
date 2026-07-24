@@ -34,10 +34,7 @@ import {
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
- * Get frozen notes refundable by the `owner`, judged against the portal's frozen archive — the same snapshot the
- * on-chain refund pays out against. `enumerate_owned_notes` yields every note the wallet still holds, including ones
- * it has locally nullified, so a note unspent in the frozen archive is not hidden by a spend that landed in a block
- * the freeze discarded. Each note is then kept only if it is genuinely refundable at that archive.
+ * Get frozen notes refundable by the `owner`, judged against the portal's frozen archive.
  */
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
@@ -50,17 +47,14 @@ export async function getRefundableFrozenNotes(
   const anchorBlockHash = await archive.checkpointEndBlockHeader.hash();
 
   // Filter per page so we never hold more than one page of candidates plus the kept notes — an active owner's
-  // `ACTIVE_OR_NULLIFIED` history can be far larger than their current balance.
   const refundable: NullificationEffectData[] = [];
   for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
     const { offchainEffects } = await contract.methods.enumerate_owned_notes(owner, offset).simulate({ from: owner });
-    // No notes emits no effects, and `collectTokenEffects` rejects an empty set — stop before it throws.
     if (offchainEffects.length === 0) {
       break;
     }
 
-    // Drop 0-amount notes: they carry no value, and the refund circuit reserves amount==0 as its padding sentinel, so
-    // a single `transfer(_, owner, 0)` dust note would otherwise brick discovery for `owner`.
+    // Drop 0-amount notes
     const collected = await collectTokenEffects(contract.address, offchainEffects);
     const candidates = collected.nullifiedNotes.filter(note => note.amount.toBigInt() !== 0n);
     for (const note of candidates) {
@@ -77,10 +71,10 @@ export async function getRefundableFrozenNotes(
 }
 
 /**
- * True iff `note` is refundable against the frozen archive at `anchorBlockHash`: unspent before the freeze (its
- * nullifier is absent from the frozen nullifier tree), present in the frozen archive (its note hash is in the frozen
- * note-hash tree), and not already refunded on L1. Checks run cheapest-eliminating first — the nullifier-inclusion
- * check drops the bulk of an active owner's already-spent history in one node call.
+ * True if `note` is refundable against the frozen archive at `anchorBlockHash`:
+ * 1) unspent before the freeze
+ * 2) present in the frozen archive
+ * 3) and not already refunded on L1.
  */
 async function isRefundableAtArchive(
   portal: OxidePortalContract,
@@ -93,15 +87,12 @@ async function isRefundableAtArchive(
   const spendMeta = await resolveSpendMetadata(note);
   const nullifier = await computeNoteNullifier(note.provenNoteHash, l2Token, spendMeta.masterNullifierHidingKey);
 
-  // Spent before freeze: the nullifier already sits in the frozen archive's nullifier tree.
-  if (await node.getNullifierMembershipWitness(anchorBlockHash, nullifier)) {
-    return false;
-  }
-  // Not in the frozen archive: change notes born in discarded blocks, or notes created after the freeze checkpoint.
-  if (!(await node.getNoteHashMembershipWitness(anchorBlockHash, note.provenNoteHash))) {
-    return false;
-  }
-  return !(await portal.isRefundNullifierSpent(nullifier));
+  const nullifierSpentBefore = (await node.getNullifierMembershipWitness(anchorBlockHash, nullifier)) !== undefined;
+  const noteInFrozenArchive =
+    (await node.getNoteHashMembershipWitness(anchorBlockHash, note.provenNoteHash)) !== undefined;
+  const noteSpentInPortal = await portal.isRefundNullifierSpent(nullifier);
+
+  return !nullifierSpentBefore && noteInFrozenArchive && !noteSpentInPortal;
 }
 
 export async function buildFrozenNotesRefundProof(

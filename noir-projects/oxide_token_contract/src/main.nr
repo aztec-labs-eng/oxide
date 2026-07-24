@@ -187,9 +187,7 @@ pub contract OxideToken {
     }
 
     /// Emits nullification effects for one page of `owner`'s notes from `offset`, used to discover frozen-notes
-    /// refund candidates. Includes notes the wallet has locally nullified (`ACTIVE_OR_NULLIFIED`): after a freeze,
-    /// a note unspent in the frozen archive can still show as spent in the live wallet if its spend landed in a
-    /// block the freeze discarded. The client re-judges every emitted note against the frozen archive.
+    /// refund candidates. Includes locally nullified notes (they might be spent after freeze in case of soundness).
     #[external("private")]
     fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
         let options =
