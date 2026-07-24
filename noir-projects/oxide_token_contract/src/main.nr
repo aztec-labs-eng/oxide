@@ -186,8 +186,9 @@ pub contract OxideToken {
         );
     }
 
-    /// Emits nullification effects for one page of `owner`'s notes from `offset`, used to discover frozen-notes
-    /// refund candidates. Includes locally nullified notes (they might be spent after freeze in case of soundness).
+    /// Emits nullification effects for one page of `owner`'s notes from `offset`.
+    /// Used for the frozen-notes refund.
+    /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
     #[external("private")]
     fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
         let options =
