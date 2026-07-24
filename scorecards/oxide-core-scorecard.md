@@ -64,7 +64,7 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** nobody
    2. **Status:** GREEN
    3. **Justification:** Permissionless
-3. Date of last open HIGH/CRITICAL finding (LabsBox / audits) _(record the date, derive "days since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (LabsBox / audits)
    1. **Value:** 2026-07-23
    2. **Status:** RED
    3. **Justification:** [Less than a week without a HIGH](https://linear.app/aztec-labs/issue/OX-910/oxide-frozen-note-refund-discovery-aborts-above-64-notes-permanently)
@@ -113,14 +113,14 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** graceful degradation
    2. **Status:** GREEN
    3. **Justification:** L1/L2 outages pause the protocol with funds safe, and a compromised rollup is covered by the freeze + refund escape hatch.
-2. Last tested RTO / RPO _(date last restore/failover drill actually happened)_
+2. Last tested RTO / RPO
    1. **Value:** RTO: never tested on prod, RPO: never tested on prod
    2. **Status:** RED
    3. **Justification:** L2 state needs to be conserved by the L2 node provider for enough time to allow a migration.
    4. **Objectives**
       - **Recovery time objective**: Days (freeze + migrate to a new portal version)
       - **Recovery point objective**: last proven checkpoint, all data available
-3. SPOF count _(single instances, single-AZ resources, singleton cron jobs, single humans who alone understand it)_
+3. SPOF count
    1. **Value:** 0
    2. **Status:** GREEN
    3. **Justification:** Anybody can run an archive node to store all L2 historical data.

@@ -65,7 +65,7 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** unknown
    2. **Status:** RED
    3. **Justification:** Unknown in prod
-3. Date of last open HIGH/CRITICAL finding (LabsBox / audits) _(record the date, derive "days since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (LabsBox / audits)
    1. **Value:** 2026-07-01
    2. **Status:** YELLOW
    3. **Justification:** [Less than 30 days without a HIGH](https://linear.app/aztec-labs/issue/OX-789/ts-tee-nested-transaction-effect-arrays-still-let-one-sign-request)
@@ -114,14 +114,14 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** graceful degradation
    2. **Status:** GREEN
    3. **Justification:** In theory, the app should only interact with the tee when actually spending notes/deposits.
-2. Last tested RTO / RPO _(date last restore/failover drill actually happened)_
+2. Last tested RTO / RPO
    1. **Value:** RTO: never, RPO: doesn't apply
    2. **Status:** RED
    3. **Justification:** No infrastructure to recover from a enclave outage. RPO doesn't apply, the TEE holds no data.
    4. **Objectives**
       - **Recovery time objective**: Minutes
       - **Recovery point objective**: Doesn't apply.
-3. SPOF count _(single instances, single-AZ resources, singleton cron jobs, single humans who alone understand it)_
+3. SPOF count
    1. **Value:** 2
    2. **Status:** RED
    3. **Justification:** single instance on a single AZ

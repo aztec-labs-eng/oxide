@@ -61,7 +61,7 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** unknown
    2. **Status:** RED
    3. **Justification:** Unknown in prod
-3. Date of last open HIGH/CRITICAL finding (LabsBox / audits) _(record the date, derive "days since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (LabsBox / audits)
    1. **Value:** 2026-07-14
    2. **Status:** YELLOW
    3. **Justification:** [Less than 30 days without a HIGH](https://linear.app/aztec-labs/issue/OX-839/oxide-resolver-watcher-permanently-skips-a-funded-deposit-mined-before)
@@ -110,14 +110,14 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** full outage of deposit-to-name
    2. **Status:** YELLOW
    3. **Justification:** New resolutions fail closed (sender's wallet errors); already-funded SIPAs wait persisted in the store until the watcher/broadcaster returns.
-2. Last tested RTO / RPO _(date last restore/failover drill actually happened)_
+2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
    3. **Justification:** The store holds in-flight resolution secrets with no backup; losing the host disk strands funded-but-unbroadcast deposits into the recovery flow.
    4. **Objectives**
       - **Recovery time objective**: Minutes
       - **Recovery point objective**: No funded resolution may be lost
-3. SPOF count _(single instances, single-AZ resources, singleton cron jobs, single humans who alone understand it)_
+3. SPOF count
    1. **Value:** 2
    2. **Status:** RED
    3. **Justification:** single service instance on a single AZ; its local store is the only stored copy of in-flight resolution secrets

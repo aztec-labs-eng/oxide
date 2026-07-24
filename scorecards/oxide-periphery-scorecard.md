@@ -69,7 +69,7 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** unknown
    2. **Status:** RED
    3. **Justification:** Unknown in prod
-3. Date of last open HIGH/CRITICAL finding (LabsBox / audits) _(record the date, derive "days since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (LabsBox / audits)
    1. **Value:** 2026-07-22
    2. **Status:** RED
    3. **Justification:** [Less than a week without a HIGH](https://linear.app/aztec-labs/issue/OX-892/deposit-subsidy-manager-griefing-vector)
@@ -118,14 +118,14 @@ Anything a user or developer can interact with, directly or indirectly.
    1. **Value:** graceful degradation
    2. **Status:** YELLOW
    3. **Justification:** Lack of subsidy might have relayers forget about deposits due to unprofitability: funds still recoverable.
-2. Last tested RTO / RPO _(date last restore/failover drill actually happened)_
+2. Last tested RTO / RPO
    1. **Value:** RTO: never tested on prod, RPO: never tested on prod
    2. **Status:** RED
    3. **Justification:** No tooling to restore state on a new account registry.
    4. **Objectives**
       - **Recovery time objective**: Hours
       - **Recovery point objective**: all state on-chain
-3. SPOF count _(single instances, single-AZ resources, singleton cron jobs, single humans who alone understand it)_
+3. SPOF count
    1. **Value:** 1
    2. **Status:** YELLOW
    3. **Justification:** The pool owner key. The subsidy managers can be redeployed and should work autonomously even if the key is lost.
