@@ -131,10 +131,9 @@ export async function submit(
   );
 
   const seedCapsule = buildSeedCapsule(contract.address);
-  const resetCall = contract.methods.reset_randomness_index();
 
   // 1. Build + run simulation.
-  const simBatchCalls: ContractFunctionInteraction[] = [resetCall];
+  const simBatchCalls: ContractFunctionInteraction[] = [];
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
@@ -236,7 +235,7 @@ export async function submit(
     ...withdrawalSigCapsules,
   ];
 
-  const realBatchCalls: ContractFunctionInteraction[] = [resetCall];
+  const realBatchCalls: ContractFunctionInteraction[] = [];
   operations.forEach((op, i) => {
     realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
   });

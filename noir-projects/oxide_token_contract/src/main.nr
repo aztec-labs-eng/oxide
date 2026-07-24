@@ -29,7 +29,7 @@ pub contract OxideToken {
         delivery::deliver_note,
         deposit_claim::consume_deposit_message,
         effects::{emit_claim_effect, emit_nullification_effect},
-        randomness::{next_randomness, store_randomness_index},
+        randomness::next_randomness,
         unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
@@ -404,19 +404,6 @@ pub contract OxideToken {
         // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
-    }
-
-    /// Resets the persistent randomness-index capsule to 0.
-    ///
-    /// Intended to be the first call in any BatchCall that creates notes, so that both simulation and execution land
-    /// on the same randomness sequence. This is also why it's private rather than utility: the reset must re-run on
-    /// each execution pass of the tx and only private/public functions can be batched.
-    ///
-    /// Note: Writable transient storage in the simulator would make this function unnecessary.
-    #[external("private")]
-    fn reset_randomness_index() {
-        // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
     #[external("public")]
