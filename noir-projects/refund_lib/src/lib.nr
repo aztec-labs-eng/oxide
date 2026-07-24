@@ -5,10 +5,10 @@ use aztec::protocol::{
     traits::Hash,
 };
 
-// Constrain `frozen_tip` to be the right-most (latest) leaf of the archive whose root is
-// `frozen_archive_root`. Both refund circuits need this: without it an attacker
-// could spend a note / claim a message before the rollup got frozen and then re-spend it via
-// the refund by picking an older block header that pre-dates the spend's nullifier.
+// Constrain `frozen_tip` to be the right-most (latest) leaf of the `frozen_archive`.
+//
+// Refund circuits need this: without it an attacker could spend a note / deposit before the rollup got frozen and then
+// re-spend it via the refund by picking an older block header that pre-dates the spend's nullifier.
 //
 // We constrain the provided header to be the right-most header in archive by:
 //      i.  proving the block header is a leaf in the frozen archive,

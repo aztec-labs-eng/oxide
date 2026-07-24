@@ -72,10 +72,7 @@ fn main(
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
-    // 1. CONSTRAINING THE FROZEN TIP
-    //
-    // Without this, an attacker could double-spend a note by spending it before the rollup got frozen and
-    // then re-escaping it here against an older block header whose nullifier tree predates the original spend.
+    // 1. CONSTRAINING THE FROZEN TIP to be the rightmost leaf of the frozen archive.
     assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
     let note_hash_tree_root = frozen_tip.state.partial.note_hash_tree.root;
     let nullifier_tree_root = frozen_tip.state.partial.nullifier_tree.root;
