@@ -43,6 +43,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
@@ -195,6 +196,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
     env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
+  },
+  {
+    flags: '--withdrawal-min-tip <amount>',
+    description:
+      'minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
+    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
   },
   {
     flags: '--withdrawal-min-batch-reward <amount>',

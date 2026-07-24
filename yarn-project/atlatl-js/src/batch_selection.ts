@@ -1,3 +1,12 @@
+/** Candidates in the order selection considers them: highest tip first. */
+export function sortByTipDescending<T>(candidates: readonly T[], tipOf: (candidate: T) => bigint): T[] {
+  return [...candidates].sort((a, b) => {
+    const ta = tipOf(a);
+    const tb = tipOf(b);
+    return tb > ta ? 1 : tb < ta ? -1 : 0;
+  });
+}
+
 /**
  * Assemble the largest profitable batch: fill to the item and tx-gas caps, then drop the lowest-tip candidate
  * one at a time until the batch fits the gas cap and clears the profit floor. Shared by the withdrawal batcher
@@ -17,11 +26,7 @@ export async function selectProfitableBatch<T>(
     isBatchProfitable: (gas: bigint, reward: bigint) => Promise<boolean>;
   },
 ): Promise<{ batch: T[]; quote: { totalGas: bigint; subsidy: bigint } }> {
-  const sorted = [...candidates].sort((a, b) => {
-    const ta = opts.tipOf(a);
-    const tb = opts.tipOf(b);
-    return tb > ta ? 1 : tb < ta ? -1 : 0;
-  });
+  const sorted = sortByTipDescending(candidates, opts.tipOf);
 
   let batch = sorted.slice(0, Math.max(0, opts.maxItemsPerBatch ?? sorted.length));
   let quoted = await quote(batch);

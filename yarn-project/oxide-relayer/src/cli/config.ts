@@ -91,6 +91,8 @@ export interface RunConfig {
   withdrawalMaxRetries?: number;
   /** How long an unprofitable withdrawal batch is held out of re-pricing. */
   withdrawalDeferralBackoffMs?: number;
+  /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
+  withdrawalMinTip?: bigint;
   /** Minimum batch reward in portal token base units, pinned as the Pool batch floor. */
   withdrawalMinBatchReward?: bigint;
   /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
@@ -142,6 +144,7 @@ export interface CommanderRunOptions {
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;
+  withdrawalMinTip?: string;
   withdrawalMinBatchReward?: string;
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;

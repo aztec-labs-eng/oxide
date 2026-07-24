@@ -25,6 +25,7 @@ describe('ProfitableJobManager', () => {
   let context: PortalContext;
   let gasMultiplier: bigint;
   let estimateGas: jest.Mock<() => Promise<bigint>>;
+  let simulateAllowingSkip: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<() => Promise<{ subsidy: bigint }>>;
   let getGasCost: jest.Mock<(gas: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
@@ -32,6 +33,7 @@ describe('ProfitableJobManager', () => {
   let onError: jest.Mock<(error: unknown) => void>;
 
   const defaultPolicy: BatchingPolicy = {
+    minWithdrawalTip: 0n,
     minWithdrawalReward: 0n,
     minBatchReward: 0n,
     minWithdrawalProfit: 0n,
@@ -76,7 +78,7 @@ describe('ProfitableJobManager', () => {
     policy,
   });
 
-  const makeManager = (priceOracle?: object) =>
+  const makeManager = (priceOracle?: object, opts: { allowSkip?: boolean; maxRetries?: number } = {}) =>
     new ProfitableJobManager({
       portals: [],
       store,
@@ -86,6 +88,7 @@ describe('ProfitableJobManager', () => {
       pool: {
         getContract: () => ({
           estimateGas: { processWithdrawalsAllowingSkip: estimateGas, processWithdrawals: estimateGas },
+          simulate: { processWithdrawalsAllowingSkip: simulateAllowingSkip },
         }),
       } as any,
       senderAddress: EthAddress.random(),
@@ -95,10 +98,11 @@ describe('ProfitableJobManager', () => {
         getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
         getTokenAmountForNative: (_t: EthAddress, v: bigint, _roundUp: boolean) => Promise.resolve(v),
       }) as any,
-      transactionPolicy: { allowSkip: true, maxBatchGas: L1_TRANSACTION_GAS_CAP },
+      transactionPolicy: { allowSkip: opts.allowSkip ?? true, maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
       intervalMs: 1_000_000,
       deferralBackoffMs: DEFERRAL_BACKOFF_MS,
+      maxRetries: opts.maxRetries ?? 50,
       publisher: { addBatch },
       onError,
     });
@@ -150,6 +154,13 @@ describe('ProfitableJobManager', () => {
     };
     gasMultiplier = 1n;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
+    // Zero-subsidy mini-Pool: an entry succeeds iff its tip alone clears the per-op floor the caller passed.
+    simulateAllowingSkip = jest.fn((args: any) => {
+      const [, , withdrawals, floors] = args;
+      return Promise.resolve({
+        result: withdrawals.map((w: any) => ({ success: BigInt(w.subsidyContext.tip) >= BigInt(floors.perOp) })),
+      });
+    });
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
     getGasCost = jest.fn((gas: bigint) => Promise.resolve(gas * gasMultiplier));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
@@ -180,6 +191,8 @@ describe('ProfitableJobManager', () => {
       ]);
 
       expect(batch).toHaveLength(0);
+      // The pre-screen simulation runs even with no floor configured, to catch Portal-call reverts.
+      expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
     });
 
     it('treats explicitly-undefined policy fields as unset, falling back to the defaults', async () => {
@@ -299,6 +312,247 @@ describe('ProfitableJobManager', () => {
       expect(deferred.deferredUntil).toBeGreaterThanOrEqual(before + DEFERRAL_BACKOFF_MS);
     });
 
+    it('in strict mode, parks a below-floor withdrawal and still emits the eligible one', async () => {
+      const manager = makeManager(undefined, { allowSkip: false });
+      // Mirror the strict Pool: revert the whole batch if any op's tip misses the per-op floor. Without the
+      // off-chain filter, the poisoned candidate makes every quote throw and nothing is ever emitted.
+      estimateGas.mockImplementation(((args: any) => {
+        const [, , withdrawals, floors] = args;
+        if (withdrawals.some((w: any) => BigInt(w.subsidyContext.tip) < BigInt(floors.perOp))) {
+          return Promise.reject(new Error('Pool__ProcessorRewardBelowFloor'));
+        }
+        return Promise.resolve(200_000n);
+      }) as any);
+      const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const belowFloor = await seed('proven', { leafId: 2n, tip: 5n });
+
+      const before = Date.now();
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: false, minWithdrawalReward: 100n }), [
+        healthy,
+        belowFloor,
+      ]);
+
+      // The healthy withdrawal is batched; the below-floor one is backed off instead of jamming selection.
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      const emitted = addBatch.mock.calls[0][0];
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].id).toBe(healthy.id);
+      const parked = (await store.getJobs()).find(job => job.id === belowFloor.id)!;
+      expect(parked.status).toBe('proven');
+      expect(parked.deferredUntil).toBeGreaterThanOrEqual(before + DEFERRAL_BACKOFF_MS);
+    });
+
+    it('in allow-skip mode, also parks a below-floor withdrawal: the Pool would skip it unpaid while its tip inflated the selection-time reward', async () => {
+      const manager = makeManager();
+      const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const belowFloor = await seed('proven', { leafId: 2n, tip: 5n });
+
+      const before = Date.now();
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true, minWithdrawalReward: 100n }), [
+        healthy,
+        belowFloor,
+      ]);
+
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      const emitted = addBatch.mock.calls[0][0];
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].id).toBe(healthy.id);
+      const parked = (await store.getJobs()).find(job => job.id === belowFloor.id)!;
+      expect(parked.status).toBe('proven');
+      expect(parked.deferredUntil).toBeGreaterThanOrEqual(before + DEFERRAL_BACKOFF_MS);
+    });
+
+    it('keeps an under-tipped withdrawal whose on-chain subsidy lifts it over the per-op floor', async () => {
+      const manager = makeManager();
+      // Mini-Pool with a 96-token per-op subsidy: tip 5 clears the 100 floor (5 + 96 >= 100), tip 3 does not.
+      simulateAllowingSkip.mockImplementation((args: any) => {
+        const [, , withdrawals, floors] = args;
+        return Promise.resolve({
+          result: withdrawals.map((w: any) => ({
+            success: BigInt(w.subsidyContext.tip) + 96n >= BigInt(floors.perOp),
+          })),
+        });
+      });
+      const subsidized = await seed('proven', { leafId: 1n, tip: 5n });
+      const skipped = await seed('proven', { leafId: 2n, tip: 3n });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true, minWithdrawalReward: 100n }), [
+        subsidized,
+        skipped,
+      ]);
+
+      // Tip-only filtering would park both; the Pool's own verdict keeps the subsidized one.
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      const emitted = addBatch.mock.calls[0][0];
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].id).toBe(subsidized.id);
+      const parked = (await store.getJobs()).find(job => job.id === skipped.id)!;
+      expect(parked.deferredUntil).toBeGreaterThanOrEqual(Date.now());
+    });
+
+    it('parks a withdrawal below the operator minimum tip as unqualified, without any Pool simulation', async () => {
+      const manager = makeManager();
+      const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const underTipped = await seed('proven', { leafId: 2n, tip: 5n });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true, minWithdrawalTip: 100n }), [
+        healthy,
+        underTipped,
+      ]);
+
+      // The tip is known off-chain, so the under-tipped job is dropped before the pre-screen ever sees it.
+      expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
+      expect((simulateAllowingSkip.mock.calls[0][0] as any)[2]).toHaveLength(1);
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      const emitted = addBatch.mock.calls[0][0];
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].id).toBe(healthy.id);
+      // The tip can never change, so the job is parked terminally rather than backed off — the poller's
+      // proven/candidate query no longer sees it, and only a restart (which rebuilds durable jobs) re-screens it.
+      const parked = (await store.getJobs()).find(job => job.id === underTipped.id)!;
+      expect(parked.status).toBe('unqualified');
+      expect(await store.getJobs({ statuses: ['proven', 'candidate'] })).not.toContainEqual(
+        expect.objectContaining({ id: underTipped.id }),
+      );
+    });
+
+    it('sends a withdrawal whose Portal call reverts back through the retry path and still emits the eligible one', async () => {
+      const manager = makeManager();
+      const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
+      // Mini-Pool where the 200k-tip entry's Portal call reverts: skipped despite clearing the (zero) floor.
+      simulateAllowingSkip.mockImplementation((args: any) => {
+        const [, , withdrawals] = args;
+        return Promise.resolve({
+          result: withdrawals.map((w: any) => ({ success: BigInt(w.subsidyContext.tip) !== 200_000n })),
+        });
+      });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [healthy, reverting]);
+
+      expect(addBatch).toHaveBeenCalledTimes(1);
+      expect(addBatch.mock.calls[0][0]).toHaveLength(1);
+      expect(addBatch.mock.calls[0][0][0].id).toBe(healthy.id);
+      // No floor is configured, so the skip is provably a Portal-call failure: it burns a retry (bounded by the
+      // budget) instead of deferring forever, and goes back through the builder for a rebuild.
+      const retried = (await store.getJobs()).find(job => job.id === reverting.id)!;
+      expect(retried.status).toBe('retrying');
+      expect(retried.retries).toBe(1);
+    });
+
+    it('tombstones a Portal-reverting withdrawal once its retry budget is exhausted', async () => {
+      const manager = makeManager(undefined, { maxRetries: 0 });
+      const reverting = await seed('proven', { leafId: 1n, tip: 200_000n });
+      simulateAllowingSkip.mockResolvedValue({ result: [{ success: false }] });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [reverting]);
+
+      const failed = (await store.getJobs()).find(job => job.id === reverting.id)!;
+      expect(failed.status).toBe('failed');
+      expect((failed as any).failureReason).toContain('pre-screen');
+    });
+
+    it('retries a Portal-reverting withdrawal even when the remaining batch is unprofitable', async () => {
+      const manager = makeManager();
+      // The healthy job alone cannot cover gas, so the batch comes back empty; the reverting job must still burn a
+      // retry rather than joining the blanket deferral (which would re-select the identical set forever).
+      gasMultiplier = 100n;
+      const unprofitable = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
+      simulateAllowingSkip.mockImplementation((args: any) => {
+        const [, , withdrawals] = args;
+        return Promise.resolve({
+          result: withdrawals.map((w: any) => ({ success: BigInt(w.subsidyContext.tip) !== 200_000n })),
+        });
+      });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: false }), [unprofitable, reverting]);
+
+      expect(addBatch).not.toHaveBeenCalled();
+      const jobs = await store.getJobs();
+      const retried = jobs.find(job => job.id === reverting.id)!;
+      expect(retried.status).toBe('retrying');
+      expect(retried.retries).toBe(1);
+      expect(retried.deferredUntil).toBeUndefined();
+      const deferred = jobs.find(job => job.id === unprofitable.id)!;
+      expect(deferred.status).toBe('proven');
+      expect(deferred.deferredUntil).toBeGreaterThanOrEqual(Date.now());
+    });
+
+    it('bounds the floor pre-screen to the batch item cap, leaving overflow candidates unstamped for later rounds', async () => {
+      const manager = makeManager();
+      const first = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const second = await seed('proven', { leafId: 2n, tip: 200_000n });
+      const overflow = await seed('proven', { leafId: 3n, tip: 100_000n });
+
+      await (manager as any).evaluatePortal(
+        portalConfig({ allowUnprofitable: true, minWithdrawalReward: 100n, maxItemsPerBatch: 2 }),
+        [first, second, overflow],
+      );
+
+      // Only the top-2 tips are simulated and batched; the overflow job keeps no backoff so the next round picks
+      // it up as soon as this batch settles.
+      expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
+      expect((simulateAllowingSkip.mock.calls[0][0] as any)[2]).toHaveLength(2);
+      expect(addBatch.mock.calls[0][0].map((job: any) => job.id).sort()).toEqual([first.id, second.id].sort());
+      const remaining = (await store.getJobs()).find(job => job.id === overflow.id)!;
+      expect(remaining.status).toBe('proven');
+      expect(remaining.deferredUntil).toBeUndefined();
+    });
+
+    it('rolls candidates back to proven when handing the batch to the publisher fails, so the poller is not wedged', async () => {
+      const manager = makeManager();
+      const job = await seed('proven', { leafId: 1n, tip: 300_000n });
+      addBatch.mockImplementationOnce(() => {
+        throw new Error('publisher rejected batch');
+      });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [job]);
+
+      // An orphaned 'candidate' row would make pollPortal wait forever for a batch the publisher never got.
+      const [restored] = await store.getJobs();
+      expect(restored.status).toBe('proven');
+
+      // The next round retries the same batch successfully.
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [restored as any]);
+      expect(addBatch).toHaveBeenCalledTimes(2);
+      expect((await store.getJobs())[0].status).toBe('candidate');
+    });
+
+    it('recovers from a partial candidate write by rolling the whole batch back to proven', async () => {
+      const manager = makeManager();
+      const a = await seed('proven', { leafId: 1n, tip: 300_000n });
+      const b = await seed('proven', { leafId: 2n, tip: 250_000n });
+      // A store without atomic writes: the first update call flips one row, then dies.
+      const realUpdate = store.updateJobs.bind(store);
+      jest.spyOn(store, 'updateJobs').mockImplementationOnce(async jobs => {
+        await realUpdate([jobs[0]]);
+        throw new Error('storage write failed');
+      });
+
+      await (manager as any).evaluatePortal(portalConfig({ allowUnprofitable: true }), [a, b]);
+
+      expect(addBatch).not.toHaveBeenCalled();
+      const statuses = (await store.getJobs()).map(job => job.status);
+      expect(statuses).toEqual(['proven', 'proven']);
+    });
+
+    it('defers the whole candidate set when selection itself throws, so the poller cannot hot-loop it', async () => {
+      const manager = makeManager(undefined, { allowSkip: false });
+      // A revert the per-op filter does not predict (e.g. a subsidy-manager revert): selection fails as a whole.
+      estimateGas.mockRejectedValue(new Error('SubsidyManager__Reverted'));
+      const job = await seed('proven', { leafId: 1n, tip: 300_000n });
+
+      const before = Date.now();
+      await expect((manager as any).evaluatePortal(portalConfig({ allowUnprofitable: false }), [job])).rejects.toThrow(
+        'SubsidyManager__Reverted',
+      );
+
+      expect(addBatch).not.toHaveBeenCalled();
+      const [deferred] = await store.getJobs();
+      expect(deferred.deferredUntil).toBeGreaterThanOrEqual(before + DEFERRAL_BACKOFF_MS);
+    });
+
     it('emits nothing when every job has already been consumed', async () => {
       const manager = makeManager();
       const a = await seed('proven', { leafId: 1n });
@@ -392,9 +646,9 @@ describe('ProfitableJobManager', () => {
       expect(evalSpy).not.toHaveBeenCalled();
     });
 
-    it('reports a failed evaluation via onError and keeps polling instead of shutting down', async () => {
+    it('reports a failed evaluation via onError, defers the set, and keeps polling instead of shutting down', async () => {
       const manager = makeManager();
-      await seed('proven', { leafId: 1n });
+      const job = await seed('proven', { leafId: 1n });
       // The gas estimation fails on the first poll only (e.g. a transient RPC error).
       estimateGas.mockRejectedValueOnce(new Error('rpc down'));
 
@@ -402,7 +656,11 @@ describe('ProfitableJobManager', () => {
       expect(onError).toHaveBeenCalledTimes(1);
       expect(addBatch).not.toHaveBeenCalled();
 
-      // The next poll succeeds: the manager was not shut down by the earlier failure.
+      // The failure backed the job off (a persistent failure must not hot-loop); once the backoff lapses the next
+      // poll succeeds: the manager was not shut down by the earlier failure.
+      const [deferred] = await store.getJobs();
+      expect(deferred.deferredUntil).toBeGreaterThanOrEqual(Date.now());
+      await store.updateJobs([{ ...job, ...deferred, deferredUntil: Date.now() - 1 }]);
       await (manager as any).pollPortal(portalConfig({ allowUnprofitable: true }));
       expect(addBatch).toHaveBeenCalledTimes(1);
     });
