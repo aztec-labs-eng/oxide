@@ -18,7 +18,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
 /// @notice Measures `DepositSubsidyManager.SWEEP_GAS_USDC` / `SWEEP_GAS_USDT` — the cheapest achievable
 ///         swap-inclusive SIPA sweep — and guards them against drift.
@@ -31,11 +31,7 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 ///         The direct BOLD sweep is measured in the same harness and only the swap-route marginal is kept:
 ///         `constant = CHEAPEST_SIPA_SWEEP_GAS + (swap route - direct route)`. Harness-specific costs shared by all
 ///         routes (MockInbox insert, mock rollup reads) cancel in the difference.
-contract DepositSubsidyManagerSweepGasForkTest is OxidePortalBase {
-  /// @dev Served from the vendored fixture by `test/fork/rpc_replay.mjs`; `MAINNET_FORK_RPC_URL` overrides.
-  string internal constant RPC_REPLAY = "http://127.0.0.1:9545";
-  uint256 internal constant FORK_BLOCK = 25_600_000;
-
+contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   /// @dev Mainnet Chainlink ETH/USD proxy; fresh (< `MAX_PRICE_AGE`) at `FORK_BLOCK`, so the measured sweeps quote
   ///      through the production feed.
   AggregatorV3Interface internal constant ETH_USD_FEED =
@@ -56,7 +52,7 @@ contract DepositSubsidyManagerSweepGasForkTest is OxidePortalBase {
   SIPA internal sipa;
 
   function setUp() public override {
-    vm.createSelectFork(vm.envOr("MAINNET_FORK_RPC_URL", RPC_REPLAY), FORK_BLOCK);
+    _selectMainnetFork();
     super.setUp();
 
     boldPortal = new OxidePortal(

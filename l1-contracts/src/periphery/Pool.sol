@@ -228,7 +228,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /**
    * @notice Swap this contract's `_amountIn` of USDC/USDT into BOLD through the pinned Curve pools.
-   * 
+   *
    * @dev    Min-out is anchored to the BOLD/USDC pool's EMA oracle: deposits keep clearing when BOLD trades away from
    *         1:1, while a sandwich can extract at most the band below the EMA price, which in-block manipulation cannot
    *         move.

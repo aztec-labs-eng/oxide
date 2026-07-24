@@ -14,7 +14,7 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -31,14 +31,10 @@ contract ZeroSubsidyManager is IDepositSubsidyManager {
 
 /// @notice Swap path of `Pool.relayedDeposit` on a mainnet fork: USDC/USDT without a Portal of their own are
 ///         swapped into BOLD through the real Curve pools the Pool hardcodes, then the fee/subsidy/deposit flow
-///         runs denominated in BOLD. Pinned to `FORK_BLOCK` so liquidity and the EMA anchor are stable. Mainnet
-///         state comes from the vendored fixture served by `test/fork/rpc_replay.mjs` (started by
-///         `bootstrap.sh test`); set `MAINNET_FORK_RPC_URL` to run against a live archive endpoint instead.
-contract PoolDepositSwapForkTest is OxidePortalBase {
+///         runs denominated in BOLD. Pinned to `FORK_BLOCK` so liquidity and the EMA anchor are stable; state is
+///         seeded from the vendored fixture (see `MainnetForkFixture`).
+contract PoolDepositSwapForkTest is MainnetForkFixture {
   using SafeERC20 for IERC20;
-
-  string internal constant RPC_REPLAY = "http://127.0.0.1:9545";
-  uint256 internal constant FORK_BLOCK = 25_600_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   /// @dev At `FORK_BLOCK` the BOLD/USDC pool holds ~3.6M BOLD, so this executes >0.5% below the EMA anchor.
@@ -54,7 +50,7 @@ contract PoolDepositSwapForkTest is OxidePortalBase {
   uint256 internal fee;
 
   function setUp() public override {
-    vm.createSelectFork(vm.envOr("MAINNET_FORK_RPC_URL", RPC_REPLAY), FORK_BLOCK);
+    _selectMainnetFork();
     super.setUp();
 
     boldPortal = _buildPortal(address(BOLD));
