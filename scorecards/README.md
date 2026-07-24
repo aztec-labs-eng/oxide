@@ -1,6 +1,6 @@
 # Scorecards
 
-One `<component>-scorecard.md` per component group, built from `scorecard-template.md`.
+One `<component>-scorecard.md` per component group, built from [`scorecard-template.md`](scorecard-template.md).
 
 ## Motivation
 
