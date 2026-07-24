@@ -410,25 +410,14 @@ export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationO
 );
 
 export interface FrozenNotesRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Tip block of `frozenArchiveRoot`; the state the refund checks read. */
   frozenTip: BlockHeader;
-  /** Membership proof that `frozenTip.hash()` is the right-most leaf of `frozenArchiveRoot`. */
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Notes being refunded, with their per-note ancestry + signer-approval witnesses. */
   notes: SpendValidationData[];
-  /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
-  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
   processorTip: bigint;
-  /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
   tpkMs: PublicKey[];
-  /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
-   *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
-   *  frozen-notes domain separator. */
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
@@ -471,11 +460,8 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
 );
 
 export interface FrozenDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Tip block of `frozenArchiveRoot`; the state the refund checks read. */
   frozenTip: BlockHeader;
-  /** Membership proof that `frozenTip.hash()` is the right-most leaf of `frozenArchiveRoot`. */
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
@@ -530,11 +516,8 @@ export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositR
 );
 
 export interface UnprocessedDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Tip block of `frozenArchiveRoot`; the state the refund checks read. */
   frozenTip: BlockHeader;
-  /** Membership proof that `frozenTip.hash()` is the right-most leaf of `frozenArchiveRoot`. */
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;

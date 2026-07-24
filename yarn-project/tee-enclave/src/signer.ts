@@ -448,8 +448,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Assert that none of `nullifiers` are spent at the frozen archive's final state, whose tip is
-   * `frozenTip`.
+   * Assert that none of `nullifiers` are spent at `frozenTip`.
    *
    * TODO(benesjan): The terminology is broken here as generally note is spent and not nullifier.
    */

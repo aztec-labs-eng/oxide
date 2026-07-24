@@ -70,8 +70,7 @@ export async function verifyBlockHeaderInArchive(
 }
 
 /**
- * Constrains `frozenTip` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`,
- * and returns it constrained.
+ * Constrains `frozenTip` to be the right-most leaf of the `frozenArchive`.
  *
  * TS-side mirror of `refund_lib::assert_is_frozen_tip`.
  */
