@@ -1,8 +1,6 @@
-//! Strict mode distinguishes the two passes the client runs every token operation through. The first pass is a
-//! simulation with strict mode off: TEE signatures don't exist yet, so wherever a signature capsule is missing the
-//! contract substitutes zeros, and the pass serves only to collect the off-chain effects sent to the TEE for signing.
-//! Once the signatures are back, the client runs witness generation for the real transaction with the strict-mode
-//! capsule set, and a missing signature capsule aborts execution instead of baking a zeroed signature into the tx.
+//! Strict mode tells the contract which of the client's two passes it is running in. Off, in the simulation that
+//! collects the effects the TEE signs, a missing signature capsule is substituted with zeros. On, in witness
+//! generation for the real transaction, it aborts execution.
 
 use aztec::{oracle::capsules, protocol::{address::AztecAddress, hash::sha256_to_field}};
 

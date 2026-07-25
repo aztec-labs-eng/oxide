@@ -9,7 +9,7 @@ export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js
 export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
 
-// Periphery: name registry + stealth-deposit resolver.
+// Periphery
 export { deployContract } from './deploy_contract.js';
 export { deployEntryPoint } from './deploy_entry_point.js';
 export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';

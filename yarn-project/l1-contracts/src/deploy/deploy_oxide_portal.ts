@@ -5,10 +5,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { OxidePortalAbi, OxidePortalBytecode } from '../abis/OxidePortal.js';
 import { OxidePortalContract } from '../oxide_portal.js';
 
-/**
- * The oxide refund proof verifiers forwarded into the OxidePortal constructor as the `_verifiers`
- * tuple. Mirrors `OxidePortal.RefundVerifiers` field-for-field; each is a generated Honk verifier.
- */
+/** Mirrors `OxidePortal.RefundVerifiers`. */
 export interface PortalRefundVerifiers {
   frozenNotes: EthAddress;
   frozenDeposit: EthAddress;
@@ -16,14 +13,13 @@ export interface PortalRefundVerifiers {
 }
 
 export interface DeployOxidePortalArgs {
-  /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
   owner: EthAddress;
   pool: EthAddress;
   certManager: EthAddress;
   nitroValidator: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
-  /** Aztec registry; the portal resolves the rollup (and its inbox/outbox) from it by version. */
+  /** Aztec registry the portal resolves the rollup from, by `rollupVersion`. */
   registry: EthAddress;
   rollupVersion: bigint;
   verifiers: PortalRefundVerifiers;
@@ -31,11 +27,7 @@ export interface DeployOxidePortalArgs {
   globalLimit: bigint;
 }
 
-/**
- * Deploys the `OxidePortal` and returns a ready-to-use `OxidePortalContract` wrapper bound to the
- * deployed address. Does **not** call `initialize` — callers do that once the L2 portal address
- * is known. Does **not** register a TEE.
- */
+/// Does not call `initialize` (the caller does that once the L2 portal address is known) and does not register a TEE.
 export async function deployOxidePortal(
   client: ExtendedViemWalletClient,
   args: DeployOxidePortalArgs,

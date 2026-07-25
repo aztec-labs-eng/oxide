@@ -75,7 +75,6 @@ fn ts_parity() {
     let fixture_nhk_m_hi: Field = 0x22223333444455556666777788889999;
     let fixture_nhk_m_lo: Field = 0x00001111bbbbccccddddeeeeffff0000;
 
-    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test deposit_message_hashing`.
     let expected_deposit_message_content_hash: Field =
         0x00a400e0bc817559c03f80d2817778fb0c7a8b3948c918afa86b20caadb95712;
     let expected_deposit_message_hash: Field =

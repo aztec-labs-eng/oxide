@@ -11,7 +11,7 @@ import {
   ProverClaimPortalConfig,
   estimateBatchProfit,
 } from '../prover_claim_lib/index.js';
-import { Binding, portalId } from '../types.js';
+import { portalId } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimStore } from './store.js';
@@ -20,7 +20,6 @@ export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
   priceOracle: PriceOracle;
-  binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
   store: ProverClaimStore;

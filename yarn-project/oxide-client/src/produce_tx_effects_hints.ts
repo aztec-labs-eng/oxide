@@ -13,32 +13,25 @@ import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
 import { PermanentError } from './errors.js';
 
 /**
- * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
- *
- * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
- * @param txHash - Hash of the transaction whose effects we want to prove.
- * @param anchorBlockHash - Hash of the anchor block (the target block must be strictly before this one).
- * @returns The tx effects and the hints needed to verify ancestry.
+ * Produces hints that prove a transaction's effects belong to the anchor block or one of its ancestors.
  */
 export async function produceTxEffectsAtAnchorHints(
   node: AztecNode,
   txHash: TxHash,
   anchorBlockHash: BlockHash,
 ): Promise<{ effects: TxEffect; hints: TxEffectsAtAnchorHints }> {
-  // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
+  // The body carries the blob data the hints hash over.
   const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
   if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
   const txBlock = blockResponseToL2Block(txBlockResp);
 
-  // 3. If the tx block is not the anchor block we will get a witness that it's some of the ancestors.
   const txBlockHash = await txBlock.hash();
   let anchorRelation: TxBlockAnchorRelation;
   if (txBlockHash.equals(anchorBlockHash)) {
@@ -54,7 +47,6 @@ export async function produceTxEffectsAtAnchorHints(
     anchorRelation = { kind: 'txBlockIsAncestorOfAnchor', archiveMembershipWitness };
   }
 
-  // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
   const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
     await computePreviousBlockHints(node, txBlock, anchorBlockHash);
 
@@ -83,20 +75,18 @@ export async function produceArchivedTxEffectsHints(
   txHash: TxHash,
   archive: ArchiveRef,
 ): Promise<ArchivedTxEffectsHints> {
-  // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
   if (!indexedTxEffect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
+  // The body carries the blob data the hints hash over.
   const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
   if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
   const txBlock = blockResponseToL2Block(txBlockResp);
 
-  // 3. Get archive membership witness proving txBlock is in the archive.
   const txBlockHash = await txBlock.hash();
   const archiveMembershipWitness = await node.getBlockHashMembershipWitness(
     archive.witnessReferenceBlockNumber,
@@ -106,7 +96,6 @@ export async function produceArchivedTxEffectsHints(
     throw new Error(`Tx block ${txBlockHash} is not in the archive ${archive.root}`);
   }
 
-  // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
   const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
     await computePreviousBlockHints(node, txBlock, archive.witnessReferenceBlockNumber);
 
@@ -123,10 +112,7 @@ export async function produceArchivedTxEffectsHints(
   };
 }
 
-/**
- * Computes the sponge state absorbed into by the target block and gathers the immediate predecessor's
- * header + archive membership witness (so the checker can authenticate the sponge).
- */
+/** The sponge state the target block absorbs into, plus what the checker needs to authenticate that sponge. */
 async function computePreviousBlockHints(
   node: AztecNode,
   txBlock: L2Block,
@@ -140,10 +126,9 @@ async function computePreviousBlockHints(
     throw new PermanentError('Target block is genesis block, which is not supported as a target.');
   }
 
-  // Compute the sponge state at the start of the target block
+  // The sponge at the start of the target block: replay it through every prior block in the same checkpoint.
   const sponge = SpongeBlob.init();
   if (txBlock.indexWithinCheckpoint > 0) {
-    // Target is not first in its checkpoint → replay the sponge through all prior blocks in the same checkpoint
     const firstBlockInCheckpoint = BlockNumber(txBlock.number - txBlock.indexWithinCheckpoint);
     const previousBlocks = await node.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint, {
       includeTransactions: true,
@@ -158,9 +143,8 @@ async function computePreviousBlockHints(
     }
   }
 
-  // Fetch the immediate predecessor (target.blockNumber - 1) and its archive membership witness.
-  // This is needed to authenticate the sponge (via slot comparison + squeeze-against-spongeBlobHash) or,
-  // for cross-checkpoint boundaries, to prove that target is genuinely first-in-checkpoint.
+  // The predecessor authenticates the sponge, or across a checkpoint boundary proves the target really is first in
+  // its checkpoint.
   const prevBlockNumber = BlockNumber(txBlock.number - 1);
   const previousBlockData = await node.getBlockData(prevBlockNumber);
   if (!previousBlockData) {

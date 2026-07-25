@@ -38,8 +38,8 @@ describe('tipped frozen-notes refund', () => {
     async () => {
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
+      // To get a note from a deposit we need to transfer.
       logger.info('Materializing a settled note owned by Bob for him to refund');
-      // To get a note from deposit we need to transfer
       const depositSecret = Fr.random();
       const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT, depositSecret);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
@@ -48,8 +48,7 @@ describe('tipped frozen-notes refund', () => {
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
-      // The freeze must capture an archive that includes the block that settled Bob's note — the note he is about to
-      // refund was created in that block.
+      // The freeze archive must include the block that created the note Bob is about to refund.
       await rollupSetup.waitForReceiptProven(materializeReceipt);
 
       logger.info('Freezing the portal');

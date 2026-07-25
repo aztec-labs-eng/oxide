@@ -84,9 +84,7 @@ describe('nitro_fixtures', () => {
   });
 
   test('computeAttestationUserData reproduces the canonical 140-byte SHA-256 preimage', () => {
-    // Sanity-check vector: deterministic inputs → known SHA-256 output. The preimage layout must
-    // match `TEERegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
-    // assertion catches the divergence before an enclave deployment fails on-chain.
+    // The preimage layout must match `TEERegistrationLib._userDataDigest` byte-for-byte or registration fails on-chain.
     const keys = {
       publicKeyX: new Buffer32(Buffer.alloc(32, 0x11)),
       publicKeyY: new Buffer32(Buffer.alloc(32, 0x22)),

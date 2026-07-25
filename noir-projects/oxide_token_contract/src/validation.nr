@@ -101,8 +101,6 @@ fn validate_signature(
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    // Poseidon2-hash the serialized TeeSignedData and verify the ECDSA-secp256k1 signature over
-    // the resulting field with the registered public key.
     let msg_hash = poseidon2_hash(signed_data.serialize());
     crate::k1_verify::safe_verify_signature(
         [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],
@@ -166,10 +164,9 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
     count_appearances_in_array(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/end-to-end/src/tee/signer.ts.
-// We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
-// circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
-// creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
+// Mirrors `validateWithdrawalMessageHashesInL2ToL1Msgs` in yarn-project/tee-enclave/src/signer.ts. We can't fully
+// trust the outbox - it inherits trust from circuits that may be buggy - so we independently verify that every
+// withdrawal the TEE attested in the creation preimage shows up as an L2->L1 message in the creation tx's effects.
 fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     withdrawal_message_hashes: BoundedVec<Field, N>,
     effect: TxEffect,
@@ -253,9 +250,8 @@ pub unconstrained fn validate_note(
                 & validate_anchor_block_hash_in_the_past(da_components.metadata);
 
             if valid_conditions {
-                // Now validate the signature. We do this last because the signature verification can panic if the public key is
-                // not on the curve. However we have validated before that the public key has been registered, so validated on l1
-                // to be on the curve.
+                // Signature last: verification panics on an off-curve public key, and only the registration check
+                // above guarantees the key was validated on L1.
                 if validate_signature(
                     note.signature,
                     TEE_SIG_DOMAIN_NOTE,

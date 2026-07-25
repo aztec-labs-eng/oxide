@@ -43,9 +43,8 @@ pub struct InputNote {
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
     pub owner_tpk_m: EmbeddedCurvePoint,
-    // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
-    // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a
-    // second authorization factor alongside `nhk_m`.
+    // Second authorization factor alongside `nhk_m`. Signed with `owner`'s `tsk_m` - the choice of key is arbitrary,
+    // it just has to come from the `owner`'s address preimage.
     pub auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 }
 
@@ -73,9 +72,6 @@ fn main(
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
     // 1. ANCHORING THE BLOCK HEADER TO THE FROZEN ARCHIVE
-    //
-    // Without this, an attacker could double-spend a note by spending it before the rollup got frozen and
-    // then re-escaping it here against an older block header whose nullifier tree predates the original spend.
     assert_block_header_is_frozen_archive_tip(
         block_header,
         block_header_archive_sibling_path,
@@ -148,8 +144,8 @@ fn main(
             assert_valid_signature(n.owner_tpk_m, n.auth_signature, auth_message);
         }
 
-        // 2.7 Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout).
-        //     `sum` adds `n.amount` unconditionally because padding notes have amount 0 by definition.
+        // Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout). `sum` adds
+        // `n.amount` unconditionally because padding notes have amount 0 by definition.
         siloed_nullifiers[i] = if is_not_padding_note {
             siloed_nullifier
         } else {

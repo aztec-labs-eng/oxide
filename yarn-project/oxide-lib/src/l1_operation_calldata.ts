@@ -11,10 +11,7 @@ import {
 /** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
 export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = 31;
 
-/**
- * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
- * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`.
- */
+/** The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. */
 export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_16k', fields: L1_OPERATION_CALLDATA_FIELDS_16K },
   { method: 'broadcast_l1_operation_32k', fields: L1_OPERATION_CALLDATA_FIELDS_32K },
@@ -29,11 +26,7 @@ export const MAX_L1_OPERATION_CALLDATA_BYTES = 128 * 1024;
 /** The dispatched function selector plus the broadcast metadata, preceding `l1_calldata`. */
 export const L1_OPERATION_EVENT_PREFIX_FIELDS = 1 + L1_OPERATION_METADATA_FIELDS;
 
-/**
- * Pack L1 calldata into the broadcast layout — big-endian 31-byte chunks, zero-padded to the smallest
- * tier that fits. The exact byte length travels as a separate argument, and `tier` names the broadcast
- * method to call.
- */
+/** Pack L1 calldata into the broadcast layout, zero-padded up to the smallest tier that fits. */
 export function encodeL1OperationCalldata(calldata: Buffer): {
   tier: L1OperationBroadcastTier;
   bytesLen: number;

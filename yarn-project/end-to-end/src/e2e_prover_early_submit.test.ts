@@ -56,8 +56,8 @@ describe('e2e_prover_early_submit', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
-    // proof atomically captures first-prover status in the Pool.
+    // `mode: 'prover'` routes proof submissions through a FirstProverProofSubmitter, so a partial proof
+    // atomically captures first-prover status in the Pool.
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
@@ -75,11 +75,9 @@ describe('e2e_prover_early_submit', () => {
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
     await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
-    // Serve the in-process node (root, `node` namespace) and prover node (`prover` namespace, at `/prover`)
-    // over one HTTP endpoint so the publisher can reach them the way it does in production.
+    // Serve the in-process node and the prover node (at `/prover`) over one HTTP endpoint so the publisher
+    // can reach them the way it does in production.
     const { aztecNode } = rollupSetup.context;
-    // `context.proverNode` is the node running the prover subsystem; its `getProverNode()` is the
-    // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
     const proverNode = rollupSetup.context.proverNode?.getProverNode();
     if (!proverNode) {
       throw new Error("Prover node is required for this test (create the RollupSetup with `mode: 'prover'`)");
@@ -143,8 +141,8 @@ describe('e2e_prover_early_submit', () => {
         2,
       );
 
-      // The proof went through the FirstProverProofSubmitter, so the Pool must have captured the
-      // prover node as first prover of the newly proven checkpoint.
+      // The proof went through the FirstProverProofSubmitter, so the Pool must have recorded the prover node
+      // as first prover of the newly proven checkpoint.
       logger.info('Verifying the Pool captured first-prover status for the proven checkpoint');
       const proverId = rollupSetup.context.proverNode!.getProverNode()!.getProverId();
       const provenAfter = await rollupSetup.rollup.getProvenCheckpointNumber();

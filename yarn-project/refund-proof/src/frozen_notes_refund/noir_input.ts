@@ -1,6 +1,4 @@
-// Translates the TS-side `FrozenNotesRefundProofInput` into the structured `InputMap` shape that
-// `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_notes_refund circuit. Field
-// names (snake_case) and nesting must match the noir struct layout in
+// Field names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_notes_refund/src/main.nr`.
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { MembershipWitness } from '@aztec/foundation/trees';

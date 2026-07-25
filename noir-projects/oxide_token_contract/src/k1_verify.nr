@@ -1,13 +1,6 @@
-//! Panic-free wrapper around std::ecdsa_secp256k1::verify_signature.
-//!
-//! Assumes the public key (x, y) is already a valid secp256k1 point: i.e.,
-//! x, y < p AND y^2 == x^3 + 7 (mod p). This is appropriate when the pubkey
-//! comes from a trusted source (e.g., registered on L1 with an on-curve
-//! check at registration time).
-//!
-//! Under that assumption, the only inputs that could make the blackbox
-//! abort are bad signature scalars:
-//!   - r == 0, s == 0, r >= n, or s >= n (where n is the curve order)
+//! Panic-free wrapper around `std::ecdsa_secp256k1::verify_signature`: out-of-range signature scalars return false
+//! instead of aborting the blackbox solver. The public key is not checked here, so callers must only pass keys that
+//! were validated to be on the curve at L1 registration time.
 
 use aztec::protocol::traits::{Deserialize, Packable, Serialize};
 use oxide_lib::constants::{N_HI, N_LO};
@@ -80,10 +73,6 @@ pub fn safe_verify_signature(
     }
 }
 
-// -----------------------------------------------------------------------------
-// Tests
-// -----------------------------------------------------------------------------
-
 #[test]
 fn test_u256_to_be_bytes_roundtrip() {
     let bytes = u256_to_be_bytes(
@@ -117,9 +106,7 @@ fn test_is_zero_u256() {
     assert(is_zero_u256(1, 1) == false);
 }
 
-// secp256k1 ECDSA test vector (deterministic; generated with Python `cryptography`
-// from sk = 0xDEADBEEFCAFEBABE..., signing the 32-byte big-endian encoding of
-// TEST_MESSAGE_HASH directly).
+// secp256k1 ECDSA test vector over the 32-byte big-endian encoding of TEST_MESSAGE_HASH.
 global TEST_PUBKEY_X: [u128; 2] =
     [0x66947711568329f30fa0c292d4fda6d6, 0xfe86264111c6b36f05dc52fcb00e25ec];
 global TEST_PUBKEY_Y: [u128; 2] =
@@ -173,8 +160,7 @@ fn test_zero_s_does_not_panic_and_returns_false() {
 
 #[test]
 fn test_r_equals_n_does_not_panic_and_returns_false() {
-    // r = n exactly: the smallest out-of-range value. The blackbox solver
-    // would normally abort here; our wrapper substitutes the fallback.
+    // r = n exactly: the smallest out-of-range value.
     let sig =
         Signature { r_hi: N_HI, r_lo: N_LO, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
@@ -208,13 +194,8 @@ fn test_all_zero_signature_does_not_panic_and_returns_false() {
 
 #[test]
 fn test_r_one_below_n_is_treated_as_in_range() {
-    // r = n - 1: in range, should NOT be substituted. The blackbox runs on the
-    // real signature; the message doesn't match this r, so result is false,
-    // but the important thing is that it didn't trip the substitution path.
-    // (We can't observe the substitution choice directly from the bool, but
-    // the test would diverge from test_r_equals_n if r=n-1 were treated as
-    // out-of-range, since the underlying parse would succeed either way.
-    // This is a smoke test that the boundary is correct.)
+    // r = n - 1 is the largest in-range value, so the blackbox runs instead of short-circuiting. It returns false
+    // because this r does not match the signed message.
     let sig = Signature {
         r_hi: N_HI,
         r_lo: N_LO - 1,

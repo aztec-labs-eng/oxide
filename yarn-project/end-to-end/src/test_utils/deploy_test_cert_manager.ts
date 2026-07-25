@@ -8,17 +8,11 @@ import type { Hex } from 'viem';
 
 import type { RootArgs } from './gen_test_attestation.js';
 
-export type TestCertManagerRootArgs = RootArgs;
-
 /**
- * Deploys `TestCertManager(rootArgs)`. Pair with a real `NitroValidator` (also from
- * `@oxide/l1-contracts`'s deploy helpers) to validate self-issued test attestation chains
- * end-to-end — `TestCertManager` knows the test root, so it accepts cabundle entries signed by it.
+ * Deploys a `TestCertManager` that trusts `rootArgs` as its root. Pair with a real `NitroValidator` to
+ * validate self-issued test attestation chains end-to-end.
  */
-export async function deployTestCertManager(
-  client: ExtendedViemWalletClient,
-  rootArgs: TestCertManagerRootArgs,
-): Promise<EthAddress> {
+export async function deployTestCertManager(client: ExtendedViemWalletClient, rootArgs: RootArgs): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, TestCertManagerAbi, TestCertManagerBytecode, [
     {
       certHash: rootArgs.certHash.toString() as Hex,

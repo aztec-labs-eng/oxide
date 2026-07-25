@@ -1,7 +1,3 @@
-// Owns the upstream Aztec environment (`EndToEndContext`) plus the helpers that touch the rollup
-// directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
-// archive root that was committed at a given checkpoint. Built once per test suite; both the
-// `PortalFactory` and individual tests are wired against the same instance.
 import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import type { AztecNodeService } from '@aztec/aztec-node';
 import { waitForProven } from '@aztec/aztec.js/contracts';
@@ -34,6 +30,11 @@ import path from 'node:path';
 import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+/** Anvil account upstream `setup()` reserves for the prover publisher; free because it starts no prover node. */
+const PROVER_PUBLISHER_ACCOUNT_INDEX = 2;
+
+const IMPERSONATED_ACCOUNT_BALANCE_WEI = 10n ** 20n;
+
 /** How the suite mines L2 blocks and settles epochs. */
 export type SequencerMode =
   /**
@@ -64,8 +65,11 @@ export interface RollupSetupCreateOptions {
   mode?: SequencerMode;
 }
 
+/**
+ * Owns the upstream Aztec environment (`EndToEndContext`) plus the helpers that touch the rollup directly.
+ * Built once per test suite; the `PortalFactory` and the tests share one instance.
+ */
 export class RollupSetup {
-  /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
 
   private proverNode?: AztecNodeService;
@@ -82,12 +86,10 @@ export class RollupSetup {
   }
 
   /**
-   * Boots the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
-   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks.
-   * Run this once per test suite.
+   * Boots the Aztec node + L1 rollup contracts + funded accounts. Run once per test suite.
    *
-   * The accounts are generated here rather than by upstream `setup` so their secrets stay available
-   * for spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
+   * The accounts are generated here rather than by upstream `setup` so their secrets stay available for
+   * spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
     const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
@@ -166,16 +168,14 @@ export class RollupSetup {
     return new PoolContract(l1Client, address);
   }
 
-  /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
-   */
+  /** Deploy a fresh Pool bound to this rollup (owner = the direct-write account). */
   deployPool(): Promise<PoolContract> {
     return RollupSetup.deployPoolFor(this.context);
   }
 
   /**
-   * Send `numBlocks` no-op L2 txs and wait for the archiver to advance by that many blocks.
-   * Used to flush an in-progress block / inbox subtree out of the mempool so subsequent reads see it on the chain.
+   * Send `numBlocks` no-op L2 txs and wait for the archiver to catch up. Flushes an in-progress block / inbox
+   * subtree out of the mempool so subsequent reads see it on the chain.
    */
   async advanceL2Block(numBlocks = 1): Promise<void> {
     const { aztecNode, wallet } = this.context;
@@ -187,9 +187,8 @@ export class RollupSetup {
   }
 
   /**
-   * Wait for the archiver to index `messageKey`, then send two no-op L2 txs so the inbox subtree
-   * containing the message lands in a block and the tree advances once more. After this returns, the
-   * message can be consumed by an L2 contract call.Ø
+   * Wait for the archiver to index `messageKeys`, then land the inbox subtree holding them in a block. After
+   * this returns the messages can be consumed by an L2 contract call.
    */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
     await retryUntil(
@@ -204,10 +203,7 @@ export class RollupSetup {
     await this.advanceL2Block(2);
   }
 
-  /**
-   * Land a fresh L2 block and drive the real prover to prove the epoch containing it, advancing the
-   * rollup's proven checkpoint (and the outbox) past where it was.
-   */
+  /** Land a fresh L2 block and prove the epoch containing it, advancing the proven checkpoint and the outbox. */
   async advanceAndProveEpoch(): Promise<void> {
     const { wallet } = this.context;
     const { receipt } = await wallet.sendTx(ExecutionPayload.empty(), { from: this.context.accounts[0] });
@@ -268,11 +264,7 @@ export class RollupSetup {
     await waitForProven(aztecNode, receipt, { provenTimeout: 60 });
   }
 
-  /**
-   * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven, then
-   * reads the archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
-   * withdraw / refund helpers can pass to `resolveArchive` and the outbox witness lookup.
-   */
+  /** The archive root containing `receipt`'s block, as the L1 withdraw / refund helpers want it. */
   async getArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
     await this.assertReceiptProven(receipt);
     const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
@@ -282,11 +274,7 @@ export class RollupSetup {
     return await this.rollup.archiveAt(block.checkpointNumber);
   }
 
-  /**
-   * Assert (synchronously, no waiting) that `receipt`'s block sits in an already-proven
-   * checkpoint. Throws a helpful error if not — pointer to {@link waitForReceiptProven}.
-   * Use this from L1-side helpers to fail fast when their precondition isn't met.
-   */
+  /** Fail fast when `receipt`'s block is not yet proven, instead of waiting for it. */
   async assertReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode } = this.context;
     const block = await aztecNode.getBlock(receipt.blockNumber!);
@@ -320,7 +308,6 @@ export class RollupSetup {
 
     const { l1Client } = this.context.deployL1ContractsValues;
 
-    // Walks `L2ProofVerified` logs to find the prover address(es) that posted proofs ending in that epoch.
     const logs = await l1Client.getLogs({
       address: this.rollup.address as Hex,
       event: parseAbiItem('event L2ProofVerified(uint256 indexed checkpointNumber, address indexed proverId)'),
@@ -340,8 +327,6 @@ export class RollupSetup {
       }
     }
 
-    // Scans `getHasSubmittedProof(epoch, length, prover)` for each prover to find the length they were
-    // credited with.
     for (const candidate of candidates) {
       for (let length = 1; length <= MAX_CHECKPOINTS_PER_EPOCH; length++) {
         const submitted = await this.rollup.getHasSubmittedProof(EpochNumber(epoch), length, candidate as Hex);
@@ -363,7 +348,7 @@ export class RollupSetup {
   async poolAsProver(pool: PoolContract, prover: EthAddress): Promise<PoolContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
     await cheatCodes.eth.startImpersonating(prover);
-    await cheatCodes.eth.setBalance(prover, 10n ** 20n);
+    await cheatCodes.eth.setBalance(prover, IMPERSONATED_ACCOUNT_BALANCE_WEI);
     const l1Client = deployL1ContractsValues.l1Client;
     const proverClient = createWalletClient({
       account: prover.toString(),
@@ -387,9 +372,7 @@ export class RollupSetup {
       this.pool.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
-    // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since
-    // upstream never starts a prover node.
-    const proverNodePrivateKey = getPrivateKeyFromIndex(2)!;
+    const proverNodePrivateKey = getPrivateKeyFromIndex(PROVER_PUBLISHER_ACCOUNT_INDEX)!;
     const configOverrides = {
       dataDirectory: path.join(directoryToCleanup, 'prover-node'),
       proofSubmissionTargetAddress: submitter,

@@ -19,7 +19,7 @@ export interface L1OperationSubmitterDeps {
   l1TxStore: IL1TxStore;
   store: StateStore;
   priceOracle: PriceOracle;
-  /** Submit operations even when unprofitable; shared with the other submission policies. */
+  /** Submit operations even when unprofitable. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
   maxFeePerGas?: bigint;
@@ -29,7 +29,7 @@ export interface L1OperationSubmitterDeps {
   dateProvider?: DateProvider;
 }
 
-/** Per-poll outcome counts, mostly for tests and logging. */
+/** Per-poll outcome counts. */
 export interface L1OperationRunSummary {
   confirmed: number;
   submitted: number;

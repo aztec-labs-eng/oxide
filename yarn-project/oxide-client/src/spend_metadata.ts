@@ -6,13 +6,7 @@ import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { SpendMetadata } from './token_operations_collector.js';
 
-/**
- * Builds the metadata the TEE signer needs to validate a spent note: the owner's
- * address-preimage and master nullifier hiding key, plus the creation tx hash.
- *
- * Callers are responsible for resolving `(secret, salt, signingKey)` from their
- * own account source (persistent store, test fixture, etc.) before calling this.
- */
+/** Builds the metadata the TEE signer needs to validate a note spent by a Schnorr account. */
 export async function buildSpendMetadata(input: {
   secret: Fr;
   salt: Fr;
@@ -37,9 +31,8 @@ export async function buildSpendMetadata(input: {
     constructorArgs: init.constructorArgs,
     salt: input.salt,
     publicKeys: keys.publicKeys,
-    // v5 ContractInstance v2: initializerless accounts have no constructor to carry the signing
-    // key, so it lives in the immutablesHash — mirror getAccountContractAddress or the derived
-    // owner address won't match the note.
+    // Initializerless accounts carry their signing key in the immutablesHash rather than a constructor; mirror
+    // `getAccountContractAddress` here or the derived owner address won't match the note.
     immutablesHash: await accountContract.getImmutablesHash(),
   });
   const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(input.secret, instance);

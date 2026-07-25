@@ -11,9 +11,7 @@ import { encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldat
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
 
-/**
- * Register the SIPABroadcaster with the wallet's PXE and return a handle to it.
- */
+/** Register the SIPABroadcaster with the wallet's PXE. */
 export async function registerSipaBroadcaster(
   node: AztecNode,
   wallet: Wallet,
@@ -29,9 +27,8 @@ export async function registerSipaBroadcaster(
 
 /**
  * Publish an L1 operation for relayers to execute through the OperationExecutor: `target` is called with
- * `calldata` and the execution must pay out in `payoutToken`. Dispatches to the smallest broadcast size
- * tier the calldata fits (up to 128 KiB). The payload rides as public call arguments, so it is only
- * recoverable while the node holds the tx (until finalization).
+ * `calldata` and the execution must pay out in `payoutToken`. The payload rides as public call arguments, so it is
+ * only recoverable while the node holds the tx (until finalization).
  */
 export function broadcastL1Operation(
   broadcaster: SIPABroadcasterContract,
@@ -43,8 +40,8 @@ export function broadcastL1Operation(
   return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
 }
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
-export interface SipaNote {
+/** A recipient's decoded `SIPANote`. */
+export interface SIPANote {
   sharedSecretSalt: Fr;
   resweepable: boolean;
 }
@@ -53,8 +50,8 @@ export interface SipaNote {
 export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
   recipient: AztecAddress,
-): Promise<SipaNote[]> {
-  const notes: SipaNote[] = [];
+): Promise<SIPANote[]> {
+  const notes: SIPANote[] = [];
   for (let offset = 0; ; offset += MAX_NOTES_PER_PAGE) {
     const { result } = await broadcaster.methods.get_sipa_notes(recipient, offset).simulate({ from: recipient });
     const len = Number(result.len);

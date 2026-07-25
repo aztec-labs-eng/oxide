@@ -17,31 +17,19 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 ///         (`processWithdrawals` / `processProverClaims`), the OxidePortal (per-op execution + escrow
 ///         release), and the `WithdrawalSubsidyManager` (quote off the committed model +
 ///         subsidy release) — on a real batch that actually pays a subsidy.
+/// @dev The manager is loaded with the committed `config/*_gas_model.json` model (the same slices the deploy
+///      script loads on-chain) and priced realistically, so the subsidy the processor / prover receives can be
+///      checked against the cost of the gas the transaction actually burned:
+///      `(21000 + calldata + measured execution) · gasPrice · tokenWeiPerEth / 1e18`.
 ///
-///         The manager is loaded with the committed `config/*_gas_model.json` model (the same slices the
-///         deploy script loads on-chain) and priced realistically, so the subsidy the processor / prover
-///         receives can be checked against the cost of the gas the transaction actually burned:
-///         `(21000 + calldata + measured execution) · gasPrice · tokenWeiPerEth / 1e18`.
+///      Each active run emits a machine-parseable `RESULT` line for `script/measure_subsidy_coverage.mjs`, where
+///      `subsidyGas` is the released subsidy priced back to gas. The report's `worstOveragePct = (subsidyGas −
+///      worstActualGas) / worstActualGas` is the signal — negative means the static model under-covers that end
+///      and the fixed profit must clear the shortfall; `best` should stay covered at every batch size.
 ///
-///         Each active run emits a machine-parseable line for `script/measure_subsidy_coverage.mjs`:
-///           `RESULT <name> <n> <subsidyGas> <bestActualGas> <worstActualGas>` (`n` = batch size)
-///         `subsidyGas` is the released subsidy priced back to gas (the manager's static model estimate).
-///         `bestActualGas` / `worstActualGas` bracket the realistic actual cost: `worst` is the deep path (17),
-///         all-non-zero calldata end; `best` is the shallow path (5), zero-favorable calldata end. Both ends use
-///         a pre-funded recipient (the model assumes non-zero balances). The report's `worstOveragePct =
-///         (subsidyGas − worstActualGas) / worstActualGas` is the signal — negative means the static model
-///         under-covers that end and the fixed profit must clear the shortfall; `best` should stay covered at
-///         every batch size.
-///
-///         Every row is a cold, fresh-epoch tx (production realism), so the bands are comparable. Batch size and
-///         path depth are independent axes: multi-op batches spread across their own shallow epoch trees (see
-///         `_buildMultiEpochBatch` / `_buildMultiEpochProverClaims`), so the depth band applies at any `n`
-///         rather than a deep tree being forced by the op count. The processor rail is measured both sparse
-///         (each op consumes its own epoch's outbox word — a cold SSTORE_SET the model prices) and dense (all
-///         ops share one outbox word, one SET + cheap RESETs, but the model bills every op the per-op
-///         `outboxConsumeGasPremium`, so it over-covers). The prover rail consumes no outbox but verifies claims
-///         in-call, so per-op memory expands with `n` — a super-linear cost the linear model under-prices at the
-///         worst end.
+///      Every row is a cold, fresh-epoch tx (production realism), so the bands are comparable. Batch size and
+///      path depth are independent axes: multi-op batches spread across their own shallow epoch trees, so the
+///      depth band applies at any `n`.
 contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   using stdJson for string;
 
@@ -144,7 +132,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-proc-profit")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     uint256 n = 3;
@@ -193,7 +181,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-skip")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -214,7 +202,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-prover-tip")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -233,7 +221,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-zero-bal-proc")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -254,7 +242,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-zero-bal-prover")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -277,7 +265,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-dup")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -302,7 +290,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-cal-proc")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; each runner cools the contract accounts
@@ -320,7 +308,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-cal-prover")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; each runner cools the contract accounts
@@ -412,7 +400,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-outbox")
   {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    vm.skip(true); // pending band conversion
     _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -598,7 +586,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     _runProverBatch(_freshEpoch(), 1);
   }
 
-  // ─── worst/best coverage band (plan A: the only active coverage) ───
+  // ─── worst/best coverage band ───
 
   /// @dev Path lengths bracketing a real outbox proof: a ~17-deep epoch tree (worst; ~10 tps → 5 checkpoint
   ///      bits + ~12 message bits) and a shallow 5-deep tree (best). The static folded model prices a fixed 5.
@@ -614,9 +602,9 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   ///         realism, matching the `max/*` batches) with a pre-funded reward recipient — the model assumes
   ///         non-zero recipient balances — so they differ only in path depth and calldata bytes: worst =
   ///         pathLength 17, all-non-zero calldata; best = pathLength 5, zero-favorable calldata. Each op pays a
-  ///         cold outbox SET in both (the warm-word case is its own, still-skipped test). No assertion — the
-  ///         report's `overagePct` band is the signal (`worstOveragePct ≥ 0` ⇒ the static model covers even the
-  ///         worst realistic batch); `best` should stay covered at every batch size.
+  ///         cold outbox SET in both. No assertion — the report's `overagePct` band is the signal
+  ///         (`worstOveragePct ≥ 0` ⇒ the static model covers even the worst realistic batch); `best` should
+  ///         stay covered at every batch size.
   function _emitBand(string memory _name, bool _forProver, uint256 _n) internal {
     (uint256 worstExec, uint256 received) = _bandRun(_forProver, _n, WORST_PATH, BAND_RECIPIENT);
     (uint256 bestExec,) = _bandRun(_forProver, _n, BEST_PATH, BAND_RECIPIENT);
@@ -745,8 +733,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     vm.txGasPrice(GAS_PRICE);
   }
 
-  // ─── model calldata gas (asserted equal to the tx's, so subsidyExecGas strips the right amount)
-  // ───
+  // ─── model calldata gas (what `_subsidyExecGas` strips off the quote) ───
 
   /// @dev Calldata gas the manager's calldata model attributes to an `_n`-withdraw processor batch at `PROC_DEPTH`
   ///      (the spaced batches' path length): batch framing + per-op (`baseCalldataGas_withdraw` +

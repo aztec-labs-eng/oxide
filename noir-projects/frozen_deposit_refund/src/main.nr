@@ -55,8 +55,8 @@ fn main(
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-    // Signature constructed over the message and `l1_recipient` using `l2_recipient`'s `tsk` (usage of `tsk` is
-    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
+    // Signed with `l2_recipient`'s `tsk_m` - the choice of key is arbitrary, it just has to come from the
+    // `l2_recipient`'s address preimage.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");

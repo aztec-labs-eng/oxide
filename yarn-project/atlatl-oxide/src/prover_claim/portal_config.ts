@@ -12,9 +12,8 @@ import {
 
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
-// Cap prover-claim batches at 100 items unless the operator overrides it. Without a cap the estimator would
-// quote every discovered claim at once, overshoot the tx gas cap, then trim and re-quote one at a time until
-// it fits — many wasted quotes. A fixed cap keeps the starting batch well inside the gas limit.
+// Without an item cap the estimator quotes every discovered claim at once, overshoots the tx gas cap, then trims
+// and re-quotes one at a time until it fits. A fixed cap keeps the starting batch well inside the gas limit.
 const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface CreatePortalConfigOptions {

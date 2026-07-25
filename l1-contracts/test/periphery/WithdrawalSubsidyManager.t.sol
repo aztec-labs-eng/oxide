@@ -18,8 +18,8 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   bytes4 internal constant SELECTOR_A = 0x11111111;
   bytes4 internal constant SELECTOR_B = 0x22222222;
-  /// @dev Reward recipient with a warm token balance. The static model no longer prices recipient balances,
-  ///      so this is only a plausible non-zero address to pass through.
+  /// @dev Reward recipient with a warm token balance. The static model does not price recipient balances, so
+  ///      this only has to be a plausible non-zero address.
   address internal constant REWARD_RECIPIENT = address(0x9E);
 
   /// @dev A "reasonable" gas-price ceiling of 10 gwei/gas.

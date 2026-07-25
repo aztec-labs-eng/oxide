@@ -53,6 +53,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 const ERC20_ABI = parseAbi(['function mint(address to, uint256 amount)']);
 
 const TIMEOUT = 600_000;
+const SIPA_DEPOSIT_AMOUNT = 1_000n;
 
 describe('resolver service e2e', () => {
   const rpcUrl = process.env.ANVIL_RPC_URL;
@@ -82,13 +83,11 @@ describe('resolver service e2e', () => {
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
     userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
-    // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the broadcast leg, deploy the
-    // sponsored FPC the resolver pays with, and the SIPABroadcaster.
+    // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the broadcast leg.
     rollupSetup = await RollupSetup.create({ setupOptions: { fundSponsoredFPC: true } });
     const ctx = rollupSetup.context;
-    // `setup` only credits the canonical SponsoredFPC's fee-juice balance; the contract itself is never deployed.
-    // Deploy it (salt 0, universal) from a funded account so it resolves on-chain and can sponsor the resolver's
-    // broadcast l2 txs.
+    // `setup` only credits the canonical SponsoredFPC's fee-juice balance, so deploy the contract itself
+    // before the resolver tries to pay its broadcast txs with it.
     const sponsoredFpc = await getSponsoredFPCAddress();
     await new ContractDeployer(SponsoredFPCContract.artifact, ctx.wallet)
       .deploy([], { salt: Fr.ZERO, universalDeploy: true })
@@ -96,8 +95,7 @@ describe('resolver service e2e', () => {
     const { contract: broadcaster } = await SIPABroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
     broadcasterAddress = broadcaster.address;
 
-    // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
-    // port.
+    // The resolver reaches the node over HTTP, so expose the in-process node on an ephemeral port.
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
@@ -115,7 +113,7 @@ describe('resolver service e2e', () => {
       deployer.address,
     ]);
 
-    // Deploy the broadcaster account the service will use
+    // The broadcaster account the service will use.
     const [broadcasterAccount] = await generateSchnorrAccounts(1);
     const account = await ctx.wallet.createSchnorrAccount(
       broadcasterAccount.secret,
@@ -125,7 +123,6 @@ describe('resolver service e2e', () => {
     const deployMethod = await account.getDeployMethod();
     await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: new SponsoredFeePaymentMethod(sponsoredFpc) } });
 
-    // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = registryAddress;
@@ -133,7 +130,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
     process.env.OXIDE_RESOLVER_DEPOSIT_TOKENS = depositToken;
-    // anvil automines hence we lower the poll interval from 12s to 0.5s in order to speed up the test
+    // anvil automines, so poll far more often than the 12s production default.
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = '500';
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
     process.env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = broadcaster.address.toString();
@@ -169,7 +166,8 @@ describe('resolver service e2e', () => {
     async () => {
       const node = rollupSetup.context.aztecNode;
 
-      // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
+      // ccipRead is on, so the OffchainLookup revert is auto-followed to our gateway and back through
+      // resolveWithProof.
       const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
       const result = await publicClient.readContract({
         address: registryAddress,
@@ -179,14 +177,14 @@ describe('resolver service e2e', () => {
       });
       const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
 
-      // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own. Record
-      // the current tip so the search ignores any broadcasts that landed before it.
+      // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own.
+      // Record the current tip so the search ignores any broadcasts that landed before it.
       const fromBlock = await node.getBlockNumber();
       const mintHash = await deployerWallet.writeContract({
         address: depositToken,
         abi: ERC20_ABI,
         functionName: 'mint',
-        args: [resolvedSipa, 1_000n],
+        args: [resolvedSipa, SIPA_DEPOSIT_AMOUNT],
         account: deployer,
         chain: foundry,
       });
@@ -213,8 +211,8 @@ describe('resolver service e2e', () => {
         1,
       );
 
-      // Recomputing the SIPA from the broadcast log's fields must reproduce the resolved SIPA, tying the L2 broadcast
-      // back to the CCIP resolution.
+      // Recomputing the SIPA from the broadcast log's fields ties the L2 broadcast back to the CCIP
+      // resolution.
       const predicted = await predictSIPA(
         publicClient,
         registryAddress,

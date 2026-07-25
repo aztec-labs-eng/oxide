@@ -6,7 +6,6 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
-/** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
 export const SIGNER_BACKENDS = ['env', 'keystore'] as const;
 export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 
@@ -14,15 +13,7 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
 export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
 
-/**
- * Operator-local policy for submitting deposit sweeps. Only meaningful (and only present on `RunConfig`) when
- * the deposits mode is enabled and submission is not disabled.
- *
- * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
- * Profit is evaluated in the price oracle's common quote currency.
- * `depositSubsidyManager` defaults from the env registry and is only required from the CLI/env when the
- * registry hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
- */
+/** Operator-local policy for submitting deposit sweeps. */
 export interface DepositSubmissionConfig {
   /** DepositSubsidyManager passed to `SIPA.sweep`. */
   depositSubsidyManager?: EthAddress;
@@ -35,12 +26,8 @@ export interface DepositSubmissionConfig {
 }
 
 /**
- * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
- * enabled and submission is not disabled.
- *
- * The executor pays the tx sender, so the operator must trust the deployment it points at. Routing
- * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
- * races and unprofitable executions revert for free.
+ * Operator-local policy for executing broadcast L1 operations. The executor pays the tx sender, so the operator must
+ * trust the deployment it points at.
  */
 export interface L1OperationsSubmissionConfig {
   /** OperationExecutor override; defaults to the env registry's published executor for the version. */
@@ -52,9 +39,8 @@ export interface L1OperationsSubmissionConfig {
 }
 
 /**
- * Fully normalized runtime config for the relayer.
- *
- * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
+ * Fully normalized runtime config. Commander owns CLI/env collection; this type is the boundary the rest of the
+ * relayer depends on.
  */
 export interface RunConfig {
   envRegistryUrl: string;
@@ -93,7 +79,7 @@ export interface RunConfig {
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
-/** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
+/** Local L1 signing configuration. */
 export interface SignerConfig {
   backend: SignerBackend;
   privateKeyEnvVar: string;
@@ -102,7 +88,6 @@ export interface SignerConfig {
   keystorePasswordFile?: string;
 }
 
-/** State backend selection. SQLite is the public Docker/default backend for this ticket. */
 export interface StateConfig {
   backend: 'sqlite';
   sqlitePath: string;

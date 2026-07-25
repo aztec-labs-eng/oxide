@@ -90,12 +90,8 @@ describe('Multiple operations in a single tx', () => {
         await rollupSetup.makeInboxMessageConsumable(messageKey);
         await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
-        // The first transfer claims the deposit and creates Alice's change note; the second
-        // transfer spends that change note in the same tx and phase. `collectTokenEffects`
-        // squashes the create+nullify pair, so the TEE signs only the surviving notes. A
-        // zero-filled signature capsule is supplied for the squashed-out (transient) insertion
-        // so strict-mode `load_signature` still finds something — the note never lands in
-        // anyone's PXE so `validate_note` never runs.
+        // The second transfer spends the change note the first one created, in the same tx and phase, so
+        // that create+nullify pair is squashed and the TEE signs only the surviving notes.
         const result = await portal
           .transferOps(alice, bob, TRANSFER_AMOUNT)
           .transferOps(alice, bob, SECOND_TRANSFER_AMOUNT)
@@ -124,10 +120,8 @@ describe('Multiple operations in a single tx', () => {
   });
 
   describe('per-tx cap', () => {
-    // Over-cap rejection lives in the Noir TXE tests (src/test.nr). The at-cap success path needs a
-    // funded balance, which TXE can't seed (its L1->L2 tree only holds zero leaves), so it lives here
-    // via deposits. Deposits are themselves capped, so the over-cap balance is built from two sub-cap
-    // deposits that the cap-sized transfer below must merge.
+    // Over-cap rejection lives in the Noir TXE tests. The at-cap success path needs a funded balance, which
+    // TXE can't seed (its L1->L2 tree only holds zero leaves), so it lives here via deposits.
     //
     // TODO(F-763): Move this test to Noir once TXE supports deposits.
     // https://linear.app/aztec-labs/issue/F-763.
@@ -152,8 +146,7 @@ describe('Multiple operations in a single tx', () => {
     it(
       'transfers at the cap, leaving a single sub-cap change note',
       async () => {
-        // No single deposit covers the cap, so the transfer claims both: one recipient note exactly at the
-        // cap and one change note of `OVER_CAP - TX_AMOUNT_CAP`, both within the cap.
+        // No single deposit covers the cap, so the transfer has to claim both.
         const result = await portal.transferOps(alice, bob, TX_AMOUNT_CAP).submit(alice);
 
         expect(result.tokenOperation.deposits).toHaveLength(2);

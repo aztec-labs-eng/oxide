@@ -97,8 +97,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
       return 0;
     }
 
-    // 1. Cost in USD of the cheapest achievable sweep of `_token` (the contract docs explain why the cheapest case
-    // is the reference).
+    // Cost in USD of the cheapest achievable sweep of `_token` (contract docs explain why the cheapest case is the
+    // reference).
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
     // Bad reading (negative/stale): set subsidy to 0.
     if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
@@ -107,7 +107,6 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     uint256 depositGasCostUsd =
       (sweepGas * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
 
-    // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;
     if (minRelayerPayout <= _fee) {
       // The fee alone already pays the relayer enough, so there is no shortfall to subsidize.

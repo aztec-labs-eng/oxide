@@ -27,7 +27,7 @@ export interface ResolvedEnvRegistry {
   publicConfig: EnvRegistryPublicConfig;
 }
 
-/** Inputs for env-registry resolution. Tests inject `fetch` to avoid network access. */
+/** Inputs for env-registry resolution. */
 export interface ResolveEnvRegistryOptions {
   envRegistryUrl: string;
   version: string;
@@ -80,8 +80,7 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
   };
 }
 
-/** Parse a registry address field, defaulting an absent field (older/hand-built documents predating it) to the
- *  same zero-address sentinel the schema uses for "not yet provisioned". */
+/** An absent field means the same thing as the schema's zero-address sentinel: not yet provisioned. */
 function parseAddressOrZero(value: string | undefined): EthAddress {
   return value ? EthAddress.fromString(value) : EthAddress.ZERO;
 }

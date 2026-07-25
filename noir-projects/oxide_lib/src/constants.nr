@@ -44,14 +44,14 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONS
 pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
-// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
-// cheapest case is the reference.
+// slots, batched so the 21k intrinsic tx gas amortizes away). `DepositSubsidyManager`'s contract docs explain why
+// the cheapest case is the reference.
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
 // a 6% band above this value. Update this value accordingly if the gas cost changes.
 pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 161_000;
 
-// Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
+// Refund circuit sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;
 pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 8;
@@ -68,7 +68,7 @@ pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublish
 pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
-/// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
+/// Upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 
 // secp256k1 curve parameters, each split big-endian into two u128 limbs.
@@ -79,9 +79,8 @@ pub global N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
 pub global P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
-// L1 operation broadcast (SIPABroadcaster). The enqueued `l1_operation_event()` calldata is
-// [fn selector, metadata (target, payout_token, l1_calldata_bytes_len), l1_calldata]. Tier field
-// counts are ceil(bytes / 31); the 128k tier covers an Ethereum tx's maximum calldata.
+// `SIPABroadcaster` L1 operation broadcast size tiers. Field counts are ceil(bytes / 31); the 128k tier covers an
+// Ethereum tx's maximum calldata.
 pub global L1_OPERATION_METADATA_FIELDS: u32 = 3;
 pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;

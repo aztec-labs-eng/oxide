@@ -7,9 +7,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 
 /**
  * @title IWithdrawalSubsidyManager
- * @notice Interface every withdrawal subsidy manager exposes to the Atlatl Pool. The Pool consults a
- *         caller-selected manager during batch processing for per-message processor / prover subsidies,
- *         and drains accumulated subsidy through `release` at settle time.
+ * @notice Interface every withdrawal subsidy manager exposes to the Atlatl Pool.
  */
 interface IWithdrawalSubsidyManager {
   /// @notice Extra processor subsidy to top up the per-withdrawal processor reward. The Pool

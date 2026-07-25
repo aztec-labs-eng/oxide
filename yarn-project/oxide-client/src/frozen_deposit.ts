@@ -1,11 +1,5 @@
-// Frozen-message refund client helpers: for an L1->L2 deposit whose claim never ran on L2
-// before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
-// `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1.
-//
-// `l1Ops.refundFrozenDeposit` uses `buildFrozenDepositRefundProof` internally; the build is
-// also exported standalone so callers that need to inspect / replay the artifacts across portal
-// states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
-// submission step.
+// Builds the TEE-signed finalisation and Noir proof that refund an L1->L2 deposit whose claim never ran on L2
+// before the portal froze.
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
@@ -62,7 +56,6 @@ export async function buildFrozenDepositRefundProof(
     `Building frozen-deposit-refund witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
   );
 
-  // 1. L1->L2 message membership witness at the anchor block.
   const msgWitness = await args.node.getL1ToL2MessageMembershipWitness(anchorBlockHash, args.messageKey);
   if (!msgWitness) {
     throw new Error(`No L1->L2 membership witness for deposit message ${args.messageKey} at ${anchorBlockHash}`);
@@ -110,7 +103,6 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  // 3. Anchor block must be in the freeze archive.
   const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
     anchorBlockHash,
@@ -119,10 +111,7 @@ export async function buildFrozenDepositRefundProof(
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The TEE and the
-  //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
-  //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
-  //    mint a refund proof.
+  // Second authorization factor: without `tsk_m`, knowledge of the deposit transcript alone cannot mint a refund.
   const l2RecipientTpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
   const authSignature = await signFrozenDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
@@ -132,8 +121,7 @@ export async function buildFrozenDepositRefundProof(
     args.processorTip,
   );
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
-  //    bound portal context, so the digest is implicitly bound to the right portal.
+  // The signer rebinds the portal context from its own configuration, so the digest is bound to the right portal.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,
@@ -151,7 +139,6 @@ export async function buildFrozenDepositRefundProof(
     authSignature,
   });
 
-  // 6. Noir proof over the same witness set.
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {

@@ -8,9 +8,7 @@ import { getAbiItem } from 'viem';
 
 const WITHDRAW_FROM_AZTEC_EVENT = getAbiItem({ abi: OxidePortalAbi, name: 'WithdrawFromAztec' });
 
-/**
- * Captures the actual L1 gas of a refund tx that ran the REAL refund Honk verifier.
- */
+/** Logs the L1 gas a refund tx spent, Honk verification included. */
 export async function logRefundGas(
   l1Client: ExtendedViemWalletClient,
   portalAddress: EthAddress,
@@ -29,6 +27,6 @@ export async function logRefundGas(
   }
   const txHash = logs[logs.length - 1].transactionHash!;
   const receipt = await l1Client.getTransactionReceipt({ hash: txHash });
-  logger.info(`[refund-gas] ${label}: real refund tx gasUsed=${receipt.gasUsed} (includes real Honk verification)`);
+  logger.info(`[refund-gas] ${label}: refund tx gasUsed=${receipt.gasUsed} (includes Honk verification)`);
   return receipt.gasUsed;
 }

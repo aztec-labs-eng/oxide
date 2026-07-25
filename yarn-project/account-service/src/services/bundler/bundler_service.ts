@@ -12,7 +12,7 @@ import { SelfBundlerService } from './self_bundler_service.js';
 /** A UserOp's inclusion receipt. `success` is the op's execution outcome (the EntryPoint swallows op reverts). */
 export type UserOpReceipt = { txHash: Hex; success: boolean };
 
-/** Broadcasts user operations. Both implementations speak in userOpHashes; `getReceipt` maps one to its L1 tx. */
+/** Service that broadcasts UserOps to L1 and reports their inclusion. Relays whatever it is given, unchecked. */
 export interface BundlerService extends SubService {
   getInfo(): Record<string, unknown>;
   bundle(op: PackedUserOperation): Promise<{ userOpHash: Hex }>;

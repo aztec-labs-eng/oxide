@@ -91,8 +91,7 @@ export class BatchPublisher {
       }
 
       // Final economic gate: a batch can sit in the queue behind other portals' submissions long enough for
-      // the price to move, so re-check profitability against current prices just before spending gas. If it no
-      // longer clears, skip the send.
+      // the price to move, so re-check profitability against current prices just before spending gas.
       if (!(await reassess())) {
         this.log.warn('Skipping batch: no longer profitable at submission time');
         return;
@@ -131,10 +130,7 @@ export class BatchPublisher {
     }
   }
 
-  /**
-   * Reads the subsidy model's gas-price ceiling and tip reimbursement cap, and sends the batch at the highest `maxFeePerGas`
-   * that still clears the model's profit floor. The priority fee is clamped to the model's tip reimbursement cap.
-   */
+  /** Sends the batch, pinning its gas price to the subsidy model's reimbursement caps where the signer allows it. */
   private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<void> {
     const { l1TxUtils } = this.options;
     if (!(l1TxUtils instanceof QueuedL1TxUtils)) {

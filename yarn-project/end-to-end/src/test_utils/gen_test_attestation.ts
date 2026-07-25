@@ -1,23 +1,9 @@
 #!/usr/bin/env node
-// gen_test_attestation.ts — produce a fake-Nitro attestation document signed by a self-issued
-// (root, leaf) chain.
+// Produce a fake-Nitro attestation document signed by a self-issued (root, leaf) chain, either in memory via
+// `generateTestAttestation(opts)` or — with `--out <dir>` — serialised to the layout the Solidity test
+// fixtures and `@oxide/oxide-lib/src/attestation/fixtures/generated/` expect.
 //
-// Two surfaces:
-//
-//   (a) Library: `generateTestAttestation(opts)` returns buffers + JSON-shaped objects in memory.
-//       Use this from tests / scripts that need a fresh attestation without polluting the disk.
-//   (b) CLI: pass `--out <dir>` to additionally serialise the same content to disk in the layout
-//       the Solidity test fixtures and `@oxide/oxide-lib/src/attestation/fixtures/generated/` expect:
-//
-//         <out>/attestation.cose       — COSE_Sign1 ready to feed to NitroValidator.validateAttestation
-//         <out>/root.der               — Test root CA cert (P-384 self-signed)
-//         <out>/leaf.der               — Leaf cert that signed the COSE_Sign1
-//         <out>/cabundle/NN.der        — Intermediate CA chain root → … → leaf parent
-//         <out>/root_args.json         — TestCertManager constructor args (constants of the test root)
-//         <out>/summary.json           — Signing keys + PCR0 + timestamp + user_data + cabundleCount
-//
-// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end).
-// From `yarn-project/end-to-end/`:
+// From `yarn-project/end-to-end/`, after a build:
 //
 //   node dest/src/test_utils/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
@@ -27,12 +13,6 @@
 //     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
-//
-// The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
-// fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
-// into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
-// `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec/foundation/buffer';
@@ -44,7 +24,7 @@ import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_da
 
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { argv, exit } from 'node:process';
@@ -195,10 +175,8 @@ export interface TestAttestationFixture {
   summary: Summary;
 }
 
-/** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
- *  approved-PCR0 allowlist entry stays valid across enclave restarts. The exact bytes don't
- *  matter — `MockNitroValidator` doesn't care about PCR0 content, only that the operator
- *  pre-allowlists `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
+/** PCR0 measurement used by the local-mode TEE. The bytes are arbitrary; only their stability matters, so the
+ *  operator's `keccak256(pcr0)` allowlist entry survives enclave restarts. */
 export const LOCAL_DEV_PCR0 = sha384(Buffer.from('oxide-test-pcr0'));
 
 export interface TestCertChain {
@@ -220,8 +198,7 @@ export interface TestCertChain {
   cabundleKeys: Buffer[];
   /** Intermediate CAs, DER-encoded — appended to the Nitro `cabundle` after `rootDer`. */
   cabundleDers: Buffer[];
-  /** Forward-compat `TestCertManager` constructor args. The off-chain mock validator doesn't
-   *  read these; persisting them keeps the door open to flipping to real on-chain validation. */
+  /** `TestCertManager` constructor args pinning this chain's root. */
   rootArgs: RootArgs;
 }
 
@@ -248,11 +225,8 @@ function opensslNotBefore(ms: number): string {
 }
 
 /**
- * Mint a (root, [cabundle...], leaf) P-384 cert chain via openssl. Returns everything in-memory;
- * no disk side effects past a transient tmpdir that's cleaned up before return.
- *
- * Use {@link writeCertChainToDir} to persist for re-use across processes (e.g. dev-box
- * → local enclave handoff), and {@link loadCertChainFromDir} to read it back.
+ * Mint a (root, [cabundle...], leaf) P-384 cert chain via openssl. Returns everything in-memory; no disk side
+ * effects past a transient tmpdir that's cleaned up before return.
  */
 export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): TestCertChain {
   const cabundleCount = opts.cabundleCount ?? 0;
@@ -442,95 +416,8 @@ export function signCoseAttestation(chain: TestCertChain, opts: SignCoseAttestat
 }
 
 /**
- * Persist a {@link TestCertChain} to `dir` so a later process can rehydrate it via
- * {@link loadCertChainFromDir}.
- *
- * Layout:
- *   dir/root.{pem,key,der}
- *   dir/leaf.{pem,key,der}
- *   dir/cabundle/NN.{pem,key,der}   (only when cabundleCount > 0)
- *   dir/root_args.json
- */
-export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'root.pem'), chain.rootPem);
-  writeFileSync(join(dir, 'root.key'), chain.rootKey, { mode: 0o600 });
-  writeFileSync(join(dir, 'root.der'), chain.rootDer);
-  writeFileSync(join(dir, 'leaf.pem'), chain.leafPem);
-  writeFileSync(join(dir, 'leaf.key'), chain.leafKey, { mode: 0o600 });
-  writeFileSync(join(dir, 'leaf.der'), chain.leafDer);
-  if (chain.cabundlePems.length > 0) {
-    const cabundleDir = join(dir, 'cabundle');
-    mkdirSync(cabundleDir, { recursive: true });
-    for (let i = 0; i < chain.cabundlePems.length; i++) {
-      const idx = String(i).padStart(2, '0');
-      writeFileSync(join(cabundleDir, `${idx}.pem`), chain.cabundlePems[i]);
-      writeFileSync(join(cabundleDir, `${idx}.key`), chain.cabundleKeys[i], { mode: 0o600 });
-      writeFileSync(join(cabundleDir, `${idx}.der`), chain.cabundleDers[i]);
-    }
-  }
-  writeFileSync(join(dir, 'root_args.json'), JSON.stringify(rootArgsToJson(chain.rootArgs), null, 2) + '\n');
-}
-
-/**
- * Inverse of {@link writeCertChainToDir}. Throws a clear error if the directory is missing, so
- * the local enclave fails fast at startup rather than later during signing.
- */
-export function loadCertChainFromDir(dir: string): TestCertChain {
-  if (!existsSync(dir)) {
-    throw new Error(
-      `local TEE cert chain not found at ${dir} — write one with writeCertChainToDir, ` +
-        `or point OXIDE_TEE_LOCAL_CERTS_DIR at an existing chain.`,
-    );
-  }
-  const rootPem = readFileSync(join(dir, 'root.pem'));
-  const rootKey = readFileSync(join(dir, 'root.key'));
-  const rootDer = readFileSync(join(dir, 'root.der'));
-  const leafPem = readFileSync(join(dir, 'leaf.pem'));
-  const leafKey = readFileSync(join(dir, 'leaf.key'));
-  const leafDer = readFileSync(join(dir, 'leaf.der'));
-
-  const cabundlePems: Buffer[] = [];
-  const cabundleKeys: Buffer[] = [];
-  const cabundleDers: Buffer[] = [];
-  const cabundleDir = join(dir, 'cabundle');
-  if (existsSync(cabundleDir)) {
-    const pemEntries = readdirSync(cabundleDir)
-      .filter(name => name.endsWith('.pem'))
-      .sort();
-    for (const pemName of pemEntries) {
-      const idx = pemName.replace(/\.pem$/, '');
-      cabundlePems.push(readFileSync(join(cabundleDir, `${idx}.pem`)));
-      cabundleKeys.push(readFileSync(join(cabundleDir, `${idx}.key`)));
-      cabundleDers.push(readFileSync(join(cabundleDir, `${idx}.der`)));
-    }
-  }
-
-  const rootArgsJson = JSON.parse(readFileSync(join(dir, 'root_args.json'), 'utf8')) as {
-    certHash: string;
-    notAfter: number;
-    maxPathLen: number;
-    subjectHash: string;
-    pubKey: string;
-  };
-  const rootArgs: RootArgs = {
-    certHash: Buffer32.fromString(rootArgsJson.certHash),
-    notAfter: rootArgsJson.notAfter,
-    maxPathLen: rootArgsJson.maxPathLen,
-    subjectHash: Buffer32.fromString(rootArgsJson.subjectHash),
-    pubKey: Buffer.from(rootArgsJson.pubKey.replace(/^0x/, ''), 'hex'),
-  };
-
-  return { rootPem, rootKey, rootDer, leafPem, leafKey, leafDer, cabundlePems, cabundleKeys, cabundleDers, rootArgs };
-}
-
-/**
- * Produce a fake-Nitro attestation in memory. Defaults give a fresh random TEE — pin specific
- * fields (e.g. for "same TEE, foreign root" tests) via `opts`.
- *
- * Thin wrapper over {@link generateTestCertChain} + {@link signCoseAttestation} for callers that
- * want both in one shot — fixture generation, e2e portal factories. Callers that re-use a
- * persistent chain (the local enclave) should call those two directly.
+ * Produce a fake-Nitro attestation in memory. Defaults give a fresh random TEE — pin specific fields (e.g.
+ * for "same TEE, foreign root" tests) via `opts`.
  */
 export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
   if (Boolean(opts.pubKeyX) !== Boolean(opts.pubKeyY)) {
@@ -605,26 +492,19 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   };
 }
 
-/**
- * Persist a `TestAttestationFixture` to disk in the layout the Solidity tests + the in-package
- * `src/fixtures/generated/` expect. Aztec-typed fields are flattened to their canonical hex /
- * decimal forms here so the in-memory shape can stay typed while consumers of the JSON
- * (Solidity, jest fixtures) keep parsing the same string format. Trailing newlines on the JSON
- * files keep `prettier` from marking them dirty.
- */
 export interface WriteTestAttestationOptions {
   /** Extra CLI flags to echo into the README's regenerate command, in display order. */
   extraFlags?: { name: string; value: string }[];
-  /** Working directory the regenerate command should be run from, displayed in the README.
-   *  Defaults to `process.cwd()` — the CLI passes this so the README mirrors the actual
-   *  invocation. */
+  /** Working directory the regenerate command should be run from, displayed in the README. */
   cwd?: string;
-  /** Literal `--out` argument to display in the README's regenerate command. Defaults to `out`
-   *  itself; the CLI passes the user's exact typed string so things like `./src/fixtures/generated`
-   *  appear verbatim instead of being normalised. */
+  /** Literal `--out` argument to display in the README's regenerate command. */
   outArg?: string;
 }
 
+/**
+ * Persist a `TestAttestationFixture` to disk in the layout the Solidity tests and oxide-lib's generated
+ * fixtures expect. Aztec-typed fields are flattened to hex / decimal strings those consumers can parse.
+ */
 export function writeTestAttestation(
   out: string,
   fixture: TestAttestationFixture,
@@ -650,9 +530,7 @@ export function writeTestAttestation(
   );
 }
 
-/** Render the human-readable README that ships alongside the generated fixture. The regenerate
- *  command faithfully echoes the cwd, `--out` argument, and any extra flags the caller supplied,
- *  so it's copy-pasteable regardless of where the script was invoked from. */
+/** Render the README that ships alongside the generated fixture. */
 function buildReadme(
   fixture: TestAttestationFixture,
   ctx: { extraFlags: { name: string; value: string }[]; cwd: string; outArg: string },
@@ -671,9 +549,8 @@ function buildReadme(
   }).join('\n');
   const cabundleTable = cabundleCount > 0 ? cabundleRows + '\n' : '';
 
-  // Script path relative to the cwd the user actually invoked node from. The script lives at
-  // `<repo>/yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js`, so 5 `..` from
-  // the script file gives the repo root — which we use to display the cwd in a stable form.
+  // Script path relative to the cwd the user actually invoked node from, so the README's regenerate command
+  // is copy-pasteable.
   const scriptPath = fileURLToPath(import.meta.url);
   const repoRoot = resolve(scriptPath, '..', '..', '..', '..', '..');
   const cwdAbs = resolve(ctx.cwd);
@@ -694,13 +571,13 @@ function buildReadme(
   return `# Auto-generated test attestation fixture
 
 **Everything in this directory is generated by
-\`yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js\`.** Do not edit any of the files
+\`yarn-project/end-to-end/dest/src/test_utils/gen_test_attestation.js\`.** Do not edit any of the files
 by hand — re-run the script if you need a fresh fixture.
 
 ## How to regenerate
 
 After \`yarn-project/bootstrap.sh build\` (so the script is compiled to
-\`dest/fixtures/gen_test_attestation.js\`), from \`${cwdLabel}\`:
+\`dest/src/test_utils/gen_test_attestation.js\`), from \`${cwdLabel}\`:
 
 \`\`\`sh
 rm -rf ${ctx.outArg}
@@ -748,9 +625,8 @@ function rootArgsToJson(args: RootArgs): Record<string, unknown> {
   };
 }
 
-/** Flatten the Aztec-typed `Summary` into the on-disk JSON shape. `timestampMillis` is emitted
- *  as a decimal string for compatibility with existing Solidity fixture consumers that read it
- *  via `vm.parseUint(summary.readString(...))`. */
+/** Flatten the Aztec-typed `Summary` into the on-disk JSON shape. `timestampMillis` is a decimal string
+ *  because the Solidity consumers read it via `vm.parseUint(summary.readString(...))`. */
 function summaryToJson(s: Summary): Record<string, unknown> {
   return {
     timestampMillis: s.timestampMillis.toString(),
@@ -791,9 +667,7 @@ function main(): void {
   const fixture = generateTestAttestation(opts);
 
   if (args.out) {
-    // Echo every flag the user actually typed (other than `--cabundleCount` and `--out`, which
-    // the README handles itself) into the README's regenerate command. cwd + the literal --out
-    // string are passed through so the README mirrors the actual invocation verbatim.
+    // `--cabundleCount` and `--out` are rendered by the README itself; everything else is echoed verbatim.
     const extraFlags = Object.entries(args)
       .filter(([k]) => k !== 'out' && k !== 'cabundleCount')
       .map(([name, value]) => ({ name, value }));
@@ -807,9 +681,8 @@ function main(): void {
         ` (${new Date(fixture.summary.rootCertNotAfter * 1000).toISOString()})`,
     );
   } else {
-    // No --out: print summary.json (in its on-disk JSON shape) so the user still sees what was
-    // generated. `JSON.stringify` against the in-memory typed `Summary` would produce nonsense
-    // for the Aztec wrappers, so route through `writeTestAttestation`'s flattener.
+    // Route through the flattener — `JSON.stringify` on the typed `Summary` renders the Aztec wrappers as
+    // nonsense.
     console.log(JSON.stringify(summaryToJson(fixture.summary), null, 2));
   }
 }

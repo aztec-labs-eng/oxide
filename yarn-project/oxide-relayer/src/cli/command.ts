@@ -16,13 +16,7 @@ import {
 } from './config.js';
 import { RUN_OPTIONS, addOptions } from './options.js';
 
-/**
- * Build the public `oxide-relayer` CLI.
- *
- * Runtime callers should use Commander directly (`program.parseAsync()`), which defaults to `process.argv`.
- * The injected runner keeps process startup thin and lets tests capture the normalized config without
- * starting the long-running relayer loop.
- */
+/** Build the public `oxide-relayer` CLI. The runner is injected so a caller can observe the normalized config. */
 export function createCliProgram(run: (config: RunConfig) => Promise<void> | void): Command {
   const program = new Command();
   program
@@ -51,12 +45,7 @@ function createRunCommand(): Command {
   return command;
 }
 
-/**
- * Convert Commander's raw option bag into the stable relayer config.
- *
- * This is where cross-field rules live: state backend support, resolver allowlist requirements,
- * signer defaulting, and submission disable flag.
- */
+/** Convert Commander's raw option bag into the stable relayer config. This is where the cross-field rules live. */
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
   const privateKeyEnvVar = opts.privateKeyEnv!;
@@ -150,11 +139,7 @@ function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreene
   };
 }
 
-/**
- * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
- * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `depositSubsidyManager`/`rewardReceiver`/`maxFeePerGas` are unset when the corresponding CLI flags are omitted.
- */
+/** The `!`-asserted fields all carry a default in the option table, so Commander always populates them. */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
     depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,

@@ -1,13 +1,12 @@
-// Generates a *real* Noir proof for the unprocessed-deposit refund circuit against a frozen archive,
-// then calls the deployed L1 `UnprocessedDepositRefundVerifier.verify(bytes proof, bytes32[] publicInputs)`
-// *directly* — bypassing the OxidePortal — and asserts it returns true.
+// Generates a real Noir proof for the unprocessed-deposit refund circuit and calls the deployed
+// `UnprocessedDepositRefundVerifier` directly, bypassing the OxidePortal.
 //
-// Run with `OXIDE_GENERATE_TEST_DATA=1` to additionally export the proof + public inputs to
-// `l1-contracts/test/fixtures/unprocessed_deposit_refund_proof.json` for Solidity tests to consume:
+// Run with `OXIDE_GENERATE_TEST_DATA=1` to also export the proof + public inputs for the Solidity tests:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/end-to-end test:e2e e2e_proof_validation
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
 
@@ -23,12 +22,11 @@ import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, recipientPreimageAndTsk, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
-// Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
-// + freeze need well over the default hook budget on CI runners.
+// The pipelined sequencer runs real 12s slots, so setup + prove-wait + freeze blow the default hook budget.
 const TIMEOUT = 1_200_000;
 
-// Inbox subtree width; a deposit's message lands in checkpoint `leafIndex / SUBTREE_SIZE + 1`.
-const SUBTREE_SIZE = 1024n;
+// A deposit's message lands in checkpoint `leafIndex / SUBTREE_SIZE + 1`.
+const SUBTREE_SIZE = BigInt(1 << L1_TO_L2_MSG_SUBTREE_HEIGHT);
 
 const UNPROCESSED_AMOUNT = 500n;
 
@@ -45,8 +43,7 @@ describe('proof_validation unprocessed-deposit refund', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  /** Produce unproven L2 blocks until the inbox subtree holding `depositLeafIndex` closes — so the
-   *  message is absorbed into the inbox but stays out of the proven message tree (the unprocessed case). */
+  /** Produce unproven L2 blocks until the inbox subtree holding `depositLeafIndex` closes. */
   async function absorbInboxCheckpointFor(depositLeafIndex: bigint): Promise<void> {
     const depositCheckpoint = depositLeafIndex / SUBTREE_SIZE + 1n;
     await retryUntil(
@@ -68,8 +65,8 @@ describe('proof_validation unprocessed-deposit refund', () => {
     [, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: UNPROCESSED_AMOUNT });
 
-    // Deposit AFTER proving, absorb into the inbox subtree, but never prove it — so the message is
-    // out of the proven message tree at freeze time (the unprocessed escape).
+    // Deposit after proving and absorb into the inbox subtree, but never prove it, so the message sits
+    // outside the proven message tree at freeze time.
     logger.info('Establishing a proven baseline, then depositing without proving');
     await rollupSetup.advanceAndProveEpoch();
     depositSecret = Fr.random();

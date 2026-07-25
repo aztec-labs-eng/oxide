@@ -62,7 +62,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
       await portal.freeze();
       const freezeCheckpoint = await rollupSetup.rollup.getProvenCheckpointNumber();
 
-      // Prove another withdrawal to progress the chain after the freeze.
+      // Progress the chain past the freeze.
       postFreezeWithdrawal = await portal.withdraw(bob, BOB_L1_RECIPIENT, POST_FREEZE_WITHDRAW);
       await rollupSetup.waitForReceiptProven(postFreezeWithdrawal.receipt);
 
@@ -72,7 +72,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FINALIZABLE_WITHDRAW);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - FINALIZABLE_WITHDRAW);
-      // L2 is not frozen. The second withdrawal reduced Bob's balance further.
+      // L2 is not frozen, so the post-freeze burn still went through.
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT - FINALIZABLE_WITHDRAW - POST_FREEZE_WITHDRAW);
     },
     TIMEOUT,

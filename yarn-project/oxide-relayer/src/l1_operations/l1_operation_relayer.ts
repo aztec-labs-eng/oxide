@@ -36,15 +36,12 @@ export interface L1OperationRelayerConfig {
   logger?: Logger;
 }
 
-/**
- * Syncs broadcast L1 operations from L2 public logs and executes the profitable ones through the OperationExecutor.
- */
+/** Syncs broadcast L1 operations from L2 public logs and executes the profitable ones through the OperationExecutor. */
 export class L1OperationRelayer {
   private readonly runningPromise: RunningPromise;
 
   private constructor(
     private readonly syncer: L1OperationSyncer,
-    /** Undefined runs sync-only: operations are discovered but never executed. */
     private readonly submitter: L1OperationSubmitter | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
@@ -100,11 +97,7 @@ export class L1OperationRelayer {
     }
   }
 
-  public isRunning(): boolean {
-    return this.runningPromise.isRunning();
-  }
-
-  /** Run one full poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
+  /** Run one full poll cycle. */
   public async runOnce(): Promise<void> {
     const discovered = await this.syncer.runOnce();
     const summary = await this.submitter?.runOnce();

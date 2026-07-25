@@ -1,7 +1,5 @@
-// `as const` ABIs for the OxidePortal events tooling needs to decode. viem's `parseEventLogs` /
-// `decodeEventLog` only narrow `args` when the abi argument is `as const`; the JSON import in
-// `./artifacts.js` isn't, so use these slim copies at decode sites and the full one for
-// `getContract`. Keep these signatures byte-for-byte aligned with `OxidePortal.sol::event …`.
+// Slim hand-written ABI covering only the OxidePortal events tooling decodes, so decode sites don't pull in the
+// full `OxidePortalAbi`. Keep the signatures byte-for-byte aligned with the events in `OxidePortal.sol`.
 
 export const OxidePortalEventsAbi = [
   {

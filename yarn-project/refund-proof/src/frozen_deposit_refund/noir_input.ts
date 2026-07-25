@@ -1,5 +1,3 @@
-// Translates the TS-side `FrozenDepositRefundProofInput` into the structured `InputMap` shape that
-// `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_deposit_refund circuit.
 // Field names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_deposit_refund/src/main.nr`.
 import { Fr } from '@aztec/aztec.js/fields';

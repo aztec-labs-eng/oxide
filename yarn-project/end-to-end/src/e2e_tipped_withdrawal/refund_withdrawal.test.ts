@@ -56,7 +56,7 @@ describe('Refund withdrawal', () => {
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
 
-    logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
+    logger.info('Freezing the Portal');
     freezeArchiveRoot = await portal.freeze();
   }, TIMEOUT);
 

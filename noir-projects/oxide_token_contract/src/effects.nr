@@ -1,17 +1,6 @@
-// Offchain effects reporting what a simulated spend did to the client's effects collector. Spends select notes and
-// deposits inside unconstrained contract code, so without these effects the client would not know which inputs the
-// simulation consumed or which outputs it produced. The collector forwards the collected data to the TEE, which
-// verifies both sides of the balance invariant (spent notes + claimed deposits == created notes + withdrawals) and
-// signs the operation's outputs.
-//
-// One effect type per balance-invariant term:
-// - `NullificationEffect`: a spent note (input). Carries the note's TEE signature so the TEE can verify the value
-//   entering the spend was previously attested.
-// - `ClaimEffect`: a lazily claimed L1 -> L2 deposit (input). Value entering with no TEE-signed note behind it; the
-//   TEE instead verifies the message against the L1 -> L2 message tree and binds its deposit-message nullifier into
-//   the signature so the same deposit cannot fund more than one signed operation.
-// - `InsertionEffect`: a created note (output). What the TEE attests to with its signature.
-// - `WithdrawalEffect`: an L2 -> L1 withdrawal (output). Attested so the portal will release the funds on L1.
+// Offchain effects a simulated spend reports to the client's effects collector. Spends pick notes and deposits in
+// unconstrained code, so without these the client could not tell the TEE what the simulation consumed and produced.
+// The collector forwards them to the TEE, which checks the balance invariant across them and signs the outputs.
 use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, k1_verify::Signature};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
@@ -56,9 +45,7 @@ pub unconstrained fn emit_nullification_effect(
     contract_address: AztecAddress,
     note: ConfirmedNote<AssertedNote>,
 ) {
-    // The capsule was written by `note_handler` keyed by the note's unique note hash
-    // (see oxide_token_contract/src/delivery.nr). For a settled note, `proven_note_hash`
-    // *is* the unique note hash, so we can read it back here directly.
+    // For a settled note `proven_note_hash` is the unique note hash, which is the key the capsule was stored under.
     let creation_tx_hash: Field = capsules::load::<Field>(
         contract_address,
         note_creation_tx_hash_slot(note.proven_note_hash),

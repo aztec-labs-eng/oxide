@@ -1,11 +1,7 @@
-// Boots a sidecar anvil before any test runs and exports ETHEREUM_HOSTS so upstream
-// `setup()` (in @aztec/end-to-end) takes the "external L1" branch and skips its own
-// `startAnvil()`. That upstream branch is broken at this dependency version:
-// `dest/test/start_anvil.js` spawns `scripts/anvil_kill_wrapper.sh`, but the package's
-// `files` field only ships `dest` and `src` — so `spawn()` fires ENOENT. The function
-// only listens for `'close'`, never `'error'`. Under Jest, the uncaughtException handler
-// swallows the throw, Node never emits `'close'` after a caught `'error'`, and `setup()`
-// hangs forever waiting on a Promise that can't settle.
+// Boots a sidecar anvil before any test runs and exports ETHEREUM_HOSTS so upstream `setup()` (in
+// @aztec/end-to-end) takes the "external L1" branch and skips its own `startAnvil()`. That branch is broken
+// at this dependency version: it spawns a shell script the package doesn't ship, and since it only listens
+// for `'close'` and never `'error'`, the resulting ENOENT leaves `setup()` hanging forever.
 import { spawn } from 'node:child_process';
 
 const ANVIL_GLOBAL = '__OXIDE_ANVIL_PID__';
@@ -72,12 +68,9 @@ export default async function globalSetup(): Promise<void> {
   process.env.ANVIL_RPC_URL = `http://127.0.0.1:${port}`;
   (globalThis as Record<string, unknown>)[ANVIL_GLOBAL] = child.pid;
 
-  // Belt-and-suspenders cleanup paths for cases jest's globalTeardown doesn't cover:
-  //   - 'exit'  fires on normal Node exit (after globalTeardown, after uncaughtException).
-  //   - SIGINT/SIGTERM is what shells / `kill` send. Node's 'exit' does NOT fire for
-  //     signal-killed processes, so we need explicit handlers. We re-exit with the
-  //     conventional 128+signal code so the kill still looks like a kill to callers.
-  // SIGKILL is uncatchable; that floor is unavoidable here too.
+  // Cleanup paths jest's globalTeardown doesn't cover. Node's 'exit' does not fire for signal-killed
+  // processes, so SIGINT/SIGTERM need explicit handlers; they re-exit with the conventional 128+signal code
+  // so the kill still looks like a kill to callers. SIGKILL is uncatchable and leaks the child.
   const killAnvil = () => {
     try {
       process.kill(child.pid!, 'SIGTERM');

@@ -13,7 +13,7 @@ export type SipaBroadcasterConfig = {
   accountSalt: Hex;
   /** SponsoredFPC paying broadcast fees. Absent → the account pays from its own fee-juice balance. */
   sponsoredFpcAddress?: AztecAddress;
-  /** Path to the SponsoredFPC artifact, if none uses the bundled build. */
+  /** Path to the SponsoredFPC artifact. Absent → the bundled build. */
   sponsoredFpcArtifactPath?: string;
 };
 
@@ -31,7 +31,7 @@ export type ResolverConfig = {
   httpPort: number;
   pollIntervalMs: number;
   dataDir: string;
-  /** Per-(client IP, resolved name) cap: at most this many resolves an hour for one IP+name pair. */
+  /** Resolves allowed per hour for one (client IP, name) pair. */
   requestsPerHour: number;
   sipaBroadcaster: SipaBroadcasterConfig;
 };

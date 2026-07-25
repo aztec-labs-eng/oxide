@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Test, stdJson} from "forge-std/Test.sol";
+import {stdJson} from "forge-std/Test.sol";
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
@@ -35,16 +35,14 @@ interface VmCool {
   function cool(address account) external;
 }
 
-/// @notice Shared measurement harness for the Oxide gas / calldata model, sourced against the REAL
-///         Aztec Outbox and the REAL bb Honk refund verifiers. `_measureAll` populates every state var
-///         (Pool overhead, OxidePortal operation gas, and subsidy-manager quote/settlement gas); the
-///         concrete `*.gas.t.sol` tests each run it once and report + assert only their concern, so the
-///         three JSON models stay consistent slices of one measurement.
-///
-///         The per-batch base and per-item costs are driven through a REAL withdrawal subsidy manager
-///         (`fpm`), decomposed into their Pool and subsidy-manager parts. Each per-selector `baseGas_<selector>`
-///         is the selector's Portal execution (plus real verifier gas for refund-proof paths), measured
-///         path/frozen-note free so the off-chain fold can re-add those at fixed assumed counts.
+/// @notice Shared measurement harness for the Oxide gas / calldata model, sourced against the real Aztec Outbox
+///         and the real bb Honk refund verifiers. `_measureAll` populates every state var; the concrete
+///         `*.gas.t.sol` tests each run it once and assert only their slice, so the three JSON models stay
+///         consistent slices of one measurement.
+/// @dev Batch-base and per-item costs are driven through a real withdrawal subsidy manager (`fpm`) and
+///      decomposed into their Pool and subsidy-manager parts. Each per-selector `baseGas*` is the selector's
+///      Portal execution (plus real verifier gas on refund-proof paths), measured path- and frozen-note-free so
+///      the off-chain fold can re-add those at fixed assumed counts.
 abstract contract GasModelBase is OxidePortalBase {
   using stdJson for string;
 
@@ -183,11 +181,11 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      (under `givenPortalIsInitialized givenTeeIsRegistered`) then report + assert their slice.
   function _measureAll() internal {
     _measureAllNonFrozen();
-    // 7. Freeze, then measure the SNARK refund selectors that verify against the freeze snapshot.
+    // 8. Freeze, then measure the SNARK refund selectors that verify against the freeze snapshot.
     _freezeAndMeasureRefunds();
   }
 
-  /// @dev Steps 1–6: everything measurable without freezing the portal. Split out so composition tests
+  /// @dev Steps 1–7: everything measurable without freezing the portal. Split out so composition tests
   ///      can populate the non-frozen model then keep driving real `withdraw` / prover batches (a freeze
   ///      would reject them — post-freeze the portal only serves refunds).
   function _measureAllNonFrozen() internal {
@@ -356,27 +354,12 @@ abstract contract GasModelBase is OxidePortalBase {
 
   // ─── calldata model ───
 
-  /// @dev The calldata model is priced as EIP-2028 gas (16 per non-zero byte, 4 per zero) from profile-valued
-  ///      synthetic payloads — real fixtures aren't byte-representative (small counters, real Merkle paths with
-  ///      incidental zeros). Each field is set to a value whose zero/non-zero byte profile matches what it
-  ///      realistically carries on-chain, so the summed estimate sits at or just above a real tx's calldata gas
-  ///      (conservative for the crypto fields, realistic for the integer/amount fields):
-  ///
-  ///        - Merkle path element / frozen-note nullifier: `type(uint256).max` — all 32 bytes non-zero (512 gas),
-  ///          since siblings and nullifiers are ~uniform and effectively never zero.
-  ///        - randomness, withdrawalId, siloedNullifier, messageHash (bytes32): `type(uint256).max`, 32 non-zero.
-  ///        - teeSignature: 65 all-non-zero bytes (ECDSA secp256k1).
-  ///        - recipient / address fields: `type(uint160).max` — 20 non-zero + 12 zero pad.
-  ///        - checkpointNumber: `_CD_CHECKPOINT` (4 bytes, `uint32.max`) — ~4,900 y at one checkpoint / 36 s.
-  ///        - epochNumber: `_CD_EPOCH` (3 bytes) — ~612 y at one epoch / 32 checkpoints.
-  ///        - leafIndex / messageLeafIndex: `_CD_LEAF_INDEX` (2^17-1, 3 non-zero + 29 zero) — max epoch out-hash
-  ///          leaf at ~10 tps (8 out-hashes/tx, 360 tx/checkpoint, 32 checkpoints/epoch).
-  ///        - pathLength: `0xFF` — tree height, sub-byte (1 non-zero + 31 zero).
-  ///        - amount / processorTip / proverTip / recipientAmount / tip / RewardFloors: the largest all-non-zero
-  ///          value below `TX_AMOUNT_CAP` (9 non-zero low bytes + 23 zero) — these fields are capped, so a
-  ///          full-width non-zero mantissa up to the cap is their worst-case byte profile.
-  ///        - ZK proof (frozen-notes / frozen-deposit / unprocessed-deposit refunds): real Honk proof bytes from
-  ///          the committed fixtures, so their zero/non-zero mix is exact rather than assumed.
+  /// @dev The calldata model is priced as EIP-2028 gas from synthetic payloads, not from real fixtures — those
+  ///      aren't byte-representative (small counters, real Merkle paths with incidental zeros). Every field
+  ///      carries the worst-case zero/non-zero byte profile of its real domain (see the profile constants
+  ///      below), so the summed estimate sits at or just above a real tx's calldata gas. Crypto fields (path
+  ///      elements, nullifiers, hashes, the 65-byte secp256k1 signature) are all-non-zero; the ZK proofs are
+  ///      the committed fixtures' real bytes.
   function _measureCalldataModel() internal {
     Pool.RewardFloors memory floors = _cdFloors();
 
@@ -1029,58 +1012,6 @@ abstract contract GasModelBase is OxidePortalBase {
     return _request(processData, IOxidePortal.refundFrozenNotes.selector, 0, policy);
   }
 
-  function _frozenDepositRequest(uint256 _seed, bytes memory _proof)
-    internal
-    view
-    returns (Pool.ProcessWithdrawalRequest memory)
-  {
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundFrozenDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundFrozenDepositArgs({
-          recipient: RECIPIENT,
-          amount: REFUND_AMOUNT,
-          processorTip: REFUND_TIP,
-          siloedNullifier: bytes32(_seed),
-          proof: _proof,
-          teeSignature: new bytes(65)
-        })
-      )
-    );
-    return _request(processData, IOxidePortal.refundFrozenDeposit.selector, 0, _withdrawPolicyData());
-  }
-
-  function _unprocessedDepositRequest(uint256 _seed, bytes memory _proof)
-    internal
-    view
-    returns (Pool.ProcessWithdrawalRequest memory)
-  {
-    bytes32[] memory inboxPath = new bytes32[](INBOX_PATH_LEN);
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundUnprocessedDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundUnprocessedDepositArgs({
-          recipient: RECIPIENT,
-          amount: REFUND_AMOUNT,
-          processorTip: REFUND_TIP,
-          siloedNullifier: bytes32(_seed),
-          messageHash: bytes32(_seed + 1),
-          messageLeafIndex: REFUND_UD_MSG_LEAF_INDEX,
-          inboxSiblingPath: inboxPath,
-          proof: _proof,
-          teeSignature: new bytes(65)
-        })
-      )
-    );
-    return _request(processData, IOxidePortal.refundUnprocessedDeposit.selector, 0, _withdrawPolicyData());
-  }
-
-  function _withdrawPolicyData() internal pure returns (bytes memory) {
-    return abi.encode(
-      IOxidePortal.OxidePortalWithdrawPolicyData({recipient: RECIPIENT, recipientAmount: REFUND_AMOUNT - REFUND_TIP})
-    );
-  }
-
   function _fixtureProof(string memory _fixture) internal view returns (bytes memory) {
     string memory j = vm.readFile(_fixture);
     return j.readBytes(".proof");
@@ -1102,61 +1033,6 @@ abstract contract GasModelBase is OxidePortalBase {
         policyData: _policyData
       })
     });
-  }
-
-  function _emptyRequest() internal pure returns (Pool.ProcessWithdrawalRequest memory) {
-    return _request("", IOxidePortal.withdraw.selector, 0, "");
-  }
-
-  function _emptyClaim() internal pure returns (ProverClaimLib.ProverClaim memory) {
-    return ProverClaimLib.ProverClaim({
-      claimData: "",
-      path: new bytes32[](0),
-      proofLength: PROOF_LENGTH_PC,
-      checkpointNumber: 0,
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: 0,
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: REFUND_TIP,
-        policyData: ""
-      })
-    });
-  }
-
-  /// @dev Per-request marginal encoded calldata = single-element strict batch minus the empty batch.
-
-  // ─── encoding (real RewardFloors struct, not uint256(0)) ───
-
-  function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
-  }
-
-  function _encodeSkip(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processWithdrawalsAllowingSkip.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
-  }
-
-  function _encodeProverStrict(ProverClaimLib.ProverClaim[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processProverClaims.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
   }
 
   // ─── measurement helpers ───
@@ -1260,11 +1136,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  /// @dev Bind PROVER as first prover for `_checkpoint` via the real prepare/record flow.
-  function _registerFirstProver(uint256 _checkpoint) internal {
-    _registerFirstProver(_checkpoint, PROVER);
-  }
-
+  /// @dev Bind `_prover` as first prover for `_checkpoint` via the real prepare/record flow.
   function _registerFirstProver(uint256 _checkpoint, address _prover) internal {
     rollup.setProvenCheckpointNumber(_checkpoint - 1);
     pool.prepareFirstProver(_checkpoint, _prover);
@@ -1298,10 +1170,6 @@ abstract contract GasModelBase is OxidePortalBase {
   }
 
   // ─── batch + tree construction ───
-
-  function _buildBatch(uint256 _epoch, uint256 _n) internal returns (Pool.ProcessWithdrawalRequest[] memory batch) {
-    return _buildBatch(_epoch, _n, DEPTH, false);
-  }
 
   function _buildBatch(uint256 _epoch, uint256 _n, uint256 _depth, bool _distinctRecipients)
     internal
@@ -1403,7 +1271,6 @@ abstract contract GasModelBase is OxidePortalBase {
     bytes32[] memory leaves = new bytes32[](maxIndex + 1);
     for (uint256 i = 0; i < _leafIndices.length; i++) {
       WithdrawParams memory p = _defaultWithdrawParams();
-      // A shared `_recipient` (when set) collapses all ops onto one balance slot; else each op is distinct.
       p.recipient = address(uint160(uint256(keccak256(abi.encode("recipient", _epoch, i)))));
       if (_recipient != address(0)) {
         p.recipient = _recipient;

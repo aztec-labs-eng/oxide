@@ -22,7 +22,6 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import type { WatchContractEventReturnType } from 'viem';
 
-/** The freeze snapshot fields the adaptor needs to gate withdrawals against the boundary. */
 type FreezeBoundary = Pick<FrozenEvent, 'checkpointNumber' | 'epochNumber'>;
 
 export class WithdrawalAdaptor implements PortalAdaptor {
@@ -47,14 +46,12 @@ export class WithdrawalAdaptor implements PortalAdaptor {
   ): Promise<WithdrawalAdaptor> {
     const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
     const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
-    // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
+    // Subscribe before reading `isFrozen` so a freeze landing during startup is caught by one path or the other.
     adaptor.unwatch = portal.listenToFrozen(event => {
       adaptor.freeze = event;
       adaptor.unwatch?.();
       adaptor.unwatch = undefined;
     });
-    // The event only fires for freezes observed after subscribing, so a portal already frozen at startup is
-    // caught here.
     if (await portal.isFrozen()) {
       const [checkpointNumber, epochNumber] = await Promise.all([
         portal.getFreezeCheckpointNumber(),

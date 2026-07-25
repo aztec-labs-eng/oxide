@@ -43,10 +43,7 @@ export async function deposit(
   return portal.deposit(recipientCommitment, args.amount, options);
 }
 
-/**
- * L1 finalize for the withdraw path. The burn's checkpoint must
- * already be proven on L1 so the outbox witness is available.
- */
+/** L1 finalize for the withdraw path. The burn's checkpoint must already be proven on L1. */
 export async function withdraw(
   ctx: L1SubmitContext,
   args: {
@@ -55,8 +52,7 @@ export async function withdraw(
      *  anchor elsewhere — any proven checkpoint whose archive contains the burn works, and for a frozen portal the
      *  anchor must be at or before the freeze. */
     archiveRoot?: Fr;
-    /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. A burn tx may emit
-     *  multiple withdrawals; the caller must pick one explicitly. */
+    /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. */
     withdrawalIndex: number;
   },
   options: WriteOptions = {},
@@ -68,10 +64,7 @@ export async function withdraw(
   );
 }
 
-/**
- * L1 finalize for the withdraw path, when the caller only has the burn tx hash. The burn tx's epoch must already be
- * proven on L1 so the outbox witness is available.
- */
+/** L1 finalize for the withdraw path when the caller only has the burn tx hash. */
 export async function withdrawPublished(
   ctx: L1SubmitContext,
   args: {
@@ -81,8 +74,7 @@ export async function withdrawPublished(
      *  anchor elsewhere — any proven checkpoint whose archive contains the burn works, and for a frozen portal the
      *  anchor must be at or before the freeze. */
     archiveRoot?: Fr;
-    /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
-     *  withdrawals; the caller must pick one explicitly. */
+    /** Index of the published withdrawal entry to finalize. */
     withdrawalIndex: number;
   },
   options: WriteOptions = {},
@@ -226,10 +218,6 @@ export async function refundUnprocessedDeposit(
   );
 }
 
-/**
- * Workhorse for `withdraw` / `withdrawPublished`. Resolves the archive, computes the L2->L1 outbox
- * membership witness, signs the finalisation, and submits `OxidePortal.withdraw`.
- */
 async function submitWithdrawal(
   ctx: L1SubmitContext,
   args: WithdrawalInputs & { archiveRoot?: Fr },

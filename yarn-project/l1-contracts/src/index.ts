@@ -63,7 +63,7 @@ export {
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 export { WithdrawalSubsidyManagerContract } from './withdrawal_subsidy_manager.js';
 
-// Periphery: name registry + stealth-deposit resolver.
+// Periphery
 export {
   EntryPointAbi,
   EntryPointBytecode,

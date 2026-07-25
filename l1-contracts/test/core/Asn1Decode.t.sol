@@ -3,7 +3,7 @@ pragma solidity ^0.8.15;
 
 import {Test} from "forge-std/Test.sol";
 
-import {Asn1Decode, Asn1Ptr} from "@core/lib/Asn1Decode.sol";
+import {Asn1Decode} from "@core/lib/Asn1Decode.sol";
 
 /// Regression coverage for the vendored Asn1Decode `uint384At` short-integer handling.
 ///
@@ -29,7 +29,6 @@ contract Asn1DecodeUint384AtTest is Test {
   }
 
   // `r` from the same cert: full 48-byte value (high bit set, so DER carries a 0x00 sign byte).
-  // Confirms the fix leaves full-width values unchanged.
   function test_uint384At_fullWidthValueUnchanged() public pure {
     bytes memory der =
       hex"023100f86b8b0558a6862f8e6453a7da9753490e0aa438a82a3e4f01e6f9fb478d467b69f84ddf5504cdda90f2347c9782438e";

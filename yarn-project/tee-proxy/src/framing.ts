@@ -1,6 +1,6 @@
-// Length-prefixed framing for the enclave RPC wire. Wire: [4-byte BE length][JSON payload].
-// Standalone copy of yarn-project/tee-enclave/src/framing.ts so this proxy package has zero
-// runtime dependencies and can be scp'd to the operator host as a self-contained tree.
+// Length-prefixed framing for the enclave RPC wire: [4-byte BE length][JSON payload].
+// Standalone copy of yarn-project/oxide-lib/src/framing.ts so this proxy package has zero runtime dependencies and
+// can be scp'd to the operator host as a self-contained tree.
 
 const MAX_MESSAGE_SIZE = 16 * 1024 * 1024;
 

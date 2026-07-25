@@ -4,7 +4,8 @@ import type { DiscoveryCursor } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 /**
- * Pick the canonical resume point from the store's cursor history, validating against the current chain.
+ * The newest retained cursor whose recorded block hash still matches the chain. Prunes anything the chain
+ * re-orged away while we were down; throws when no cursor matches at all.
  */
 export async function resolveResumeCursor(
   store: WithdrawalJobStore,
@@ -15,8 +16,6 @@ export async function resolveResumeCursor(
     return undefined;
   }
 
-  // Walks the retained cursors newest-first and returns the first whose recorded block hash still matches the node's
-  // block at that height.
   for (const cursor of cursors) {
     const block = await node.getBlock(cursor.blockNumber);
     if (block && block.hash.toString() === cursor.blockHash) {

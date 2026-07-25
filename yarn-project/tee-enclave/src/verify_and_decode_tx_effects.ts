@@ -39,7 +39,6 @@ export async function verifyAndDecodeTxEffectsAtAnchor(
       );
       break;
     default: {
-      // Just to be sure we don't accidentally introduce a typo which would result in the check being skipped.
       const unknownRelation: never = hints.anchorRelation;
       throw new Error(`Unknown anchor relation kind: ${JSON.stringify(unknownRelation)}`);
     }
@@ -132,8 +131,7 @@ async function verifyPreviousBlockEndSponge(
     archiveRoot,
   );
 
-  // Previous block must be the immediate predecessor by block number (derived from slot comparison, to avoid trusting
-  // an attacker-provided flag)
+  // Previous block must be the immediate predecessor by block number.
   const prevBlockNumber = previousBlockHeader.getBlockNumber();
   const txBlockNumber = txBlockHeader.getBlockNumber();
   if (prevBlockNumber + 1 !== txBlockNumber) {
@@ -142,13 +140,14 @@ async function verifyPreviousBlockEndSponge(
     );
   }
 
-  // Derive is-first-in-checkpoint from slot comparison (each checkpoint has a unique slot).
+  // Derived from the two constrained headers' slots (each checkpoint has a unique slot) rather than taken as a hint,
+  // so an attacker cannot pick which branch below runs.
   const prevSlot = previousBlockHeader.globalVariables.slotNumber;
   const targetSlot = txBlockHeader.globalVariables.slotNumber;
   const isFirstBlockInCheckpoint = prevSlot !== targetSlot;
 
   if (isFirstBlockInCheckpoint) {
-    // Previous block is in a different checkpoint (different slot) ⇒ sponge was re-initialized.
+    // A new checkpoint re-initializes the sponge.
     const initSpongeBuffer = SpongeBlob.init().toBuffer();
     if (!hints.previousBlockEndSpongeBlob.toBuffer().equals(initSpongeBuffer)) {
       throw new Error(
@@ -157,8 +156,7 @@ async function verifyPreviousBlockEndSponge(
       );
     }
   } else {
-    // Same checkpoint ⇒ the sponge must squeeze to the previous block's published spongeBlobHash.
-    // This is the core soundness check — without it, the attacker could forge any sponge state.
+    // Core soundness check: without it an attacker could forge any sponge state.
     const squeezed = await hints.previousBlockEndSpongeBlob.clone().squeeze();
     if (!squeezed.equals(previousBlockHeader.spongeBlobHash)) {
       throw new Error(

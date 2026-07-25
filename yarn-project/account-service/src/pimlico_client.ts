@@ -43,10 +43,9 @@ export class PimlicoClient {
   ) {}
 
   /**
-   * Prices the op at Pimlico's required gas price, then has their paymaster sponsor it. Returns the gas
-   * and paymaster fields the sponsorship fixed; everything else on the op is untouched. Estimation
-   * simulates with the op's signature verbatim — the caller supplies a dummy shaped like the signature it
-   * will produce, or the estimate comes out low.
+   * Re-prices the op and sponsors it. Returns the gas and paymaster fields the sponsorship fixed; everything else on
+   * the op is untouched. Estimation simulates with the op's signature verbatim, so the caller must supply a dummy
+   * shaped like the signature it will produce or the estimate comes out low.
    */
   async sponsorUserOperation(op: PackedUserOperation): Promise<SponsoredFields> {
     const price = (await this.rpc('pimlico_getUserOperationGasPrice', [])) as {

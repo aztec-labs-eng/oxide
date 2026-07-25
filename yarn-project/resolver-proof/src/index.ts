@@ -10,8 +10,7 @@ import type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } fr
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
 
-// bb.js's `verifierTarget: 'evm'` settings. Must match the pinned ZK Honk verifier
-// (l1-contracts/src/pinned/PinnedResolverVerifier.sol).
+// Must match the flavour of the pinned ZK Honk verifier (l1-contracts/src/pinned/PinnedResolverVerifier.sol).
 const EVM_PROOF_SETTINGS = {
   ipaAccumulation: false,
   oracleHashType: 'keccak',

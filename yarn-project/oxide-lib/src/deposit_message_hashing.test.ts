@@ -1,7 +1,6 @@
-// Cross-implementation parity test for the deposit message derivation: content hash, message hash, and siloed
-// nullifier. Computes each value on the TS side and pins it into the Noir `#[test]` body in
-// `oxide_token_lib/src/deposit_message_hashing.nr`, guarding the recipient-commitment secretHash slot and the
-// nhk_app-keyed nullifier derivation shared by every consumer.
+// Cross-implementation parity test for the deposit message derivation: computes the content hash, message hash and
+// siloed nullifier on the TS side and pins them into the Noir `#[test]` body in
+// `oxide_token_lib/src/deposit_message_hashing.nr`.
 //
 // Regenerate after touching either implementation:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test deposit_message_hashing
@@ -62,8 +61,6 @@ describe('deposit_message_hashing TS ↔ Noir parity', () => {
     // The TS mirror pins the siloed form (what the kernel emits and the refund circuits check).
     const siloedNullifier = await computeSiloedDepositMessageNullifier(FIXTURE_L2_TOKEN, messageHash, FIXTURE_NHK_M);
 
-    // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
-    // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
     expect(contentHash.toString()).toMatchInlineSnapshot(
       `"0x00a400e0bc817559c03f80d2817778fb0c7a8b3948c918afa86b20caadb95712"`,
     );

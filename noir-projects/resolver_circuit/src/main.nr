@@ -1,10 +1,5 @@
-//! SIPA resolution circuit.
-//!
-//! Run by a resolver during CCIP name resolution. Given the resolver's K1 private key, the
-//! recipient's K1 public key, the recipient's L2 address, a `day` and a `nonce`, the resolver
-//! computes a one-time `recipientCommitment` (the L1-visible deposit commitment) and a one-time
-//! `recoveryAddress` (the EOA that may refund the SIPA contract if no relayer sweeps),
-//! and proves they were derived correctly.
+//! SIPA resolution circuit. Run by a resolver during CCIP name resolution to prove it derived the one-time
+//! `recipient_commitment` and `recovery_address` correctly. See engineering-design-docs/sipa.md.
 
 mod helpers;
 
@@ -34,11 +29,9 @@ fn validate_input(
     resolver_public_key: Secp256k1,
     nonce: u32,
 ) {
-    // Validate keys are on curve.
     user_public_key.validate_on_curve();
     resolver_public_key.validate_on_curve();
 
-    // Validate nonce bounds
     assert(nonce < MAX_NONCE, "nonce out of range");
 
     // Assert that `resolver_private_key` is the discrete log of `resolver_public_key`.
@@ -46,10 +39,8 @@ fn validate_input(
     assert(derived_resolver_pk.eq(resolver_public_key), "resolver pk mismatch");
 }
 
-/// k = hash(DOM_SEP || day || nonce), folded into the K1 scalar field.
-/// shared_point = user_public_key * (resolver_private_key * k)
-/// shared_secret = hash(shared_point.x || shared_point.y)
-// shared_secret is computed by sha256_to_field, so it will be in the range of the field.
+/// ECDH shared secret over a per-(day, nonce) tweak: hash(user_public_key * resolver_private_key * k) where
+/// k = hash(DOM_SEP || day || nonce). `sha256_to_field` keeps the result inside the field.
 fn compute_shared_secret(
     day: u32,
     nonce: u32,
@@ -90,9 +81,7 @@ fn resolve(
     let recipient_commitment =
         compute_recipient_commitment(shared_secret_as_field, user_l2_address);
 
-    // Derive recovery address.
-    //
-    // recovery_address = eth_address(user_public_key + G * shared_secret).
+    // recovery_address = eth_address(user_public_key + G * shared_secret)
     let recovery_point = Secp256k1::evaluate_linear_expression(
         [Secp256k1::one()],
         [shared_secret_as_scalar],
@@ -104,7 +93,6 @@ fn resolve(
 }
 
 /// Proves the resolver's commitment to a SIPA contract.
-/// External interface, uses `resolve` to compute the recipient hash and recovery address.
 fn main(
     day: u32,
     user_public_key: K1Point,

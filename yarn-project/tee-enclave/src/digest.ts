@@ -73,17 +73,10 @@ export function buildWithdrawalOperationDigest(
 }
 
 export function buildWithdrawalFinalDigest(input: {
-  /**
-   * Archive root that contains the first-phase operation anchor block hash.
-   * L1 derives this from `Rollup.archiveAt(checkpointNumber)`.
-   */
+  /** Archive root containing the first-phase operation anchor block hash. */
   archiveRoot: Fr;
-  /**
-   * Per-withdrawal id, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores it in
-   * `$isWithdrawalSpent` to prevent replay of the same withdrawal and otherwise treats it as opaque.
-   */
   withdrawalId: Buffer32;
-  /** Outbox leaf hash for this withdrawal. L1 rebuilds this from the withdraw params. */
+  /** Outbox leaf hash for this withdrawal. */
   messageHash: Fr;
 }): Buffer32 {
   const preimage = Buffer.concat([
@@ -95,14 +88,9 @@ export function buildWithdrawalFinalDigest(input: {
   return new Buffer32(sha256(preimage));
 }
 
-// ---------------------------------------------------------------------------
-// Refund digest builders.
-//
-// The public-input arrays below are baked-in three places that must agree byte-for-byte: this
-// builder, the `OxidePortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
-// publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
-// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
-// ---------------------------------------------------------------------------
+// Refund digest builders. Each public-input array below must match, element for element, the array
+// `OxidePortal.refund{FrozenNotes,FrozenDeposit,UnprocessedDeposit}` rebuilds at finalization and the corresponding
+// Noir circuit's `pub` parameter ordering.
 
 export function buildFrozenNotesRefundFinalDigest(input: {
   portal: PortalContext;

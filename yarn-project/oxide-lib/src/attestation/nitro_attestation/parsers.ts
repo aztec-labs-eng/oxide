@@ -1,15 +1,14 @@
-export const NITRO_PCR0 = 0;
-export const NITRO_PCR0_BYTES = 48;
-export const SECP256K1_PUBLIC_KEY_BYTES = 64;
-export const UNCOMPRESSED_PUBLIC_KEY_BYTES = 65;
-export const COSE_ALG_HEADER = 1;
-export const COSE_ES384_ALG = -35;
+const NITRO_PCR0 = 0;
+const NITRO_PCR0_BYTES = 48;
+const SECP256K1_PUBLIC_KEY_BYTES = 64;
+const UNCOMPRESSED_PUBLIC_KEY_BYTES = 65;
+const COSE_ALG_HEADER = 1;
+const COSE_ES384_ALG = -35;
 
-// CBOR map keys can be any CBOR value per RFC 8949; getMapValue compares with primitive lookup
-// keys via `===`, so non-primitive entries simply never match. The lint rule's concern (accidental
-// identity-comparison bugs) doesn't apply here.
+// CBOR map keys can be any CBOR value per RFC 8949, and `getMapValue` compares against primitive lookup keys with
+// `===`, so non-primitive entries simply never match — the lint rule's identity-comparison concern doesn't apply.
 // eslint-disable-next-line oxide-custom/no-non-primitive-in-collections
-export type CborValue = number | bigint | string | Buffer | CborValue[] | Map<CborValue, CborValue> | boolean | null;
+type CborValue = number | bigint | string | Buffer | CborValue[] | Map<CborValue, CborValue> | boolean | null;
 
 export interface CoseSign1 {
   protectedHeaders: Buffer;
@@ -189,7 +188,7 @@ class CborReader {
   }
 }
 
-export function decodeCbor(bytes: Buffer): CborValue {
+function decodeCbor(bytes: Buffer): CborValue {
   const reader = new CborReader(bytes);
   const value = reader.read();
   reader.assertDone();
@@ -215,8 +214,8 @@ export function cborUint(major: number, value: number): Buffer {
     out.writeUInt32BE(value, 1);
     return out;
   }
-  // 64-bit branch — needed for things like millisecond timestamps that exceed 2^32. JS numbers
-  // stay exact up to `Number.MAX_SAFE_INTEGER` (2^53 - 1), comfortably above any timestamp.
+  // 64-bit branch, needed for millisecond timestamps. Those stay well under `Number.MAX_SAFE_INTEGER`, so the
+  // `BigInt(value)` below is exact.
   const out = Buffer.alloc(9);
   out[0] = (major << 5) | 27;
   out.writeBigUInt64BE(BigInt(value), 1);
@@ -261,7 +260,7 @@ function asArray(value: CborValue, name: string): CborValue[] {
   return value;
 }
 
-export function asBytes(value: CborValue | undefined, name: string): Buffer {
+function asBytes(value: CborValue | undefined, name: string): Buffer {
   if (!Buffer.isBuffer(value)) {
     throw new Error(`${name} must be a CBOR byte string`);
   }
@@ -366,7 +365,7 @@ function optionalPublicKey(value: CborValue | undefined): Buffer | undefined {
   return normalizeSecp256k1PublicKey(asBytes(value, 'Nitro public_key'));
 }
 
-export function normalizeSecp256k1PublicKey(publicKey: Buffer): Buffer {
+function normalizeSecp256k1PublicKey(publicKey: Buffer): Buffer {
   if (publicKey.length === SECP256K1_PUBLIC_KEY_BYTES) {
     return publicKey;
   }

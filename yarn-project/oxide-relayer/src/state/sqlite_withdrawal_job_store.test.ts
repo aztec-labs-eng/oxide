@@ -166,7 +166,6 @@ describe('SqliteWithdrawalJobStore', () => {
 
   it('drops an old-shape withdrawal_jobs table on open', async () => {
     const db = await openDb();
-    // Simulate the earlier lease-based schema.
     await db.exec(`
       CREATE TABLE withdrawal_jobs (
         id TEXT PRIMARY KEY,
@@ -187,7 +186,6 @@ describe('SqliteWithdrawalJobStore', () => {
 
   it('drops a withdrawal_jobs table missing the message_index_in_tx column on open', async () => {
     const db = await openDb();
-    // A prior shape on this branch that predates the message_index_in_tx column.
     await db.exec(`
       CREATE TABLE withdrawal_jobs (
         id TEXT PRIMARY KEY,

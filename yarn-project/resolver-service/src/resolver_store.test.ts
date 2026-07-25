@@ -13,10 +13,7 @@ const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce
 const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
 const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
 
-/**
- * A handle that llows direct access to the store's private nonce counters. Used for seeding exhaustion and asserting
- * prune results.
- */
+/** Direct access to the store's private nonce counters. */
 function nonceCounters(store: ResolverStore): AztecAsyncMap<string, number> {
   return (store as unknown as { nonces: AztecAsyncMap<string, number> }).nonces;
 }

@@ -125,7 +125,7 @@ export class PoolContract {
   }
 
   async registerPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
+    return await this.writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
   async processWithdrawals(
@@ -135,7 +135,7 @@ export class PoolContract {
     floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
+    return await this.writeToPool(
       cw =>
         cw.processWithdrawals([
           portal.toString(),
@@ -154,7 +154,7 @@ export class PoolContract {
     floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
+    return await this.writeToPool(
       cw =>
         cw.processWithdrawalsAllowingSkip([
           portal.toString(),
@@ -173,7 +173,7 @@ export class PoolContract {
     floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
+    return await this.writeToPool(
       cw =>
         cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs), floors]),
       options,
@@ -189,7 +189,7 @@ export class PoolContract {
     return this.client;
   }
 
-  private async _writeToPool(
+  private async writeToPool(
     func: (contractWrite: GetContractReturnType<typeof PoolAbi, ExtendedViemWalletClient>['write']) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {

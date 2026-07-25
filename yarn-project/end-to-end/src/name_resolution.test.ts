@@ -45,10 +45,9 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
-// Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the AccountRegistry directly with
-// ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
-// shape and public-input layout).
+// Similar to `resolver_service.test.ts` but with no resolver service running. The test plays the resolver
+// inline and drives the AccountRegistry with ccipRead off, checking that the crypto, circuit, and on-chain
+// verifier compose — including the exact OffchainLookup shape and public-input layout.
 //
 // Note: I think it will be a good idea to eventually drop this as it's not a real e2e and we have
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
@@ -137,8 +136,8 @@ describe('name resolution', () => {
 
     expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
 
-    // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
-    // address the resolver's deposit watcher never scans.
+    // Registry drift after the resolver predicted the SIPA must revert, rather than hand back an address the
+    // resolver's deposit watcher never scans.
     const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
     await updateResolverDepositPool(deployerWallet, publicClient, registryAddress, rotatedPool);
     await expect(resolveWithProof(publicClient, registryAddress, response, offchainLookup.extraData)).rejects.toThrow(

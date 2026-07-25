@@ -48,20 +48,19 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
   ): Promise<BuildProverClaimResult>;
 }
 
+/** Thresholds a claim batch must clear. Unset fields fall back to the `CLAIM_POLICY__*` config defaults. */
 export interface ClaimPolicy {
-  // Minimum reward for a claim, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_CLAIM_REWARD.
+  // Minimum reward for a claim, denominated in the portal token.
   minClaimReward: bigint;
-  // Minimum reward for the batch, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_BATCH_REWARD.
+  // Minimum reward for the batch, denominated in the portal token.
   minBatchReward: bigint;
   // Minimum profit of a single claim, in the oracle's common quote currency. A claim below this is excluded.
-  // Default to config.CLAIM_POLICY__MIN_CLAIM_PROFIT.
   minClaimProfit: bigint;
   // Minimum per-claim profit margin in basis points, measured against reward value.
-  // Default to config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS.
   minClaimProfitMarginBps: bigint;
-  // Minimum batch profit in the oracle's common quote currency. Default to config.CLAIM_POLICY__MIN_BATCH_PROFIT.
+  // Minimum batch profit in the oracle's common quote currency.
   minBatchProfit: bigint;
-  // Minimum batch profit margin in basis points, measured against reward value. Default to config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
+  // Minimum batch profit margin in basis points, measured against reward value.
   minBatchProfitMarginBps: bigint;
   // Maximum number of claims a batch may contain. The batch is filled to this cap (and to the tx gas cap) then
   // trimmed for profitability. Omit for no item cap — only the tx gas cap and profitability bound the batch.

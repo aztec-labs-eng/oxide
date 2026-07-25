@@ -12,14 +12,10 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice A SIPA (Segregated Incoming Payment Address) is the counterfactual L1 address a sender pays into; the
 /// resolver predicts it and a relayer deploys this contract there. The SIPA contract holds the received funds until
 /// it is swept into the Aztec L2 by a relayer.
-///
-/// Each SIPA is an ERC-1167 clone of a single implementation with `Args` embedded in the clone's bytecode as immutable
-/// args (deployed by SIPAFactory), so the CREATE2 address commits to all six values while deployment pays only for
-/// the small proxy.
 contract SIPA {
   using SafeERC20 for IERC20;
 
-  /// @notice The six per-SIPA values baked into each clone's bytecode.
+  /// @notice Per-SIPA values baked into each clone's bytecode by `SIPAFactory`.
   struct Args {
     bytes32 recipientCommitment;
     address recoveryAddress;
@@ -38,8 +34,7 @@ contract SIPA {
   /// @notice Set on the first successful sweep of a non-resweepable SIPA; blocks further sweeps.
   bool public swept;
 
-  /// @notice Emitted on a successful sweep so the recipient can discover the deposit from L1 logs:
-  ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
+  /// @notice Lets the recipient discover the deposit from L1 logs.
   event Sweep(uint256 index, uint256 amount);
 
   function recipientCommitment() external view returns (bytes32) {
@@ -67,8 +62,7 @@ contract SIPA {
   }
 
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the
-  ///         per-token fee from the sweep amount (fee amount defined in SIPA's `depositFeeStore`) plus
-  ///         whatever subsidy the `subsidyManager` grants.
+  ///         per-token fee out of the sweep amount plus whatever subsidy the `subsidyManager` grants.
   function sweep(address token, address relayer, address subsidyManager) public {
     Args memory args = _args();
     require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
@@ -88,9 +82,8 @@ contract SIPA {
   }
 
   /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).
-  ///
   ///         The holder of the stealth recovery key signs (`target`, `token`, `nonce`) and the contract's entire
-  ///         `token` balance is sent to `target`. `nonce` is stored in storage and prevents signature replay.
+  ///         `token` balance is sent to `target`.
   function recoverERC20(bytes calldata signature, address target, address token, bytes32 nonce) public {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());

@@ -104,10 +104,8 @@ export class PortalJobBuilder {
             chainId: this.options.binding.chainId,
           });
 
-          // Adaptors decode by log tag/shape, so a tx aimed at another portal (or a forged log) can decode here
-          // too. The tx's on-chain L2-to-L1 messages are the ground truth for which portal a withdrawal binds to:
-          // a hash absent from them can never be proven, so skip it rather than create a job that only burns its
-          // retry budget.
+          // Adaptors decode by log tag/shape, so a tx aimed at another portal (or a forged log) can decode here too.
+          // The tx's on-chain messages are the ground truth: a hash absent from them can never be proven.
           const messageIndexInTx = msgs.findIndex((m, i) => !used.has(i) && m.equals(messageHash));
           if (messageIndexInTx === -1) {
             this.log.warn(
@@ -136,8 +134,8 @@ export class PortalJobBuilder {
     }
 
     try {
-      // Persist the checkpoint's jobs (possibly none) and record the cursor atomically. The cursor guard above
-      // makes a duplicate a should-never-happen; surface it to the caller but keep the pipeline running.
+      // The cursor guard above makes a duplicate a should-never-happen; surface it to the caller but keep the
+      // pipeline running.
       await this.options.store.addJobs(cursor, jobs, /* throwIfExists */ true);
     } catch (error) {
       this.log.error(`Error discovering jobs: ${error}`);
@@ -145,9 +143,8 @@ export class PortalJobBuilder {
     }
   }
 
-  // Re-process discovered jobs up to the current proven tip. Triggered by new blocks and by the
-  // processor's periodic retry loop: a job whose build returned 'retry' must be retried even when
-  // no further block event arrives.
+  // Re-process discovered jobs up to the current proven tip. Also driven by the periodic retry loop, since a job
+  // whose build returned 'retry' must be retried even when no further block event arrives.
   async processDiscovered(): Promise<void> {
     if (this.stopped) {
       return;
@@ -160,8 +157,8 @@ export class PortalJobBuilder {
     if (this.stopped) {
       return;
     }
-    // Coalesce concurrent triggers (block-added, block-proven, retry loop) onto one queued run so we
-    // don't stack redundant scans; callers await the same promise.
+    // Coalesce concurrent triggers onto one queued run so we don't stack redundant scans; callers await the
+    // same promise.
     if (this.provenInFlight) {
       return this.provenInFlight;
     }
@@ -179,7 +176,6 @@ export class PortalJobBuilder {
       return;
     }
 
-    // Every job comes back as an updated record: promoted to 'proven', kept for a retry, or tombstoned 'failed'.
     const updated = await Promise.all(jobs.map(job => this.tryBuildProvenJob(job)));
     await this.options.store.updateJobs(updated);
   }
@@ -207,9 +203,8 @@ export class PortalJobBuilder {
 
       buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
     } catch (error) {
-      // A witness throw means the node's epoch data disagrees with the discovery-validated message index
-      // (node inconsistency or a mid-reorg read); an adaptor throw is network/unexpected. Both are transient,
-      // so keep the job for a retry until it exhausts its budget.
+      // A witness throw means the node's epoch data disagrees with the discovery-validated message index (node
+      // inconsistency or a mid-reorg read); an adaptor throw is network/unexpected. Both are transient.
       return this.retryOrFail(job, `error creating proven job: ${error}`);
     }
 

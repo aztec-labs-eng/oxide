@@ -14,7 +14,7 @@ export type PimlicoBundlerConfig = {
   pimlico: PimlicoConfig;
 };
 
-/** Bundles UserOps through Pimlico's bundler. */
+/** Bundles UserOps through Pimlico's hosted bundler. */
 export class PimlicoBundlerService implements BundlerService {
   readonly name = 'bundler';
 

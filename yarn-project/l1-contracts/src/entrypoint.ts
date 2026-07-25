@@ -60,12 +60,9 @@ export function packU128LimbsToBytes32(high: bigint, low: bigint): Hex {
   return concatHex([pad(toHex(high), { size: 16 }), pad(toHex(low), { size: 16 })]);
 }
 
-/// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
-/// to measured costs plus headroom: WebAuthn/P-256 validation via the EIP-7951 precompile is ~20k, so
-/// 150k covers it with prefund-transfer and EntryPoint overhead. Pass `initCode` to deploy the account in
-/// the same op; the account clone deployment (~75k) runs under the verification gas limit, so its default
-/// doubles. Pass `paymasterAndData` to have a paymaster sponsor the op instead of the account paying from
-/// its own balance/deposit.
+/// Builds a `PackedUserOperation` ready to hash and sign, with gas limits defaulting to measured costs plus
+/// headroom. Pass `initCode` to deploy the account in the same op (the clone deployment runs under the
+/// verification gas limit, hence the higher default); pass `paymasterAndData` to have a paymaster sponsor it.
 export function buildUserOp(params: {
   sender: Address;
   nonce: bigint;

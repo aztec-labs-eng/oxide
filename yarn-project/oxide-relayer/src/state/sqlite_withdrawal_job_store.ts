@@ -25,11 +25,9 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 /**
  * SQLite-backed withdrawal job store, structured as a write-through cache over an in-memory map.
  *
- * The in-memory map is the live source of truth: it holds full job shapes including the build-time artifacts
- * (`membershipWitness`, `leafId`, `processData`) the pipeline reads. Those artifacts are NOT persisted — they
- * may contain data that is bound to the state at build time, so a restart must rebuild them rather than reuse
- * a stale one. Only the durable subset needed to re-derive a job is written to SQLite; on load every job with
- * a built status is normalized back to `discovered` so the pipeline rebuilds its artifacts.
+ * The in-memory map is the live source of truth: it holds full job shapes including the build-time artifacts the
+ * pipeline reads. Those artifacts are bound to the state they were built against, so only the durable subset needed
+ * to re-derive a job is persisted and a restart rebuilds the rest.
  */
 export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
   private readonly jobs = new Map<string, WithdrawalJob>();
@@ -271,7 +269,6 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       cursor.blockNumber,
       cursor.blockHash,
     );
-    // Bound the history to the newest MAX_CURSOR_HISTORY checkpoints.
     await this.db.run(
       `
         DELETE FROM withdrawal_discovery_cursors
@@ -303,8 +300,8 @@ function jobId(job: NewWithdrawalJob): string {
   return `${portalId(job.portal.l1Portal)}:${job.tx.txHash}:${job.message.withdrawalIndex}`;
 }
 
-// Rehydrate a durable row into a live job. Built statuses become 'discovered' so the pipeline rebuilds the
-// membership witness / processData that were never persisted; 'failed' tombstones survive.
+// Built statuses come back as 'discovered' so the pipeline rebuilds the artifacts that were never persisted;
+// 'failed' tombstones survive.
 function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
   const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
   const message = {

@@ -19,13 +19,11 @@ import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawals } from './withdrawals/index.js';
 
-/**
- * Bootstrap the long-running relayer process.
- */
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
 }
 
+/** Bootstrap the long-running relayer process. */
 export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
   const registry = await resolveEnvRegistry({
     envRegistryUrl: runConfig.envRegistryUrl,
@@ -110,9 +108,8 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 }
 
 /**
- * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the env registry's
- * published defaults. Only resolves (and requires) the withdrawal manager when withdrawals mode is active
- * and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
+ * Fill in subsidy-manager addresses the CLI/env didn't set from the env registry's published defaults. A manager is
+ * only required for a mode that actually submits.
  */
 function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvRegistryPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {

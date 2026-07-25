@@ -48,10 +48,12 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
+const INTRINSIC_TX_GAS = 21_000n;
+// Upper edge of the band the warm re-sweep's marginal gas must land in, as a percentage of the constant.
+const GAS_BAND_UPPER_PCT = 106n;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
 // profit and fee legs cancel and the subsidy is exactly the basefee-priced gas leg, nonzero at any positive
-// basefee; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
-// are generous so neither binds across the two sweeps.
+// basefee. The max cap and budget are generous so neither binds across the two sweeps.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
@@ -198,7 +200,8 @@ describe('e2e_deposit_relayer_submission', () => {
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
         const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
-        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the SIPA.
+        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep
+        // the SIPA itself.
         const findSweepReceipt = async (expectedTo: string) => {
           assertRelayerHealthy(relayerError);
           const matches = (receipt: { status: string; to: Address | null }) =>
@@ -252,7 +255,7 @@ describe('e2e_deposit_relayer_submission', () => {
           abi: DepositFeeStoreAbi,
           client: l1Client,
         }).read.depositFee([l1.token]);
-        // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
+        // Deterministic per sweep: the manager quoted against the receipt block's basefee.
         const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
           if (depositFee < SUBSIDY_MIN_PROFIT) {
             return 0n;
@@ -271,14 +274,13 @@ describe('e2e_deposit_relayer_submission', () => {
         const s1 = expectedSubsidy(await basefeeOf(receipt.blockNumber), SUBSIDY_BUDGET);
         expect(s1).toBeGreaterThan(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
-        // The relayer earns the sender fee plus the manager's grant.
+        // The relayer earns the sender fee plus the manager's subsidy.
         const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
         expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
         expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
-        // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
-        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
-        // prices.
+        // The first sweep left the portal, relayer, and manager slots in the nonzero steady state, so this
+        // direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS prices.
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
         const receipt2 = await retryUntil(
           () => findSweepReceipt(known.sipa.toString()),
@@ -294,15 +296,15 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
         expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-        // Drift guard: the single-tx re-sweep marginal (intrinsic excluded) is the batched amortized cost the
-        // constant tracks plus this measurement's cold-SLOAD premiums, so it lands at or above
-        // CHEAPEST_SIPA_SWEEP_GAS and within 6% of it. Below → lower the constant; above → raise it.
-        const marginal = receipt2.gasUsed - 21_000n;
+        // Drift guard: the single-tx re-sweep marginal is the batched amortized cost the constant tracks
+        // plus this measurement's cold-SLOAD premiums, so it must land in the band above the constant.
+        // Below the band → lower the constant; above it → raise it.
+        const marginal = receipt2.gasUsed - INTRINSIC_TX_GAS;
         logger.info(
           `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
         );
         expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
-        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 106n) / 100n);
+        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * GAS_BAND_UPPER_PCT) / 100n);
 
         await retryUntil(
           async () => {

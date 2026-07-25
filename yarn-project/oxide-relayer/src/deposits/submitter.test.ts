@@ -168,8 +168,7 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
     getSenderAddress: () => SENDER,
   } as unknown as QueuedL1TxUtils;
 
-  // The submitter only reads loadState; one test reads loadStates for a nonce assertion. The rest of
-  // IL1TxStore is unused here, so stub a minimal object.
+  // Only the reads the submitter and its tests make; the rest of IL1TxStore is unused here.
   const l1TxStore = {
     loadState: jest.fn((_a: string, id: number) => Promise.resolve(states.get(id))),
     loadStates: jest.fn(() => Promise.resolve([...states.values()])),
@@ -231,7 +230,6 @@ function makeSubmitter(
     portal: PORTAL,
     token: TOKEN,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
-    chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,
     maxFeePerGas: opts.maxFeePerGas,
     config: opts.config ?? makeConfig(),

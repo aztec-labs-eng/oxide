@@ -34,9 +34,8 @@ describe('tipped frozen-deposit refund', () => {
   it(
     'frozen-deposit refund with processor tip: recipient nets amount minus tip, processor receives the tip',
     async () => {
-      // Bob's deposit must be in the proven L2 message tree at freeze time but unclaimed. Alice
-      // serves as a separate anchor depositor: she deposits and claims, and waiting for her claim
-      // to prove also proves the earlier block that absorbed Bob's deposit message.
+      // Bob's deposit must be in the proven L2 message tree at freeze time but unclaimed. Proving Alice's
+      // claim also proves the earlier block that absorbed Bob's deposit message.
       const ANCHOR_AMOUNT = 100n;
       const portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: DEPOSIT_AMOUNT + ANCHOR_AMOUNT,

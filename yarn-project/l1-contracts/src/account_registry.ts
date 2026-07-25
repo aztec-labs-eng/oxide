@@ -164,7 +164,7 @@ export async function callResolve(
   } as any)) as Hex;
 }
 
-/** The standard ENS `addr(node)` getter — the record `resolveName` wraps as the CCIP resolve payload. */
+/** The standard ENS `addr(node)` getter. */
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
 /** CCIP-resolve `name` to a SIPA address */
@@ -312,9 +312,8 @@ export async function transferDomainOwnership(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Direct (non-account) signup. The AccountRegistry keys the record by `msg.sender`, so this registers
-/// whatever address `walletClient` signs with. Production users sign up through their account via a
-/// UserOp; this convenience path is for a wallet that is itself the identity.
+/// Direct (non-account) signup for a wallet that is itself the identity. The AccountRegistry keys the record by
+/// `msg.sender`, so this registers whatever address `walletClient` signs with.
 export async function userSignup(
   walletClient: WalletClient,
   publicClient: PublicClient,

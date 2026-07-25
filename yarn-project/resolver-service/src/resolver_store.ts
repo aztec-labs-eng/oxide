@@ -6,16 +6,13 @@ import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address, Hex } from 'viem';
 
-/** Lifecycle of a SIPA: created → deposit observed → broadcast on L2. */
+/** Lifecycle of a SIPA: created → deposit token observed → broadcast on L2. */
 export enum SIPAState {
-  /** No deposit token balance observed at the SIPA yet. */
   UNFUNDED = 'unfunded',
-  /** A deposit token balance was observed at the SIPA. */
   FUNDED = 'funded',
   /** `broadcast_sipa` landed on L2. */
   BROADCASTED = 'broadcasted',
-  // Finalized is not a "real" state as when a SIPA's broadcast L2 tx is finalized we just drop the record.
-  // FINALIZED = 'finalized',
+  // There is no finalized state — once a SIPA's broadcast L2 tx finalizes we drop the record.
 }
 
 /** Everything the watcher and broadcaster need to act on a single resolution, keyed by its SIPA. */
@@ -31,7 +28,7 @@ export type ResolutionRecord = {
   day: number;
   nonce: number;
   sipaState: SIPAState;
-  /** Hex string representation of the `broadcast_sipa` L2 tx hash */
+  /** Hex `broadcast_sipa` L2 tx hash. */
   broadcastTxHash?: string;
 };
 
@@ -82,10 +79,7 @@ export class ResolverStore {
     });
   }
 
-  /**
-   * Entry point of the resolution lifecycle: inserts a record as UNFUNDED. State then advances only via the flips or
-   * the revert.
-   */
+  /** Inserts a new resolution as UNFUNDED. */
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
     await this.#writeResolution({ ...record, sipaState: SIPAState.UNFUNDED });
   }
@@ -173,8 +167,6 @@ export class ResolverStore {
   async close(): Promise<void> {
     await this.store.close();
   }
-
-  // PRUNE RELATED FUNCTIONALITY FOLLOWS
 
   /** Drops nonce counters from days outside the retention window. Returns the number dropped. */
   async pruneNonces(currentDay: number): Promise<number> {

@@ -308,7 +308,6 @@ contract CertManager is ICertManager {
     _verifySignature(pubKey, hash, sigPacked);
   }
 
-  // The single divergence from upstream: Jacobian-coords verify, ~4.5× cheaper under osaka.
   function _verifySignature(bytes memory pubKey, bytes memory hash, bytes memory sig) internal view {
     ECDSA384Jacobian.Parameters memory params = ECDSA384Jacobian.Parameters({
       a: ECDSA384Curve.CURVE_A,

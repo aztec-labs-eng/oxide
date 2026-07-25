@@ -73,7 +73,6 @@ export class ProverClaimRewardCollector {
       pool: options.pool,
       portals: options.portals,
       priceOracle: options.priceOracle,
-      binding: options.binding,
       discoverer,
       publisher: this.publisher,
       store,

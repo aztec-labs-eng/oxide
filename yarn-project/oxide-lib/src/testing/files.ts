@@ -1,9 +1,6 @@
-// Local mirror of `@aztec/foundation/testing/files::updateInlineTestData`. Foundation's helper
-// walks 5 directories up from its own module location to find the repo root, which works in the
-// aztec-packages monorepo (foundation lives at `<repo>/yarn-project/foundation/`) but lands one
-// level too short in this repo, where foundation is a hoisted dependency at
-// `<repo>/yarn-project/node_modules/@aztec/foundation/`. We mirror the helper here and find the
-// repo root by walking up looking for `.git` instead.
+// Local mirror of `@aztec/foundation/testing/files::updateInlineTestData`. Foundation's helper finds the repo root by
+// walking a fixed 5 directories up, which lands one level short here because foundation is a hoisted dependency. This
+// copy walks up looking for `.git` instead.
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -28,11 +25,9 @@ function isGenerateTestDataEnabled(): boolean {
 }
 
 /**
- * Looks for a variable assignment in the target file and updates the value, only if test data
- * generation is enabled. Matches both `let X = ...;` (Noir locals, TS) and `pub global X: T = ...;`
- * (Noir globals).
+ * Rewrites the value assigned to `itemName` in the target file, for both `let` and `pub global` declarations.
  *
- * @remarks Requires `OXIDE_GENERATE_TEST_DATA=1` to be set.
+ * @remarks No-op unless `OXIDE_GENERATE_TEST_DATA=1` is set.
  */
 export function updateInlineTestData(targetFileFromRepoRoot: string, itemName: string, value: string): void {
   if (!isGenerateTestDataEnabled()) {

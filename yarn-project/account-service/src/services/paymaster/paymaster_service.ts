@@ -10,13 +10,16 @@ import { PimlicoPaymasterService } from './pimlico_paymaster_service.js';
 import { SelfPaymasterService } from './self_paymaster_service.js';
 
 /**
- * The result of sponsoring an op: exactly the fields the sponsorship fixed (the account signs over all of
- * them), never the caller's own fields. `validUntil`/`validAfter` are 0 when unbounded or managed by the
- * sponsor internally.
+ * The fields a sponsorship fixed, plus its validity window. `validUntil`/`validAfter` are 0 when unbounded or managed
+ * by the sponsor internally.
  */
 export type Sponsorship = SponsoredFields & { validUntil: bigint; validAfter: bigint };
 
-/** Sponsors UserOps. Read-only on chain; never submits. */
+/**
+ * Service that sponsors UserOps for an L1 paymaster contract to honour. Read-only on chain; never submits.
+ *
+ * Test-only: it sponsors any op it is handed, with no eligibility or policy check whatsoever.
+ */
 export interface PaymasterService extends SubService {
   getInfo(): Record<string, unknown>;
   sponsor(op: PackedUserOperation): Promise<Sponsorship>;

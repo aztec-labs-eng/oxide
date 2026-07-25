@@ -7,13 +7,9 @@ import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 contract MockNitroValidator is INitroValidator {
   Ptrs internal $ptrs;
 
-  function setPtrs(Ptrs memory _ptrs) external {
-    $ptrs = _ptrs;
-  }
-
   /// @dev Builds Ptrs that match the layout `_registerSigner` constructs in OxidePortalBase: a
   ///      48-byte PCR0 followed by a 32-byte user_data hash. The Nitro top-level `publicKey` is
-  ///      null (the new format puts the signing key inside `user_data`).
+  ///      null — the signing key lives inside `user_data`.
   function setRegistrationPtrs(uint64 _timestampMillis, uint256 _pcr0Start, uint256 _userDataStart) external {
     CborElement[] memory pcrs = new CborElement[](1);
     pcrs[0] = _ptr(0x40, _pcr0Start, 48);

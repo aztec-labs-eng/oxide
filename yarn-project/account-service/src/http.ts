@@ -7,7 +7,7 @@ import { HttpError } from './errors.js';
 
 const log = createLogger('oxide:account-service:server');
 
-/** POSTs `path` on `router`, mapping the handler's result to a JSON response and funnelling errors to {@link errorHandler}. */
+/** POSTs `path` on `router`, JSON-encoding the handler's result and funnelling errors to {@link errorHandler}. */
 export function post(router: Router, path: string, handler: (body: unknown) => Promise<unknown>): void {
   router.post(path, (req: Request, res: Response, next: NextFunction) => {
     handler(req.body)

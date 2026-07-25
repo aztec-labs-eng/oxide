@@ -7,10 +7,8 @@ import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
 
 /**
- * Fetches the public-data inclusion proof showing that the TEE signer with secp256k1 pubkey
- * `publicKey` is registered (value == 1) in the token's `approved_signers` map at
- * `referenceBlock`. The map key is `poseidon2_hash([x_hi, x_lo, y_hi, y_lo])` — the same four
- * (hi, lo) field halves the L2 contract writes from `consume_signer_registration`.
+ * Public-data inclusion proof showing `publicKey` is registered in the token's `approved_signers` map at
+ * `referenceBlock`.
  */
 export async function fetchSignerApprovalWitness(
   node: AztecNode,

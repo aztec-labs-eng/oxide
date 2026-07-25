@@ -1,7 +1,5 @@
-// Barrel re-export of the typed (`as const`) ABI + bytecode constants emitted by
-// `scripts/gen_abis.mjs`. Use these everywhere instead of `assert { type: 'json' }` imports of
-// the foundry artifacts — viem's contract-handle inference only narrows method return types
-// when the ABI is an `as const` literal the TS compiler can see.
+// Barrel over the `as const` ABI + bytecode constants emitted by `scripts/gen_abis.mjs`. Prefer these to a JSON
+// import of the foundry artifact: viem only narrows a contract handle's types when the ABI is an `as const` literal.
 
 export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
 export {
@@ -39,7 +37,7 @@ export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from '.
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
-// Periphery: name registry + stealth-deposit resolver.
+// Periphery
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';

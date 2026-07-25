@@ -13,21 +13,22 @@ import { ENTRY_POINT } from '../../entrypoint.js';
 import type { PaymasterService, Sponsorship } from './paymaster_service.js';
 import { paymasterRouter } from './router.js';
 
+/** Config of the paymaster *service* — not to be confused with the L1 paymaster contract it signs for. */
 export type SelfPaymasterConfig = {
   chainId: number;
   l1RpcUrl: string;
-  /** Verifying paymaster that trusts the `signer` key. */
+  /** L1 verifying paymaster contract that trusts the `signer` key. */
   paymaster: Address;
   /** Signs paymaster sponsorships. */
   signer: LocalAccount;
   /** Seconds a sponsorship stays valid; its `validUntil` is now + this. */
   validityWindowSeconds: number;
-  /** Gas the EntryPoint allots to the paymaster's validate/postOp hooks */
+  /** Gas the EntryPoint allots to the paymaster contract's validate/postOp hooks. */
   verificationGasLimit: bigint;
   postOpGasLimit: bigint;
 };
 
-/** Signs sponsorships for our own verifying paymaster contract. */
+/** Signs sponsorships for the L1 paymaster contract to verify. Read-only on chain; never submits. */
 export class SelfPaymasterService implements PaymasterService {
   readonly name = 'paymaster';
 

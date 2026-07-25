@@ -32,9 +32,6 @@ import {
   collectTokenEffects,
 } from './token_operations_collector.js';
 
-/**
- * Wallet + node + fee context shared across submissions.
- */
 export interface L2SubmitContext {
   wallet: Wallet;
   node: AztecNode;
@@ -42,11 +39,7 @@ export interface L2SubmitContext {
   paymentMethod?: FeePaymentMethod;
 }
 
-/**
- * One contract call within a submission's operation list. Each variant maps to exactly one
- * `OxideTokenContract` method; the portal assertions (deposits, withdrawals) the TEE balance
- * invariant checks are inferred from the variants present.
- */
+/** One contract call within a submission's operation list; each variant names an `OxideToken` method. */
 export type Operation =
   | {
       kind: 'transfer';
@@ -67,9 +60,8 @@ export type Operation =
 
 export interface SubmitResult {
   receipt: TxReceipt;
-  /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
+  /** Fully hydrated operation that was handed to the TEE. */
   tokenOperation: TokenOperation;
-  /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
 }
 
@@ -90,9 +82,7 @@ function buildOperationCall(
   }
 }
 
-/**
- * Build, simulate, sign, and submit a batched operation against one token as a single tx.
- */
+/** Build, simulate, sign, and submit a batched operation against one token as a single tx. */
 export async function submit(
   ctx: L2SubmitContext,
   from: AztecAddress,
@@ -119,7 +109,6 @@ export async function submit(
   const additionalScopes = [
     ...new Map(operations.filter(op => !op.from.equals(from)).map(op => [op.from.toString(), op.from])).values(),
   ];
-  // One witness per delegated op
   const authWitnesses: AuthWitness[][] = await Promise.all(
     operations.map(async (op, i) => {
       if (op.from.equals(from)) {
@@ -132,7 +121,6 @@ export async function submit(
 
   const seedCapsule = buildSeedCapsule(contract.address);
 
-  // 1. Build + run simulation.
   const simBatchCalls: ContractFunctionInteraction[] = [];
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
@@ -143,7 +131,6 @@ export async function submit(
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
   const anchorBlockHash = await anchorBlockHeader.hash();
 
-  // 2. Effects collection (filters offchain effects by contract address).
   const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: DepositClaim[] = [];
@@ -175,7 +162,6 @@ export async function submit(
     });
   }
 
-  // Spend metadata for nullified notes.
   let spendMetadata: Awaited<ReturnType<SpendMetadataResolver>>[] = [];
   if (collected.nullifiedNotes.length > 0) {
     if (!resolveSpendMetadata) {
@@ -186,7 +172,6 @@ export async function submit(
     spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata));
   }
 
-  // 3. TokenOperation + TEE sign.
   const tokenOperation = await buildTokenOperation(
     node,
     contract.address,
@@ -198,7 +183,6 @@ export async function submit(
   const signOutput = await signer.signTokenOperation(tokenOperation);
   const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes } = signOutput;
 
-  // 4. Build + run the real send.
   // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
   const sigCapsules = await Promise.all(
     tokenOperation.createdNotes.map((note, j) =>
@@ -216,11 +200,8 @@ export async function submit(
     ),
   );
 
-  // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule keyed
-  // by the withdraw content hash and emits it in the published withdrawal log, so a third party
-  // can finalize on L1 from just the burn tx hash. Source `randomness` from the collected
-  // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
-  // the contract's submit-pass `next_randomness` sequence lands on.
+  // `randomness` comes from the collected withdrawal effects, in contract-walk order, so the capsule slot the
+  // client picks is the one the contract's submit-pass `next_randomness` sequence lands on.
   const withdrawalSigCapsules = await Promise.all(
     tokenOperation.withdrawals.map((withdrawal, k) =>
       buildWithdrawalSignatureCapsule(contract.address, withdrawal, signOutput.withdrawalSignatures[k]),

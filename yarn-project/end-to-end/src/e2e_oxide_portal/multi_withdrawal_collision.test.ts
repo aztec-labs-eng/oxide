@@ -20,9 +20,8 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  // Two withdraws to the same L1 recipient for the same amount in one tx. Without the
-  // contract-derived per-withdrawal randomness folded into the withdraw content hash, both would
-  // produce identical outbox leaves and only one could ever be finalized on L1.
+  // Without the per-withdrawal randomness folded into the withdraw content hash, two withdraws with an
+  // identical (recipient, amount) would produce identical outbox leaves and only one could be finalized.
   const WITHDRAW_AMOUNT = 200n;
   const DEPOSIT_AMOUNT_MULTI = WITHDRAW_AMOUNT * 2n;
 
@@ -37,7 +36,6 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
   it(
     'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
     async () => {
-      // Deposit to give Bob enough balance for two equal withdraws.
       const sharedSecretSalt = Fr.random();
       const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
@@ -46,9 +44,6 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
 
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-      // Two withdrawals, identical (recipient, amount). The contract's `next_randomness` makes the
-      // resulting L2->L1 message hashes distinct, so each can land its own outbox leaf and be
-      // finalized independently.
       const initiation = await portal
         .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
         .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)

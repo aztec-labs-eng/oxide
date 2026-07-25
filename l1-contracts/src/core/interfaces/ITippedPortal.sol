@@ -13,12 +13,8 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 interface ITippedPortal {
   /// @notice Portal-confirmed reward context. The Pool compares this against the caller-supplied
   ///         `subsidyContext` and reverts the batch on mismatch.
-  /// @param `operationSelector`: 4-byte op tag the Portal attributes the reward to.
-  /// @param `epochNumber`: the epoch the message was proven in.
-  /// @param `messageLeafIndex` and `pathLength`: together pin the message's unique position within
-  ///        the Outbox tree for the given epoch, from which the checkpoint index is derivable.
-  /// @param `tip`: processor or prover tip the operation commits to.
-  /// @param `policyData`: ABI-encoded Portal-specific input the subsidy manager consumes.
+  /// @dev `messageLeafIndex` and `pathLength` together pin the message's position within the Outbox tree for the
+  ///      given epoch, from which the checkpoint index is derivable.
   struct RewardContext {
     bytes4 operationSelector;
     uint256 epochNumber;
@@ -55,5 +51,6 @@ interface ITippedPortal {
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.
+  /// @dev The Portal keeps no per-recipient accounting; the Pool tracks what each processor or prover is owed.
   function release(uint256 _amount, address _to) external;
 }

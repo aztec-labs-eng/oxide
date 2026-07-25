@@ -62,8 +62,8 @@ describe('Lazy claiming behavior', () => {
   });
 
   it('rejects storing an already-consumed deposit', async () => {
-    // The message is still in the L1 -> L2 message tree (consumption only emits its nullifier),
-    // so this fails on the nullifier check rather than on membership.
+    // Consumption only emits the nullifier — the message itself stays in the L1 -> L2 message tree — so this
+    // fails on the nullifier check rather than on membership.
     await expect(
       portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
     ).rejects.toThrow(/deposit already spent/);

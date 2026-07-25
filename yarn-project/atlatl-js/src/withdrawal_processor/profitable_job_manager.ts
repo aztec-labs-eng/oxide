@@ -105,7 +105,6 @@ export class ProfitableJobManager {
     if (batch.length > 0) {
       const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
       try {
-        // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
         await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
         this.options.onProfitableBatch(candidateJobs, reassess);
       } catch (error: any) {
@@ -165,8 +164,7 @@ export class ProfitableJobManager {
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // The price a batch is quoted, checked, and pinned at: the network estimate raised to the model's
-    // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
+    // The price a batch is quoted, checked, and pinned at.
     const safeGasPrice = async (): Promise<bigint> =>
       computeSafeGasPriceWei({
         networkGasPriceWei: await this.options.priceOracle.getGasCost(1n),
@@ -185,13 +183,10 @@ export class ProfitableJobManager {
     // Called before submission to reassess profitability.
     const reassess = async (): Promise<boolean> => {
       if (policy.allowUnprofitable) {
-        // Submitting regardless of profit: no re-quote or re-price needed.
         return true;
       }
       // Gas price is the dominant, effectively monotonic driver of a fixed batch's profit — if it has not risen
-      // since selection, the batch is at least as profitable as when it cleared, so we skip the re-quote.
-      // Quoting at the model's ceiling already covers any network move below it, and a prompt submission within
-      // the oracle's TTL reads the same cached gas price, so both short-circuit here.
+      // since selection, the batch is at least as profitable as when it cleared, so skip the re-quote.
       const gasPriceNow = await safeGasPrice();
       if (gasPriceNow <= gasPriceAtSelection) {
         return true;

@@ -37,12 +37,11 @@ export interface DepositRelayerConfig {
   resolverAllowlist: EthAddress[];
   /**
    * Deposit-sweep submission policy; `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it.
-   * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
-   * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
+   * Undefined runs sync-only: SIPAs and deposits are discovered but never swept.
    */
   depositSubmission?: DepositSubmissionConfig;
   priceOracle?: PriceOracle;
-  /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
+  /** Submit sweeps even when unprofitable. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
   maxFeePerGas?: bigint;
@@ -52,16 +51,13 @@ export interface DepositRelayerConfig {
   logger?: Logger;
 }
 
-/**
- * Syncs new SIPAs, checks if some deposits are waiting in known SIPAs to be relayed and then relays them.
- */
+/** Syncs new SIPAs, checks if some deposits are waiting in known SIPAs to be relayed and then relays them. */
 export class DepositRelayer {
   private readonly runningPromise: RunningPromise;
 
   private constructor(
     private readonly sipaSyncer: SIPASyncer,
     private readonly depositSyncer: DepositSyncer,
-    /** Undefined runs sync-only: SIPAs and deposits are discovered but never swept. */
     private readonly submitter: DepositSweepSubmitter | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
@@ -130,7 +126,6 @@ export class DepositRelayer {
         portal: config.portal,
         token,
         priceOracle: config.priceOracle,
-        chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,
         maxFeePerGas: config.maxFeePerGas,
         config: config.depositSubmission,
@@ -161,11 +156,7 @@ export class DepositRelayer {
     }
   }
 
-  public isRunning(): boolean {
-    return this.runningPromise.isRunning();
-  }
-
-  /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
+  /** Run one full deposit poll cycle. */
   public async runOnce(): Promise<void> {
     const sipasDiscovered = await this.sipaSyncer.runOnce();
     const depositsObserved = await this.depositSyncer.runOnce();

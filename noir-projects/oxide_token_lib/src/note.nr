@@ -1,6 +1,5 @@
-// Note-hash + nullifier formulas the L2 contract emits and the refund circuits recompute.
-// The two must match byte-for-byte or the circuits' note-membership / nullifier-non-inclusion
-// checks fail; this module is the single source of truth for both sides.
+// Note-hash and nullifier formulas shared by the L2 contract and the refund circuits. Both sides must agree or the
+// circuits' note-membership / nullifier-non-inclusion checks fail.
 
 use aztec::protocol::{
     address::AztecAddress,
@@ -9,9 +8,7 @@ use aztec::protocol::{
     traits::ToField,
 };
 
-/// Inner note hash the L2 contract emits via `AssertedNote::compute_note_hash` and the refund
-/// circuit recomputes when proving membership. The protocol siloes + uniquifies this further before
-/// it lands in the note-hash tree - both call sites apply the same protocol-side post-processing.
+/// Inner note hash. The protocol siloes and uniquifies it before it lands in the note-hash tree.
 pub fn compute_inner_note_hash(
     amount: u128,
     owner: AztecAddress,
@@ -24,10 +21,8 @@ pub fn compute_inner_note_hash(
     )
 }
 
-/// Inner nullifier the L2 contract emits via `AssertedNote::compute_nullifier` and the refund
-/// circuit recomputes for non-inclusion proofs. `note_hash_for_nullification` is the protocol's
-/// unique note hash; `secret` is the owner's app-siloed nullifier key. The protocol siloes the
-/// result under the contract address before insertion into the nullifier tree.
+/// Inner nullifier over the unique note hash and the owner's app-siloed nullifier key. The protocol siloes it under
+/// the contract address before it lands in the nullifier tree.
 pub fn compute_inner_nullifier(note_hash_for_nullification: Field, secret: Field) -> Field {
     poseidon2_hash_with_separator(
         [note_hash_for_nullification, secret],

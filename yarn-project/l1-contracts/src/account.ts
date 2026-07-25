@@ -65,9 +65,7 @@ export async function predictAccountAddress(
 export function predictAccountAddressLocally(factory: Address, bootstrap: Address): Address {
   const implementation = getContractAddress({ from: factory, nonce: 1n });
   const args = encodeAbiParameters([{ type: 'address' }], [bootstrap]);
-  // Byte-for-byte port of OZ `Clones.sol::_cloneCodeWithImmutableArgs` (the init code the factory clones
-  // with): 0x61 ++ uint16(args.length + 0x2d) ++ 3d81600a3d39f3363d3d373d3d3d363d73 ++ implementation ++
-  // 5af43d82803e903d91602b57fd5bf3 ++ args.
+  // Byte-for-byte port of OZ `Clones.sol::_cloneCodeWithImmutableArgs`, the init code the factory clones with.
   const initCode = concatHex([
     '0x61',
     pad(toHex(size(args) + 0x2d), { size: 2 }),
@@ -79,9 +77,8 @@ export function predictAccountAddressLocally(factory: Address, bootstrap: Addres
   return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
 }
 
-/// ERC-4337 `initCode` deploying the account for `bootstrap`: the factory address followed by the
-/// `deploy(bootstrap)` calldata. A UserOp carrying it deploys the account during validation, so deployment
-/// and the op's calls ride a single bundle.
+/// ERC-4337 `initCode` deploying the account for `bootstrap`, so a UserOp carrying it deploys the account and
+/// runs its calls in one bundle.
 export function encodeAccountInitCode(factory: Address, bootstrap: Address): Hex {
   return concatHex([
     factory,
@@ -89,7 +86,6 @@ export function encodeAccountInitCode(factory: Address, bootstrap: Address): Hex
   ]);
 }
 
-/// Deploys the account for `bootstrap`.
 export async function deployAccount(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -176,8 +172,7 @@ export function dummyR1Signature(keyIndex: bigint): Hex {
   });
 }
 
-/// Encodes `OxideAccount.execute(mode, executionData)` calldata for a batch of calls. This is the
-/// UserOp `callData` that the EntryPoint invokes on the account; the calls then run as the account.
+/// UserOp `callData` running `calls` as the account.
 export function encodeExecuteBatch(calls: Call[]): Hex {
   const executionData = encodeAbiParameters(parseAbiParameters('(address target,uint256 value,bytes data)[]'), [calls]);
   return encodeFunctionData({
@@ -187,12 +182,10 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
   });
 }
 
-/// Encodes `addAuthKey(key, metadata)` calldata
 export function encodeAddAuthKey(key: R1PublicKeyArg, metadata: Hex): Hex {
   return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [key, metadata] });
 }
 
-/// Encodes `setData(key, value)` calldata
 export function encodeSetData(key: Hex, value: Hex): Hex {
   return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'setData', args: [key, value] });
 }

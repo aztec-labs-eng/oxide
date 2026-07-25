@@ -24,11 +24,11 @@ export type SelfBundlerConfig = {
   account: LocalAccount;
 };
 
-/** Self-bundles UserOps through the EntryPoint from a funded EOA. */
+/** Self-bundles UserOps through the L1 EntryPoint contract from a funded EOA. */
 export class SelfBundlerService implements BundlerService {
   readonly name = 'bundler';
 
-  /** userOpHash → the handleOps tx that carried it. In-memory: receipts of ops bundled by this instance. */
+  /** userOpHash → the `handleOps` tx that carried it. In memory, so only this instance's ops have receipts. */
   private readonly submitted = new Map<Hex, Hex>();
 
   private constructor(
@@ -86,8 +86,7 @@ export class SelfBundlerService implements BundlerService {
       }
       throw err;
     }
-    // A reverted handleOps tx means the op never validated; otherwise the op's outcome is in its
-    // UserOperationEvent (the EntryPoint swallows execution reverts, so the tx alone can't tell).
+    // A reverted handleOps tx means the op never validated; otherwise the op's outcome is in its UserOperationEvent.
     if (receipt.status !== 'success') {
       return { txHash, success: false };
     }

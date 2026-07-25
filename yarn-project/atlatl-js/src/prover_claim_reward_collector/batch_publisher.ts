@@ -82,14 +82,9 @@ export class BatchPublisher {
     return receipt;
   }
 
-  // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
-  // reorg that drops or reverts it throws (halting the builder before it persists the checkpoint) and a re-mine into a
-  // different block restarts the depth count from there.
-  private async awaitConfirmations(receipt: {
-    blockNumber: bigint;
-    transactionHash: Hex;
-    status: 'success' | 'reverted';
-  }): Promise<void> {
+  // Re-checks the receipt each time the depth is reached, so a reorg that drops or reverts the tx throws (halting the
+  // builder before it persists the checkpoint) and a re-mine into a different block restarts the depth count.
+  private async awaitConfirmations(receipt: MinedReceipt): Promise<void> {
     if (this.options.confirmations === 0n) {
       return;
     }

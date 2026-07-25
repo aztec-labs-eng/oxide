@@ -37,9 +37,8 @@ const PROVER_CLAIM_ARGS_ABI = [
   },
 ] as const;
 
-/** Build a `Pool.processProverClaims` request for a single withdrawal published in `txHash`'s burn tx.
- *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
- *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
+/** Build a `Pool.processProverClaims` request for one withdrawal published in `txHash`'s burn tx. `archiveRoot`
+ *  anchors the TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
  *  the shortest proof that proves the checkpoint containing the burn tx. */
 export async function buildProverClaim(
   ctx: L1SubmitContext,

@@ -12,7 +12,6 @@
 //                 → VSOCK → enclave. Node lacks native AF_VSOCK, so socat does the VSOCK leg.
 //
 // One TCP socket per HTTP request — same lifecycle the enclave's RPC server already expects.
-// Runtime deps: zero. Just Node 24's built-in `http` and `net`.
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import * as net from 'node:net';
 

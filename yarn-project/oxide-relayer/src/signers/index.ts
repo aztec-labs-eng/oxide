@@ -15,12 +15,7 @@ export interface LoadedSigner {
   account: PrivateKeyAccount;
 }
 
-/**
- * Load the configured signer backend.
- *
- * The caller should skip this entirely when `disableSubmission` is set, so those runs never decrypt
- * keystores or require private-key env vars.
- */
+/** Load the configured signer backend. Skip it entirely on runs that never sign, so no key material is touched. */
 export async function loadSigner(config: SignerConfig, env: NodeJS.ProcessEnv = process.env): Promise<LoadedSigner> {
   switch (config.backend) {
     case 'env': {
@@ -63,9 +58,7 @@ async function loadKeystorePassword(config: SignerConfig): Promise<string> {
   }
   if (config.keystorePasswordFile) {
     const passwordFile = await readFile(config.keystorePasswordFile, 'utf8');
-    // Remove trailing newline from the password file data
-    const password = passwordFile.replace(/\r?\n$/, '');
-    return password;
+    return passwordFile.replace(/\r?\n$/, '');
   }
   if (!process.stdin.isTTY) {
     throw new Error('keystore signer requires --keystore-password-file when stdin is not interactive.');

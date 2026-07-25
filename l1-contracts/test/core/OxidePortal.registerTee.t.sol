@@ -35,15 +35,9 @@ interface ITestNitroValidator is INitroValidator {
  *         `gen_test_attestation.ts`. Failure modes are exercised by varying the inputs the
  *         caller passes to `registerTee` (wrong pubkey, wrong eth address, stale clock, etc.) so
  *         the same fixture can stand in for every negative case — no mocking required.
- *
- * Workflow:
- *   1. `node ../yarn-project/end-to-end/dest/src/test_utils/gen_test_attestation.js \
- *         --cabundleCount 2 --out test/fixtures/test_attestation`
- *      (See `test/fixtures/test_attestation/README.md` for the canonical command.)
- *   2. Tests load the committed fixture, deploy TestCertManager with the recorded root args,
- *      deploy the portal under arbitrary portal wiring (this test fixture's PCR0 is not
- *      deployment-specific), warp to within the cert validity window, and exercise the
- *      registration entry points.
+ * @dev Tests load the committed `test/fixtures/test_attestation` fixture (see its README for how to
+ *      regenerate it), deploy TestCertManager with the recorded root args, and warp into the cert
+ *      validity window. Portal wiring is arbitrary — the fixture's PCR0 is not deployment-specific.
  */
 contract OxidePortalRegisterTEETest is Test {
   using stdJson for string;
@@ -212,13 +206,6 @@ contract OxidePortalRegisterTEETest is Test {
 
   // ──────────────────────────────────────────────────────────────────────────
   // verifyTeeAttestationHash / verifyTeeAttestationSig
-  //
-  // Security properties under test:
-  //   - staged signature must verify against the staged leaf cert's pubkey
-  //   - staged leaf must be a client cert, not a CA (Nitro COSE-Sign1 invariant)
-  //   - registration of the staged TBS hash binds to the leaf cert hash, not just a bool
-  //   - `validateAttestation` requires staged-leaf hash == embedded-leaf hash before skipping
-  //     the inline COSE verify (otherwise any AWS-chained leaf key holder could forge the bypass)
   // ──────────────────────────────────────────────────────────────────────────
 
   function test_GivenLegitimateStaging_WhenVerifyTeeAttestationSig_BindsToLeafCertHash() external {
@@ -286,13 +273,10 @@ contract OxidePortalRegisterTEETest is Test {
   }
 
   function test_GivenCorruptedLeafBinding_WhenRegisterTee_FallsBackToInlineCheck() external {
-    // Core security test for the binding fix. Simulates an attacker who somehow got the staged
-    // map set to a leaf hash that doesn't match the leaf embedded in the TBS — e.g., if they
-    // managed to sign the TBS with a different (but still AWS-chained) leaf key.
-    //
-    // Under the binding check in `validateAttestation`, the mismatch forces fallback to the
-    // inline `_verifySignature(parent.pubKey, sha384(tbs), sig)` — and `parent.pubKey` is the
-    // embedded leaf's pubkey, so a forged signature is caught.
+    // An attacker who gets the staged map pointing at a leaf hash that differs from the leaf embedded in
+    // the TBS (e.g. by signing the TBS with a different, still AWS-chained, leaf key) gains nothing:
+    // `validateAttestation` compares the two and on mismatch falls back to the inline
+    // `_verifySignature(parent.pubKey, sha384(tbs), sig)` against the embedded leaf's pubkey.
     _initialize();
     _approvePcr0();
     bytes32 leafParentHash = _stageCabundle();
@@ -312,9 +296,7 @@ contract OxidePortalRegisterTEETest is Test {
     vm.store(address(nitroValidator), slot, wrongLeafHash);
     assertEq(OxideNitroValidator(address(nitroValidator)).verifiedAttestationLeaf(tbsKeccak), wrongLeafHash);
 
-    // Now call registerTee with a bogus signature. Without the binding equality check, the
-    // staged state would skip the inline verify and let registerTee succeed (the attack
-    // outcome). With the check, fallback to inline `_verifySignature` catches the forgery.
+    // The mismatch sends registerTee down the inline verify, which rejects the forged signature.
     bytes memory bogusSig = abi.encodePacked(signature);
     bogusSig[0] = bytes1(uint8(bogusSig[0]) ^ 0x01);
 
@@ -352,12 +334,10 @@ contract OxidePortalRegisterTEETest is Test {
   }
 
   function test_GivenCabundleAndLeafStaged_WhenRegisterTeeIsCalled() external {
-    // Half-staged flow: stage cabundle + leaf cert, but NOT the attestation signature. Under
-    // EIP-7883 (osaka) this still leaves `registerTee` doing SHA-384(TBS) + COSE-Sign1 ECDSA
-    // inline, which puts it at ~18M — over the ~16.78M osaka per-tx limit. The fully-staged
-    // path (`test_GivenAllStagedIncludingAttestationSig_*`) is the production recommendation;
-    // this test exists to document the partially-staged delta vs the no-stage baseline (~30M
-    // under Jacobian+osaka).
+    // Half-staged flow: cabundle + leaf cert staged, attestation signature not. `registerTee` then still
+    // does SHA-384(TBS) + the COSE-Sign1 ECDSA inline (~18M), over the ~16.78M EIP-7883 per-tx limit —
+    // `test_GivenAllStagedIncludingAttestationSig_*` is the production path. This one pins the leaf-staging
+    // saving over the ~30M unstaged baseline.
     _initialize();
     _approvePcr0();
     bytes32 leafParentHash = _stageCabundle();
@@ -372,14 +352,8 @@ contract OxidePortalRegisterTEETest is Test {
     uint256 gasBefore = gasleft();
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
     uint256 gasUsed = gasBefore - gasleft();
-    // Under Jacobian+osaka: cabundle-only baseline ~30M; cabundle + leaf staged ~18M. Leaf
-    // staging is still effective (~12M cheaper) even though the absolute number is over the
-    // ~16.78M osaka limit — that's what `verifyTeeAttestationHash`/`verifyTeeAttestationSig`
-    // address. The 20M ceiling is a regression guard for leaf staging itself.
-    // `forge coverage` inflates gas ~3-4× via its instrumentation; CI sets
-    // FORGE_COVERAGE=1 during coverage runs so this guard skips and the rest of
-    // the test still verifies the registerTee flow. The guard still fires under
-    // plain `forge test` (no instrumentation).
+    // `forge coverage` inflates gas ~3-4× via instrumentation, so CI sets FORGE_COVERAGE=1 and the guard
+    // skips there.
     if (!vm.envOr("FORGE_COVERAGE", false)) {
       assertLt(gasUsed, 20_000_000, "registerTee gas regressed past 20M with leaf staging");
     }
@@ -394,10 +368,8 @@ contract OxidePortalRegisterTEETest is Test {
   }
 
   function test_GivenAllStagedIncludingAttestationSig_WhenRegisterTeeIsCalled() external {
-    // Fully-staged path under EIP-7883 (osaka): stage every cabundle cert, the leaf, AND the COSE
-    // attestation signature. This is the only path that keeps every tx below the ~16.78M per-tx
-    // gas limit. Without `verifyTeeAttestationSig`, `registerTee` is ~18M (SHA-384 + 1 P-384 verify
-    // for the COSE-Sign1, even with Jacobian).
+    // Fully-staged path: every cabundle cert, the leaf, AND the COSE attestation signature. The only
+    // path that keeps every tx below the ~16.78M EIP-7883 per-tx gas limit.
     _initialize();
     _approvePcr0();
     bytes32 leafParentHash = _stageCabundle();
@@ -413,10 +385,8 @@ contract OxidePortalRegisterTEETest is Test {
     uint256 gasBefore = gasleft();
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
     uint256 gasUsed = gasBefore - gasleft();
-    // With cabundle + leaf + attestation-sig all staged, registerTee only does CBOR parsing +
-    // PCR0/user_data checks + storage write + L2 mirror message. Must stay under the osaka per-tx
-    // gas limit (~16.78M); the ceiling below leaves head-room for fixture drift.
-    // See note above re: FORGE_COVERAGE — gas guards skip under coverage instrumentation.
+    // Fully staged, registerTee only does CBOR parsing + PCR0/user_data checks + storage write + L2
+    // mirror message, well under the per-tx limit; the ceiling leaves head-room for fixture drift.
     if (!vm.envOr("FORGE_COVERAGE", false)) {
       assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
     }

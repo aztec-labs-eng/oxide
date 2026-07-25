@@ -17,11 +17,10 @@ import {
 } from './types.js';
 
 /**
- * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with
- * the method-specific schema (envelope keeps params as `unknown` so we can route first).
+ * Per-method param + result schemas.
  *
- * Note: there is intentionally no `init` method. The portal context is hard-coded at EIF build
- * time so it lives inside PCR0 — no operator-supplied configuration changes the measurement.
+ * There is no method for configuring the enclave: the portal context is baked in at EIF build time so it lives inside
+ * PCR0, and no operator-supplied configuration can change the measurement.
  */
 export const RPC_METHODS = {
   getAttestation: { params: z.undefined(), result: AttestationDataSchema },
@@ -46,17 +45,13 @@ export const RPC_METHODS = {
 
 export type RpcMethod = keyof typeof RPC_METHODS;
 
-// Use output (post-parse) types so callers pass real runtime instances (Fr, EthAddress, ...),
-// not the permissive wire-form unions Zod's coercion schemas accept on input.
+// Post-parse types, so callers pass real runtime instances (Fr, EthAddress, ...) rather than wire forms.
 export type RpcParams<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['params']>;
 export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['result']>;
 
-/**
- * Outer envelope. `getAttestation` is the bootstrap RPC and goes plaintext (the response is the
- * public attestation that the client verifies before encrypting anything else). Every other
- * method ships under `{ method: "encrypted", payload: <base64> }` — the inner request + response
- * are HPKE-sealed to the enclave's P-256 pubkey, so the operator only ever sees ciphertext.
- */
+// `getAttestation` is the bootstrap RPC and goes plaintext — its response is the public attestation the client
+// verifies before it has a key to encrypt to. Every other method travels sealed to the enclave's P-256 pubkey, so the
+// operator only ever sees ciphertext.
 const ENCRYPTED_OUTER_METHOD = 'encrypted';
 
 const RpcRequestEnvelopeSchema = z.union([
@@ -82,8 +77,7 @@ export type DecodedRequest =
   | { kind: 'plaintext'; method: RpcMethod; params: unknown }
   | { kind: 'encrypted'; payload: Buffer };
 
-// Async-parse path: some sub-schemas (e.g. CompleteAddress) hydrate via async transforms,
-// so the whole pipeline must use `parseAsync`. The transport layer is already async.
+// Async because some sub-schemas (e.g. CompleteAddress) hydrate via async transforms.
 export async function decodeRequest(json: string): Promise<DecodedRequest> {
   const env = await RpcRequestEnvelopeSchema.parseAsync(JSON.parse(json));
   if (env.method === ENCRYPTED_OUTER_METHOD && 'payload' in env) {
@@ -118,8 +112,7 @@ export function encodeErrorResponse(error: unknown): string {
     const raw = error instanceof Error ? error.message : String(error);
     message = raw.length > MAX_ERROR_MESSAGE_CHARS ? `${raw.slice(0, MAX_ERROR_MESSAGE_CHARS)}… [truncated]` : raw;
   } catch {
-    // Materializing the message can itself throw: a multi-hundred-MB ZodError message overflows
-    // V8's max string length, so reading `.message` raises ERR_STRING_TOO_LONG. Fall back instead.
+    // Reading `.message` can itself throw ERR_STRING_TOO_LONG when a huge ZodError overflows V8's max string length.
     message = 'error message too large';
   }
   return jsonStringify({ ok: false, error: message });
@@ -156,8 +149,7 @@ export async function parseInnerResult<M extends RpcMethod>(method: M, result: u
   return (await RPC_METHODS[method].result.parseAsync(result)) as RpcResult<M>;
 }
 
-// Re-parse the params blob with the method-specific schema (the request envelope leaves params
-// as `unknown` so dispatch can pick the right schema).
+// The request envelope leaves params as `unknown` so dispatch can route first; this applies the method's schema.
 export async function parseParams<M extends RpcMethod>(method: M, params: unknown): Promise<RpcParams<M>> {
   return (await RPC_METHODS[method].params.parseAsync(params)) as RpcParams<M>;
 }

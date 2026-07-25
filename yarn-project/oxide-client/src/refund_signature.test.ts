@@ -44,7 +44,7 @@ async function verifyNoirSchnorr(pk: Point, sig: GrumpkinPoseidonSignature, auth
 describe('signFrozenNotesRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
-    // `ts_signature_verifies` in `frozen_notes_refund/src/main.nr`.
+    // `ts_signature_verifies` in `frozen_notes_refund/src/tests.nr`.
     const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const uniqueNoteHash = Fr.fromString('0x1234');
@@ -71,7 +71,7 @@ describe('signFrozenNotesRefundAuth', () => {
 describe('signFrozenDepositRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
-    // `ts_signature_verifies` in `frozen_deposit_refund/src/main.nr`.
+    // `ts_signature_verifies` in `frozen_deposit_refund/src/tests.nr`.
     const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const messageHash = Fr.fromString('0x2345');
@@ -99,7 +99,7 @@ describe('signFrozenDepositRefundAuth', () => {
 describe('signUnprocessedDepositRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
-    // `ts_signature_verifies` in `unprocessed_deposit_refund/src/main.nr`.
+    // `ts_signature_verifies` in `unprocessed_deposit_refund/src/tests.nr`.
     const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const messageHash = Fr.fromString('0x3456');

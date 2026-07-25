@@ -1,13 +1,8 @@
-// A single portal instance: one set of L1 contracts (TestERC20 + OxidePortal +
-// FrozenNotes/FrozenDeposit refund verifiers), one
-// L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
-// so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
@@ -34,12 +29,7 @@ import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
-/**
- * Build the `(nullified) => SpendMetadata` callback the portal ops + helpers expect. Looks the
- * note's owner up in `initialFundedAccounts` and delegates to oxide-client's `buildSpendMetadata`
- * with the nullification effect's `creationTxHash`. Bound to a fixed account list so tests just
- * pass the resolver around without re-doing the lookup boilerplate per call site.
- */
+/** Build the `(nullified) => SpendMetadata` callback the portal ops expect, backed by a fixed account list. */
 export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountData[]): SpendMetadataResolver {
   return async nullified => {
     const entry = initialFundedAccounts.find(a => a.address.equals(nullified.owner));
@@ -51,25 +41,17 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
       salt: entry.salt,
       signingKey: entry.signingKey,
       creationTxHash: nullified.creationTxHash,
-      // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
-      // preimage through the constructor-based Schnorr class yields a different address and the
-      // TEE rejects the spend.
+      // Deriving a genesis account's preimage through the constructor-based Schnorr class yields a
+      // different address, and the TEE then rejects the spend.
       initializerless: entry.type === 'schnorr_initializerless',
     });
   };
 }
 
-export interface FreezeResult {
-  /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
-  checkpointNumber: CheckpointNumber;
-  /** Archive root the portal captured at freeze time; the refund proof must verify against this. */
-  archiveRoot: Fr;
-}
-
 /**
- * A single portal instance produced by `PortalFactory.deployPortal(...)`. Bound to one set of L1 contracts
- * (TestERC20 + OxidePortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `OxideTokenContract`,
- * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
+ * A single portal instance produced by `PortalFactory.deployPortal(...)`: one set of L1 contracts, one L2
+ * `OxideTokenContract`, and one TEE signer, on top of a shared `RollupSetup`. Token operations delegate to
+ * `@oxide/oxide-client` so the production wire-up is what gets tested.
  */
 export class Portal {
   readonly frozenNotesRefundVerifierAddress: EthAddress;
@@ -80,11 +62,6 @@ export class Portal {
   readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
-  /**
-   * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
-   * tx by {@link submit}. The buffer is per-portal so a single test can mix calls without a
-   * per-batch builder object — call `submit` to drain it.
-   */
   private pendingOperations: l2Ops.Operation[] = [];
 
   constructor(
@@ -126,16 +103,12 @@ export class Portal {
       .simulate({ from: recipient });
   }
 
-  /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
   async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
     const { receipt } = await this.transferOps(from, to, amount).submit(from);
     return receipt;
   }
 
-  /**
-   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw`.
-   */
+  /** Burns notes on L2 and emits the L2 -> L1 withdrawal message. Finalize on L1 with `completeWithdraw`. */
   async withdraw(
     from: AztecAddress,
     l1Recipient: EthAddress,
@@ -148,13 +121,11 @@ export class Portal {
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
-  /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
   transferOps(from: AztecAddress, to: AztecAddress, amount: bigint): this {
     this.pendingOperations.push({ kind: 'transfer', from, to, amount });
     return this;
   }
 
-  /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
   withdrawOps(
     from: AztecAddress,
     l1Recipient: EthAddress,
@@ -167,10 +138,8 @@ export class Portal {
   }
 
   /**
-   * Send everything staged via {@link transferOps}/{@link withdrawOps} as a single tx from
-   * `from`, then clear the buffer. Throws if the buffer is empty. The buffer is cleared *before*
-   * awaiting the send so a failure doesn't leave stale state that a retry would accidentally
-   * double-submit; re-stage explicitly if you want to retry.
+   * Send everything staged via {@link transferOps}/{@link withdrawOps} as a single tx from `from`. The buffer
+   * is cleared before the send, so a failed submit leaves nothing behind for a retry to double-submit.
    */
   async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
     if (this.pendingOperations.length === 0) {
@@ -201,13 +170,8 @@ export class Portal {
   }
 
   /**
-   * L1 finalize for the normal withdraw path, when the caller only has the burn tx hash. Reads
-   * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
-   * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
-   * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
-   *
-   * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
-   * finalize with a different approved enclave than the one that burned the withdrawal.
+   * L1 finalize when the caller only has the burn tx hash — the path a third-party finalizer takes. Pass a
+   * {@link registerPeerSigner} result to finalize with a different enclave than the one that burned.
    */
   async completeWithdrawPublished(
     burnTxHash: TxHash,
@@ -251,16 +215,12 @@ export class Portal {
     }
   }
 
-  /**
-   * Freeze the L1 portal: subsequent deposits/claims revert and an refund withdrawal becomes the
-   * only way out. Returns the freeze archive root the portal captured.
-   */
+  /** Freeze the L1 portal — deposits and claims revert from here on. Returns the captured freeze archive root. */
   async freeze(): Promise<Fr> {
     await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }
 
-  /** Read the frozen archive root from the portal. */
   async getFrozenArchiveRoot(): Promise<Fr> {
     const root = await this.portal.getFreezeArchive();
     if (root.equals(Fr.ZERO)) {
@@ -269,12 +229,7 @@ export class Portal {
     return root;
   }
 
-  /**
-   * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
-   * proven checkpoint at freeze time and what `refundFrozenNotes` will verify against. Used by
-   * the refund test that drives `buildFrozenNotesRefundProof` directly; the regular portal helpers
-   * only need the root.
-   */
+  /** The freeze archive as a full `ArchiveRef`, for tests that drive the refund proof builders directly. */
   async getFrozenArchive(): Promise<ArchiveRef> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
@@ -296,13 +251,7 @@ export class Portal {
     );
   }
 
-  /**
-   * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
-   * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
-   * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
-   * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
-   */
+  /** Refund a deposit that never landed on L2 before the freeze. */
   async refundFrozenDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
@@ -349,9 +298,7 @@ export class Portal {
     );
   }
 
-  /**
-   * Frozen-notes refund dispatched through the Atlatl `Pool`.
-   */
+  /** Frozen-notes refund dispatched through the Atlatl `Pool`. */
   async processRefundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
@@ -430,9 +377,7 @@ export class Portal {
     );
   }
 
-  /**
-   * Read the L1 Inbox's `inProgress` checkpoint number.
-   */
+  /** Read the L1 Inbox's in-progress checkpoint number. */
   async getInboxInProgress(): Promise<bigint> {
     return (await this.inboxContract().getState()).treeInProgress;
   }
@@ -449,7 +394,7 @@ export class Portal {
   }> {
     const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
     if (!entry) {
-      throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
+      throw new Error(`No fundedAccounts entry for l2Recipient ${l2Recipient}`);
     }
     const meta = await buildSpendMetadata({
       secret: entry.secret,
@@ -465,32 +410,26 @@ export class Portal {
     };
   }
 
-  /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
   async getPrivateBalance(owner: AztecAddress): Promise<bigint> {
     return (await this.contract.methods.balance_of(owner).simulate({ from: owner })).result;
   }
 
-  /** Read the public ERC20 balance of an L1 address. */
   async getPublicTokenBalance(l1Address: EthAddress): Promise<bigint> {
     return (await this.token.read.balanceOf([l1Address.toString()])) as bigint;
   }
 
-  /**
-   * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this portal.
-   */
+  /** The underlying ERC20 currently locked in this portal. */
   async getPortalBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
   }
 
   // ---------- private helpers ----------
 
-  /** L2SubmitContext shape oxide-client `l2Ops.submit` expects. */
   private subCtx(): l2Ops.L2SubmitContext {
     const { wallet, aztecNode } = this.rollupSetup.context;
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
   private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,

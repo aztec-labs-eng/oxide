@@ -36,11 +36,7 @@ export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
 }
 
-/**
- * Derive an enclave's L1 eth address from its secp256k1 pubkey. Mirrors the on-chain derivation
- * `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in `OxidePortal.sol`,
- * which is how the registration storage key is computed without trusting a caller-supplied address.
- */
+/** Mirrors `OxidePortal.sol`'s derivation, which is how a registration is keyed without trusting a caller. */
 function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
   const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
   return new EthAddress(hash.subarray(12));
@@ -49,23 +45,11 @@ function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
 const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
- * `TeeSigner` that proxies every signing call to an enclave over HTTP. Keys never leave the
- * enclave; this object holds only the public key + eth address fetched from the enclave's boot
- * attestation, plus the matching on-chain binding the portal verified at register time.
+ * `TeeSigner` that proxies every signing call to an enclave over HTTP, one POST per call, HPKE-sealed to the
+ * enclave's attested P-256 key so the proxy operator only sees ciphertext.
  *
- * Wire model: each call is one HTTP POST to a thin proxy in front of the enclave. The HTTP
- * body is a length-prefixed framed JSON request; the proxy passes it through to the enclave's
- * RPC server (TCP loopback in dev, TCP loopback → socat → VSOCK in prod) and returns the
- * framed response verbatim.
- *
- * Confidentiality: by default every RPC except `getAttestation` is HPKE-sealed to the
- * enclave's static P-256 pubkey (committed in attestation user_data). The proxy host
- * (operator) only ever sees ciphertext + the plaintext getAttestation exchange.
- *
- * Construction: use the static {@link connect} for the normal case — it fetches the
- * attestation, looks up the on-chain binding, and cross-checks them. The bare constructor is
- * exposed only for the bootstrap flow where the binding doesn't exist yet
- * (`register_enclave.ts`), which uses the static {@link getAttestation} on its own.
+ * Prefer {@link connect}, which cross-checks the attestation against the on-chain binding. The bare constructor
+ * exists for the bootstrap flow, where no binding exists yet.
  */
 export class RemoteTeeSigner implements TeeSigner {
   private readonly timeoutMs: number;
@@ -79,11 +63,8 @@ export class RemoteTeeSigner implements TeeSigner {
   }
 
   /**
-   * Fetch the enclave's boot attestation, derive the enclave's L1 eth address from the attested
-   * secp256k1 pubkey, look up the on-chain TEE binding under that address, and assert (a) the
-   * binding exists, (b) its PCR0 is in the approved set, and (c) the attestation's
-   * `(secp256k1 pubkey, P-256 encryption pubkey)` match the binding's keys. Throws on any
-   * mismatch — never returns a signer pointing at unverified key material.
+   * Fetch the enclave's boot attestation and check it against the TEE binding the portal registered. Throws rather
+   * than ever returning a signer pointing at unverified key material.
    */
   static async connect(
     url: string,
@@ -190,10 +171,7 @@ export class RemoteTeeSigner implements TeeSigner {
   }
 }
 
-/**
- * One HTTP POST per call. Body is a length-prefixed framed JSON request; response body is a
- * single framed JSON response. AbortController bounds the wait by `timeoutMs`.
- */
+/** POSTs one length-prefixed frame to the proxy and returns the single frame it responds with. */
 async function roundTrip(url: string, reqJson: string, timeoutMs?: number): Promise<string> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);

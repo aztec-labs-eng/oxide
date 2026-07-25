@@ -1,6 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
 
@@ -15,7 +16,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const SUBTREE_SIZE = 1024n;
+const SUBTREE_SIZE = BigInt(1 << L1_TO_L2_MSG_SUBTREE_HEIGHT);
 
 const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit gets absorbed into the proven L2 message tree → not eligible.
 const ALICE_TRANSFER_AMOUNT = 100n; // Spent by Alice's lazy-claiming transfer that consumes her deposit message.
@@ -41,10 +42,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  /**
-   * Absorb Inbox subtree containing `depositLeafIndex` by producing unproven L2 blocks until `inProgress` moves past
-   * it.
-   */
+  /** Produce unproven L2 blocks until the inbox subtree holding `depositLeafIndex` closes. */
   async function absorbInboxCheckpointFor(depositLeafIndex: bigint, portal: Portal): Promise<bigint> {
     const depositCheckpoint = depositLeafIndex / SUBTREE_SIZE + 1n;
     await retryUntil(
@@ -96,7 +94,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Bob recovers his unprocessed deposit via refundUnprocessedDeposit',
     async () => {
-      // Absorb the inbox subtree containing Bob's deposit while keeping it out of the proven block
+      // Absorb the inbox subtree containing Bob's deposit while keeping it out of the proven block.
       const absorbedCheckpoint = await absorbInboxCheckpointFor(bobDeposit.event!.leafIndex, portal);
       expect(await portal.getInboxInProgress()).toBeGreaterThan(absorbedCheckpoint);
 
@@ -122,7 +120,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
         logger,
       );
 
-      // Bob's L1 recipient received the locked amount; the portal's balance dropped by exactly that.
       expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },
@@ -132,8 +129,8 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Bob cannot replay the same unprocessed-deposit refund to drain twice',
     async () => {
-      // A second submission with the same `(sharedSecretSalt, l2Recipient, amount, messageLeafIndex)` tuple produces the
-      // same siloed nullifier the previous test already spent, so the portal rejects the replay.
+      // The same `(sharedSecretSalt, l2Recipient, amount, messageLeafIndex)` recomputes the siloed nullifier
+      // the previous test already spent.
       await expect(
         portal.refundUnprocessedDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
@@ -144,7 +141,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
-      // Bob's L1 balance unchanged; portal escrow unchanged.
       expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },
@@ -166,7 +162,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
         }),
       ).rejects.toThrow();
 
-      // No funds moved — Alice's L1 recipient is still empty.
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
       expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },

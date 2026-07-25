@@ -1,14 +1,5 @@
-// Real proof generation for the frozen_notes_refund circuit, in-process.
-//
-// Pipeline:
-//   1. `Noir.execute` (from `@aztec/noir-noir_js`) runs ACVM over the circuit and returns the fully
-//      solved, gzipped WitnessStack (abiEncode + executeProgram + compressWitnessStack rolled into one).
-//   2. `UltraHonkBackend.generateProof` (from `@aztec/bb.js`) ungzips the witness, runs the WASM
-//      Barretenberg backend, and produces an UltraHonk proof.
-//
-// We pass `verifierTarget: 'evm-no-zk'` so the proof matches the flavour the deployed
-// `FrozenNotesRefundVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme
-// ultra_honk --disable_zk` was used to generate that contract from the circuit's vk).
+// In-process proof generation for the refund circuits. `verifierTarget: 'evm-no-zk'` must match the flavour the
+// deployed `*RefundVerifier` contracts accept.
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
@@ -40,9 +31,8 @@ export type {
   UnprocessedDepositRefundProofOptions,
 } from './unprocessed_deposit_refund/types.js';
 
-/** Proof plus the public-inputs vector Barretenberg derives from the witness. */
+/** Proof bytes, with the public inputs returned alongside rather than prepended to them. */
 export interface RefundProofData {
-  // A flat Uint8Array of 32-byte field elements with no public inputs prepended.
   proof: Buffer;
   publicInputs: Fr[];
 }

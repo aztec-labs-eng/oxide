@@ -1,10 +1,5 @@
 // HPKE wrapper for E2E encryption between client and enclave.
-//
 // Suite: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM (RFC 9180), mode_base.
-//
-// One round-trip per HPKE context: per-request ephemeral sender keys give per-request forward
-// secrecy. The response key is fresh too (it depends on the per-request encapsulation), so
-// using a fixed-zero nonce for the single response is safe.
 import { Buffer32 } from '@aztec/foundation/buffer';
 
 import {
@@ -20,9 +15,8 @@ const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
 // AES-128-GCM key size.
 const RESPONSE_KEY_BYTES = 16;
-// DHKEM(P-256) Npk = Nenc = 65 (uncompressed SEC1: 0x04 || X(32) || Y(32)).
+// DHKEM(P-256) Npk = Nenc.
 const KEM_PUBKEY_BYTES = 65;
-// SEC1 uncompressed-point prefix byte.
 const SEC1_UNCOMPRESSED_PREFIX = 0x04;
 
 let cachedSuite: CipherSuite | undefined;
@@ -82,7 +76,6 @@ export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeyp
   return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
 }
 
-/** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
 export interface SealedRequest {
   wirePayload: Buffer;
   openResponse: (responseCiphertext: Buffer) => Promise<Buffer>;
@@ -111,7 +104,6 @@ export async function sealRequest(recipientPublicKey: P256PublicKey, plaintext: 
   };
 }
 
-/** Output of `openRequest`. Dispatcher uses `innerPlaintext` to handle, then `sealResponse` to encode. */
 export interface OpenedRequest {
   innerPlaintext: Buffer;
   sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
@@ -136,8 +128,8 @@ export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload
   };
 }
 
-// The response is a single AEAD message keyed by an HPKE-exported secret; the export is unique
-// to this HPKE context (which is unique to this request's enc), so a fixed-zero nonce is safe.
+// The response is a single AEAD message keyed by an HPKE-exported secret unique to this request's encapsulation, so a
+// fixed-zero nonce is safe.
 const RESPONSE_NONCE = new Uint8Array(12);
 
 async function sealResponseWithKey(rawKey: Buffer, plaintext: Buffer): Promise<Buffer> {
@@ -159,6 +151,5 @@ function toArrayBuffer(buf: Uint8Array): ArrayBuffer {
   return out;
 }
 
-// Re-export so callers don't need to import @hpke/* directly when they just want to detect a
-// ciphertext-corruption error vs a real I/O error.
+// Re-exported so callers can tell ciphertext corruption apart from an I/O error without depending on @hpke/*.
 export { OpenError, SealError } from '@hpke/core';

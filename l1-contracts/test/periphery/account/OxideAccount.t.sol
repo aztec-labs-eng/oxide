@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
+import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Account as OZAccount} from "@openzeppelin/contracts/account/Account.sol";
@@ -16,9 +17,9 @@ import {Errors} from "@periphery/Errors.sol";
 
 contract OxideAccountTest is Test {
   // secp256r1 group order; OZ's P256.verify rejects malleable (high) `s` values.
-  uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
+  uint256 internal constant P256_N = P256.N;
 
-  address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
+  address internal constant ENTRY_POINT = address(ERC4337Utils.ENTRYPOINT_V08);
 
   OxideAccountFactory internal factory;
 

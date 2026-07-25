@@ -106,9 +106,8 @@ export class TxSource implements L2BlockStreamEventHandler {
         await this.processNewBlocks(event.blocks);
         break;
       case 'chain-checkpointed':
-        // The event is a thin notification carrying only the tip's ids, and the tip may have advanced
-        // several checkpoints since the last pass. Every unobserved checkpoint up to it must be
-        // discovered, or the txs of non-tip checkpoints are silently lost.
+        // The event names only the tip, which may have advanced several checkpoints since the last pass. Every
+        // unobserved checkpoint up to it must be discovered, or the txs of non-tip checkpoints are silently lost.
         await this.processCheckpointsUpTo(event.checkpoint.number);
         break;
       case 'chain-proven':

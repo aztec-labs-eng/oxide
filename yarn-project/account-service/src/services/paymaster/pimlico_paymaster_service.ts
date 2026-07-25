@@ -11,7 +11,7 @@ export type PimlicoPaymasterConfig = {
   pimlico: PimlicoConfig;
 };
 
-/** Sponsors ops through Pimlico's verifying paymaster, which also re-prices the op's gas. */
+/** Sponsors ops through Pimlico's verifying paymaster contract, which also re-prices the op's gas. */
 export class PimlicoPaymasterService implements PaymasterService {
   readonly name = 'paymaster';
 

@@ -38,8 +38,7 @@ export async function startWithdrawals(
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
   const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
 
-  // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
-  // it exists, so this only applies on a brand-new state database.
+  // Fresh-DB replay point; the store's own cursor wins once it exists.
   const fromBlock = await resolveStartBlock(node, config.withdrawalStartCheckpoint);
 
   const processor = await OxideTippedWithdrawalProcessor.create({

@@ -32,27 +32,16 @@ export class RefundInputNote {
     public readonly ownerCompleteAddress: CompleteAddress,
     /** This owner's master nullifier hiding key (`nhk_m`); the circuit derives `nhk_app` from it. */
     public readonly nhkM: GrumpkinScalar,
-    /**
-     * Owner's master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
-     * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == publicKeys.tpkMHash` for active
-     * notes and uses this point as the schnorr verifying key for `signature` below.
-     */
+    /** Owner's master tagging public key (`tpk_m`) in raw point form — `PublicKeys` only carries `tpkMHash`. */
     public readonly tpkM: PublicKey,
     /**
-     * Grumpkin-Schnorr-Poseidon2 signature under the owner's `tpkM` over the per-note auth message
-     * (see `signFrozenNotesRefundAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
-     * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
-     * there.
+     * Grumpkin-Schnorr-Poseidon2 signature under `tpkM` over the per-note auth message (see
+     * `signFrozenNotesRefundAuth` in `@oxide/oxide-client`). A second authorization factor alongside `nhkM`.
      */
     public readonly authSignature: GrumpkinPoseidonSignature,
   ) {}
 
-  /**
-   * Padding input note. `amount === 0n` makes the circuit skip every per-note check (membership,
-   * non-membership, owner binding, auth signature), so the owner-derived material and auth signature
-   * can be arbitrary; we just need a `CompleteAddress` that satisfies the type, hence the `random()`
-   * call. The circuit ignores all of it.
-   */
+  /** Padding note. The circuit skips every per-note check on it, so all its material is arbitrary. */
   static async padding(): Promise<RefundInputNote> {
     return new RefundInputNote(
       0n,

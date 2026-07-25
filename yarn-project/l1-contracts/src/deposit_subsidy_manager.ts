@@ -1,4 +1,3 @@
-// High-level reader for any deposit-flow subsidy manager.
 import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -6,7 +5,7 @@ import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { IDepositSubsidyManagerAbi } from './artifacts.js';
 
-/// TS Wrapper around DepositSubsidyManager.sol
+/// TS wrapper around IDepositSubsidyManager.sol
 export class DepositSubsidyManagerContract {
   public readonly address: EthAddress;
   private readonly manager: GetContractReturnType<typeof IDepositSubsidyManagerAbi, ViemClient>;

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {Caps} from "@core/Caps.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";

@@ -14,9 +14,8 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 /**
- * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund a
- * single L1->L2 deposit that never landed on L2 before the portal froze. One message per proof.
- * The trailing `siloed_nullifier` slot is the circuit's return value, so it isn't supplied here.
+ * Witnesses + public inputs for refunding a single L1->L2 deposit that never landed on L2 before the portal froze.
+ * One message per proof.
  */
 export interface FrozenDepositRefundProofInput {
   // Public inputs (must match `OxidePortal.refundFrozenDeposit` layout).

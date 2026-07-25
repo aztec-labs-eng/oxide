@@ -21,7 +21,7 @@ type TransferLog = {
 export interface DepositSyncerDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /** Supported token whose `Transfer` logs are scanned (the Portal underlying for now). */
+  /** Token whose `Transfer` logs are scanned; the Portal underlying. */
   token: EthAddress;
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
@@ -30,10 +30,7 @@ export interface DepositSyncerDeps {
   logger?: Logger;
 }
 
-/**
- * Discovers sweepable SIPA/token targets. Newly seen SIPAs are checked with `balanceOf`; after the transfer cursor is
- * initialized, ERC20 `Transfer` logs only act as wake-up signals for later deposits or top-ups.
- */
+/** Discovers sweepable SIPA/token targets from SIPA balances and ERC20 `Transfer` logs. */
 export class DepositSyncer {
   private readonly initialized = new Set<string>();
   private readonly log: Logger;
@@ -42,7 +39,7 @@ export class DepositSyncer {
     this.log = deps.logger ?? createLogger('oxide-relayer:deposit-syncer');
   }
 
-  /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
+  /** Returns how many targets were made pending or worth rechecking. */
   async runOnce(): Promise<number> {
     const head = await this.deps.publicClient.getBlockNumber();
 
@@ -71,7 +68,6 @@ export class DepositSyncer {
       return observed;
     }
 
-    // Forward scan token transfers and match watched SIPAs locally.
     const from = cursor.blockNumber + 1n;
     if (head >= from) {
       observed += await this.scanRange(allAddresses, from, head);

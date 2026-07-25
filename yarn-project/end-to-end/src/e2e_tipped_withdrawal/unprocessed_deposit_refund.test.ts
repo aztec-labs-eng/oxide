@@ -1,5 +1,6 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
@@ -11,6 +12,7 @@ const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 const PROCESSOR_TIP = 30n;
+const SUBTREE_SIZE = BigInt(1 << L1_TO_L2_MSG_SUBTREE_HEIGHT);
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
@@ -34,9 +36,8 @@ describe('tipped unprocessed-deposit refund', () => {
   it(
     'unprocessed-deposit refund with processor tip: recipient nets amount minus tip, processor receives the tip',
     async () => {
-      // The TEE proves the freeze anchor is the right-most leaf of a proven archive, so the freeze
-      // must capture a non-genesis proven checkpoint. Alice serves as the anchor depositor: she
-      // deposits and claims before Bob deposits, and her proven claim provides that anchor.
+      // The TEE proves the freeze anchor is the right-most leaf of a proven archive, so the freeze needs a
+      // non-genesis proven checkpoint. Alice's deposit-and-claim, proven before Bob deposits, provides it.
       const ANCHOR_AMOUNT = 100n;
       const portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: DEPOSIT_AMOUNT + ANCHOR_AMOUNT,
@@ -55,10 +56,8 @@ describe('tipped unprocessed-deposit refund', () => {
       const deposit = await portal.deposit(bob, DEPOSIT_AMOUNT, depositSecret);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT + ANCHOR_AMOUNT);
 
-      // Advance L2 (unproven) blocks until the inbox in-progress moves past Bob's deposit's
-      // subtree. The freeze archive captures the rollup's *proven* state, which still doesn't
-      // contain Bob's deposit message — that's the unprocessed-deposit-refund precondition.
-      const SUBTREE_SIZE = 1024n;
+      // Advance unproven L2 blocks until the inbox moves past Bob's deposit's subtree. The freeze archive
+      // captures proven state only, so it still won't hold his deposit message — the refund's precondition.
       const depositCheckpoint = deposit.event!.leafIndex / SUBTREE_SIZE + 1n;
       while ((await portal.getInboxInProgress()) <= depositCheckpoint) {
         await rollupSetup.advanceL2Block();

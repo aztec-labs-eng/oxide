@@ -1,11 +1,9 @@
 // This test is monstrous as it works with multiple portals but I am not sure testing multiple portals is even
 // necessary here. TODO: Reconsider this and de-slopify.
 //
-// Multi-portal refund test that exercises the *real* `FrozenNotesRefundVerifier.sol::HonkVerifier`
-// (regenerated from the refund circuit's vk) end-to-end. The shared setup deploys two independent
-// portals (A, B), funds Alice on A, funds Alice on B then transfers all of it to Bob, and funds Bob on B.
-// Each test then freezes one portal, builds a real Noir proof against its frozen archive, and submits
-// `refundFrozenNotes` on the corresponding L1 portal.
+// Multi-portal refund test running against the real `FrozenNotesRefundVerifier`. The shared setup deploys
+// three independent portals (A, B, C) and funds Alice and Bob on them; each test freezes one portal, builds a
+// real Noir proof against its frozen archive, and submits `refundFrozenNotes` on the matching L1 portal.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
@@ -47,18 +45,14 @@ describe('e2e_frozen_notes_refund', () => {
   let alice: AztecAddress;
   let bob: AztecAddress;
   let frozenArchive: ArchiveRef;
-  // Alice's portal-A refund artifacts are built in the inner describe's `beforeAll` and used in
-  // both the inner tests AND the cross-portal replay test that runs at the outer level after
-  // portal B is frozen — so they live at the outer scope.
+  // Alice's portal-A refund artifacts, reused by the cross-portal replay tests against portals B and C.
   let aliceProofForPortalA: Buffer;
   let aliceFinalizationForPortalA: FrozenNotesRefundFinalizationOutput;
   // Alice's refundable portal-A notes, snapshotted before her refund drains them on L1.
   let aliceNotesOnPortalA: NullificationEffectData[];
-  // Bob's portal-B proof is saved out of his refund test so a later test can submit it paired with
-  // an unrelated finalization to exercise the verifier rejection path in isolation.
+  // Bob's portal-B proof, kept so a later test can pair it with an unrelated finalization.
   let bobProofForPortalB: Buffer;
-  // Captured right before Alice's transfer to Bob so the test below can try to refund with a note
-  // whose nullifier has since been written into the L2 nullifier tree by the transfer.
+  // Captured before Alice's transfer to Bob nullifies it, so a test below can try to refund with it anyway.
   let aliceOriginalDepositOnPortalB: NullificationEffectData;
   // Bob's spendable notes on portal B, snapshotted before his refund.
   let bobNotesOnPortalB: NullificationEffectData[];
@@ -66,9 +60,8 @@ describe('e2e_frozen_notes_refund', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  /** Build a frozen-notes refund proof + finalization through `oxide-client`. Resolves the
-   *  archive (default: portal's freeze archive) and notes (default: all of `owner`'s spendable
-   *  notes) before delegating to `buildFrozenNotesRefundProof`. */
+  /** Build a frozen-notes refund proof + finalization, defaulting to the portal's freeze archive and all of
+   *  `owner`'s spendable notes. */
   async function buildWithdrawalProof(
     portal: Portal,
     owner: AztecAddress,
@@ -101,10 +94,8 @@ describe('e2e_frozen_notes_refund', () => {
     });
   }
 
-  /** Submit a pre-built `(finalization, proof)` pair via the portal directly. Used by tests
-   *  that check artifact-reuse semantics (pre-freeze rejection, post-freeze acceptance, cross-
-   *  portal replay, mismatched proof, etc.) where `portal.refundFrozenNotes` — which builds a
-   *  fresh proof each call — wouldn't give the right semantics. */
+  /** Submit a pre-built `(finalization, proof)` pair. `portal.refundFrozenNotes` builds a fresh proof per
+   *  call, so it can't express the artifact-reuse cases below. */
   async function submitFrozenNotesRefund(
     portal: Portal,
     l1Recipient: EthAddress,
@@ -128,21 +119,17 @@ describe('e2e_frozen_notes_refund', () => {
     rollupSetup = await RollupSetup.create();
     factory = new PortalFactory(rollupSetup);
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
-    // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
-    // is registered on all three portals. The cross-portal replay tests below still revert with
-    // `UnregisteredTEE()` (the digest binds to `l2Portal`, so A's signature recovers to a junk
-    // address against B/C's digest), but sharing the TEE means the test isn't *trivially* gated by
-    // portal-specific TEE registration: if a future change ever weakened the digest binding, the
-    // tests would observe the next layer of defence (the proof's `l2Portal` binding) instead of
-    // silently still hitting `UnregisteredTEE` for the wrong reason.
+    // Portals B and C register portal A's TEE keys too, so the cross-portal replay tests below aren't
+    // trivially gated by per-portal TEE registration. If a future change ever weakened the digest's
+    // `l2Portal` binding, they would fall through to the next layer of defence instead of still reverting
+    // with `UnregisteredTEE` for the wrong reason.
     portalB = await factory.deployPortal({
       mintAmount: ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B,
       signer: portalA.signer,
     });
-    // Portal C reuses portal A's underlying ERC20 *and* TEE signer — same L1 token + same TEE,
-    // distinct L2 contract / portal. No mint or deposit here; we only need C to exist and be
-    // freezable for the cross-portal replay test.
-    // Shares portalA's token, so it can't register on the suite's shared pool (one portal per token).
+    // Portal C differs from A only in its L2 contract: same token, same TEE. It holds no funds — the
+    // cross-portal replay test just needs it to exist and be freezable. Sharing A's token keeps it off the
+    // suite's pool, which binds one portal per token.
     portalC = await factory.deployPortal({
       token: portalA.token,
       signer: portalA.signer,
@@ -220,21 +207,15 @@ describe('e2e_frozen_notes_refund', () => {
   afterAll(() => rollupSetup.teardown());
 
   describe('refund from portal A', () => {
-    // The proof + finalization built in this `beforeAll` (pre-freeze) is reused in the second test
-    // (post-freeze) to demonstrate that the same artifacts that the L1 portal rejects when unfrozen
-    // are accepted once the portal is frozen against the same archive — see outer scope for the
-    // declarations.
     beforeAll(async () => {
-      // Build the proof + finalization against the rollup's *current* proven archive — exactly what
-      // portal A will end up freezing to in the second test. Because no `advanceToEpoch` happens between
-      // tests, the proven state stays put, so the freeze captures the same archive and the same proof
-      // verifies on L1.
+      // Build against the rollup's current proven archive — exactly what portal A freezes to two tests
+      // down, since nothing advances the proven state in between. The same artifacts are therefore
+      // rejected pre-freeze and accepted post-freeze.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
-      // Snapshot Alice's refundable notes before any refund drains them on L1; the negative tests
-      // below run after the refund and would otherwise see an empty candidate set.
+      // The negative tests below run after Alice's refund has drained these on L1, so snapshot them now.
       aliceNotesOnPortalA = await getRefundableFrozenNotes(
         portalA.portal,
         portalA.contract,
@@ -254,8 +235,7 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Alice cannot refundFrozenNotes from portal A before it is frozen',
       async () => {
-        // Portal A is unfrozen; the L1 portal must revert with `NotFrozen()` before any proof
-        // verification happens.
+        // The portal must reject on the freeze check, before any proof verification happens.
         await expect(
           submitFrozenNotesRefund(
             portalA,
@@ -266,7 +246,6 @@ describe('e2e_frozen_notes_refund', () => {
           ),
         ).rejects.toThrow(/NotFrozen/);
 
-        // The portal still holds Alice's full deposit — the failed call did not move funds.
         expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_A);
       },
       TIMEOUT,
@@ -275,9 +254,6 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Alice refunds 1 frozen note from portal A by reusing the previous proof + signature',
       async () => {
-        // Freeze portal A. The freeze captures the rollup's current proven archive — which is the same
-        // archive the previous test built its proof against (no `advanceToEpoch` has run since), so the
-        // saved proof + signature are still valid for the freeze archive.
         const frozenArchiveRoot = await portalA.freeze();
         expect(frozenArchiveRoot).toEqual(frozenArchive.root);
 
@@ -293,9 +269,8 @@ describe('e2e_frozen_notes_refund', () => {
           aliceProofForPortalA,
         );
 
-        // Alice's L1 balance should be the full deposit.
         expect(await portalA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(ALICE_DEPOSIT_AMOUNT_A);
-        // Portal A's portal had only Alice's single deposit; after the refund it must be empty.
+        // Portal A held only Alice's deposit, so it is now empty.
         expect(await portalA.getPortalBalance()).toBe(0n);
       },
       TIMEOUT,
@@ -304,11 +279,8 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Alice cannot replay the same proof + signature to withdraw again',
       async () => {
-        // The previous test drained Alice's note from portal A. The L1 portal records each spent
-        // nullifier in `$isRefundNullifierSpent`, so a second submission with the same
-        // `finalization` (whose `nullifiers[]` already match recorded entries) must revert with
-        // `RefundNullifierAlreadySpent`. Independent of proof validity — the nullifier check
-        // is what stops a double-claim.
+        // The nullifiers in this finalization were recorded as spent by the previous test. That check runs
+        // independently of proof validity, and it is what stops a double-claim.
         await expect(
           submitFrozenNotesRefund(
             portalA,
@@ -329,17 +301,10 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't hash to the owner's npk_m_hash",
       async () => {
-        // The owner address preimage commits to `npkMHash`. The TEE rederives `npk_m` from the
-        // supplied `masterNullifierHidingKey`, hashes it, and rejects the spend if the result
-        // doesn't match `publicKeys.npkMHash` — so an attacker can't substitute their own (or any
-        // unrelated) master key while keeping the rest of the spend witness honest. The upstream
-        // proof-build steps don't catch this: `getFrozenNotesRefundCandidates` simulates `withdraw`
-        // under the real owner's PXE, and the tampered nullifier still admits a non-inclusion
-        // witness because it's not in the tree. We exercise the TEE check by intercepting
-        // `portal.resolveSpendMetadata` and replacing `masterNullifierHidingKey` with a
-        // freshly-random scalar; the rest of the metadata (owner preimage, signature, hints) stays
-        // valid, so the earlier `validateOwnerPreimage` check passes and we land on the
-        // npk_m_hash assertion.
+        // The owner address preimage commits to `npkMHash`, and the TEE rejects a spend whose supplied
+        // `masterNullifierHidingKey` doesn't rederive it — an attacker can't substitute their own master key
+        // and keep the rest of the witness honest. Nothing upstream of the TEE catches this: a tampered
+        // nullifier still admits a non-inclusion witness precisely because it is not in the tree.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await portalA.resolveSpendMetadata(nullified);
           return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
@@ -359,13 +324,9 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't derive a tpk_m that matches tpk_m_hash",
       async () => {
-        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
-        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
-        // supplied `masterTaggingSecretKey` and threads it through to the TEE; tampering that
-        // scalar yields a `tpkM` that no longer hashes to `publicKeys.tpkMHash`, so the TEE's
-        // matching constraint rejects the refund before the signature verification step. A leak of
-        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold
-        // `tsk_m`.
+        // Second authorization factor: each spent note needs a Grumpkin-Schnorr signature under the owner's
+        // master tagging public key, and the TEE rejects a `tpk_m` that doesn't hash to the address-bound
+        // `tpkMHash`. A leaked `nhk_m` alone therefore cannot refund a note — the prover also needs `tsk_m`.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await portalA.resolveSpendMetadata(nullified);
           return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
@@ -385,24 +346,19 @@ describe('e2e_frozen_notes_refund', () => {
 
   describe('refund from portal B', () => {
     beforeAll(async () => {
-      // Freeze portal B.
       logger.info(`Freezing OxidePortal at ${portalB.portal.address}`);
       const frozenArchiveRoot = await portalB.freeze();
 
-      // The archive should match the one portal A froze to in the previous test.
+      // The proven state hasn't moved, so B freezes to the same archive portal A did.
       expect(frozenArchiveRoot).toEqual(frozenArchive.root);
     });
 
     it(
       "Alice cannot use portal A's proof + signature to withdraw from portal B",
       async () => {
-        // The refund TEE signature binds to the portal via `l2Portal` in the digest's public
-        // inputs. Portal B's portal reconstructs the digest from its own `$l2Portal` (= B's L2
-        // contract), so even though A and B share the same TEE keys, A's signature recovers to a
-        // junk address against B's digest — and the portal reverts with `UnregisteredTEE()` before
-        // reaching the proof check. (The TEE itself never signs without checking the spends, which
-        // is what makes this the right outcome: an honest TEE bound to portal B would refuse to
-        // sign A's nullifiers, and an attacker can't move A's signature across portals either.)
+        // The refund signature binds to `l2Portal` in the digest's public inputs. Portal B rebuilds that
+        // digest from its own L2 contract, so even sharing A's TEE keys, A's signature recovers to a junk
+        // address and B rejects it before reaching the proof check.
         const portalBalanceBefore = await portalB.getPortalBalance();
         const aliceL1BalanceBefore = await portalB.getPublicTokenBalance(ALICE_L1_RECIPIENT);
 
@@ -424,12 +380,9 @@ describe('e2e_frozen_notes_refund', () => {
     );
 
     it("Alice's original full deposit on portal B is no longer spendable after the transfer", async () => {
-      // Alice's original `ALICE_DEPOSIT_AMOUNT_B` note on portal B was nullified by the 600 transfer
-      // to Bob in beforeAll; her only remaining portal-B note is the change worth
-      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getRefundableFrozenNotes` is the only path the refund
-      // flow has to pick notes (the contract enforces spendability inside the `withdraw` simulation),
-      // so anything that's been nullified is structurally absent from the result — there's no API
-      // to ask for it.
+      // The `TRANSFER_AMOUNT` transfer to Bob in beforeAll nullified Alice's original portal-B note, leaving
+      // only the change note. Nullified notes are structurally absent from `getRefundableFrozenNotes` —
+      // there is no API to ask for one.
       const frozenNotesRefundCandidates = await getRefundableFrozenNotes(
         portalB.portal,
         portalB.contract,
@@ -439,10 +392,8 @@ describe('e2e_frozen_notes_refund', () => {
       expect(frozenNotesRefundCandidates).toHaveLength(1);
       expect(frozenNotesRefundCandidates[0].amount.toBigInt()).toBe(ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT);
 
-      // A test harness that bypasses `getRefundableFrozenNotes` and feeds the original (nullified) deposit
-      // note straight into `buildFrozenNotesRefundProof` must still fail: the transfer wrote that note's
-      // nullifier into the L2 nullifier tree, so `aztecNode.getLowNullifierMembershipWitness` can't
-      // produce a non-membership witness for it.
+      // Feeding the nullified note straight into the proof builder must fail too: its nullifier is in the
+      // L2 nullifier tree, so no non-membership witness exists.
       await expect(
         buildWithdrawalProof(portalB, alice, ALICE_L1_RECIPIENT, { notes: [aliceOriginalDepositOnPortalB] }),
       ).rejects.toThrow(/Could not compute low-nullifier witness.*Cannot prove nullifier non-inclusion/);
@@ -454,7 +405,7 @@ describe('e2e_frozen_notes_refund', () => {
         expect(await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
         expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
 
-        // Snapshot Bob's spendable notes before the refund.
+        // Snapshot Bob's spendable notes before the refund drains them.
         bobNotesOnPortalB = await getRefundableFrozenNotes(
           portalB.portal,
           portalB.contract,
@@ -463,8 +414,7 @@ describe('e2e_frozen_notes_refund', () => {
         );
         expect(bobNotesOnPortalB).toHaveLength(2);
 
-        // Default `notes` is all of Bob's spendable notes — both his deposit (300) and the 600
-        // transfer from Alice — for a total of 900.
+        // Bob's own deposit plus the transfer from Alice.
         const amount = TRANSFER_AMOUNT + BOB_DEPOSIT_AMOUNT_B;
         const { proof, finalization } = await buildWithdrawalProof(portalB, bob, BOB_L1_RECIPIENT, {
           notes: bobNotesOnPortalB,
@@ -479,10 +429,9 @@ describe('e2e_frozen_notes_refund', () => {
         await submitFrozenNotesRefund(portalB, BOB_L1_RECIPIENT, amount, finalization, proof);
 
         expect(await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(amount);
-        // The remaining balance after Bob's refund is total deposit - refund amount.
         expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B - amount);
 
-        // Both of Bob's notes are now drained on L1, so they drop out of the live candidate set.
+        // Both of Bob's notes are drained on L1, so they drop out of the live candidate set.
         expect(
           await getRefundableFrozenNotes(portalB.portal, portalB.contract, bob, portalB.resolveSpendMetadata),
         ).toHaveLength(0);
@@ -496,7 +445,7 @@ describe('e2e_frozen_notes_refund', () => {
         const portalBalanceBefore = await portalB.getPortalBalance();
         const bobL1BalanceBefore = await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-        // Build a fresh proof for a note that was already spent in previous test cases.
+        // Build a fresh proof for a note the previous test already refunded.
         const depositNote = bobNotesOnPortalB.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
         if (!depositNote) {
           throw new Error(
@@ -523,20 +472,15 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'HonkVerifier rejects when a finalization is paired with the wrong proof',
       async () => {
-        // Every other negative test in this file reverts at `UnregisteredTEE` (digest binding) or
-        // earlier — verifier rejection is only reachable when the signature *does* recover to a
-        // registered TEE but the proof bytes don't match the public inputs the contract
-        // reconstructs. We trigger it by building a real portal-B finalization for Alice's
-        // remaining 1900 change note (signature is over (l2Portal=B, archive=B's freeze, A's
-        // amount/recipient/nullifiers), so the contract's reconstructed digest matches and TEE
-        // recovery succeeds), then submitting it with Bob's proof bytes. Bob's proof commits to
-        // his own (amount, recipient, nullifiers).
+        // Verifier rejection is only reachable when the signature does recover to a registered TEE but the
+        // proof bytes commit to different public inputs — every other negative test here reverts at
+        // `UnregisteredTEE` or earlier. So: a genuine portal-B finalization for Alice's change note, paired
+        // with Bob's proof bytes.
         //
-        // The portal calls the verifier as `require(VERIFIER.verify(_proof, publicInputs), ...)`.
-        // For a clean public-inputs mismatch the verifier reverts internally with `SumcheckFailed()`
-        // (selector `0x9fc3a218`) instead of returning false, so that error bubbles up through the
-        // require rather than the portal's `InvalidFrozenNotesRefundProof()` wrapper. The selector isn't
-        // on OxidePortal's ABI, so viem surfaces it as raw bytes — match either form.
+        // On a public-inputs mismatch the verifier reverts internally with `SumcheckFailed()` (selector
+        // `0x9fc3a218`) rather than returning false, so that error bubbles up instead of the portal's
+        // `InvalidFrozenNotesRefundProof()`. The selector isn't on OxidePortal's ABI, so viem may surface it
+        // as raw bytes — match either form.
         const aliceAmount = ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT;
         const { finalization } = await buildWithdrawalProof(portalB, alice, ALICE_L1_RECIPIENT, {
           expectedAmount: aliceAmount,
@@ -549,8 +493,7 @@ describe('e2e_frozen_notes_refund', () => {
           submitFrozenNotesRefund(portalB, ALICE_L1_RECIPIENT, aliceAmount, finalization, bobProofForPortalB),
         ).rejects.toThrow(/SumcheckFailed|0x9fc3a218|InvalidFrozenNotesRefundProof/);
 
-        // The revert rolled back the per-nullifier `$isRefundNullifierSpent` writes — no funds
-        // moved, and Alice's note remains escapable in principle.
+        // The revert rolled back the per-nullifier spent writes, so Alice's note stays refundable.
         expect(await portalB.getPortalBalance()).toBe(portalBalanceBefore);
         expect(await portalB.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(aliceL1BalanceBefore);
       },
@@ -562,11 +505,8 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "Alice cannot use portal A's proof + signature to withdraw from portal C",
       async () => {
-        // Portal C reuses portal A's underlying ERC20 (same L1 token contract) and portal A's TEE
-        // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 portal
-        // address. Even with identical token + identical TEE, A's signature binds to A's `l2Portal`
-        // in the digest, so C's portal recovers a junk address from the digest it reconstructs and
-        // reverts with `UnregisteredTEE()` — same as the portal-B replay test above.
+        // C shares A's token and A's TEE keys, so the L2 portal address is the only thing distinguishing
+        // them — and that alone is enough for C to reject A's signature.
         await portalC.freeze();
 
         const portalBalanceBefore = await portalC.getPortalBalance();
@@ -592,16 +532,9 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "Portal C's TEE refuses to sign a finalization for Alice's portal-A notes",
       async () => {
-        // Complement to the L1 portal binding above: even with portal A's notes + portal A's
-        // (correct) note-hash and low-nullifier witnesses in hand, asking *portal C's* TEE to
-        // produce the finalization signature must fail. The TEE silos every note hash with
-        // `this.portalContext.l2Portal` (= C's L2 contract); Alice's notes were created on portal A
-        // and therefore A-siloed in the creation tx's note hashes, so C's siloed recomputation
-        // doesn't match any unique note hash in those creation effects — `validateSpends` throws
-        // `Unique note hash not found for siloed note hash ...` before any digest is signed. This
-        // is the spend-validation defence: an honest TEE can't be coerced into endorsing
-        // cross-portal spends, so the cross-portal-replay attack can't even produce a valid
-        // signature in the first place (independent of the L1 portal-side `UnregisteredTEE` check).
+        // The defence that complements the L1-side binding above: the TEE silos note hashes with its own
+        // `l2Portal`, so C's recomputation never matches an A-siloed note hash and C refuses to sign. A
+        // cross-portal replay therefore cannot even produce a signature to submit.
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
@@ -624,8 +557,7 @@ describe('e2e_frozen_notes_refund', () => {
     const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
     const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
 
-    // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
-    // claims the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
+    // Materialize a settled note for `recipient` — only a transfer claims a deposit and mints a fresh note.
     async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
       const secret = Fr.random();
       const deposit = await portal.deposit(sender, amount, secret);

@@ -22,7 +22,6 @@ use oxide_token_lib::deposit_message_hashing::{
 };
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
-// Domain separator for the per-deposit authorization signature under `tpk_m`.
 use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
 
 fn main(

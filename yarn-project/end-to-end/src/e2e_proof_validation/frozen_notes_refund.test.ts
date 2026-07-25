@@ -1,9 +1,7 @@
-// Generates a *real* Noir proof for the frozen-notes refund circuit against a frozen archive, then
-// calls the deployed L1 `FrozenNotesRefundVerifier.verify(bytes proof, bytes32[] publicInputs)`
-// *directly* — bypassing the OxidePortal — and asserts it returns true.
+// Generates a real Noir proof for the frozen-notes refund circuit and calls the deployed
+// `FrozenNotesRefundVerifier` directly, bypassing the OxidePortal.
 //
-// Run with `OXIDE_GENERATE_TEST_DATA=1` to additionally export the proof + public inputs to
-// `l1-contracts/test/fixtures/frozen_notes_refund_proof.json` for Solidity tests to consume:
+// Run with `OXIDE_GENERATE_TEST_DATA=1` to also export the proof + public inputs for the Solidity tests:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/end-to-end test:e2e e2e_proof_validation
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
@@ -21,8 +19,7 @@ import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
-// Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
-// + freeze need well over the default hook budget on CI runners.
+// The pipelined sequencer runs real 12s slots, so setup + prove-wait + freeze blow the default hook budget.
 const TIMEOUT = 1_200_000;
 
 const NOTES_AMOUNT = 1000n;

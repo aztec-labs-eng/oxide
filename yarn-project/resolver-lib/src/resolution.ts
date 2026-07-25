@@ -1,5 +1,4 @@
-// TS mirror of noir-projects/resolver_circuit, pinned by the shared test vector in
-// resolution.test.ts. The shared constants come from the generated source.
+// TS mirror of noir-projects/resolver_circuit, pinned to it by the shared test vector in resolution.test.ts.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
@@ -11,12 +10,8 @@ import { secp256k1 } from './libsecp256k1.js';
 import { Secp256k1Point } from './secp256k1_point.js';
 
 /**
- * Computes the scalar `k = H(DOM_SEP_STEALTH_K, day, nonce)` used to tweak the private key
- * (via `privateKeyTweakMul`) before the ECDH step in {@link computeSharedSecret}. "Tweak" is
- * libsecp256k1's term for a public, deterministic scalar that modifies an existing key — this
- * value is not itself a key or a secret.
- *
- * A BN254 digest fits the secp256k1 scalar field, so the reinterpretation never reduces.
+ * The public, deterministic scalar `k = H(DOM_SEP_STEALTH_K, day, nonce)` that scopes a shared secret to its day and
+ * nonce. A BN254 digest always fits the secp256k1 scalar field, so reinterpreting it never reduces.
  */
 function computeStealthTweak(day: number, nonce: number): Buffer {
   assertU32(day, 'day');
@@ -49,11 +44,9 @@ export function computeSharedSecret(
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
 }
 
-// Derives a recovery address whose private key that is defined as `userPrivateKey + sharedSecret mod n`, is computable
-// only by the user.
+/** Recovery address whose private key, `userPrivateKey + sharedSecret mod n`, only the user can compute. */
 export function deriveRecoveryAddress(userPublicKey: Secp256k1Point, sharedSecret: Fr): EthAddress {
   userPublicKey.assertOnCurve();
-  // A BN254 field element always fits the secp256k1 scalar field, so no reduction is needed.
   const tweak = sharedSecret.toBuffer();
   const recoveryPoint =
     sharedSecret.toBigInt() === 0n

@@ -1,5 +1,4 @@
 // Length-prefixed framing for vsock RPC. Wire: [4-byte BE length][JSON payload].
-// Ported verbatim from ~/nitro-enclave/packages/common/src/vsock.ts (uses Buffer here).
 
 const MAX_MESSAGE_SIZE = 16 * 1024 * 1024;
 

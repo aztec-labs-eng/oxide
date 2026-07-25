@@ -20,17 +20,14 @@ import { TEEMetadata } from './types.js';
 const DA_TAG_INDEX = 0;
 const DA_PAYLOAD_OFFSET = 1;
 
-// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash — see types.ts.
+// Length of `TEEMetadata.toFields()`.
 const METADATA_SERIALIZED_LEN = 5;
 
 async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
 }
 
-/**
- * Finds the unique private log in `effect` carrying `daTag` siloed by `contractAddress`. Throws if zero or more
- * than one match is found, since we mirror the Noir contract's "exactly one" invariant.
- */
+/** Finds the private log in `effect` carrying `daTag`, throwing unless there is exactly one, as the Noir side does. */
 async function findTaggedDaComponentIndex(
   effect: TxEffect,
   contractAddress: AztecAddress,
@@ -65,9 +62,6 @@ async function findAllTaggedDaComponents(
     .flat();
 }
 
-/** Returns tee notes emitted by `l2Token` in the effect.
- * @throws if more than MAX_NOTE_HASHES_PER_TX tee notes are emitted.
- */
 export async function extractTeeNotes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const notes = await findAllTaggedDaComponents(effect, l2Token, TEE_NOTES_DA_TAG);
   if (notes.length > MAX_NOTE_HASHES_PER_TX) {
@@ -76,9 +70,6 @@ export async function extractTeeNotes(effect: TxEffect, l2Token: AztecAddress): 
   return notes;
 }
 
-/** Returns required nullifiers emitted by `l2Token` in the effect.
- * @throws if more than MAX_NULLIFIERS_PER_TX required nullifiers are emitted.
- */
 export async function extractRequiredNullifiers(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const nullifiers = await findAllTaggedDaComponents(effect, l2Token, TEE_REQUIRED_NULLIFIERS_DA_TAG);
   if (nullifiers.length > MAX_NULLIFIERS_PER_TX) {
@@ -87,9 +78,6 @@ export async function extractRequiredNullifiers(effect: TxEffect, l2Token: Aztec
   return nullifiers;
 }
 
-/** Returns withdrawal message hashes emitted by `l2Token` in the effect.
- * @throws if more than MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes are emitted.
- */
 export async function extractWithdrawalMessageHashes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const hashes = await findAllTaggedDaComponents(effect, l2Token, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
   if (hashes.length > MAX_L2_TO_L1_MSGS_PER_TX) {

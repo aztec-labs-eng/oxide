@@ -50,10 +50,8 @@ export async function buildWithdrawalSignatureCapsule(
 }
 
 /**
- * Strict-mode capsule: when present, the contract aborts if a per-note signature
- * capsule is missing instead of silently substituting zeros. Attach this on tx
- * submission so a misconfigured TEE flow fails loudly; omit it on the pre-submit
- * simulate that we use to collect offchain effects (signatures aren't known yet).
+ * When present, the contract aborts on a missing per-note signature capsule instead of silently substituting zeros.
+ * Omit it on the pre-submit simulate, where the signatures do not exist yet.
  */
 export function buildStrictModeCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);

@@ -5,10 +5,10 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPA} from "./SIPA.sol";
 
-/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the six per-SIPA values embedded in the
-/// proxy bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
-/// them exactly as constructor args would, while deployment pays only for the small proxy. Kept as a linked library
-/// out of AccountRegistry to preserve AccountRegistry bytecode headroom under EIP-170.
+/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with `SIPA.Args` embedded in the proxy bytecode
+/// as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to them exactly as
+/// constructor args would, while deployment pays only for the small proxy. Kept as a linked library out of
+/// AccountRegistry to preserve AccountRegistry bytecode headroom under EIP-170.
 library SIPAFactory {
   function computeSIPA(
     address implementation,

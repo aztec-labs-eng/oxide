@@ -12,10 +12,8 @@ function fixture(name: string): Buffer {
 }
 
 describe('decodeAttestationTbs', () => {
-  // Real AWS Nitro attestation — the existing verify_nitro_attestation test confirms its
-  // signature ECDSA-verifies against the same Sig_structure construction we now hoist into
-  // `decodeAttestationTbs`, so a passing structural check here means the TBS is byte-for-byte
-  // what `NitroValidator.decodeAttestationTbs` would produce on-chain.
+  // Real AWS Nitro attestation. verify_nitro_attestation.test.ts already ECDSA-verifies its signature against the same
+  // Sig_structure, so passing the structural checks here means the TBS matches what the on-chain validator builds.
   const nitroAttestation = fixture('nitro-attestation');
 
   test('returns the COSE-Sign1 signature (96 bytes for ES384)', () => {

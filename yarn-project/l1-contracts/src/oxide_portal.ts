@@ -543,7 +543,6 @@ export class OxidePortalContract {
         leafIndex: decoded.args.index,
       };
     } catch {
-      // Topic didn't match `TEEAdded` — fall through.
       return undefined;
     }
   }
@@ -580,7 +579,6 @@ export class OxidePortalContract {
         leafIndex: decoded.args.index,
       };
     } catch {
-      // Topic didn't match `Deposit` — fall through.
       return undefined;
     }
   }

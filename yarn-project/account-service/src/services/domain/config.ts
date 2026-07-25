@@ -3,9 +3,10 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { optionalEnv, requireAddress, requireHex32, requireNumber } from '../../env.js';
 
+/** Config of the domain gatekeeper *service*. */
 export type DomainConfig = {
   chainId: number;
-  /** AccountRegistry whose domain owner is the `domainOwner` key. */
+  /** L1 AccountRegistry contract whose domain owner is the `domainOwner` key. */
   accountRegistry: Address;
   /** Signs AccountRegistry NameClaim authorizations. */
   domainOwner: LocalAccount;

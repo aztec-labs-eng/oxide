@@ -61,7 +61,6 @@ export class CachedUnitPriceOracle implements PriceOracle {
     return roundUp ? (nativeQuote + unitTokenPrice - 1n) / unitTokenPrice : nativeQuote / unitTokenPrice;
   }
 
-  /** One cache per token, since each token has its own unit price. */
   private unitTokenPrice(token: EthAddress): CachedUnitPrice {
     const key = token.toString();
     let cached = this.tokenPrices.get(key);

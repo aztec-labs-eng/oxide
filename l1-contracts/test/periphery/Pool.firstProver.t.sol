@@ -6,7 +6,6 @@ import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
-import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
@@ -33,7 +32,7 @@ contract PoolFirstProverTest is OxidePortalBase {
 
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
-  // ─── helpers reused / adapted from Pool.processProverClaims.t.sol ───
+  // ─── helpers ───
 
   function _expectedMessageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
@@ -124,7 +123,6 @@ contract PoolFirstProverTest is OxidePortalBase {
   function _wireRollupForRecord(address _prover) internal {
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH);
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH - 1);
-    rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH);
     rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH);
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, _prover, true);
   }

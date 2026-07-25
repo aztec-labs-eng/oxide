@@ -2,7 +2,7 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 
 import { SIPAAbi } from './artifacts.js';
 
-/** Inputs for `SIPA.sweep(token, relayer, subsidyManager)`. */
+/** Inputs for `SIPA.sweep`. */
 export interface SweepArgs {
   token: Address;
   /** Address credited the pool's tip. */

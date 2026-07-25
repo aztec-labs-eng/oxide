@@ -59,7 +59,6 @@ unconstrained fn load_withdrawal_signature(
 
     let strict_mode = is_strict_mode(contract_address);
 
-    // Fail if signature not found in strict mode
     if strict_mode {
         signature.unwrap()
     } else {

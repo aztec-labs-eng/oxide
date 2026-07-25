@@ -1,6 +1,3 @@
-// Helpers for the e2e_proof_validation suites: call a deployed refund HonkVerifier directly
-// (bypassing the OxidePortal), export proof fixtures for Solidity tests, and resolve the spend
-// metadata of genesis-funded accounts.
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { Logger } from '@aztec/foundation/log';
@@ -15,9 +12,8 @@ import { type Abi, type Hex, getContract } from 'viem';
 
 import type { RollupSetup } from './rollup_setup.js';
 
-/** Repo root, located by walking up from cwd until the Foundry `l1-contracts` project is found.
- *  Keyed on `l1-contracts/foundry.toml` specifically — `yarn-project/l1-contracts` is a separate
- *  TS ABI-wrapper package (no foundry.toml), so a bare `l1-contracts` check would stop there. */
+/** Repo root, located by walking up from cwd. Keyed on `l1-contracts/foundry.toml` so the walk doesn't stop
+ *  at the separate `yarn-project/l1-contracts` ABI-wrapper package. */
 function findRepoRoot(): string {
   let dir = process.cwd();
   while (!existsSync(join(dir, 'l1-contracts', 'foundry.toml'))) {
@@ -32,8 +28,8 @@ function findRepoRoot(): string {
   return dir;
 }
 
-/** Barretenberg emits public inputs as hex field elements; normalise each to a `0x`-prefixed
- *  32-byte string so it round-trips through both viem's `bytes32[]` arg and `vm.parseJsonBytes32Array`. */
+/** Normalise public inputs to `0x`-prefixed 32-byte strings, which round-trip through both viem's `bytes32[]`
+ *  arg and `vm.parseJsonBytes32Array`. */
 function normalizePublicInputs(publicInputs: Fr[]): Hex[] {
   return publicInputs.map(pi => pi.toString() as Hex);
 }
@@ -55,8 +51,7 @@ export async function verifyDirectly(
 }
 
 /** When `OXIDE_GENERATE_TEST_DATA=1`, write `{ proof, publicInputs }` to
- *  `l1-contracts/test/fixtures/<circuit>_proof.json`. Proof is a `0x`-hex byte string, public
- *  inputs a `0x`-hex bytes32 array — both readable from Solidity via `vm.readFile` + stdJson. */
+ *  `l1-contracts/test/fixtures/<circuit>_proof.json` for the Solidity tests to read back. */
 export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffer, publicInputs: Fr[]): void {
   if (process.env['OXIDE_GENERATE_TEST_DATA'] !== '1') {
     return;
@@ -69,8 +64,8 @@ export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffe
   logger.info(`Wrote proof fixture ${file}`);
 }
 
-/** Resolve an L2 recipient's address preimage + master tagging secret key from the funded accounts,
- *  for the second-factor Schnorr signature the deposit-refund circuits verify under `tpk_m`. */
+/** Resolve an L2 recipient's address preimage + master keys, for the second-factor Schnorr signature the
+ *  deposit-refund circuits verify under `tpk_m`. */
 export async function recipientPreimageAndTsk(
   rollupSetup: RollupSetup,
   l2Recipient: AztecAddress,
@@ -88,9 +83,8 @@ export async function recipientPreimageAndTsk(
     salt: entry.salt,
     signingKey: entry.signingKey,
     creationTxHash: TxHash.zero(),
-    // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
-    // preimage through the constructor-based Schnorr class yields a different address and the
-    // TEE rejects the spend.
+    // Deriving a genesis account's preimage through the constructor-based Schnorr class yields a
+    // different address, and the TEE then rejects the spend.
     initializerless: entry.type === 'schnorr_initializerless',
   });
   return {

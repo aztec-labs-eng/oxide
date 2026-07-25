@@ -20,9 +20,7 @@ export interface TeeAttestationChain {
   timestampMillis: number;
 }
 
-/**
- * Register a TEE signer on an already-deployed portal against `attestation`'s shared cert chain.
- */
+/** Register a TEE signer on an already-deployed portal against `attestation`'s cert chain. */
 export async function registerTeeSigner(params: {
   portal: OxidePortalContract;
   l2Token: OxideTokenContract;
@@ -49,7 +47,7 @@ export async function registerTeeSigner(params: {
     moduleId: 'see attestation.cose',
   });
 
-  logger?.info('Registering TEE on L1 portal against the real Nitro pipeline');
+  logger?.info('Registering TEE on L1 portal');
   const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestationCose);
 
   await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });

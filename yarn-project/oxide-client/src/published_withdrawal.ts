@@ -63,11 +63,8 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
 }
 
 /**
- * Reads the per-withdrawal data emitted by `publish_withdrawal` on L2 (plus the anchor block hash from
- * the TEE metadata DA log). With this, an L1 finalizer needs only the burn tx hash to recover the
- * `(l1Recipient, amount, processorTip, proverTip, randomness, signature)` it needs for
- * `OxidePortal.withdraw`. The result is indexed in contract-walk order; callers pick the withdrawal
- * they want to finalize.
+ * Reads back everything `OxidePortal.withdraw` needs from the burn tx alone: the data `publish_withdrawal` emitted
+ * per withdrawal, plus the anchor block hash from the TEE metadata log. Withdrawals come back in contract-walk order.
  */
 export async function fetchPublishedWithdrawals(
   node: AztecNode,

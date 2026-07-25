@@ -179,8 +179,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
         return () => {};
       },
       // The Frozen event fires while `isFrozen()` is being awaited; the listener attached first must capture it,
-      // even though this read still returns false. (With the old subscribe-after-read order, `onFrozen` would be
-      // undefined here and the freeze would be missed.)
+      // even though this read still returns false.
       isFrozen: () => {
         onFrozen!({
           checkpointNumber: CheckpointNumber(5),

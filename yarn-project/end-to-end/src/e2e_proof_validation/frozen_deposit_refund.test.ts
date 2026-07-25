@@ -1,9 +1,7 @@
-// Generates a *real* Noir proof for the frozen-deposit refund circuit against a frozen archive, then
-// calls the deployed L1 `FrozenDepositRefundVerifier.verify(bytes proof, bytes32[] publicInputs)`
-// *directly* — bypassing the OxidePortal — and asserts it returns true.
+// Generates a real Noir proof for the frozen-deposit refund circuit and calls the deployed
+// `FrozenDepositRefundVerifier` directly, bypassing the OxidePortal.
 //
-// Run with `OXIDE_GENERATE_TEST_DATA=1` to additionally export the proof + public inputs to
-// `l1-contracts/test/fixtures/frozen_deposit_refund_proof.json` for Solidity tests to consume:
+// Run with `OXIDE_GENERATE_TEST_DATA=1` to also export the proof + public inputs for the Solidity tests:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/end-to-end test:e2e e2e_proof_validation
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
@@ -22,8 +20,7 @@ import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, recipientPreimageAndTsk, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
-// Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
-// + freeze need well over the default hook budget on CI runners.
+// The pipelined sequencer runs real 12s slots, so setup + prove-wait + freeze blow the default hook budget.
 const TIMEOUT = 1_200_000;
 
 const DEPOSIT_AMOUNT = 700n;
@@ -46,8 +43,8 @@ describe('proof_validation frozen-deposit refund', () => {
     [, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    // An unclaimed deposit for Bob (no store/transfer). The circuit needs its message in the proven
-    // message tree with Bob's deposit-message nullifier absent, so prove past the message before freezing.
+    // The circuit needs Bob's deposit message in the proven message tree with its nullifier absent, so leave
+    // the deposit unclaimed and prove past the message before freezing.
     depositSecret = Fr.random();
     depositHandle = await portal.deposit(bob, DEPOSIT_AMOUNT, depositSecret);
     await rollupSetup.makeInboxMessageConsumable(depositHandle.event!.messageKey);

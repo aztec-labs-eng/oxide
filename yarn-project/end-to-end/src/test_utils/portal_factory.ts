@@ -33,11 +33,10 @@ import { Portal } from './portal.js';
 import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
-/**
- * Deploys the TestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.
- * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
- * once the spender (typically the OxidePortal) has been deployed.
- */
+const PRICE_FEED_DECIMALS = 8;
+const DEFAULT_ETH_USD_FEED_ANSWER = 2500n * 10n ** BigInt(PRICE_FEED_DECIMALS);
+
+/** Deploys the TestERC20 used as a portal's underlying L1 asset. The caller does its own `approve`. */
 async function deployTestToken(
   l1Client: ExtendedViemWalletClient,
   {
@@ -79,13 +78,10 @@ async function deployTestToken(
 }
 
 /**
- * Configure a freshly-deployed `WithdrawalSubsidyManager` to pay a fixed per-op profit, loading the
- * same measured gas / calldata model the real deploy uses so its quote tracks the actual tx. The model is
- * assembled from the committed config the way `GasModelConfig.sol` does — Pool + subsidy-manager sums for the
- * batch-base / per-item fields, Portal / subsidy-manager values for the rest. With a non-zero
- * `gasPriceCeilingWei` + `tokenWeiPerEth` the subsidy reimburses gas on top of `fixedProfitToken` (so a
- * settled op nets `fixedProfitToken` after tx cost); left at 0 the gas term drops out (subsidy =
- * `fixedProfitToken − tip`). `maxSubsidyToken` caps the per-op subsidy; `subsidyBudget` funds the manager.
+ * Configure a freshly-deployed `WithdrawalSubsidyManager` to pay a fixed per-op profit, loading the same
+ * measured gas model the real deploy uses so its quote tracks the actual tx. With a non-zero
+ * `gasPriceCeilingWei` the subsidy reimburses gas on top of `fixedProfitToken`; left at 0 the gas term drops
+ * out and the subsidy is `fixedProfitToken − tip`.
  */
 async function configureWithdrawalSubsidyManager(
   l1Client: ExtendedViemWalletClient,
@@ -167,20 +163,11 @@ export interface DeployedPortalL1Contracts {
 
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
- * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
- * `RollupSetup`, unless `deployPortal` is given its own `pool`.
- *
- * Lifecycle:
- *   const rollupSetup = await RollupSetup.create();
- *   const factory     = new PortalFactory(rollupSetup);
- *   const portal      = await factory.deployPortal({ rate, globalLimit, mintAmount });
- *   // ... test body ...
- *   await rollupSetup.teardown();
+ * (TestERC20, refund HonkVerifiers, OxidePortal), its own L2 `OxideTokenContract`, and its own TEE signer;
+ * portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the `RollupSetup`, unless
+ * `deployPortal` is given its own `pool`.
  */
 export class PortalFactory {
-  private readonly _portals: Portal[] = [];
-
   constructor(
     public readonly rollupSetup: RollupSetup,
     private readonly defaultPortalOpts = {
@@ -189,23 +176,7 @@ export class PortalFactory {
     },
   ) {}
 
-  /** Every portal `deployPortal` has produced so far, in deployment order. */
-  get portals(): readonly Portal[] {
-    return this._portals;
-  }
-
-  /**
-   * Deploys a fresh, fully-initialised portal against the shared environment:
-   *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
-   *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
-   *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
-   *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
-   *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
-   *
-   * After this returns the test can call `portal.deposit(...)` straight away. The returned `Portal` is
-   * also appended to `factory.portals`.
-   */
+  /** Deploys a fresh portal with its TEE signer registered on L1 and consumed on L2, ready for `deposit`. */
   async deployPortal({
     deployerIndex = 0,
     rate = this.defaultPortalOpts.rate,
@@ -226,17 +197,11 @@ export class PortalFactory {
     globalLimit?: bigint;
     /** Amount of underlying ERC20 minted to the L1 deployer + approved for the portal. */
     mintAmount?: bigint;
-    /**
-     * Optionally reuse an already-deployed underlying ERC20 (e.g. another portal's `portal.token`)
-     * instead of deploying a fresh one. When set, `mintAmount` mints from the shared token rather
-     * than deploying. Used to validate per-portal proof binding when only the L2 contract differs.
-     */
+    /** Reuse an already-deployed underlying ERC20 instead of deploying a fresh one. */
     token?: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
     /**
-     * Optionally reuse an existing TEE signer (e.g. another portal's `portal.signer`). The new portal
-     * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a refund proof's
-     * TEE signature is recognised across portals — letting tests isolate proof-verifier rejection
-     * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
+     * Reuse an existing TEE signer, so the same keys end up registered on both portals. Lets cross-portal
+     * replay tests isolate proof-verifier rejection from `UnregisteredTEE` rejection.
      */
     signer?: TeeSigner;
     /**
@@ -245,12 +210,7 @@ export class PortalFactory {
      * `rollupSetup.deployPool()`.
      */
     pool?: PoolContract;
-    /**
-     * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
-     * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` +
-     * `tokenWeiPerEth` it reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx
-     * cost; with those left at 0 the gas term drops out and the subsidy is `fixedProfitToken − tip`.
-     */
+    /** The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy. */
     fixedProfitToken?: bigint;
     /** The per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
     maxSubsidyToken?: bigint;
@@ -280,9 +240,8 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real portal context isn't known until the portal + L2 contract exist. `withPortalContext`
-    // returns a fresh wrapper around the same key material, so no key churn.
+    // `LocalTeeSigner.random` needs a portal context, but the portal + L2 contract don't exist yet. Mint the
+    // keys against a placeholder context and rebind them below via `withPortalContext`, which keeps the keys.
     const draftPortalContext: PortalContext = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: BigInt(l1Client.chain.id),
@@ -292,17 +251,14 @@ export class PortalFactory {
     const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalContext);
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
-    // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
-    // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
-    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
+    // Use L1 chain time, not wall clock. `RollupSetup` warps L1 forward, so wall-clock timestamps quickly
+    // fall outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
     const l1Block = await l1Client.getBlock();
     const timestampMillis = Number(l1Block.timestamp) * 1000;
     const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });
     const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
 
-    logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, OxidePortal)',
-    );
+    logger.info('Deploying L1 contracts (TestCertManager, NitroValidator, refund verifiers, OxidePortal)');
     const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
 
@@ -330,12 +286,11 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // The manager derives its ETH→token rate from this ETH/USD feed, so set the feed's answer to report the
-    // requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The rate only matters when the gas leg is on
-    // (`gasPriceCeilingWei` > 0), so suites that leave it off get a codeful feed with a representative answer.
-    const feedAnswer = tokenWeiPerEth > 0n ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
+    // The manager derives its ETH→token rate from this ETH/USD feed, so scale the requested `tokenWeiPerEth`
+    // (18-dp token) down to the feed's decimals. The rate only matters when the gas leg is on.
+    const feedAnswer = tokenWeiPerEth > 0n ? tokenWeiPerEth / 10n ** 10n : DEFAULT_ETH_USD_FEED_ANSWER;
     const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-      8,
+      PRICE_FEED_DECIMALS,
       feedAnswer,
     ]);
 
@@ -405,16 +360,6 @@ export class PortalFactory {
       withdrawalSubsidyManagerAddress,
       token,
     };
-    const portalInstance = new Portal(
-      this.rollupSetup,
-      l1Contracts,
-      contract,
-      portalContext,
-      signer,
-      deployer,
-      attestation,
-    );
-    this._portals.push(portalInstance);
-    return portalInstance;
+    return new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer, attestation);
   }
 }

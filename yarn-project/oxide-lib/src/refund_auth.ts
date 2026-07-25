@@ -17,9 +17,7 @@ import type { GrumpkinPoseidonSignature } from './types.js';
 
 const TWO_POW_128 = 1n << 128n;
 
-/**
- * Domain-separation tag from `noir-lang/schnorr`.
- */
+// Domain-separation tag from `noir-lang/schnorr`.
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 
 export function computeUnprocessedDepositRefundAuthMessage(
@@ -55,9 +53,6 @@ export function computeFrozenDepositRefundAuthMessage(
   );
 }
 
-/**
- * Verify a Grumpkin-Schnorr-Poseidon2 signature against `authMessage` under `publicKey`.
- */
 export async function verifyGrumpkinPoseidonSignature(
   publicKey: Point,
   signature: GrumpkinPoseidonSignature,

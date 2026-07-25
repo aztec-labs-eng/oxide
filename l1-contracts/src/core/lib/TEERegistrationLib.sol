@@ -29,40 +29,29 @@ interface INitroValidator {
   ///         by `verifyAttestationSignature` to pick the staged hash.
   function verifyAttestationHash(bytes calldata attestationTbs) external returns (bytes32 attestationTbsKeccak);
 
-  /// @notice Pre-stage the COSE-Sign1 signature verify, using the SHA-384 hash that was staged in
-  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on OxidePortal.
+  /// @notice Pre-stage the COSE-Sign1 signature verify against the hash staged by `verifyAttestationHash`.
   function verifyAttestationSignature(bytes32 attestationTbsKeccak, bytes calldata signature, bytes32 leafCertHash)
     external;
 }
 
 /**
  * @title TEERegistrationLib
- * @notice Encapsulates the entire TEE registration pipeline used by the Oxide OxidePortal — Nitro
- *         attestation parsing/verification, PCR0 allow-list maintenance, CA cert staging, and the
- *         storage write + L2 mirror message that records a binding.
- *
- * @dev The portal owns the storage (`$teeBindings`, `$approvedTeePcr0`) and the immutables
- *      (`INBOX`, `TEE_CERT_MANAGER`, `TEE_NITRO_VALIDATOR`); this lib walks them via storage refs
- *      and arg-passing. Events emitted from internal lib functions are emitted from the *calling*
- *      contract's address (the portal), so the portal's address is what indexers see.
+ * @notice The TEE registration pipeline the portal delegates to — Nitro attestation verification, PCR0 allow-list
+ *         maintenance, cert staging, and the storage write plus L2 mirror message that records a binding.
+ * @dev The portal owns the storage and immutables; this lib takes them as storage refs and args. Events raised here
+ *      are emitted from the portal's address, so that is what indexers see.
  */
 library TEERegistrationLib {
   /// @notice Domain prefix bound into the Nitro `user_data` SHA-256 preimage. Must match the
   ///         enclave-side `ATTESTATION_USER_DATA_DOMAIN`.
   bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v1");
 
-  /// @notice `keccak256` of 48 zero bytes, the PCR0 every Nitro enclave reports when booted in
-  ///         debug mode. Approving this hash would trust *any* debug-mode enclave
-  ///         running *any* code, fully bypassing the measurement chain. Approval refuses it.
+  /// @notice `keccak256` of 48 zero bytes, the PCR0 every Nitro enclave reports when booted in debug mode. Approving
+  ///         it would trust any debug-mode enclave running any code, bypassing the measurement chain entirely.
   bytes32 internal constant DEBUG_MODE_PCR0_HASH = 0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293;
 
-  /// @notice Caller-supplied keys committed inside the Nitro `user_data`. `pubKeyX/Y` is the
-  ///         enclave's secp256k1 signing pubkey — bound in `user_data`, mirrored to L2 by
-  ///         `registerTee`, and used both to derive the L1 storage key (`address tee`) via keccak
-  ///         and as the public key against which note / withdrawal / withdrawal-finalization signatures verify.
-  ///         `encPubKeyX/Y` is the enclave's P-256 encryption key, split into its affine
-  ///         coordinates so it lives in two `bytes32` slots like the secp256k1 pubkey above; the
-  ///         HPKE wire form is the 65-byte uncompressed SEC1 encoding `0x04 || X || Y`.
+  /// @notice Caller-supplied keys committed inside the Nitro `user_data`: the enclave's secp256k1 signing key and
+  ///         the affine coordinates of its P-256 HPKE encryption key.
   struct TEEKeys {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
@@ -70,11 +59,8 @@ library TEERegistrationLib {
     bytes32 encPubKeyY;
   }
 
-  /**
-   * @notice Binding stored under `mapping(address tee => TEEBinding) $teeBindings`. The eth
-   *         address is the storage key. `pcr0Hash` doubles as the registered flag (zero => never
-   *         registered) and records which approved measurement attested this TEE.
-   */
+  /// @notice Keyed by the TEE's eth address. `pcr0Hash` records which approved measurement attested this TEE and
+  ///         doubles as the registered flag — zero means never registered.
   struct TEEBinding {
     bytes32 pcr0Hash;
     TEEKeys keys;
@@ -91,11 +77,7 @@ library TEERegistrationLib {
     uint256 maxAttestationAge;
   }
 
-  /// @notice Inputs to the Nitro `user_data` SHA-256 commitment. Deployment-context fields
-  ///         (portal, chainId, l2Portal, rollupVersion, etc.) are intentionally absent — those are
-  ///         hard-coded into the enclave image, so PCR0 already commits to them. The L1 eth address
-  ///         is intentionally absent too: it's a deterministic keccak of `(pubKeyX || pubKeyY)`,
-  ///         derived on registration, so binding it separately would be redundant.
+  /// @notice Inputs to the Nitro `user_data` SHA-256 commitment. See `validateUserData`.
   struct UserDataBinding {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
@@ -118,11 +100,6 @@ library TEERegistrationLib {
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
   event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
-  /**
-   * @notice Add a Nitro PCR0 measurement to the portal's allow-list and emit the corresponding
-   *         event from the portal address. The allow-list is append-only: once a PCR0 is approved,
-   *         every TEE bound under it remains active for the lifetime of the portal.
-   */
   function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
     require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
     require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, Errors.TEERegistration__DebugModeTEEPcr0Hash());
@@ -130,10 +107,6 @@ library TEERegistrationLib {
     emit TEEPcr0Approved(_pcr0Hash);
   }
 
-  /**
-   * @notice Stage Nitro CA certificate verification in a separate transaction and cache the
-   *         result inside the cert manager so the eventual `registerTee` stays under block gas.
-   */
   function verifyCACert(ICertManager _certManager, bytes calldata _cert, bytes32 _parentCertHash)
     internal
     returns (bytes32 certHash)
@@ -142,18 +115,6 @@ library TEERegistrationLib {
     emit TEECACertVerified(certHash, _parentCertHash);
   }
 
-  /**
-   * @notice Stage the per-attestation enclave leaf certificate in a separate transaction.
-   * @dev `NitroValidator.verifyCertBundle` finishes by calling `verifyClientCert` on the leaf —
-   *      a full P-384 ECDSA verify that costs ~9M gas on its own. Pre-staging caches it in the
-   *      cert manager so the eventual `registerTee` hits the already-verified short-circuit
-   *      inside `_verifyCert` and only pays for the COSE signature verify.
-   *
-   *      `_parentCertHash` is `keccak256` of the last entry in the attestation cabundle (the
-   *      cert that issued the leaf). All cabundle intermediates between root and that issuer
-   *      must already be staged via `verifyCACert` calls — otherwise the cert manager will
-   *      revert with `parent cert unverified`.
-   */
   function verifyClientCert(ICertManager _certManager, bytes calldata _cert, bytes32 _parentCertHash)
     internal
     returns (bytes32 certHash)
@@ -163,7 +124,6 @@ library TEERegistrationLib {
     emit TEEClientCertVerified(certHash, _parentCertHash);
   }
 
-  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See OxidePortal.
   function verifyAttestationHash(INitroValidator _validator, bytes calldata _attestationTbs)
     internal
     returns (bytes32 attestationTbsKeccak)
@@ -172,7 +132,6 @@ library TEERegistrationLib {
     emit TEEAttestationHashStaged(attestationTbsKeccak);
   }
 
-  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See OxidePortal.
   function verifyAttestationSig(
     INitroValidator _validator,
     bytes32 _attestationTbsKeccak,
@@ -184,11 +143,10 @@ library TEERegistrationLib {
   }
 
   /**
-   * @notice Run the full attestation pipeline + record the TEE binding + send the L2 mirror
-   *         message + emit `TEEAdded`. The portal's `registerTee` is a thin wrapper around this.
-   * @dev The L1 storage key for the binding is derived from `_keys.pubKeyX/Y` via keccak, so the
-   *      caller does NOT supply an eth address. This keeps the attestation user_data preimage
-   *      smaller and matches the secp256k1-recover identity used by L1 withdrawal signatures.
+   * @notice Verify the attestation, record the TEE binding and mirror it to L2. The portal's `registerTee` is a thin
+   *         wrapper around this.
+   * @dev The eth address keying the binding is `keccak(pubKeyX || pubKeyY)`, matching the identity L1 withdrawal
+   *      signatures recover to. The caller therefore does not supply one.
    */
   function registerTee(
     bytes calldata _attestationTbs,
@@ -236,8 +194,7 @@ library TEERegistrationLib {
     require(_bindings[_tee].pcr0Hash == bytes32(0), Errors.TEERegistration__AlreadyRegistered());
     _bindings[_tee] = TEEBinding({pcr0Hash: _pcr0Hash, keys: _keys});
 
-    // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
-    // L2 doesn't need the eth address; it derives the same identity from the pubkey when needed.
+    // L2 works off the raw pubkey rather than the eth address, so that is what the mirror message carries.
     bytes32 contentHash =
       Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
 
@@ -253,19 +210,15 @@ library TEERegistrationLib {
 
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
 
-  /**
-   * @notice Check that `(x, y)` lies on the secp256k1 curve `y^2 = x^3 + 7 (mod p)`, with both
-   *         coordinates < p. The on-curve invariant is what `k1_verify` relies on inside the L2
-   *         circuit, so registration is the right place to enforce it.
-   */
+  /// @notice Check that `(x, y)` lies on the secp256k1 curve `y^2 = x^3 + 7 (mod p)`, with both coordinates < p.
+  ///         The L2 circuit's `k1_verify` assumes this invariant, so registration is where it gets enforced.
   function isOnCurveSecp256k1(bytes32 _x, bytes32 _y) internal pure returns (bool) {
     uint256 x = uint256(_x);
     uint256 y = uint256(_y);
     if (x >= SECP256K1_P || y >= SECP256K1_P) {
       return false;
     }
-    // Excluding the point at infinity (0, 0) keeps the on-curve set free of an element that
-    // wouldn't be a meaningful pubkey anyway.
+    // Point at infinity is not a meaningful pubkey.
     if (x == 0 && y == 0) {
       return false;
     }
@@ -290,17 +243,13 @@ library TEERegistrationLib {
   }
 
   /**
-   * @notice Recompute the Nitro `user_data` SHA-256 commitment and compare it to the one in the
-   *         attestation document.
-   * @dev The preimage is exactly the 140-byte layout the enclave hashes:
+   * @notice Recompute the Nitro `user_data` SHA-256 commitment and compare it to the one in the attestation document.
+   * @dev The preimage is the 140-byte layout the enclave hashes:
    *
    *        domain (12) || pubKeyX (32) || pubKeyY (32) || encPubKeyX (32) || encPubKeyY (32)
    *
-   *      Deployment-context fields (portal, chainId, l2Portal, rollupVersion, etc.) are NOT bound
-   *      here — they're hard-coded into the enclave image, so PCR0 already commits to which
-   *      deployment the enclave was built for. Approving a specific PCR0 implicitly fixes the
-   *      deployment context. The L1 eth address is intentionally absent: it's a deterministic
-   *      keccak of `(pubKeyX || pubKeyY)`, so binding it here would be redundant.
+   *      Deployment context (portal, chainId, l2Portal, rollupVersion) is hard-coded into the enclave image, so the
+   *      approved PCR0 already pins it and it is left out of this commitment.
    */
   function validateUserData(
     bytes calldata _attestationTbs,
@@ -317,7 +266,6 @@ library TEERegistrationLib {
     require(actualUserData == expectedUserData, Errors.TEERegistration__InvalidTEERegistrationUserData());
   }
 
-  /// @dev Builds the 140-byte preimage and SHA-256s it.
   function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
     return sha256(
       abi.encodePacked(
@@ -326,8 +274,7 @@ library TEERegistrationLib {
     );
   }
 
-  /// @dev Calldata-bytes slicer. Submodule's `LibBytes.slice` operates on `bytes memory` (forces a
-  ///      copy); we only ever slice calldata pointers, so the dedicated helper avoids the alloc.
+  /// @dev `LibBytes.slice` operates on `bytes memory` and forces a copy; slicing calldata directly avoids the alloc.
   function sliceCalldata(bytes calldata _data, uint256 _start, uint256 _length) internal pure returns (bytes memory) {
     return _data[_start:_start + _length];
   }

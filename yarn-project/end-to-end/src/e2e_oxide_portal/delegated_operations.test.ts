@@ -16,9 +16,8 @@ const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 
-// Bob submits txs that spend Alice's balance. `l2Ops.submit` creates and attaches Alice's authwits
-// transparently because the shared test wallet manages both accounts; the negative cases (missing /
-// self-nonzero-nonce authwit) live in the Noir TXE tests.
+// Bob submits txs that spend Alice's balance. The shared test wallet manages both accounts, so `l2Ops.submit`
+// creates and attaches Alice's authwits transparently. The negative cases live in the Noir TXE tests.
 describe('delegated (authwit) operations', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
@@ -59,7 +58,6 @@ describe('delegated (authwit) operations', () => {
     "Bob initiates Alice's withdrawal with her authwit and finalizes it on L1",
     async () => {
       const initiation = await portal.withdrawOps(alice, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT).submit(bob);
-      // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
 

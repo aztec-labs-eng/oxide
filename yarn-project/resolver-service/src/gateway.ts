@@ -29,7 +29,6 @@ import { readRegistration } from './registry_reads.js';
 import type { ResolverStore } from './resolver_store.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
-// Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
 const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
 
 export type GatewayDeps = {
@@ -58,13 +57,11 @@ function decodeNameHash(callData: Hex): Hex {
 }
 
 /**
- * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
- * `resolveWithProof` consumes.
+ * Resolves a name to a fresh SIPA and persists the record the watcher acts on. Returns the ABI-encoded
+ * `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
- * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
- * address.
+ * `expectedSIPA` is the address the watcher will watch; the AccountRegistry reverts if its own derivation disagrees,
+ * so a registry update between resolution and redemption cannot send funds to an unwatched address.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
@@ -177,7 +174,6 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
       throw new GatewayError(400, `unexpected sender ${sender}`);
     }
     const nameHash = decodeNameHash(data);
-    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
     if (!deps.rateLimiter.allow(clientIp(req), nameHash)) {
       throw new GatewayError(429, 'rate limit exceeded');
     }
@@ -198,7 +194,6 @@ export type RunningGateway = {
   close: () => Promise<void>;
 };
 
-/** Builds the gateway deps and starts the HTTP listener. */
 export async function startGateway(
   config: ResolverConfig,
   store: ResolverStore,

@@ -39,8 +39,8 @@ describe('Refund prover claim', () => {
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      // Start from a clean epoch boundary so the burn lands early in a fresh 32-slot epoch, leaving
-      // room to advance more checkpoints before the epoch ends.
+      // Start from a clean epoch boundary so the burn lands early in a fresh epoch, leaving room to advance
+      // more checkpoints before it ends.
       await rollupSetup.context.cheatCodes.rollup.advanceToNextEpoch();
       await rollupSetup.context.cheatCodes.rollup.markAsProven();
 
@@ -58,12 +58,10 @@ describe('Refund prover claim', () => {
       // Add later checkpoints in the same epoch so the freeze snapshots strictly after the burn.
       await rollupSetup.advanceL2Block(2);
 
-      // Prove the epoch (covers the burn and the later blocks) and freeze at the proven tip.
       await rollupSetup.waitForReceiptProven(receipt);
       const freezeArchiveRoot = await portal.freeze();
 
-      // Precondition: the freeze checkpoint must sit strictly after the burn's checkpoint in the same
-      // epoch — it's what this test is for.
+      // The freeze checkpoint sitting strictly after the burn's, in the same epoch, is what this test is for.
       const freezeCheckpoint = await portal.portal.getFreezeCheckpointNumber();
       const freezeEpoch = await portal.portal.getFreezeEpochNumber();
       const burnEpoch = await rollupSetup.rollup.getEpochNumberForCheckpoint(burnCheckpoint);

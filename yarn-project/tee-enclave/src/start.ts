@@ -1,6 +1,3 @@
-// Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls
-// `startEnclave(provider)` to set up env reading, portal-context derivation, session creation,
-// and the RPC server.
 import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
@@ -39,9 +36,8 @@ function portalContextFromEnv(): PortalContext {
 }
 
 /**
- * Boot the enclave runtime against the supplied attestation provider. Reads portal context from
- * env, generates ephemeral keys, fetches the boot attestation, and starts the TCP RPC server on
- * loopback. Resolves once the server is listening; rejects on bind error.
+ * Boots the enclave runtime: reads the portal context from env, generates ephemeral keys, fetches the boot
+ * attestation and starts the loopback RPC server. A server error kills the process.
  */
 export async function startEnclave(attestationProvider: AttestationProvider): Promise<void> {
   const portalContext = portalContextFromEnv();

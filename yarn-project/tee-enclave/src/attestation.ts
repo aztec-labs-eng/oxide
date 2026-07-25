@@ -5,8 +5,8 @@ import { spawn } from 'node:child_process';
 const NSM_ATTEST_BIN = process.env.NSM_ATTEST_BIN ?? '/usr/bin/nsm-attest';
 
 /**
- * Attestation provider: shells out to the Rust helper that talks /dev/nsm via aws-nitro-enclaves-nsm-api and prints the
- * COSE_Sign1 document on stdout. The helper accepts the user_data hex on stdin.
+ * Attestation provider: shells out to the Rust helper that talks /dev/nsm via aws-nitro-enclaves-nsm-api. The helper
+ * reads raw user_data bytes on stdin and prints the COSE_Sign1 document on stdout.
  */
 export class NsmAttestationProvider implements AttestationProvider {
   constructor(private readonly bin: string = NSM_ATTEST_BIN) {}
@@ -26,7 +26,6 @@ export class NsmAttestationProvider implements AttestationProvider {
         }
         resolve(Buffer.concat(chunks));
       });
-      // The C helper reads user_data as raw bytes from stdin (not hex).
       proc.stdin.write(userData);
       proc.stdin.end();
     });

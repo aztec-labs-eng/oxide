@@ -149,7 +149,7 @@ mod test {
         assert_eq(addr.to_field(), 0x6813eb9362372eef6200f3b1dbc3f819671cba69);
     }
 
-    /// DANGEROUS: Convert a secp256k1 scalar to a BN254 field, reducing it mod p.
+    /// DANGEROUS: Convert a secp256k1 scalar to a BN254 field, reducing it mod the BN254 modulus.
     fn scalar_to_field(s: Secp256k1Scalar) -> Field {
         // Limb weights for the base-2^120 bignum.
         let two_pow_120: Field = 0x1000000000000000000000000000000;
@@ -159,9 +159,7 @@ mod test {
         limbs[0] as Field + (limbs[1] as Field) * two_pow_120 + (limbs[2] as Field) * two_pow_240
     }
 
-    // A scalar below the BN254 modulus survives a scalar -> field -> scalar roundtrip:
-    // `scalar_to_field` reduces mod p (a no-op while in range) and `field_digest_to_scalar`
-    // reinterprets the field as a scalar.
+    // A scalar below the BN254 modulus survives a scalar -> field -> scalar roundtrip.
     #[test]
     fn scalar_field_roundtrip() {
         let s = Secp256k1Scalar::from(

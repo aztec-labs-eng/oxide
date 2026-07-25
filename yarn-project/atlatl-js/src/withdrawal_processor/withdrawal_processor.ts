@@ -34,7 +34,7 @@ export interface WithdrawalProcessorCreateOptions {
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
-  // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
+  // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -45,7 +45,6 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
   pool: PoolContract;
   outbox: OutboxContract;
   binding: Binding;
-  l1TxUtils: L1TxUtils;
 }
 
 export class WithdrawalProcessor {
@@ -153,8 +152,6 @@ export class WithdrawalProcessor {
 
     const store = options.store ?? new InMemoryWithdrawalJobStore();
     const resumeCursor = await resolveResumeCursor(store, options.node);
-    // Resume just past the canonical resume cursor. On a fresh store fall back to the configured start block,
-    // then the proven tip.
     const syncFromBlock = resumeCursor
       ? BlockNumber(resumeCursor.blockNumber + 1)
       : (options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven')));

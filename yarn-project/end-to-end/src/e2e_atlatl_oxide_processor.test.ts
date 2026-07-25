@@ -26,14 +26,13 @@ const DEPOSIT_AMOUNT = 1_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-// Distinct mnemonic indices for the two competing processors (tip test) and the single profit-test processor,
-// so their L1 reward addresses differ.
+// Distinct mnemonic indices so every processor gets its own L1 reward address.
 const PROCESSOR_ADDRESS_INDICES = [50, 51];
 const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
+const PROCESSOR_L1_BALANCE_WEI = 10n ** 20n;
 
-// Fixed-profit-subsidy test: the manager is loaded with the real gas model plus a gas-price ceiling and
-// token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
-// large relative to the gas cost so the model's small over-estimate stays well inside the 1% assertion.
+// Fixed-profit-subsidy test. FIXED_PROFIT_TOKEN is large relative to the gas cost so the gas model's small
+// over-estimate stays well inside the 1% assertion.
 const FIXED_PROFIT_TOKEN = 1_000n * 10n ** 18n;
 const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MAX_SUBSIDY_TOKEN = 2_000n * 10n ** 18n;
@@ -67,8 +66,6 @@ describe('e2e_atlatl_oxide_processor', () => {
   let profitPortal: Portal;
   let profitProcessor: OxideTippedWithdrawalProcessor;
   let profitProcessorAddress: EthAddress;
-  // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
-  let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -113,7 +110,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     for (const l1Signer of l1Signers) {
       const address = EthAddress.fromString(l1Signer.account.address);
       processorAddresses.push(address);
-      await rollupSetup.context.ethCheatCodes.setBalance(address, 10n ** 20n);
+      await rollupSetup.context.ethCheatCodes.setBalance(address, PROCESSOR_L1_BALANCE_WEI);
     }
 
     logger.info('Starting two competing OxideTippedWithdrawalProcessors');
@@ -138,8 +135,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       foundry,
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
-    await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    // Local chain rises too high the priority fees, cap it.
+    await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, PROCESSOR_L1_BALANCE_WEI);
+    // The local chain drives priority fees too high; cap them.
     profitProcessor = await createProcessor(profitPortal, profitL1Signer, { maxGwei: 10 });
     await profitProcessor.start();
 
@@ -158,7 +155,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
   afterAll(async () => {
     await Promise.all(
-      [...processors, profitProcessor, frozenProcessor]
+      [...processors, profitProcessor]
         .filter((p): p is OxideTippedWithdrawalProcessor => p !== undefined)
         .map(p => p.stop()),
     );
@@ -198,7 +195,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       expect(balanceIncrements0).toContain(processorTip0);
       expect(balanceIncrements0).toContain(0n);
 
-      // Stop the processor that claimed the tip. So the other processor can claim the tip next time.
+      // Stop the winner so the other processor claims the next tip.
       const processorWithTip = balanceIncrements0[0] ? processors[0] : processors[1];
       await processorWithTip.stop();
 
@@ -284,8 +281,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       );
 
       const tokensReceived = (await profitPortal.getPublicTokenBalance(profitProcessorAddress)) - tokenBefore;
-      // Everything the processor's reward address spent on L1 in the window is the settlement tx's gas (its only
-      // L1 tx), priced into tokens at the manager's token/ETH rate — the same rate the subsidy reimburses at.
+      // The settlement is the reward address's only L1 tx, so its whole ETH spend is that tx's gas. Price it
+      // in tokens at the same rate the subsidy reimburses at.
       const ethPaid = ethBefore - (await l1Client.getBalance({ address: recipient }));
       const txPriceInTokens = (ethPaid * TOKEN_WEI_PER_ETH) / 10n ** 18n;
       const profit = tokensReceived - txPriceInTokens;
@@ -296,8 +293,7 @@ describe('e2e_atlatl_oxide_processor', () => {
           `target=${FIXED_PROFIT_TOKEN} (profit/target-1=${overagePct.toFixed(3)}%)`,
       );
 
-      // The subsidy reimbursed the gas on top of the fixed profit, so the processor received strictly more than
-      // the bare fixed profit.
+      // The gas reimbursement rides on top of the fixed profit.
       expect(tokensReceived).toBeGreaterThan(FIXED_PROFIT_TOKEN);
       // After paying for the settlement tx, the real profit lands within 1% of the configured fixed profit.
       const diff = profit > FIXED_PROFIT_TOKEN ? profit - FIXED_PROFIT_TOKEN : FIXED_PROFIT_TOKEN - profit;

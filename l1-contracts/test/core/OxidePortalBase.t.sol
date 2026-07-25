@@ -11,7 +11,6 @@ import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsid
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -63,14 +62,10 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
-  // Halves of TEST_TEE_PUBLIC_KEY exposed as bytes32 since the new `registerTee` takes the
-  // signing pubkey as separate X/Y inputs and derives the eth address from them.
   bytes32 internal constant TEST_TEE_PUBLIC_KEY_X =
     bytes32(0xf079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5);
   bytes32 internal constant TEST_TEE_PUBLIC_KEY_Y =
     bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
-  bytes internal constant TEST_TEE_PUBLIC_KEY =
-    hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
   bytes32 internal constant TEST_ENC_PUB_KEY_X =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
   bytes32 internal constant TEST_ENC_PUB_KEY_Y =

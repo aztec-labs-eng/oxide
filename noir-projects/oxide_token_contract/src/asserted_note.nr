@@ -67,10 +67,7 @@ impl AssertedNote {
     }
 }
 
-/// Slot under which we record the creation tx hash of a discovered note, keyed by the
-/// note's unique note hash. Written by the recipient's `note_handler` during sync,
-/// read by `emit_nullification_effect` so spending paths can include the creator tx
-/// hash in the offchain effect.
+/// Base slot for the creation tx hash of a discovered note, keyed by the note's unique note hash.
 pub global OXIDE_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::NOTE_CREATION_TX_HASH".as_bytes());
 
@@ -95,7 +92,6 @@ unconstrained fn load_signature(contract_address: AztecAddress, randomness: Fiel
 
     let strict_mode = is_strict_mode(contract_address);
 
-    // Fail if signature not found in strict mode
     if strict_mode {
         signature.unwrap()
     } else {

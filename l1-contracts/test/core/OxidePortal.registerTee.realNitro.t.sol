@@ -7,7 +7,7 @@ import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
+import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -35,7 +35,7 @@ interface IRealNitroValidator is INitroValidator {
 /**
  * @notice Wires the real AWS Nitro `NitroValidator` against `sample_attestation/attestation.cose`
  *         (live document pulled from a deployed enclave) and asserts the parsed COSE structure +
- *         exercises `registerTee` end-to-end with the new `user_data` format.
+ *         exercises `registerTee` end-to-end.
  */
 contract OxidePortalRegisterTEERealNitroTest is Test {
   // Live values from `sample_attestation/rpc_result.json` + `payload.json`.
@@ -43,10 +43,6 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
   bytes internal constant FIXTURE_PCR0 =
     hex"25f70b2d696c015bd27f375c802265804a55ab185487e3f2a0f99fdeb16f71d17e5cd99eceb6b089bf5d39bced50bf3d";
   bytes32 internal constant FIXTURE_USER_DATA = 0x2b524bb4a746675d462c482e415f9dea60bc0e0c31ef85cc7207f890134c5fd1;
-  bytes32 internal constant FIXTURE_PUBLIC_KEY_X = 0xcb449a55ad97779f408279211fd70a82f9cf501f487a2681804ac3346b5d1d46;
-  bytes32 internal constant FIXTURE_PUBLIC_KEY_Y = 0xf62abe09400b2c39a4dcf583ed170378e25b5f5316968599ab6da7b055a5c0f9;
-  // Eth address derived from the signing pubkey above as `keccak256(pubKeyX || pubKeyY)[12:]`.
-  address internal constant FIXTURE_TEE = 0x63cFD76CdA78c8b4b77541e6962343BC5c96c8AE;
   // P-256 encryption pubkey split into (X, Y).
   bytes32 internal constant FIXTURE_ENC_PUB_KEY_X = 0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5;
   bytes32 internal constant FIXTURE_ENC_PUB_KEY_Y = 0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124;
@@ -81,11 +77,9 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
     unprocessedDepositRefundVerifier = new MockProofVerifier();
-    // Use the oxide-forked CertManager (Jacobian-coords ECDSA-P384 verify, ~4.5× cheaper
-    // under osaka). AWS root constants are byte-for-byte preserved from upstream.
+    // The oxide forks of CertManager / NitroValidator route ECDSA-P384 through Jacobian coords
+    // (~4.5× cheaper under osaka); AWS root constants are byte-for-byte preserved from upstream.
     awsCertManager = ICertManager(address(new CertManager()));
-    // Oxide-forked NitroValidator — same as CertManager swap, this routes the COSE-Sign1
-    // attestation verify through ECDSA384Jacobian too.
     nitroValidator = IRealNitroValidator(address(new NitroValidator(awsCertManager)));
 
     portal = new OxidePortal(
@@ -130,10 +124,8 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
     // sha256 preimage and the call reverts with `InvalidTEERegistrationUserData`. To exercise that
     // specific revert path we feed the secp256k1 generator `(Gx, Gy)` — a known on-curve point
     // that satisfies the earlier on-curve gate but does not match what the attestation committed.
-    //
-    // This still gates *every* check ahead of user_data validation on real Nitro plumbing — COSE
-    // signature, certificate chain, PCR0 lookup, and attestation freshness — so the negative case
-    // here is real coverage.
+    // Every check ahead of user_data validation — COSE signature, cert chain, PCR0 lookup,
+    // freshness — still runs against real Nitro plumbing.
     vm.prank(OWNER);
     portal.initialize(L2_PORTAL);
     vm.warp(FIXTURE_TIMESTAMP_MILLIS / 1000);

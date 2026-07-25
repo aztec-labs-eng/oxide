@@ -26,10 +26,8 @@ import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 
-// Cap withdrawal batches at 100 items unless the operator overrides it. Under this policy every
-// withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
-// that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
-// quotes. A fixed cap keeps the starting batch well inside the gas limit.
+// Without an item cap the batcher fills every candidate, overshoots the tx gas cap, then trims and re-quotes one
+// item at a time until it fits. A fixed cap keeps the starting batch well inside the gas limit.
 const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface OxideTippedWithdrawalProcessorConfig {
@@ -47,7 +45,6 @@ export interface OxideTippedWithdrawalProcessorConfig {
   profitManagerOptions?: ProfitManagerOptions;
   // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
   sanctionsScreening?: PredicateScreenerConfig;
-  // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;

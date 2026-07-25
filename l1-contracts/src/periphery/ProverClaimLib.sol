@@ -18,21 +18,11 @@ import {Errors} from "@periphery/Errors.sol";
  */
 library ProverClaimLib {
   /// @notice Height of the balanced epoch tree whose leaves are checkpoint out-hashes.
-  /// @dev Mirrors `log2(Constants.MAX_CHECKPOINTS_PER_EPOCH)`. The invariant
-  ///      `1 << EPOCH_OUT_HASH_TREE_HEIGHT == Constants.MAX_CHECKPOINTS_PER_EPOCH` is asserted by
-  ///      a unit test so an upstream bump fails CI rather than landing silently here.
+  /// @dev Mirrors `log2(Constants.MAX_CHECKPOINTS_PER_EPOCH)`; a unit test asserts they stay in step.
   uint256 internal constant EPOCH_OUT_HASH_TREE_HEIGHT = 5;
 
-  /// @notice Per-claim prover Pool input.
-  /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
-  /// @param `path` The Outbox membership proof for `subsidyContext.messageLeafIndex` under
-  ///         `subsidyContext.epochNumber`, built against the epoch tree truncated to `proofLength`
-  ///         checkpoints (the root the claimed proof inserted).
-  /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
-  ///         which must cover the message's checkpoint.
-  /// @param `checkpointNumber` The message's checkpoint.
-  /// @param `subsidyContext` Prover's advertised view of the claim. Used to query subsidy policy
-  ///         and gate against the prover's minimum acceptable reward before the Portal call.
+  /// @notice Per-claim prover Pool input. `path` is the Outbox membership proof for the message, built against
+  ///         the epoch tree truncated to `proofLength` checkpoints — the root the claimed proof inserted.
   struct ProverClaim {
     bytes claimData;
     bytes32[] path;
@@ -91,12 +81,9 @@ library ProverClaimLib {
     _claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId] = true;
   }
 
-  /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that
-  ///      it is included in the Outbox. The root slot is `proofLength`: the Outbox stores one root
-  ///      per exact proof prefix, and the only slot a claim can rely on is the one written by the
-  ///      claimed proof itself (`getHasSubmitted` ties the prover to that length). The claim's
-  ///      `path` must therefore be built against the epoch tree truncated to `proofLength`
-  ///      checkpoints — a message earlier in the prefix verifies against that root like any other.
+  /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify Outbox inclusion. The
+  ///      Outbox stores one root per exact proof prefix, so the only root a claim can rely on is the one its own
+  ///      proof inserted — hence the lookup is keyed on `proofLength`.
   function _verifyOutboxInclusion(
     ITippedPortal _portal,
     ProverClaim calldata _claim,

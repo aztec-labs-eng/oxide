@@ -1,16 +1,11 @@
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
-/** Poll `eth_blockNumber` on `client` (bypassing viem's per-client cache) until it reports a
- *  head ≥ `target`. Bounded by `timeoutMs` so a wedged RPC surfaces as a clear error rather
- *  than hanging indefinitely. Free function with injectable timing so the polling logic is
- *  testable without spinning up a real RPC.
+/** Polls `eth_blockNumber` on `client` (bypassing viem's per-client cache) until it reports a head ≥ `target`,
+ *  giving the caller a read-after-write guarantee at the cost of at most one block of latency.
  *
- *  Why it exists: load-balanced RPCs (notably `sepolia.drpc.org`) can mine a tx and return
- *  a receipt from a replica at block N, while the next `eth_call` / `eth_estimateGas` on the
- *  same client hits a different replica still serving block N-1 — so state written by `txHash`
- *  reads as stale and the immediately-following contract call reverts at pre-flight simulation.
- *  Polling for head ≥ receipt.blockNumber gives any caller of a `waitForReceipt: true` write a
- *  read-after-write guarantee at the cost of at most one block of latency.
+ *  A load-balanced RPC can return a receipt from a replica at block N while the next `eth_call` on the same
+ *  client hits a replica still serving block N-1, so state written by the tx reads as stale and the following
+ *  contract call reverts at pre-flight simulation.
  */
 export async function waitForRpcHead(
   client: Pick<ExtendedViemWalletClient, 'getBlockNumber'>,

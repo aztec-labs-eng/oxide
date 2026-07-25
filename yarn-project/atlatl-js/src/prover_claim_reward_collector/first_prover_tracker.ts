@@ -181,7 +181,6 @@ export class FirstProverTracker {
       prev = checkpointNumber;
     }
 
-    // Enqueue our captures for processing.
     for (const { checkpointNumber, prover } of events) {
       if (prover.equals(this.options.proverId)) {
         // Each range's boundary is the previous capture by any prover.

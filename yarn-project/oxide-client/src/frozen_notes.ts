@@ -34,9 +34,7 @@ import {
 
 const logger = createLogger('oxide-client:frozen_notes');
 
-/**
- * Get frozen notes refundable by the `owner`
- */
+/** Get frozen notes refundable by the `owner`. */
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
   contract: Contract,
@@ -65,7 +63,7 @@ export async function getRefundableFrozenNotes(
     note => note.amount.toBigInt() !== 0n,
   );
 
-  // Now we filter out notes that were already spent/withdrawn
+  // Filter out notes already spent/withdrawn.
   const withdrawn = await Promise.all(
     candidates.map(async note => {
       const spendMeta = await resolveSpendMetadata(note);

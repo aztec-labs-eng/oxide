@@ -401,7 +401,6 @@ pub contract OxideToken {
 
     #[external("utility")]
     unconstrained fn balance_of(owner: AztecAddress) -> u128 {
-        // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
     }

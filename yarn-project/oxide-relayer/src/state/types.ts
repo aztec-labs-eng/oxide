@@ -12,11 +12,11 @@ import type { Hex } from 'viem';
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
-/** Debug-only sources that can make a SIPA/token target worth rechecking. */
+/** What made a SIPA/token target worth rechecking. */
 export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
 export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
 
-/** Stable `LogCursor.source` keys for each watched log stream. */
+/** Stable cursor `source` key for each watched log stream. */
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
@@ -36,16 +36,12 @@ export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped'] as const
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
 /**
- * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
+ * Last fully-processed block of one log stream, keyed by `(source, networkName, address)`. Intra-block precision is
+ * unnecessary because discovered work is upserted idempotently, so re-scanning a block on restart only re-applies work
+ * that already exists.
  *
- * The cursor records the last fully-processed block for a stream; intra-block precision is unnecessary because
- * discovered work is upserted idempotently, so re-scanning a block on restart only re-applies work that already exists.
- * `address` is domain-typed: an `EthAddress` for L1 streams, an `AztecAddress` for L2 streams.
- *
- * Two timestamps with distinct meanings:
- * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
- * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
- *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
+ * `updatedAt` moves only when the stored block advances; `lastPolledAt` moves on every poll, so it separates an idle
+ * stream from a dead watcher.
  */
 export interface BaseLogCursor {
   source: LogCursorSource;
@@ -63,14 +59,7 @@ export interface L2LogCursor extends BaseLogCursor {
   address: AztecAddress;
 }
 
-export type LogCursor = L1LogCursor | L2LogCursor;
-
-/**
- * SIPA discovered from the SIPA broadcast log.
- *
- * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
- * each time the relayer evaluates a sweep.
- */
+/** SIPA discovered from the SIPA broadcast log. */
 export interface KnownSIPA {
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -89,15 +78,12 @@ export interface KnownSIPA {
 }
 
 /**
- * One pending sweep target. The operational work item is keyed by `(sipa, token)` because a SIPA sweep drains
- * the whole token balance, regardless of which transfer or balance check made the target visible.
- *
- * The row holds no balance/reward/profitability data; those values are loaded from chain each time the relayer evaluates
- * the sweep.
+ * One pending sweep target, keyed by `(sipa, token)` because a SIPA sweep drains the whole token balance regardless of
+ * which transfer or balance check made the target visible. Balances, rewards, gas estimates, and profitability are
+ * loaded from chain each time the relayer evaluates the sweep, never stored.
  */
 export interface PendingSIPASweep {
   sipa: EthAddress;
-  /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
   token: EthAddress;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
@@ -106,7 +92,6 @@ export interface PendingSIPASweep {
   updatedAt?: Date;
 }
 
-/** A sweep resolves a `(sipa, token)` pair, not an individual transfer. */
 export interface PendingSIPASweepTarget {
   sipa: EthAddress;
   token: EthAddress;
@@ -128,13 +113,9 @@ export interface PendingSIPASweepRetry {
 
 export interface PendingSIPASweepFilter {
   dueAt?: Date;
-  limit?: number;
 }
 
-/**
- * Debug metadata for why a SIPA/token target was considered. Trigger records are not operational work items and do not
- * affect sweep eligibility.
- */
+/** Debug record of why a SIPA/token target was considered. Has no effect on sweep eligibility. */
 export interface SIPASweepTrigger {
   triggerId: string;
   source: SIPASweepTriggerSource;
@@ -148,9 +129,7 @@ export interface SIPASweepTrigger {
   observedAt?: Date;
 }
 
-/**
- * Per sweep-target link to the in-flight L1TxState.
- */
+/** Per sweep-target link to the in-flight L1TxState. */
 export interface DepositTxLink {
   sipa: EthAddress;
   token: EthAddress;
@@ -197,7 +176,6 @@ export interface PendingL1OperationRetry {
 
 export interface PendingL1OperationFilter {
   dueAt?: Date;
-  limit?: number;
 }
 
 /** Per-operation link to the in-flight L1TxState. */
@@ -220,9 +198,7 @@ export interface RelayerDeployment {
   sipaBroadcaster?: string;
 }
 
-/**
- * Relayer operational state, including the L1TxUtils transaction state.
- */
+/** Relayer operational state, including the L1TxUtils transaction state. */
 export interface StateStore extends IL1TxStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;

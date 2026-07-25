@@ -263,9 +263,9 @@ describe('SIPAWatcher', () => {
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED); // phantom, tolerated
   });
 
-  // On any reorg the cursor rewinds a full REORG_DEPTH (the finalized boundary) and rescans, rather than walking to a
-  // precise fork point. The rescanned range still covers the fork, so a replacement transfer there is caught.
-  it('rewinds the cursor by REORG_DEPTH and rescans from the finalized boundary', async () => {
+  // On any reorg the cursor rewinds a full MAX_REORG_DEPTH (the finalized boundary) and rescans, rather than walking
+  // to a precise fork point. The rescanned range still covers the fork, so a replacement transfer there is caught.
+  it('rewinds the cursor by MAX_REORG_DEPTH and rescans from the finalized boundary', async () => {
     await seed(store, record(SIPA_A));
     await seedCursor(store, 150n);
 

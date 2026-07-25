@@ -21,27 +21,19 @@ import {Errors} from "@periphery/Errors.sol";
  *           gasPrice   = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
  *           tokenWeiPerEth = usdPerEth * 10**tokenDecimals / 10**feedDecimals;
  *           opGasCost  = (opGas + perItemGas + batchBaseGas / batchSize) * gasPrice * tokenWeiPerEth / 1e18;
- *           required   = $fixedProfit + opGasCost;
- *           subsidy    = Σ min(max(0, required - tip), $maxSubsidy);
+ *           required   = fixedProfitToken + opGasCost;
+ *           subsidy    = Σ min(max(0, required - tip), maxSubsidyToken);
  *
  *         Ops tipped below their selector's `minTipToken` are excluded from the quote entirely to avoid the
  *         subsidy manager being farmed; `minTipToken` is farm-safe while it is at least `fixedProfitToken`.
  *
- *         The gas model is the batch's measured gas (Pool + Portal + this manager, including calldata).
- *         Basefee is reimbursed in full; `$maxPriorityFeeWei` caps the submitter-controlled tip so an
- *         inflated tip can't drain the reserve, and `$gasPriceCeilingWei` is an absolute backstop against
- *         basefee spikes. The ETH→token rate is priced live from a Chainlink ETH/USD feed (the token is
- *         treated as USD-pegged).
- *
- *         Governance configures:
- *           per selector: fixedProfitToken, maxSubsidyToken, minTipToken
- *           global: gasPriceCeilingWei, maxPriorityFeeWei
+ *         The gas model is the batch's measured gas (Pool + Portal + this manager, including calldata), and the
+ *         ETH→token rate is priced live from a Chainlink ETH/USD feed (the token is treated as USD-pegged).
  */
 contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
-  /// @notice Selector-specific subsidy economics: the fixed token profit target, per-op subsidy cap, and the
-  ///         tip floor below which an op gets no subsidy.
+  /// @notice Selector-specific subsidy economics.
   struct OperationConfig {
     uint256 fixedProfitToken;
     uint256 maxSubsidyToken;
@@ -103,8 +95,8 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   mapping(bytes4 selector => OperationConfig config) public $processorConfig;
   mapping(bytes4 selector => OperationConfig config) public $proverConfig;
 
-  /// @dev Internal (not an auto-getter): the nested-struct return would overflow the ABI decoder's stack in
-  ///      on-chain callers. `getGasModel` returns it as a single memory struct.
+  /// @dev Not public: an auto-getter's flattened nested-struct return would overflow the stack in on-chain
+  ///      callers. `getGasModel` returns it as a single memory struct instead.
   GasModel internal $gasModel;
 
   function getGasModel() external view returns (GasModel memory) {
@@ -113,9 +105,8 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
 
   /// @notice Absolute ceiling on `tx.gasprice` used to price gas — a backstop against basefee spikes.
   uint256 internal $gasPriceCeilingWei;
-  /// @notice Ceiling on the priority fee (`tx.gasprice − block.basefee`) reimbursed when pricing gas. Basefee
-  ///         is passed through in full, so this bounds only the submitter-controlled tip: an inflated tip
-  ///         can't drain subsidy, while a legitimate basefee spike is still reimbursed (up to the ceiling).
+  /// @notice Ceiling on the priority fee (`tx.gasprice − block.basefee`) reimbursed when pricing gas. Basefee is
+  ///         passed through in full, so this bounds only the submitter-controlled tip that could drain subsidy.
   uint256 internal $maxPriorityFeeWei;
 
   function getPricing() external view returns (PricingScalars memory) {
@@ -135,8 +126,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  /// @notice Set the measured gas model: the per-rail batch base + per-item and the per-selector operation gas
-  ///         for both rails.
+  /// @notice Set the measured gas model for both rails.
   function setGasModels(GasModels calldata _m) external onlyOwner {
     $gasModel = _m.gasModel;
     for (uint256 i = 0; i < _m.processor.length; i++) {
@@ -147,8 +137,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     }
   }
 
-  /// @notice Set the pricing / economics: the gas-to-token conversion knobs and the per-selector fixed-profit
-  ///         targets + subsidy caps for both rails.
+  /// @notice Set the gas-to-token conversion knobs and the per-selector economics for both rails.
   function setPricing(Pricing calldata _p) external onlyOwner {
     $gasPriceCeilingWei = _p.gasPriceCeilingWei;
     $maxPriorityFeeWei = _p.maxPriorityFeeWei;

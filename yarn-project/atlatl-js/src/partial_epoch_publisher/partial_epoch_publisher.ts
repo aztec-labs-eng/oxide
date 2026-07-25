@@ -80,10 +80,8 @@ export class PartialEpochPublisher {
   }
 
   private onEpochCheckpoints(epoch: EpochNumber, checkpoints: Checkpoint[]): void {
-    // Record the latest prefix (overwrites any not-yet-evaluated one).
     this.pending = { epoch, checkpoints };
 
-    // Start the worker if not already running.
     if (!this.worker) {
       this.worker = this.runWorker().finally(() => {
         this.worker = undefined;
@@ -93,7 +91,6 @@ export class PartialEpochPublisher {
 
   private async runWorker(): Promise<void> {
     while (this.pending && !this.stopped) {
-      // Process the latest available prefix.
       const { epoch, checkpoints } = this.pending;
       this.pending = undefined;
       await this.evaluateAndSubmit(epoch, checkpoints, this.generation);
@@ -120,8 +117,8 @@ export class PartialEpochPublisher {
 
     try {
       // The prover node proves what it has synced, so wait for the checkpointed tip to reach the batch's last
-      // checkpoint before starting a proof. The prover node no longer exposes its own tips over RPC; the aztec
-      // node at the same deployment shares the archiver, and the settle delay below absorbs the residual lag.
+      // checkpoint before starting a proof. It does not expose its own tips over RPC; the aztec node at the same
+      // deployment shares the archiver, and the settle delay below absorbs the residual lag.
       const lastCheckpoint = checkpoints[checkpoints.length - 1].number;
       const synced = await this.waitUntil(
         async () => (await this.options.node.getChainTips()).checkpointed.checkpoint.number >= lastCheckpoint,
@@ -134,8 +131,8 @@ export class PartialEpochPublisher {
         return;
       }
 
-      // `getL2Tips` reads the archiver, which advances before the block-stream poll updates the
-      // CheckpointStore that `startProof` reads. Settle past that lag.
+      // `getChainTips` reads the archiver, which advances ahead of the checkpoint state `startProof` reads.
+      // Settle past that lag.
       await sleep(config.PROVER_NODE_SYNC__SETTLE_DELAY_MS);
       if (!this.isCurrent(generation)) {
         return;
@@ -146,7 +143,6 @@ export class PartialEpochPublisher {
       await this.options.proverNode.startProof(epoch);
       this.log.info(`Started partial proof for epoch ${epoch} (${checkpoints.length} checkpoint(s))`);
 
-      // Wait for the started job(s) to reach a terminal state.
       await this.waitUntil(
         async () => {
           const jobs = (await this.options.proverNode.getJobs()).filter(
@@ -202,9 +198,7 @@ export class PartialEpochPublisher {
   /** Handle a reorg immediately - not behind the worker's (possibly long) proof wait. */
   private async onChainPruned(blockNumber: BlockNumber): Promise<void> {
     this.log.debug(`Chain pruned to block ${blockNumber}`);
-    // Cancels the in-flight evaluation.
     this.generation += 1;
-    // Drops the now-stale pending prefix.
     this.pending = undefined;
     try {
       await this.options.partialProofPolicy.handleReorg?.();

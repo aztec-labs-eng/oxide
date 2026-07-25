@@ -12,18 +12,7 @@ import {
   UnprocessedDepositRelationsLibBytecode,
 } from '../abis/UnprocessedDepositRelationsLib.js';
 
-/**
- * Deploys the auto-generated Honk verifier specialised for the
- * `unprocessed_deposit_refund` circuit. This is the verifier the portal calls from
- * `refundUnprocessedDeposit`; pass its address as `unprocessedDepositRefundVerifier` in the
- * OxidePortal constructor.
- *
- * The verifier delegates relation-evaluation accumulation to an `external pure` library
- * (`RelationsLib`) co-located in the same .sol file. The Solidity compiler emits the library as
- * a separate deployable contract and leaves a `__$<hash>$__` placeholder in the verifier bytecode;
- * `deployL1Contract` deploys the library first when `libraries` is provided and patches the
- * placeholder before sending the verifier deploy tx.
- */
+/// Deploys the Honk verifier for the `unprocessed_deposit_refund` circuit, plus the `RelationsLib` it links against.
 export async function deployUnprocessedDepositRefundVerifier(client: ExtendedViemWalletClient): Promise<EthAddress> {
   const { address } = await deployL1Contract(
     client,

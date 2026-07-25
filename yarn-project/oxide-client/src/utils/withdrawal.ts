@@ -23,23 +23,14 @@ import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
 import { fetchSignerApprovalWitness } from '../signer_approval.js';
 import type { L1SubmitContext } from '../types.js';
 
-/**
- * Output of an L2 burn: the receipt, the signed `TokenOperation`, and the TEE sign output (whose
- * `withdrawalSignatures[0]` the L1 finalize signs over). Passed to the direct-submit wrappers when
- * the caller still has these artifacts on hand from the burn-side process. A third-party finalizer
- * with only the burn tx hash should use the `*Published` variants instead.
- */
+/** Burn-side artifacts a caller keeps from its own `submit`, letting it finalize without re-reading the burn tx. */
 export interface WithdrawInitiation {
   receipt: TxReceipt;
   tokenOperation: TokenOperation;
   signOutput: SignTokenOperationOutput;
 }
 
-/**
- * Normalized input shape consumed by {@link computeWithdrawalWitness} / {@link signWithdrawFinalization}.
- * The fields a withdrawal finalisation needs regardless of whether they came from the in-memory
- * {@link WithdrawInitiation} or the on-chain published-withdrawal log.
- */
+/** What a withdrawal finalisation needs, however it was sourced. */
 export interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
@@ -51,8 +42,7 @@ export interface WithdrawalInputs {
   randomness: Fr;
 }
 
-/** Pull the normalized inputs from `initiation.tokenOperation.withdrawals[withdrawalIndex]` and
- *  the matching withdrawal signature at the same index. */
+/** Pull the inputs for the withdrawal at `withdrawalIndex` out of a burn the caller performed itself. */
 export async function fromInitiation(
   initiation: WithdrawInitiation,
   withdrawalIndex: number,
@@ -106,16 +96,14 @@ export async function fromPublished(
 }
 
 /**
- * Compute the L2 -> L1 outbox membership witness for a finalised withdraw burn. One-shot —
- * caller must have already ensured the epoch containing the burn message is proven (the witness
- * is only available after the burn's epoch lands in the rollup's outbox).
+ * Compute the L2 -> L1 outbox membership witness for a withdraw burn. The burn's epoch must already be proven on
+ * L1, otherwise the rollup's outbox has nothing to build the witness from.
  */
 export async function computeWithdrawalWitness(
   portal: OxidePortalContract,
   args: {
     node: AztecNode;
     l2Token: AztecAddress;
-    /** Hash of the L2 transaction initiating the withdraw. */
     txHash: TxHash;
     l1Recipient: EthAddress;
     amount: bigint;
@@ -139,9 +127,8 @@ export async function computeWithdrawalWitness(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  // The node builds the witness server-side from its own Outbox, resolving the smallest partial-proof root that
-  // covers the tx's checkpoint and the matching `numCheckpointsInEpoch`. `messageIndexInTx` disambiguates a
-  // message hash that appears more than once in the tx.
+  // The node resolves the smallest partial-proof root covering the tx's checkpoint, and the matching
+  // `numCheckpointsInEpoch`.
   const witness = await args.node.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash, args.messageIndexInTx);
   if (!witness) {
     throw new Error(
@@ -159,11 +146,9 @@ export async function computeWithdrawalWitness(
 }
 
 /**
- * Compute the outbox membership path a prover claim needs: the burn message proven under the root
- * the claimed proof inserted, built over the epoch tree truncated to exactly `claimProofLength`
- * checkpoints (dropped checkpoints re-padded with zeros). The Pool verifies the claim's `path`
- * against that same root, so building at the claimed depth guarantees the path matches the proof's
- * root slot. Returns the message's own epoch/checkpoint/leaf coordinates.
+ * Compute the outbox membership path a prover claim needs, built over the epoch tree truncated to exactly
+ * `claimProofLength` checkpoints (dropped checkpoints re-padded with zeros). The Pool verifies the claim's `path`
+ * against the root the claimed proof inserted, so building at the claimed depth is what makes the path match.
  */
 export async function computeProverClaimWitness(
   portal: OxidePortalContract,
@@ -208,8 +193,6 @@ export async function computeProverClaimWitness(
   if (messagesInEpoch.length === 0) {
     throw new Error(`Epoch ${epochNumber} has no L2 -> L1 messages; cannot build the prover claim witness.`);
   }
-  // Locate the burn in the epoch tree from its block number alone: the checkpoint whose block range covers it
-  // gives the checkpoint index, and the offset from that checkpoint's first block gives the block index.
   const checkpointIndex = checkpointsData.findIndex(c => checkpointContainsBlock(c, blockNumber));
   if (checkpointIndex === -1) {
     throw new Error(`Burn block ${blockNumber} not found in any checkpoint of epoch ${epochNumber}.`);
@@ -245,19 +228,16 @@ export async function computeProverClaimWitness(
 }
 
 /**
- * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation,
- * then sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
- * recompute from `(l2Token, portal, l1Recipient, amount)` — a mismatch means the inputs were
- * inconsistent and the on-chain call would revert.
+ * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation, then sign it. The
+ * TEE's message hash is cross-checked against the L2 -> L1 message hash an L1 verifier recomputes, so inconsistent
+ * inputs fail here rather than on-chain.
  */
 export async function signWithdrawFinalization(
   { portal, node, signer, l2Token }: L1SubmitContext,
   args: {
-    /** Hash of the L2 burn tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
     /** Hash of the burn-side anchor block (operation anchor). */
     anchorBlockHash: BlockHash;
-    /** TEE withdrawal signature. */
     withdrawalSignature: K1NoteSignature;
     archive: ArchiveRef;
     l1Recipient: EthAddress;
@@ -277,9 +257,8 @@ export async function signWithdrawFinalization(
 
   const hints = await produceArchivedTxEffectsHints(node, args.txHash, args.archive);
 
-  // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
-  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
-  // root directly.
+  // The burn tx's block header in `hints` is authenticated against `archive.root` on the TEE side, so its public
+  // data tree root is safe to anchor the signer approval witness at.
   const burnEffect = await node.getTxEffect(args.txHash);
   if (!burnEffect) {
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);

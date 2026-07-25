@@ -1,5 +1,4 @@
-// Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// deposit subsidy manager's gas-priced top-up, both quoted on-chain immediately before submission.
+// Deposit-sweep profitability. Both halves of the reward are quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
@@ -15,8 +14,8 @@ export interface DepositRewardDeps {
 }
 
 /**
- * Reward a sweep would pay the relayer, denominated in the swept token. The fee comes from that store — third-party
- * stores can serve a different value than the canonical constant — and the subsidy from the configured manager.
+ * Reward a sweep pays the relayer, denominated in the swept token: the SIPA's own fee store's deposit fee plus the
+ * configured manager's subsidy. Third-party fee stores can serve a value other than the canonical constant.
  */
 export async function estimateDepositReward(
   deps: DepositRewardDeps,

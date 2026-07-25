@@ -7,11 +7,7 @@ import { secp256k1 } from './libsecp256k1.js';
 /** secp256k1 group order n. */
 export const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
-export type Secp256k1Coordinates = { x: bigint; y: bigint };
-
-/**
- * Affine secp256k1 point.
- */
+/** Affine secp256k1 point. */
 export class Secp256k1Point {
   constructor(
     public readonly x: bigint,
@@ -34,7 +30,7 @@ export class Secp256k1Point {
     }
   }
 
-  toCoordinates(): Secp256k1Coordinates {
+  toCoordinates(): { x: bigint; y: bigint } {
     return { x: this.x, y: this.y };
   }
 
@@ -43,7 +39,7 @@ export class Secp256k1Point {
     return Buffer.concat([Buffer.from([0x04]), toBufferBE(this.x, 32), toBufferBE(this.y, 32)]);
   }
 
-  /** Ethereum address of the point: keccak256(x || y), last 20 bytes. */
+  /** Ethereum address of the point. */
   toEthAddress(): EthAddress {
     return EthAddress.fromBuffer(keccak256(this.toSec1().subarray(1)).subarray(12));
   }

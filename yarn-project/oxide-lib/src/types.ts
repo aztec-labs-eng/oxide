@@ -28,28 +28,17 @@ import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
 
 export { P256PublicKey } from './encryption.js';
 
-// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
-// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
-// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
-// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
-// once upstream switches to `Buffer32.SIZE` (or a bound reference).
+// TODO(alvaro): drop the arrow and use `schemas.Buffer32` once upstream stops calling `Buffer32.fromString` unbound —
+// zod's unbound call leaves `this.SIZE` undefined and every parse fails with "Expected NaN characters long".
 const buffer32Schema = z
   .string()
   .refine(isHex, 'Not a valid hex string')
   .transform(s => Buffer32.fromString(s));
 
-// ---------------------------------------------------------------------------
-// Zod schema helpers used to encode the types below for the enclave RPC.
-// Composed with `jsonStringify` (operator) and `jsonParseWithSchema` /
-// `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
-// ---------------------------------------------------------------------------
-
 const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
 
-// Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
-//
-// Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
-// element — an amplification vector that could crash the enclave.
+// Without the up-front length guard a crafted request with a huge array of invalid entries makes Zod build one issue
+// per element — an amplification vector that could crash the enclave.
 function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string, opts?: { exact?: boolean }) {
   return z.preprocess(
     value => {
@@ -84,17 +73,11 @@ const spongeBlobSchema = z
   })
   .transform(({ sponge, numAbsorbedFields }) => new SpongeBlob(sponge, numAbsorbedFields));
 
-// CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
-// the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
-// produces an actual `CompleteAddress` instance under `parseAsync`. Validation against the
-// owner is rerun by the signer in `validateOwnerPreimage`.
+// `CompleteAddress.schema` infers `ZodType<never>` because `fromString` is async, so the cast is needed to get a real
+// `CompleteAddress` out of `parseAsync`. Binding the address to its owner is the signer's job, not the schema's.
 const completeAddressSchema = z
   .string()
   .transform(s => CompleteAddress.fromString(s)) as unknown as ZodFor<CompleteAddress>;
-
-// ---------------------------------------------------------------------------
-// Types + their schemas.
-// ---------------------------------------------------------------------------
 
 /** Hints proving a specific tx effect lives at a given index in a target block. */
 export interface TxEffectsHints {
@@ -151,15 +134,9 @@ export const TxEffectsAtAnchorHintsSchema = zodFor<TxEffectsAtAnchorHints>()(
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block whose hash is a leaf in some archive root.
- *  The archive root itself is supplied by the consumer (e.g. `WithdrawalFinalizationInput.archiveRoot`);
- *  the witness here is checked against that root. */
+/** Hints for proving that a tx's effects are in a block whose hash is a leaf in a consumer-supplied archive root. */
 export interface ArchivedTxEffectsHints {
-  /**
-   * Merkle proof that the tx block's hash is a leaf in the consumer-supplied archive root.
-   */
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-
   txEffectsHints: TxEffectsHints;
 }
 
@@ -171,9 +148,8 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 );
 
 /**
- * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
- * `k1_verify::Signature` in `oxide_token_contract`. Each half is carried as an `Fr` whose value
- * is bounded to `[0, 2^128)`, so it serialises into one Noir `u128` field per slot.
+ * Secp256k1 ECDSA signature `(r, s)`, each coordinate split into two big-endian 128-bit halves so it deserialises
+ * into Noir `u128`s. Matches `k1_verify::Signature` in `oxide_token_contract`.
  */
 export interface K1NoteSignature {
   sLo: Fr;
@@ -229,9 +205,8 @@ export interface SpendValidationData {
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is in `approved_signers`
-   * (value == 1) at the operation's anchor block. Authenticates the signer against the L1->L2
-   * registration message that wrote the entry on L2.
+   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is in `approved_signers` at the operation's
+   * anchor block, authenticating the signer against the L1->L2 registration message that wrote the entry.
    */
   signerApprovalWitness: PublicDataWitness;
 }
@@ -272,10 +247,7 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
   }),
 );
 
-/**
- * An L2 -> L1 withdrawal the TEE attests the operation emitted.
- * The content hash is computed from these values.
- */
+/** An L2 -> L1 withdrawal the TEE attests the operation emitted. */
 export interface OutboxWithdrawal {
   l1Recipient: EthAddress;
   amount: bigint;
@@ -295,11 +267,8 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Portal identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this portal, so callers cannot smuggle in a
- * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
- * token contract address used for note siloing and for the `tokenAddress` slot
- * in the signed preimage.
+ * Portal identity bound at signer construction time, so callers cannot smuggle in a different portal per operation.
+ * `l2Portal` doubles as the token contract address used for note siloing.
  */
 export interface PortalContext {
   l1Portal: EthAddress;
@@ -335,12 +304,6 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
   }),
 );
 
-/**
- * Output of `signTokenOperation`: one per-note Schnorr signature per created note (in
- * `signatures`), one per-withdrawal Schnorr signature per L2->L1 withdrawal (in `withdrawalSignatures`), and the
- * three field arrays the L2 contract needs in DA capsules / the L1 finalizer needs to re-bind
- * (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`).
- */
 export interface SignTokenOperationOutput {
   signatures: K1NoteSignature[];
   withdrawalSignatures: K1NoteSignature[];
@@ -366,12 +329,7 @@ export interface WithdrawalFinalizationInput {
   withdrawal: OutboxWithdrawal;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
-   * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
-   * proven to be a leaf of `archiveRoot`).
-   */
+  /** Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn tx's block. */
   signerApprovalWitness: PublicDataWitness;
 }
 
@@ -387,11 +345,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
 );
 
 export interface WithdrawalFinalizationOutput {
-  /**
-   * Opaque 32-byte withdrawal identifier L1 stores in `$isWithdrawalSpent`. Derived as
-   * `sha256(creation_tx_hash || message_hash)`, so it uniquely identifies this withdrawal
-   * finalization independently of the outbox leaf used to prove message membership.
-   */
+  /** Replay key L1 marks spent. Identifies the withdrawal independently of the outbox leaf that proves it. */
   withdrawalId: Buffer32;
   /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
   messageHash: Fr;
@@ -427,9 +381,7 @@ export interface FrozenNotesRefundFinalizationInput {
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
   /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
   tpkMs: PublicKey[];
-  /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
-   *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
-   *  frozen-notes domain separator. */
+  /** Per-note owner authorizations over `computeFrozenNotesRefundAuthMessage`, aligned 1:1 with `notes`. */
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
@@ -660,8 +612,7 @@ export class TEEMetadata {
     return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash);
   }
 
-  /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
-   *  `fromPublicKey`. */
+  /** Inverse of `fromPublicKey`. */
   publicKey(): SecpPublicKey {
     return {
       x: joinSecpCoord(this.pubKeyXHi, this.pubKeyXLo),

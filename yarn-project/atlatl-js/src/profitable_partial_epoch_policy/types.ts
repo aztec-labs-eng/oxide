@@ -13,12 +13,11 @@ export {
   DiscoveredClaim,
 } from '../prover_claim_lib/index.js';
 
+/** Unset fields fall back to the `EARLY_SUBMIT_POLICY__*` config defaults. */
 export interface EarlySubmitPolicy {
   // Minimum profit of a partial epoch in the oracle's common quote currency.
-  // Default to config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT.
   minEpochProfit: bigint;
   // Minimum partial-epoch profit margin in basis points, measured against reward value.
-  // Default to config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS.
   minEpochProfitMarginBps: bigint;
 }
 

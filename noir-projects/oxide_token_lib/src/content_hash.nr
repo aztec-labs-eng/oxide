@@ -75,7 +75,6 @@ fn ts_parity() {
     let fixture_randomness: Field =
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
-    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_recipient_commitment: Field =
         0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
     let expected_withdraw_content_hash: Field =
@@ -100,25 +99,20 @@ fn ts_parity() {
     assert_eq(withdraw, expected_withdraw_content_hash);
 }
 
-// `get_withdraw_content_hash` takes `amount: u128`, so any caller-supplied Field above the u128
-// range silently truncates on the cast. The TS side has no such bound check -- it packs the full
-// 32-byte big-endian encoding of the bigint. This test recomputes the hash with the truncated
-// amount and asserts it equals the TS hash computed from the pre-truncated bigint, while
-// diverging from the TS hash computed from the full over-u128 value. Caller bugs that overflow
-// u128 land in the gap between these two pinned values.
+// `get_withdraw_content_hash` takes `amount: u128`, so a caller-supplied Field above the u128 range silently
+// truncates on the cast, while TS packs the full 32-byte big-endian bigint. Caller bugs that overflow u128 land in
+// the gap between the two pinned hashes below.
 #[test]
 fn withdraw_u128_boundary() {
     // Fixtures must match content_hash.test.ts.
     let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
-    // 2^128 | (full lower-128 bits). Bit 128 is above the u128 boundary; the lower 128 bits are
-    // what `as u128` keeps.
+    // 2^128 | lower-128 bits; only the lower 128 bits survive `as u128`.
     let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
     let fixture_processor_tip: u128 = 225588;
     let fixture_prover_tip: u128 = 75317531;
     let fixture_randomness: Field =
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
-    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_withdraw_over_u128_hash: Field =
         0x00a9ca39e9d740945adad841435c69241a1567d2f165338a16d1e9b7e26b68ed;
     let expected_withdraw_truncated_hash: Field =

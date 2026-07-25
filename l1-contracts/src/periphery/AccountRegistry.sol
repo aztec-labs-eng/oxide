@@ -8,7 +8,6 @@ import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -24,9 +23,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
   // Events
   // ---------------------------------------------------------------------------
-  // Granular, field-level change events: every mutation to a user/resolver record emits the
-  // affected field's old and new value, so the full record can be reconstructed from
-  // logs alone. At creation the "old" value is the zero value for that field.
+  // Every record mutation emits the affected field's old and new value, so a record can be
+  // reconstructed from logs alone.
 
   event UserSignup(address indexed userAddress);
   event NameClaimed(
@@ -45,9 +43,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   );
   event UserResolverChange(address indexed userAddress, address oldResolver, address newResolver);
 
-  // Resolver records are keyed by the resolver's own address (`msg.sender`); same granular,
-  // field-level change convention as the user events above.
-
   event ResolverSignup(address indexed resolver);
   event ResolverL2AddressChange(address indexed resolver, bytes32 oldL2Address, bytes32 newL2Address);
   event ResolverURLChange(address indexed resolver, string oldUrl, string newUrl);
@@ -65,14 +60,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev ENS `addr(bytes32 node)` selector (ENSIP-1); the only resolution we answer.
   bytes4 private constant ADDR_SELECTOR = 0x3b3b57de;
-  /// @dev Seconds per day; the proof's `day` is the day index `timestamp / SECONDS_PER_DAY` its prover observed.
   uint256 private constant SECONDS_PER_DAY = 86_400;
-  /// @dev Grace window around midnight: a proof whose `day` matches any timestamp within this margin of
-  ///      `block.timestamp` is accepted, so a proof minted just before a day boundary survives submission
-  ///      just after it (and vice versa).
+  /// @dev Grace window around midnight, so a proof minted just before a day boundary still verifies just after it.
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
-  /// @dev Number of public inputs the resolver circuit exposes (see resolver_circuit `ResolutionPublicInputs`).
-  ///      recipient_commitment(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
+  /// @dev Size of the resolver circuit's `ResolutionPublicInputs` flattened to fields.
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
   /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
@@ -86,13 +77,13 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   struct User {
     bytes32 nameHash;
     bytes32 l2Address;
-    uint256 rollupVersion; // updated in tandem with l2Address
-    K1Point stealthPublicKey; // used for stealth address derivation
+    uint256 rollupVersion;
+    K1Point stealthPublicKey;
     address resolver;
   }
 
   struct Resolver {
-    K1Point stealthPublicKey; // used for stealth address derivation
+    K1Point stealthPublicKey;
     bytes32 l2Address; // L2 account the resolver broadcasts SIPA notes from
     string url;
     IDepositPool depositPool;
@@ -109,8 +100,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint32 day;
   }
 
-  /// @dev A domain-owner authorization to claim a name hash. `signature` is a secp256k1 EIP-712
-  ///      signature by `domainOwner` over a `NameClaim`; valid until `deadline`, single-use per `nonce`.
+  /// @dev A single-use EIP-712 `NameClaim` signature by `domainOwner` authorizing a name-hash claim.
   struct DomainAuth {
     uint256 nonce;
     uint256 deadline;
@@ -121,15 +111,14 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // State
   // ---------------------------------------------------------------------------
 
-  mapping(address => User) public users; // account address => User
-  mapping(bytes32 => address) public userByNameHash; // nameHash => account address
+  mapping(address => User) public users;
+  mapping(bytes32 => address) public userByNameHash;
   mapping(address => Resolver) public resolvers;
   address[] private resolverAddresses;
-  // Domain-owner authorization nonces
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
   IVerifier public immutable verifier;
-  /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
+  /// @notice Address whose EIP-712 signature gates every name-hash claim.
   address public domainOwner;
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
@@ -153,9 +142,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // CCIP resolution (ENSIP-10 + EIP-3668)
   // ---------------------------------------------------------------------------
 
-  /// @dev Loads the user and resolver records backing `nameHash`, reverting if the name is not
-  ///      registered, the user's resolver has no record, or the resolver's deposit pool serves a
-  ///      different rollup version than the user.
+  /// @dev Loads the registered user and resolver records backing `nameHash`.
   function _loadResolutionRecords(bytes32 nameHash)
     internal
     view
@@ -185,10 +172,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
   }
 
-  /// @dev Extracts the ENS namehash (`node`) from an ENSIP-10 inner resolution call. `data` is the
-  ///      ABI-encoded call to the underlying resolver function, where `node` is always the first
-  ///      argument: `selector (4 bytes) ++ abi.encode(bytes32 node, ...)`. We only answer
-  ///      `addr(bytes32)`, so any other selector reverts.
+  /// @dev Extracts the ENS namehash (`node`) from an ENSIP-10 inner resolution call, encoded as
+  ///      `selector ++ abi.encode(bytes32 node, ...)`. Only `addr(bytes32)` is answered.
   function _extractNameHash(bytes calldata data) internal pure returns (bytes32) {
     if (data.length != 36) revert Errors.AccountRegistry__MalformedResolveData();
     // casting to 'bytes4' is safe because we only want the leading function selector and the
@@ -210,8 +195,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
     ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
 
-    // Accept any day index spanned by [block.timestamp - grace, block.timestamp + grace]. Away from a
-    // boundary that is a single day; within `DAY_BOUNDARY_GRACE` of midnight it spans two adjacent days.
+    // Accept any day index spanned by [block.timestamp - grace, block.timestamp + grace].
     uint256 earliestDay = (block.timestamp - DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
     uint256 latestDay = (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
     if (resolution.day < earliestDay || resolution.day > latestDay) {
@@ -241,9 +225,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       address(resolver.depositFeeStore),
       true // CCIP resolutions always produce resweepable SIPAs
     );
-    // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
-    // AccountRegistry between the resolver's response and this resolution.
+    // A resolver that responded against a since-updated deposit pool / fee store is not watching the SIPA we
+    // would otherwise hand out.
     if (sipa != expectedSIPA) revert Errors.AccountRegistry__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);
@@ -330,8 +313,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     emit NameClaimed(userAddress, nameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
   }
 
-  /// @notice Creates the caller's user record. The caller is the account address that owns it; the
-  ///         domain owner must have authorized the name hash for that address.
+  /// @notice Creates the caller's user record, consuming a domain-owner authorization of its name hash.
   function userSignup(User calldata user, DomainAuth calldata domainAuth) external {
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
     if (users[msg.sender].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
@@ -362,7 +344,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     user.rollupVersion = rollupVersion;
   }
 
-  /// @notice Updates the caller's name hash, moving the `userByNameHash` reverse mapping with it.
   function updateUserNameHash(bytes32 nameHash, DomainAuth calldata domainAuth) external {
     if (nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
     if (userByNameHash[nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
@@ -380,7 +361,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     user.nameHash = nameHash;
   }
 
-  /// @notice Updates the caller's stealth-derivation public key.
   function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
@@ -388,7 +368,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     user.stealthPublicKey = stealthPublicKey;
   }
 
-  /// @notice Updates the caller's resolver.
   function updateUserResolver(address resolver) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
@@ -440,8 +419,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return resolverAddresses;
   }
 
-  /// @dev Resolver records are keyed by `msg.sender`; a non-empty URL marks an existing record
-  ///      (every signup sets one). Reverts if the caller has not signed up.
   modifier onlyRegisteredResolver() {
     if (bytes(resolvers[msg.sender].url).length == 0) {
       revert Errors.AccountRegistry__ResolverNotFound(msg.sender);
@@ -449,7 +426,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     _;
   }
 
-  /// @notice Updates the calling resolver's gateway URL.
   function updateResolverURL(string calldata url) external onlyRegisteredResolver {
     if (bytes(url).length == 0) {
       revert Errors.AccountRegistry__EmptyResolverURL();
@@ -460,7 +436,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver.url = url;
   }
 
-  /// @notice Updates the calling resolver's L2 broadcasting account.
   function updateResolverL2Address(bytes32 l2Address) external onlyRegisteredResolver {
     if (l2Address == bytes32(0)) {
       revert Errors.AccountRegistry__EmptyResolverL2Address();
@@ -471,7 +446,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver.l2Address = l2Address;
   }
 
-  /// @notice Updates the calling resolver's deposit pool.
   function updateResolverDepositPool(IDepositPool depositPool) external onlyRegisteredResolver {
     if (address(depositPool) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositPool();
@@ -482,7 +456,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver.depositPool = depositPool;
   }
 
-  /// @notice Updates the calling resolver's deposit fee store.
   function updateResolverDepositFeeStore(IDepositFeeStore depositFeeStore) external onlyRegisteredResolver {
     if (address(depositFeeStore) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositFeeStore();
@@ -493,7 +466,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver.depositFeeStore = depositFeeStore;
   }
 
-  /// @notice Updates the calling resolver's stealth-derivation public key.
   function updateResolverStealthPublicKey(K1Point calldata stealthPublicKey) external onlyRegisteredResolver {
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverStealthPublicKeyChange(msg.sender, resolver.stealthPublicKey, stealthPublicKey);

@@ -6,8 +6,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 /**
  * @title IDepositSubsidyManager
- * @notice Interface every deposit-flow subsidy manager exposes to the Atlatl Pool. The Pool consults
- *         a caller-selected manager during `relayedDeposit` and pays the quoted subsidy out through `release`.
+ * @notice Interface every deposit-flow subsidy manager exposes to the Atlatl Pool.
  */
 interface IDepositSubsidyManager {
   /// @notice Extra subsidy to top up a deposit's relayer reward beyond the sender-funded `_fee`.

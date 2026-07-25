@@ -33,19 +33,15 @@ export interface EnclaveDispatcher {
   }>;
 }
 
-/**
- * In-memory state of an enclave instance: ephemeral signer + boot attestation.
- *
- * The portal context is supplied to `create()` at boot from process env vars baked into the EIF
- * at build time, so it ends up inside PCR0. There is no `init` RPC; clients only see
- * `getAttestation` + the four `sign*` methods.
- */
-/**
- * Methods clients are allowed to call without encryption. Currently only the bootstrap RPC —
- * everything else carries private payloads and must be tunneled through HPKE.
- */
+/** Methods clients may call unencrypted. Everything else carries private payloads and must be tunneled through HPKE. */
 const PLAINTEXT_METHODS: ReadonlySet<RpcMethod> = new Set(['getAttestation']);
 
+/**
+ * In-memory state of an enclave instance: ephemeral signer, encryption keypair and boot attestation.
+ *
+ * The portal context reaches `create()` from process env vars baked into the EIF at build time, so it ends up
+ * inside PCR0.
+ */
 export class EnclaveSession implements EnclaveDispatcher {
   private constructor(
     private readonly signer: LocalTeeSigner,
@@ -70,14 +66,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     });
   }
 
-  /** Public surface for boot-time logging — full doc is exposed via the RPC. */
   get bootAttestation(): AttestationData {
     return this.attestation;
-  }
-
-  /** Used by the connection handler to open inbound encrypted frames. */
-  get encryption(): EnclaveEncryptionKeypair {
-    return this.encryptionKeypair;
   }
 
   isPlaintextAllowed(method: RpcMethod): boolean {
@@ -113,10 +103,7 @@ export class EnclaveSession implements EnclaveDispatcher {
   }
 }
 
-/**
- * Bind a framed-RPC server to a socket. Every connection carries one request frame, gets one
- * response frame, then closes — matches the round-trip pattern in `RemoteTeeSigner`.
- */
+/** Serves framed RPC over TCP. One request frame, one response frame, then the connection closes. */
 export function startRpcServer(
   dispatcher: EnclaveDispatcher,
   listen: net.ListenOptions,
@@ -187,7 +174,6 @@ async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Pr
     const result = await dispatcher.handle(req.method, req.params);
     return encodeOkResponse(result);
   }
-  // Encrypted: open the outer payload, dispatch the inner JSON-RPC, and seal the response.
   const opened = await dispatcher.openEncryptedPayload(req.payload);
   const innerJson = opened.innerPlaintext.toString('utf8');
   const innerResponseJson = await dispatchInner(dispatcher, innerJson);

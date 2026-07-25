@@ -26,12 +26,7 @@ export interface NitroAttestationVerificationInput {
   now?: Date;
 }
 
-/**
- * Verifies a raw AWS Nitro COSE_Sign1 attestation document: parses the CBOR envelope, walks the
- * cabundle to the trusted root, verifies the ES384 leaf signature over the payload, and (if
- * provided) asserts `user_data` / `nonce` bindings byte-for-byte. Returns the parsed payload on
- * success; throws otherwise.
- */
+/** Verifies a raw AWS Nitro COSE_Sign1 attestation document. Returns the parsed payload; throws if anything fails. */
 export function verifyNitroAttestation(input: NitroAttestationVerificationInput): ParsedNitroAttestation {
   const { protectedHeaders, payloadBytes, signature } = parseCoseSign1(input.attestationDocument);
   const parsed = parseNitroPayload(payloadBytes);

@@ -25,10 +25,7 @@ export interface SIPASyncerDeps {
   logger?: Logger;
 }
 
-/**
- * Reads the SIPA broadcast logs into the `KnownSIPA` table: decode, check the
- * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
- */
+/** Reads the SIPA broadcast log into the `KnownSIPA` table, skipping pools no in-scope resolver serves. */
 export class SIPASyncer {
   private readonly log: Logger;
 
@@ -36,9 +33,7 @@ export class SIPASyncer {
     this.log = deps.logger ?? createLogger('oxide-relayer:sipa-syncer');
   }
 
-  /**
-   * Process SIPA broadcast logs through the L2 head and advance the cursor to the proven tip.
-   */
+  /** Process SIPA broadcast logs through the L2 head and advance the cursor to the proven tip. */
   async runOnce(): Promise<number> {
     const head = await this.deps.node.getBlockNumber();
     const cursor = await this.deps.store.getL2Cursor(this.cursorKey());

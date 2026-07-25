@@ -10,8 +10,8 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 
 /// @notice This paymaster sponsors a UserOp when presented a signature from the `signer`.
 ///         Used to pay for user operations based on off chain checks.
-/// @dev    At this point we don't care about public bundling so we authorize who can be a bundler by checking
-///         `tx.origin` to prevent griefing attacks.
+/// @dev    Public bundling is not supported: `tx.origin` must be an allowed bundler, which prevents griefing
+///         attacks.
 contract OxidePaymaster is BasePaymaster {
   using MessageHashUtils for bytes32;
 

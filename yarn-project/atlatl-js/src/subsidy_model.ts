@@ -35,9 +35,8 @@ export interface BatchQuote {
 }
 
 /**
- * The gas price to quote a batch at, and to pin for its broadcast: at least the network's current estimate (needed
- * for inclusion right now), raised to the subsidy model's own reimbursement ceiling when one is known. Never drops
- * below the network estimate, since that is already the minimum needed for inclusion right now.
+ * The gas price to quote a batch at, and to pin for its broadcast: the network's current estimate — already the
+ * minimum needed for inclusion — raised to the subsidy model's own reimbursement ceiling when one is known.
  */
 export function computeSafeGasPriceWei(params: { networkGasPriceWei: bigint; maxGasPriceWei?: bigint }): bigint {
   const { networkGasPriceWei, maxGasPriceWei } = params;

@@ -93,7 +93,6 @@ export class InMemoryWithdrawalJobStore implements WithdrawalJobStore {
       for (let i = 0; i < jobs.length; i++) {
         const job = jobs[i];
         const id = ids[i];
-        // If throwIfExists is false, override the job if it already exists.
         this.jobs.set(id, { ...job, id, status: 'discovered', updatedAt, retries: 0 });
       }
       this.recordCursor(cursor);

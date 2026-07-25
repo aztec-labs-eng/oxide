@@ -27,7 +27,7 @@ export type WatcherDeps = {
   store: ResolverStore;
   publicClient: PublicClient;
   broadcaster: SipaBroadcaster;
-  /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
+  /** Resolves the L2 status of a broadcast tx. */
   getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
   log: ReturnType<typeof createLogger>;
 };
@@ -40,15 +40,11 @@ export class SIPAWatcher {
 
   constructor(private readonly deps: WatcherDeps) {}
 
-  /**
-   * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.
-   */
   async pollOnce(): Promise<void> {
     const { store, publicClient, log } = this.deps;
 
     const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock();
 
-    // Get the `from` block while accounting for possible reorgs.
     const from = await this.#handleReorgGetScanFrom(chainTip!);
 
     const unfunded = await store.getUnfundedSIPAs();
@@ -83,7 +79,6 @@ export class SIPAWatcher {
       }
       const status = await txStatus(TxHash.fromString(record.broadcastTxHash));
       if (status === TxStatus.FINALIZED) {
-        // The broadcast tx got finalized so we can safely drop the resolution.
         await store.pruneFinalized(record.sipa);
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
@@ -102,7 +97,7 @@ export class SIPAWatcher {
     }
   }
 
-  /** Detects L1 reorgs and return a new safe block to scan from. */
+  /** Detects L1 reorgs and returns a safe block to scan from. */
   async #handleReorgGetScanFrom(chainTip: bigint): Promise<bigint> {
     const { store, publicClient, log } = this.deps;
     const cursor = await store.getLastScannedBlock();
@@ -122,11 +117,9 @@ export class SIPAWatcher {
       lastScannedBlock > chainTip ||
       (await publicClient.getBlock({ blockNumber: lastScannedBlock })).hash !== lastScannedHash;
     if (!reorged) {
-      // Reorg didn't happen so we just return "last scanned + 1"
       return lastScannedBlock + 1n;
     }
 
-    // Reorg happened so we rewind 2 ethereum epochs and scan them again.
     const rewound = lastScannedBlock > MAX_REORG_DEPTH ? lastScannedBlock - MAX_REORG_DEPTH : 0n;
     log.warn(`L1 reorg: rewound scan cursor ${lastScannedBlock} -> ${rewound}`);
     return rewound + 1n;

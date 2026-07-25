@@ -43,9 +43,7 @@ contract FirstProverProofSubmitter {
     }
   }
 
-  /// @dev A proof is complete when it covers every checkpoint in its epoch. In that case the
-  ///      prover is after the rollup's longest-proven-length reward, not the first-prover tip,
-  ///      so we should not let a capture failure block the proof.
+  /// @dev A proof is complete when it covers every checkpoint in its epoch.
   function isProofComplete(uint256 _end) internal view returns (bool) {
     Epoch endEpoch = ROLLUP.getEpochForCheckpoint(_end);
     ChainTips memory tips = ROLLUP.getTips();

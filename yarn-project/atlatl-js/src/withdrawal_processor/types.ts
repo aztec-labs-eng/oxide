@@ -48,33 +48,32 @@ export interface PortalAdaptor {
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
 
+/** Thresholds a batch must clear. Unset fields fall back to the `BATCHING_POLICY__*` config defaults. */
 export interface BatchingPolicy {
-  // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
+  // Minimum per-withdrawal processor reward, denominated in the portal token.
   minWithdrawalReward: bigint;
-  // Minimum reward for the batch, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_BATCH_REWARD.
+  // Minimum reward for the batch, denominated in the portal token.
   minBatchReward: bigint;
   // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
   minWithdrawalProfit: bigint;
   // Minimum per-withdrawal profit margin in basis points, measured against reward value.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
   minWithdrawalProfitMarginBps: bigint;
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
+  // Minimum batch profit in the oracle's common quote currency.
   minBatchProfit: bigint;
-  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
+  // Minimum batch profit margin in basis points, measured against reward value.
   minBatchProfitMarginBps: bigint;
   // Batch withdrawals even when the reward does not cover gas.
-  // Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
   allowUnprofitable: boolean;
   // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
   // bound the batch.
   maxItemsPerBatch?: number;
 }
 
+/** Unset fields fall back to the `TRANSACTION_POLICY__*` config defaults. */
 export interface TransactionPolicy {
-  // Whether to allow skipping failed withdrawals. Default to config.TRANSACTION_POLICY__ALLOW_SKIP.
+  // Whether to allow skipping failed withdrawals.
   allowSkip: boolean;
-  // The maximum gas that can be used for a batch. Default to config.TRANSACTION_POLICY__MAX_BATCH_GAS.
+  // The maximum gas that can be used for a batch.
   maxBatchGas: bigint;
 }
 
@@ -90,19 +89,18 @@ export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'fa
 /** Discovery progress marker: the last block of a checkpoint whose withdrawals have all been persisted. */
 export interface DiscoveryCursor {
   checkpointNumber: CheckpointNumber;
-  // Last block of the checkpoint; discovery resumes from the next block.
+  // Discovery resumes from the next block.
   blockNumber: BlockNumber;
   // That block's hash, for restart re-org validation.
   blockHash: string;
 }
 
-/** A decoded message paired with its hash and its index in the tx's L2-to-L1 messages, validated at discovery. */
+/** Validated at discovery: `messageHash` is the tx's L2-to-L1 message at `messageIndexInTx`. */
 export type DiscoveredMessage = DecodedMessage & {
   messageHash: Fr;
   messageIndexInTx: number;
 };
 
-/** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
 export type BuiltMessage = DiscoveredMessage & {
   leafId: bigint;
   membershipWitness: L2ToL1MembershipWitness;

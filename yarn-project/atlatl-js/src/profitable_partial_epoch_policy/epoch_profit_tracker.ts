@@ -91,9 +91,7 @@ export class EpochProfitTracker {
     }
   }
 
-  /**
-   * Decide whether to submit a partial proof for `epoch`'s current `checkpoints`.
-   */
+  /** Decide whether to submit a partial proof for `epoch`'s current `checkpoints`. */
   async evaluate(epoch: EpochNumber, checkpoints: Checkpoint[]): Promise<PartialProofDecision> {
     if (!checkpoints.length) {
       return { submit: false, reason: 'no checkpoints' };
@@ -112,9 +110,7 @@ export class EpochProfitTracker {
       claims: [],
     };
 
-    // Excludes covered claims.
     const claims = cached.claims.filter(claim => claim.checkpointNumber > lastCovered);
-    // Discovers claims for any newly-arrived uncovered checkpoints.
     const newCheckpoints = checkpoints.filter(
       checkpoint => checkpoint.number > cached.toCheckpoint && checkpoint.number > lastCovered,
     );
@@ -129,7 +125,6 @@ export class EpochProfitTracker {
       claims,
     });
 
-    // Reprices the claims to compute profit.
     const { estimate, submit } = await this.computeProfit(claims);
 
     if (this.lastCovered !== lastCovered) {

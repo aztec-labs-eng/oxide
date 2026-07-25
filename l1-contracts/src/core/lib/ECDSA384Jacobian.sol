@@ -12,15 +12,8 @@ import {MemoryUtils} from "@solarity/libs/utils/MemoryUtils.sol";
  *      multiplication structure but maintains the running sum in Jacobian (X : Y : Z) representing
  *      affine (X/Z^2, Y/Z^3). The point is to avoid a modular inversion per point op — under
  *      EIP-7883 (osaka modexp repricing) a single 384-bit modinv via Fermat costs ~147k gas, so
- *      the affine variant's per-window cost explodes there. Jacobian collapses inversions to one
- *      at the very end.
- *
- *      Trade-off vs affine: ~16 modexp/modmul per general add (vs 1 inv + ~5 modmul). Cheap under
- *      cancun where inv ≈ 5k gas; large win under osaka where inv ≈ 147k gas.
- *
- *      The precompute table is stored in Jacobian (no batch inversion) for code simplicity.
- *      An affine-table variant would cut the per-window add from ~16 to ~11 modexp at the cost
- *      of ~150k one-time batch-inv; left as future optimization.
+ *      the affine variant's per-window cost explodes there. Jacobian trades more modmuls per point op for just two
+ *      inversions overall: one batched over the precompute table, one at the end of the verify.
  */
 library ECDSA384Jacobian {
   using U384 for *;
@@ -435,7 +428,7 @@ library ECDSA384Jacobian {
       }
 
       // beta = X * gamma; precompute 4*beta (used twice) and stash in s[3].
-      // newX = alpha^2 - 8*beta — write to s[4] (we still need original P.X? no, after beta).
+      // newX = alpha^2 - 8*beta, parked in s[4] until P.X is no longer needed.
       {
         uint256 beta = U384.modmul(call, P.X, s[1]);
         uint256 twoBeta = U384.modshl1(beta, p);
@@ -456,90 +449,6 @@ library ECDSA384Jacobian {
       }
 
       P.X = s[4];
-    }
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // In-place general Jacobian addition: A += B.
-  //   U1 = Ax * Bz^2;  U2 = Bx * Az^2
-  //   S1 = Ay * Bz^3;  S2 = By * Az^3
-  //   H = U2 - U1;  r = 2*(S2 - S1)
-  //   I = (2H)^2;  J = H*I;  V = U1*I
-  //   X3 = r^2 - J - 2V
-  //   Y3 = r*(V - X3) - 2*S1*J
-  //   Z3 = ((Az + Bz)^2 - Az^2 - Bz^2) * H
-  // ─────────────────────────────────────────────────────────────────────────────────────
-
-  function _addJ(uint256 call, uint256 p, Pt memory A, Pt memory B) private view {
-    unchecked {
-      if (U384.eqInteger(A.Z, 0)) {
-        A.X = B.X.copy();
-        A.Y = B.Y.copy();
-        A.Z = B.Z.copy();
-        return;
-      }
-      if (U384.eqInteger(B.Z, 0)) {
-        return;
-      }
-
-      // Pack the long-lived intermediates we need across stages into a small scratch
-      // struct so Solidity's stack stays under the 16-slot legacy limit.
-      //   s[0] = Z1Z1   s[1] = Z2Z2   s[2] = U1    s[3] = S1
-      //   s[4] = H      s[5] = r      s[6] = I     s[7] = J     s[8] = V
-      uint256[9] memory s;
-      s[0] = U384.modexp(call, A.Z, 2);
-      s[1] = U384.modexp(call, B.Z, 2);
-
-      {
-        uint256 U2 = U384.modmul(call, B.X, s[0]);
-        s[2] = U384.modmul(call, A.X, s[1]);
-
-        uint256 S2 = U384.modmul(call, B.Y, A.Z);
-        S2 = U384.modmul(call, S2, s[0]);
-        s[3] = U384.modmul(call, A.Y, B.Z);
-        s[3] = U384.modmul(call, s[3], s[1]);
-
-        if (U384.eq(s[2], U2)) {
-          if (U384.eq(s[3], S2)) {
-            _doubleJ(call, p, A);
-            return;
-          }
-          A.X = U384.init(0);
-          A.Y = U384.init(1);
-          A.Z = U384.init(0);
-          return;
-        }
-
-        s[4] = U384.modsub(U2, s[2], p);
-        s[5] = U384.modsub(S2, s[3], p);
-        U384.modaddAssign(s[5], s[5].copy(), p);
-      }
-
-      s[6] = U384.modexp(call, U384.modshl1(s[4], p), 2);
-      s[7] = U384.modmul(call, s[4], s[6]);
-      s[8] = U384.modmul(call, s[2], s[6]);
-
-      // newX = r^2 - J - 2V, written straight back into A.X.
-      {
-        uint256 rrSq = U384.modexp(call, s[5], 2);
-        A.X = U384.modsub(rrSq, s[7], p);
-        U384.modsubAssign(A.X, U384.modshl1(s[8], p), p);
-      }
-
-      // newY = r*(V - X3) - 2*S1*J, written into A.Y.
-      {
-        A.Y = U384.modmul(call, s[5], U384.modsub(s[8], A.X, p));
-        uint256 twoS1J = U384.modshl1(U384.modmul(call, s[3], s[7]), p);
-        U384.modsubAssign(A.Y, twoS1J, p);
-      }
-
-      // newZ = ((Az + Bz)^2 - Z1Z1 - Z2Z2) * H, written into A.Z (last reader of A.Z).
-      {
-        uint256 zSumSq = U384.modexp(call, U384.modadd(A.Z, B.Z, p), 2);
-        U384.modsubAssign(zSumSq, s[0], p);
-        U384.modsubAssign(zSumSq, s[1], p);
-        A.Z = U384.modmul(call, zSumSq, s[4]);
-      }
     }
   }
 }

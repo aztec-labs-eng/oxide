@@ -29,44 +29,17 @@ import { PermanentError } from './errors.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
-/**
- * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
- * effect carries the stage of the note *relative to the nullification's execution context*:
- *   - `PENDING_SAME_PHASE`: the note was created in this same tx AND in the same execution
- *     phase as the nullification. Such a pair is safe to squash — the kernel makes the note
- *     transient and never inserts it into the tree.
- *   - `PENDING_PREVIOUS_PHASE`: the note was created in this tx in the non-revertible phase
- *     but is being nullified in the revertible phase. Per the upstream docs the note is still
- *     inserted into the tree, so the pair MUST NOT be squashed.
- *   - `SETTLED`: the note was created in a prior tx (lives in the tree). Hydrate normally.
- */
+/** Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`, relative to the nullification's context. */
 export const NoteStage = {
   PENDING_SAME_PHASE: 1,
   PENDING_PREVIOUS_PHASE: 2,
   SETTLED: 3,
 } as const;
 
-// NullificationEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field), [5] proven_note_hash (Field), [6] metadata.stage (u8),
-//   [7] metadata.maybe_note_nonce (Field),
-//   [8..12] signature (s_lo, s_hi, r_lo, r_hi),
-//   [12] creation_tx_hash (Field)
+// Serialized field counts of the effect types in oxide_token_contract/src/effects.nr.
 const NULLIFICATION_EFFECT_LEN = 13;
-
-// InsertionEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field)
 const INSERTION_EFFECT_LEN = 5;
-
-// WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
-//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6;
-
-// ClaimEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
 const CLAIM_EFFECT_LEN = 6;
 
 export interface NullificationEffectData {
@@ -78,12 +51,7 @@ export interface NullificationEffectData {
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
   signature: K1NoteSignature;
-  /**
-   * Hash of the tx that created the note being nullified. Recorded by the recipient's
-   * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read
-   * back in `emit_nullification_effect`. May be `TxHash.ZERO` if the note was created
-   * in this same tx (recipient hasn't synced it).
-   */
+  /** Hash of the tx that created the nullified note. Zero when the note was created in this same tx. */
   creationTxHash: TxHash;
 }
 
@@ -108,37 +76,26 @@ export interface CollectedTokenEffects {
   withdrawals: OutboxWithdrawal[];
   claims: ClaimEffectData[];
   /**
-   * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
-   * makes these transient (never lands them in the note hash tree), but the contract still
-   * executes the insertion path during this tx — which means it still calls `load_signature`.
-   * No recipient ever syncs a transient note, so `validate_note` never runs and the signature
-   * is never checked. Callers must build a (dummy) capsule for each entry here so the strict-mode
-   * `signature.unwrap()` in `AssertedNote::create` finds something.
+   * Notes whose insertion was squashed against a same-tx, same-phase nullification. Callers must still supply a
+   * dummy signature capsule for each: the contract executes the insertion path (and so `load_signature`) before the
+   * kernel makes the note transient.
    */
   squashedTransientNotes: NoteData[];
 }
 
-/**
- * Per-spend metadata the caller must supply to hydrate a nullified note into full SpendValidationData.
- * The signature is not here — it comes from the NullificationEffect itself.
- */
+/** Per-spend metadata the caller must supply to hydrate a nullified note into full SpendValidationData. */
 export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  /**
-   * Owner's master tagging secret key (`tsk_m`). Used by the refund client to produce the
-   * second-authorization-factor signature the circuit verifies under `tpk_m`. Not used by the TEE
-   * happy-path; live spends authorize through `nhk_m` alone.
-   */
+  /** Owner's master tagging secret key (`tsk_m`), signing the refund circuits' second authorization factor. */
   masterTaggingSecretKey: GrumpkinScalar;
 }
 
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
 
-/** Key material the TEE needs per deposit claim: the claimant's address preimage and the master nullifier hiding
- *  key that derives the nhk_app keying the deposit-message nullifier. */
+/** Key material the TEE needs per deposit claim. */
 export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
 
 /** Callback that maps a deposit claim's recipient to the claimant metadata the TEE needs to sign it. */
@@ -215,20 +172,15 @@ export async function collectTokenEffects(
   };
 }
 
-/**
- * Hydrates collected effects into a full TokenOperation.
- *
- * For each nullified note, this looks up the creation tx's effects, produces ancestry hints against
- * the operation anchor block, extracts the note's anchor-block-hash from the creation metadata, and
- * fetches the archive membership witness needed to prove that anchor-block-hash is an ancestor of
- * the operation anchor block.
- *
- * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
- */
 export interface PortalAssertions {
   deposits: DepositClaim[];
 }
 
+/**
+ * Hydrates collected effects into a full TokenOperation.
+ *
+ * `spendMetadata` MUST be in the same order as `collected.nullifiedNotes`.
+ */
 export async function buildTokenOperation(
   node: AztecNode,
   tokenAddress: AztecAddress,
@@ -363,14 +315,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
   };
 }
 
-/**
- * Splits notes into three buckets
- *   - `nullifiedNotes`: not squashed nullifications — real spends to sign.
- *   - `createdNotes`: not squashed created notes — real notes that land in the tree.
- *   - `squashedTransientNotes`: squashed note — never gets into the tree. We still need to return it here as token
- *     execution will still need to process it (squashing happens later in kernels) and `load_signature` gets called,
- *     so callers must supply a dummy capsule for each.
- */
+/** Pairs each same-tx nullification with its insertion and moves that insertion to `squashedTransientNotes`. */
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],

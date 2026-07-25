@@ -9,7 +9,6 @@ import type { SubService } from './subservice.js';
 const log = createLogger('oxide:account-service');
 
 async function main(): Promise<void> {
-  // The set of sub-services to expose. Add or remove entries here; the server mounts whatever it's handed.
   const services: SubService[] = [
     createBundlerService(),
     createPaymasterService(),

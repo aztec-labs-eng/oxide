@@ -27,7 +27,6 @@ const DepositPoolAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
 
-/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 
 export interface DepositSweepSubmitterDeps {
@@ -41,8 +40,7 @@ export interface DepositSweepSubmitterDeps {
   /** Supported token swept from SIPAs (the Portal underlying). */
   token: EthAddress;
   priceOracle: PriceOracle;
-  chainId: bigint;
-  /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
+  /** Submit sweeps even when unprofitable. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
   maxFeePerGas?: bigint;
@@ -53,7 +51,7 @@ export interface DepositSweepSubmitterDeps {
   dateProvider?: DateProvider;
 }
 
-/** Per-poll outcome counts, mostly for tests and logging. */
+/** Per-poll outcome counts. */
 export interface SweepRunSummary {
   confirmed: number;
   submitted: number;
@@ -61,10 +59,7 @@ export interface SweepRunSummary {
   deferred: number;
 }
 
-/**
- * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
- * SIPAs go through Multicall3; deployed ones are swept directly.
- */
+/** Polls due sweep targets, revalidates them, and submits the profitable sweeps. */
 export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;

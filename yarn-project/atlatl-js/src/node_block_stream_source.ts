@@ -6,10 +6,9 @@ import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 type L2BlockStreamSource = ConstructorParameters<typeof L2BlockStream>[0];
 
 /**
- * Lifts an {@link AztecNode} RPC client into the shape {@link L2BlockStream} expects. `getBlocks`
- * requests transaction bodies so real `L2Block` instances can be constructed; the stream no longer
- * fetches checkpoint payloads (`chain-checkpointed` is a thin tip event), so consumers fetch them
- * on demand.
+ * Lifts an {@link AztecNode} RPC client into the shape {@link L2BlockStream} expects. `getBlocks` requests
+ * transaction bodies so real `L2Block` instances can be constructed. `chain-checkpointed` is a thin tip event, so
+ * consumers fetch checkpoint payloads on demand.
  */
 export function blockStreamSourceFromAztecNode(node: AztecNode): L2BlockStreamSource {
   return {

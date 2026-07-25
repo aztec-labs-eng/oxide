@@ -1,4 +1,3 @@
-// High-level reader for a deployed WithdrawalSubsidyManager's configuration.
 import type { ViemClient } from '@aztec/ethereum/types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -23,7 +22,6 @@ export interface SubsidyQuoteOptions {
   gasPrice?: bigint;
 }
 
-/** gas-pricing knobs read from `WithdrawalSubsidyManager.getPricing()`. */
 interface WithdrawalSubsidyPricing {
   gasPriceCeilingWei: bigint;
   maxPriorityFeeWei: bigint;
@@ -55,8 +53,7 @@ export class WithdrawalSubsidyManagerContract {
     return EthAddress.fromString(await this.manager.read.PORTAL());
   }
 
-  /** An account's balance of the portal token. A zero balance means the next transfer to it pays the
-   *  zero→non-zero SSTORE premium — used to price the withdrawal-recipient cold-write premium. */
+  /** An account's balance of the portal token. */
   async balanceOf(account: Hex): Promise<bigint> {
     const token = (await this.token()).toString();
     return this.client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [account] });

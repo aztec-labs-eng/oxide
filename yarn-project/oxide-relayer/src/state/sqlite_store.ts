@@ -192,11 +192,7 @@ export class SqliteStateStore implements StateStore {
     return row ? l2CursorFromRow(row) : undefined;
   }
 
-  /**
-   * Shared cursor upsert. The stored block advances only forward, so out-of-order writes cannot rewind a stream, and
-   * `updated_at` tracks that advance. `last_polled_at` always takes the write time so it can serve as a watcher
-   * heartbeat even when the head has not moved.
-   */
+  /** Shared cursor upsert. The stored block advances only forward, so out-of-order writes cannot rewind a stream. */
   private async upsertCursorRow(
     source: string,
     networkName: string,
@@ -310,10 +306,7 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  /**
-   * Idempotent target insert for blocked-free, unretired SIPAs. Balance bootstraps preserve an existing retry
-   * backoff, while transfer triggers can wake a backed-off target by clearing `next_check_at` and `last_reason`.
-   */
+  /** Idempotent target insert, skipped for blocked and retired SIPAs. An existing backoff survives unless woken. */
   async upsertPendingSIPASweep(sweep: PendingSIPASweep, opts: UpsertPendingSIPASweepOptions = {}): Promise<void> {
     const wake = opts.wake ? 1 : 0;
     const now = iso(sweep.updatedAt ?? new Date());
@@ -354,20 +347,11 @@ export class SqliteStateStore implements StateStore {
   }
 
   async listPendingSIPASweeps(filter: PendingSIPASweepFilter = {}): Promise<PendingSIPASweep[]> {
-    if (filter.limit !== undefined && filter.limit <= 0) {
-      return [];
-    }
-
     const where: string[] = [];
     const params: Array<string | number> = [];
     if (filter.dueAt) {
       where.push('(next_check_at IS NULL OR next_check_at <= ?)');
       params.push(filter.dueAt.toISOString());
-    }
-
-    const limit = filter.limit === undefined ? '' : ' LIMIT ?';
-    if (filter.limit !== undefined) {
-      params.push(filter.limit);
     }
 
     const rows = await this.db.all<Row[]>(
@@ -376,14 +360,12 @@ export class SqliteStateStore implements StateStore {
         FROM pending_sipa_sweeps
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
         ORDER BY COALESCE(next_check_at, created_at) ASC, sipa ASC, token ASC
-        ${limit}
       `,
       ...params,
     );
     return rows.map(pendingSIPASweepFromRow);
   }
 
-  /** Set backoff for a `(sipa, token)` sweep target. */
   async updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean> {
     const result = await this.db.run(
       `
@@ -410,8 +392,7 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  // Record the block and clear any existing pending sweeps for the SIPA in one transaction, so no stale work item
-  // (for any token) survives the block.
+  // Clearing pending sweeps in the same transaction means no stale work item, for any token, survives the block.
   async blockSIPA(sipa: EthAddress, reason?: string): Promise<void> {
     const address = normalizeAddress(sipa);
     let committed = false;
@@ -482,11 +463,9 @@ export class SqliteStateStore implements StateStore {
     return rows.map(sipaSweepTriggerFromRow);
   }
 
-  // Build the write-through withdrawal job store for the withdrawal processor over this store's database. It gets a
-  // dedicated connection so its multi-statement transactions cannot capture (and roll back) unrelated writes from
-  // the deposit relayer or the L1 tx store, which share the main connection. WAL (set at migrate) lets the two
-  // connections write concurrently, each waiting out the other via busy_timeout. `:memory:` databases cannot be
-  // shared across connections, so those reuse the main one.
+  // The job store gets its own connection so its multi-statement transactions cannot capture (and roll back)
+  // unrelated writes sharing the main one. WAL lets both connections write, each waiting the other out via
+  // busy_timeout. `:memory:` databases cannot be shared across connections, so those reuse the main one.
   async createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore> {
     let db = this.db;
     if (this.filename !== ':memory:') {
@@ -584,20 +563,11 @@ export class SqliteStateStore implements StateStore {
   }
 
   async listPendingL1Operations(filter: PendingL1OperationFilter = {}): Promise<PendingL1Operation[]> {
-    if (filter.limit !== undefined && filter.limit <= 0) {
-      return [];
-    }
-
     const where: string[] = ["status = 'pending'"];
     const params: Array<string | number> = [];
     if (filter.dueAt) {
       where.push('(next_check_at IS NULL OR next_check_at <= ?)');
       params.push(filter.dueAt.toISOString());
-    }
-
-    const limit = filter.limit === undefined ? '' : ' LIMIT ?';
-    if (filter.limit !== undefined) {
-      params.push(filter.limit);
     }
 
     const rows = await this.db.all<Row[]>(
@@ -606,7 +576,6 @@ export class SqliteStateStore implements StateStore {
         FROM pending_l1_operations
         WHERE ${where.join(' AND ')}
         ORDER BY COALESCE(next_check_at, created_at) ASC, operation_id ASC
-        ${limit}
       `,
       ...params,
     );
@@ -810,7 +779,6 @@ export class SqliteStateStore implements StateStore {
   }
 }
 
-/** Convenience factory used by the runner and tests. */
 export function openSqliteStateStore(filename: string, deployment: RelayerDeployment): Promise<SqliteStateStore> {
   return SqliteStateStore.open(filename, deployment);
 }
@@ -953,7 +921,6 @@ function decodeBigintAndDateJsonTags(_key: string, value: unknown): unknown {
 }
 
 function serializeState(state: L1TxState): string {
-  // Drop properties we're not interested in.
   const { request, blobInputs: _blobInputs, ...rest } = state;
   const { abi: _abi, ...requestWithoutAbi } = request;
   return JSON.stringify({ ...rest, request: requestWithoutAbi }, encodeBigintAndDateJsonTags);

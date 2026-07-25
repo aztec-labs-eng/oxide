@@ -19,7 +19,6 @@ export const BATCHING_POLICY__ALLOW_UNPROFITABLE = false;
 
 export const PROFIT_MANAGER__POLLING_INTERVAL_MS = 5_000;
 
-// Times a job may be re-queued after a failed build or submission before it is dropped.
 export const JOB__MAX_RETRIES = 50;
 
 export const TX_SOURCE__POLLING_INTERVAL_MS = 1_000;

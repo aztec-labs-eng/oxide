@@ -1,4 +1,3 @@
-// Shared on-chain setup for the name-resolution e2e tests
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
@@ -66,7 +65,7 @@ export type ResolverStack = {
   registryAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the AccountRegistry. */
+/** Shared on-chain setup for the name-resolution e2e tests. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -93,8 +92,8 @@ export async function deployResolverStack(params: {
 }
 
 /**
- * Registers the resolver (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
- * its own address; the domain owner authorizes that address to claim the name.
+ * Registers the resolver at `resolverUrl` and signs up the test user `alice.oxide.eth`, whose name claim the
+ * domain owner authorizes.
  */
 export async function registerResolverAndUser(params: {
   deployerWallet: WalletClient;

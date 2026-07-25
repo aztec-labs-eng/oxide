@@ -7,7 +7,7 @@ import { isHex } from '@aztec/foundation/string';
 
 import { z } from 'zod';
 
-/// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
+// Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
 
 export interface UserData {
@@ -21,7 +21,7 @@ export interface UserData {
   encPubKeyY: Buffer32;
 }
 
-export function serializeUserData(userData: UserData): Buffer {
+function serializeUserData(userData: UserData): Buffer {
   return Buffer.concat([
     ATTESTATION_USER_DATA_DOMAIN,
     userData.publicKeyX.toBuffer(),
@@ -31,20 +31,13 @@ export function serializeUserData(userData: UserData): Buffer {
   ]);
 }
 
-/**
- * Compute the SHA-256 commitment the enclave is expected to publish in `user_data`. Pass the
- * result as `expectedUserData` to `verifyNitroAttestation`, or compare it directly to a parsed
- * Nitro attestation's `user_data` field. `verifyTeeAttestation` calls this internally.
- */
+/** The commitment the enclave is expected to publish in the attestation's `user_data`. */
 export function computeAttestationUserData(userData: UserData): Buffer {
   return sha256(serializeUserData(userData));
 }
 
-// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
-// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
-// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
-// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
-// once upstream switches to `Buffer32.SIZE` (or a bound reference).
+// TODO(alvaro): drop the arrow and use `schemas.Buffer32` once upstream stops calling `Buffer32.fromString` unbound —
+// zod's unbound call leaves `this.SIZE` undefined and every parse fails with "Expected NaN characters long".
 const buffer32Schema = z
   .string()
   .refine(isHex, 'Not a valid hex string')

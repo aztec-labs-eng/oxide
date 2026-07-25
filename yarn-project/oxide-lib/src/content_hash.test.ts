@@ -1,7 +1,5 @@
-// Cross-implementation parity test for the recipient commitment and the withdraw content hash. Computes each hash on the
-// TS side and pins the expected values into the Noir `#[test]` bodies in `oxide_token_lib/src/content_hash.nr`.
-// The Noir tests assert the same input → same output, so the implementations drift only when this test is re-run
-// with `OXIDE_GENERATE_TEST_DATA=1`.
+// Cross-implementation parity test for the recipient commitment and the withdraw content hash: computes each hash on
+// the TS side and pins the expected values into the Noir `#[test]` bodies in `oxide_token_lib/src/content_hash.nr`.
 //
 // Regenerate after touching either implementation:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
@@ -43,8 +41,6 @@ describe('content_hash TS ↔ Noir parity', () => {
       FIXTURE_RANDOMNESS,
     );
 
-    // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
-    // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
     expect(recipientCommitment.toString()).toMatchInlineSnapshot(
       `"0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8"`,
     );
