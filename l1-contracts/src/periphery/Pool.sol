@@ -241,10 +241,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       return
         BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, _amountIn, _minOut(_amountIn, USDC_SLIPPAGE_BPS), address(this));
     }
+    // The 3pool returns nothing so the hop's output is read as a balance delta. Reading the whole balance instead
+    // would let anyone brick the USDT route by donating USDC: the donation would ride along into every swap and push
+    // the deposit over the cap.
+    uint256 usdcBefore = USDC.balanceOf(address(this));
     THREE_POOL.exchange(POOL3_USDT_IDX, POOL3_USDC_IDX, _amountIn, 0);
-    // The Pool is not expected to hold any USDC between deposits, so its whole balance is this hop's output. If
-    // somebody sent USDC to the pool by accident it will be gifted to the recipient here.
-    uint256 usdcOut = USDC.balanceOf(address(this));
+    uint256 usdcOut = USDC.balanceOf(address(this)) - usdcBefore;
     // Anchored to the original USDT amount so the band bounds the whole two-hop route.
     return BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, usdcOut, _minOut(_amountIn, USDT_SLIPPAGE_BPS), address(this));
   }

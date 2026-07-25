@@ -105,6 +105,19 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertEq(BOLD.balanceOf(address(pool)), 0);
   }
 
+  function test_GivenDonatedUsdc_WhenUsdtDeposited_ThenDonationIsNotSwapped() external {
+    uint256 donation = 1_000_000e6;
+    deal(address(USDC), address(pool), donation);
+
+    vm.prank(depositor);
+    (,, uint256 forwardedAmount) =
+      pool.relayedDeposit(address(USDT), relayer, AMOUNT_6DEC, RECIPIENT_HASH, address(zeroSubsidy), address(feeStore));
+
+    assertGt(forwardedAmount + fee, 2450e18);
+    assertLt(forwardedAmount + fee, 2550e18);
+    assertEq(USDC.balanceOf(address(pool)), donation);
+  }
+
   function test_GivenUsdc_WhenDeposited_ThenExecutionTracksEmaAnchor() external {
     // `price_oracle(0)` must be the USDC-in-BOLD price: a parity-sized swap lands within a fee-plus-drift margin
     // of the EMA-implied output, but outside it if the convention were inverted while BOLD trades off par.
