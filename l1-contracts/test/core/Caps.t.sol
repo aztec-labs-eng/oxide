@@ -44,6 +44,11 @@ contract CapsTest is Test {
       caps.markUsage(OxideConstants.TX_AMOUNT_CAP);
       drained += OxideConstants.TX_AMOUNT_CAP;
     }
+    // Empty the sub-cap remainder so the bucket is exactly zero, then one more unit must revert.
+    uint256 remaining = GLOBAL_LIMIT - drained;
+    if (remaining > 0) {
+      caps.markUsage(remaining);
+    }
     vm.expectRevert(Errors.Caps__GlobalLimitSurpassed.selector);
     caps.markUsage(1);
   }

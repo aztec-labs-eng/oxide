@@ -9,6 +9,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
+import {USDC, USDT} from "./Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -25,8 +26,8 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///      cheapest possible sweep: SIPA already deployed, every balance slot warm, sweeps batched so the intrinsic tx
 ///      gas amortizes away. When the subsidy pays out it equals `modeled cheapest cost + approximateMinProfit - fee`,
 ///      so the farmer's net is `approximateMinProfit - fee`. Two conditions keep that non-positive:
-///        1. the gas model must not exceed the farmer's real cost — `CHEAPEST_SIPA_SWEEP_GAS` prices the cheapest
-///           achievable sweep, since pricing any dearer regime would gift the farmer the difference;
+///        1. the gas model must not exceed the farmer's real cost — `_sweepGasFor` prices the cheapest achievable
+///           sweep of each input token, since pricing any dearer regime would gift the farmer the difference;
 ///        2. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference.
 ///
 ///      The tension: honest sweeps are often NOT the cheapest case — the first sweep of a SIPA also deploys it and
@@ -61,6 +62,11 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
+  /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the swap-route marginal measured
+  ///      in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
+  uint256 internal constant SWEEP_GAS_USDC = 205_000;
+  uint256 internal constant SWEEP_GAS_USDT = 253_000;
+
   Config public $depositConfig;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
@@ -82,24 +88,24 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   /// @inheritdoc IDepositSubsidyManager
   function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
     require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
-    require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
     Config memory cfg = $depositConfig;
+    uint256 sweepGas = _sweepGasFor(_token);
 
-    // Avoid farming; farm-safe while minFee >= _approximateMinProfit
-    if (_fee < cfg.minFee) {
+    // A sent token without a gas model draws no subsidy rather than blocking the deposit. The fee floor avoids
+    // farming; farm-safe while minFee >= _approximateMinProfit.
+    if (sweepGas == 0 || _fee < cfg.minFee) {
       return 0;
     }
 
-    // 1. Cost in USD of the cheapest achievable sweep (the contract docs explain why the cheapest case is the
-    // reference).
+    // 1. Cost in USD of the cheapest achievable sweep of `_token` (the contract docs explain why the cheapest case
+    // is the reference).
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
     // Bad reading (negative/stale): set subsidy to 0.
     if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
     uint256 depositGasCostUsd =
-      (uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
-      / (1e18 * 10 ** PRICE_FEED.decimals());
+      (sweepGas * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;
@@ -110,6 +116,21 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
     uint256 subsidy = Math.min(minRelayerPayout - _fee, cfg.max);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
+  }
+
+  /// @dev Modeled gas of the cheapest sweep per sent token; zero means the token draws no subsidy. The USDC/USDT
+  ///      addresses are from mainnet so on non-prod environments we simply get zero subsidy here.
+  function _sweepGasFor(IERC20 _token) internal view returns (uint256) {
+    if (address(_token) == address(TOKEN)) {
+      return OxideConstants.CHEAPEST_SIPA_SWEEP_GAS;
+    }
+    if (address(_token) == address(USDC)) {
+      return SWEEP_GAS_USDC;
+    }
+    if (address(_token) == address(USDT)) {
+      return SWEEP_GAS_USDT;
+    }
+    return 0;
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {

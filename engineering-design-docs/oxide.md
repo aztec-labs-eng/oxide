@@ -93,7 +93,7 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `OxidePortal` contract needs some initialization parameters:
 
-- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter
+- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: stablecoin deposits are swapped into BOLD before the cap check, so the BOLD amount exceeds the sent dollar amount when BOLD trades below peg, and the headroom keeps those deposits clearing
 - Aztec L2 deployment
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
