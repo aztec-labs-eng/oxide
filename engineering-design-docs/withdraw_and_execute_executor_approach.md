@@ -118,6 +118,36 @@ This costs an extra kernel iteration, paid for by not baking a payload cap into 
 
 The exact broadcasting mechanism is TBD.
 
+### Alternative: one contract per asset
+
+One L2 token per ERC20 with `(portal, asset)` committed as contract immutables.
+Notes carry no `EthAddress` — one field less DA per note — and each token presents the standard single-asset interface.
+
+No asset needs a deployment or an initialization: a class with no public functions needs no registration, and an instance with no initializer needs no constructor call.
+The address preimage's `immutables_hash` binds `(portal, asset)`; private functions load the values from a capsule and constrain them against it.
+Committing only `(portal, asset)` keeps the address a canonical function of the asset — name, symbol and decimals stay on L1 where they are the source of truth, and reach wallets through utility functions.
+Such an instance is permanently unupgradeable, since scheduling a class update requires a published instance calling itself from a public function.
+
+What this costs:
+
+- **Signer registration moves out.** It is the token's only public function. A canonical registrar shared by the deployment takes it: one L1→L2 registration message per signer rather than one per asset, and note validation reads the registrar's approved-signer state.
+- **The L1 Portal names a single L2 address** — The L1 portal would not have a mapping from erc20 address to l2 token address. This means that on L1 upon when refunding or withdrawing we would need to constrain that the erc20 l1 address is in the l2 address preimage. This is not a problem for refund flows since there we already have custom noir circuits that could do this but it's a problem for withdrawals (see [Binding an erc20 address to its L2 token](#binding-an-erc20-address-to-its-l2-token)). This also means that deposits would be done to this one signer registrar portal contruct but the deposit message itself would be then consumed by a different l2 portal. This is not a problem implementatin-wise but it breaks the mental model of 1 l1 portal per l2 portal.
+- **The enclave binds one token address per signature.** Serving N assets means N addresses to check against the pinned class id, and a transaction spanning k assets needs k signatures rather than one.
+- **Note discovery scales with the number of registered instances**, each of which needs its capsules seeded client-side. Adding the instance to PXE should not be problem as we can put the erc20 address into the SIPANote.
+
+#### Binding an erc20 address to its L2 token
+
+With one token per asset the Portal must know that the L2 contract on the other end of a withdrawal is the canonical token for the asset the message names. The protocol gives it no way to tell.
+
+An L2→L1 message is `{sender: {actor, version}, recipient: {actor, chainId}, content}`, and the rollup proof attests only `sender.actor` — the address. `content` is whatever the emitting contract passed to `message_portal`, so putting the class id there proves nothing: a contract of any class can name the accepted class id and any asset, and Outbox membership still passes. The address does commit to the class id and the immutables, but through a derivation ending in a Grumpkin scalar multiplication. No Ethereum precompile covers Grumpkin, so recomputing an L2 address on L1 is infeasible without a noir circuit.
+
+Solving this efficiently for withdrawals need a protocol change: **the private kernel should inject the calling contract's class id into the L2→L1 message preimage** alongside `sender.actor`. The kernel already derives that class id and constrains it against the address so doing this change should be trivial.
+
+Absent that, the check has to be bought elsewhere:
+
+- **A canonical hub.** One L2 contract owns both message legs. It reads the caller's class id from `get_contract_instance(msg_sender)` — constrained, since the returned preimage is asserted to hash to the caller's address — checks it against the pinned class id and the immutables against `(portal, asset)`, then emits the message itself. The Portal keeps a single hardcoded L2 address. Costs one extra kernel iteration per operation.
+- **A registration proof.** A permissionless one-shot `registerAsset(asset, l2Token, proof)`, verified by a bb-generated verifier whose circuit derives the address natively, caching `asset => l2Token` on L1. Costs a circuit and one L1 transaction per asset.
+
 ## Implementation notes
 
 ### Pool-Portal merge
