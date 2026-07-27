@@ -24,7 +24,7 @@ use aztec::protocol::{
 use oxide_token_lib::deposit_message_hashing::{
     compute_deposit_message_hash, compute_deposit_message_nullifier,
 };
-use refund_lib::assert_block_header_is_frozen_archive_tip;
+use refund_lib::assert_is_frozen_tip;
 
 use oxide_lib::constants::DOM_SEP__FROZEN_DEPOSIT_AUTH;
 
@@ -43,8 +43,8 @@ fn main(
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
-    block_header: BlockHeader,
-    block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
+    frozen_tip: BlockHeader,
+    frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
     shared_secret_salt: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
@@ -64,15 +64,11 @@ fn main(
 
     // 1. CONSTRAINING MESSAGE WAS PROCESSED AND NOT YET CLAIMED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
-    assert_block_header_is_frozen_archive_tip(
-        block_header,
-        block_header_archive_sibling_path,
-        frozen_archive_root,
-    );
+    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
 
-    let l1_to_l2_root = block_header.state.l1_to_l2_message_tree.root;
-    let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
+    let l1_to_l2_root = frozen_tip.state.l1_to_l2_message_tree.root;
+    let nullifier_tree_root = frozen_tip.state.partial.nullifier_tree.root;
 
     // 1.2 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and prove it's in
     //     the inbox tree of the frozen archive tip at `message_leaf_index`.

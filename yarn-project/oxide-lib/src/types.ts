@@ -472,33 +472,22 @@ export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationO
 );
 
 export interface FrozenNotesRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Notes being refunded, with their per-note ancestry + signer-approval witnesses. */
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   notes: SpendValidationData[];
-  /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
-  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
   processorTip: bigint;
-  /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
   tpkMs: PublicKey[];
-  /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
-   *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
-   *  frozen-notes domain separator. */
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
@@ -533,12 +522,9 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
 );
 
 export interface FrozenDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -555,8 +541,8 @@ export interface FrozenDepositRefundFinalizationInput {
 export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
@@ -592,17 +578,9 @@ export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositR
 );
 
 export interface UnprocessedDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  // TODO(benesjan): Using the anchor naming here is bad because in the Aztec.nr land any block header that is in
-  // archive is a valid block to anchor against while in this case it must be the right-most block header. So the
-  // naming here is ambiguous. Rename it to archiveTipBlockHeader or coin a completely new term just like was done
-  // for "anchor". Do the rename also in the other refund flows and in Noir. In the circuit this value is called just
-  // `block_header` which is better than `anchorBlockHeader` but not descriptive enough.
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -618,8 +596,8 @@ export interface UnprocessedDepositRefundFinalizationInput {
 export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
