@@ -132,8 +132,6 @@ Because the enclave operator is untrusted, every client-to-enclave message is HP
 
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 
-Because `getAttestation` is unauthenticated, anyone can seal a well-formed request. Every attacker-controlled length in a decrypted request — array element counts, encoded buffer and address sizes — is therefore bounded against its protocol limit before any element is validated, so one small request cannot expand into enough validation work to stall the enclave for everyone else.
-
 ### TEE registration
 
 Registration of a new enclave on L1 is a multi-step process driven by anyone (typically the operator). It happens in stages because verifying a full Nitro attestation on-chain in a single transaction does not fit under the EIP-7883 per-tx gas limit. The conceptual steps are:
