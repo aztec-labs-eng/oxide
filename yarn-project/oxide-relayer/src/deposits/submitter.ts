@@ -12,6 +12,7 @@ import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
+import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 import { isContractDeployed } from './multicall.js';
 import {
   type ProfitEvaluation,
@@ -391,11 +392,8 @@ export class DepositSweepSubmitter {
       return true;
     }
 
-    // NOT_MINED can be recorded while the tx is in fact still live: a timeout cancellation that failed to send
-    // (e.g. rejected as an underpriced replacement) leaves the original in the mempool. Submitting fresh work now
-    // would land at the next nonce, stacked behind it -- the exact duplication this submitter must never produce.
-    // Hold the link until the nonce either mines or drops out of the mempool.
-    if (state.status === TxUtilsState.NOT_MINED && (await this.nonceStillInMempool(link.account, state.nonce))) {
+    // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
+    if (await txStillOccupiesNonce(this.deps.publicClient, link.account, state)) {
       await this.defer(target, undefined, summary, { countDeferred: false });
       return true;
     }
@@ -449,16 +447,6 @@ export class DepositSweepSubmitter {
     });
     await this.defer(target, undefined, summary);
     return true;
-  }
-
-  /** True when the account's nonce is unconsumed on-chain but a tx for it still sits in the mempool. */
-  private async nonceStillInMempool(account: string, nonce: number): Promise<boolean> {
-    const address = account as `0x${string}`;
-    const [latest, pending] = await Promise.all([
-      this.deps.publicClient.getTransactionCount({ address, blockTag: 'latest' }),
-      this.deps.publicClient.getTransactionCount({ address, blockTag: 'pending' }),
-    ]);
-    return latest <= nonce && pending > nonce;
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
