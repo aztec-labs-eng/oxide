@@ -98,7 +98,10 @@ const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
 
 const siblingPathSchema = <N extends number>(height: N, field: string) =>
   fixedSizeBufferSchema(VECTOR_COUNT_BYTES + height * Fr.SIZE_IN_BYTES, field)
-    .refine(buf => buf.readUInt32BE(0) === height, `${field} must declare exactly ${height} entries`)
+    .refine(
+      buf => buf.length >= VECTOR_COUNT_BYTES && buf.readUInt32BE(0) === height,
+      `${field} must declare exactly ${height} entries`,
+    )
     .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
 
 export const publicDataWitnessSchema = z

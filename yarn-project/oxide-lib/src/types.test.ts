@@ -137,6 +137,14 @@ describe('attacker-controlled witness buffers', () => {
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must declare exactly ${NULLIFIER_TREE_HEIGHT} entries`);
   });
 
+  it('rejects an undersized sibling path with a schema error', async () => {
+    for (const siblingPath of ['', b64(Buffer.alloc(2))]) {
+      await expect(
+        WithdrawalFinalizationInputSchema.parseAsync({ signerApprovalWitness: { siblingPath } }),
+      ).rejects.toThrow(`publicDataWitness.siblingPath must be exactly ${PUBLIC_DATA_PATH_BYTES} bytes`);
+    }
+  });
+
   it('rejects an over-length base64 witness instead of decoding and truncating it', async () => {
     const overlong = b64(Buffer.alloc(ARCHIVE_BYTES + 4 * 1024 * 1024));
     await expect(
