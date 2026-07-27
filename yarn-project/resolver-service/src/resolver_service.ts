@@ -37,6 +37,7 @@ export class ResolverService {
     });
 
     try {
+      await store.assertDepositTokens(config.depositTokens);
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
       const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
