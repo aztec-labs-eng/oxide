@@ -77,11 +77,16 @@ export function loadConfig(): ResolverConfig {
   }
   const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
 
-  const depositTokens = (optionalEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS') ?? '')
+  // Required: the watcher advances its scan cursor whether or not it has tokens to scan, so booting with an empty
+  // list would silently skip every deposit made before one is configured.
+  const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
     .split(',')
     .map(t => t.trim())
     .filter(t => t.length > 0)
     .map(t => getAddress(t));
+  if (depositTokens.length === 0) {
+    throw new Error('OXIDE_RESOLVER_DEPOSIT_TOKENS must list at least one token');
+  }
 
   return {
     resolverPrivateKey,
