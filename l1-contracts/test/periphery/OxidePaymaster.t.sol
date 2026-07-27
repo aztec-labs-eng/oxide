@@ -15,6 +15,8 @@ contract OxidePaymasterTest is Test {
   uint128 internal constant POSTOP_GAS = 10_000;
   uint48 internal constant VALID_UNTIL = 2_000_000_000;
   uint48 internal constant VALID_AFTER = 1_000_000_000;
+  /// The 20-byte `initCode` marker that declares the sender an EIP-7702 EOA.
+  bytes internal constant EIP7702_INITCODE = hex"7702000000000000000000000000000000000000";
 
   EntryPoint internal entryPoint;
   OxidePaymaster internal paymaster;
@@ -121,6 +123,31 @@ contract OxidePaymasterTest is Test {
     assertTrue(uint256(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER)) != hashChainA, "must bind chainid");
   }
 
+  /// Freezes the preimage for a sender with no EIP-7702 delegate, the shape every deployed account
+  /// uses: sponsorships already in flight keep verifying.
+  function test_getHashPreimageForPlainSender() public view {
+    PackedUserOperation memory op = _baseOp();
+    op.paymasterAndData = _header();
+
+    bytes32 expected = keccak256(
+      abi.encode(
+        op.sender,
+        op.nonce,
+        keccak256(op.initCode),
+        keccak256(op.callData),
+        op.accountGasLimits,
+        op.preVerificationGas,
+        op.gasFees,
+        keccak256(abi.encodePacked(VALIDATION_GAS, POSTOP_GAS)),
+        block.chainid,
+        address(paymaster),
+        VALID_UNTIL,
+        VALID_AFTER
+      )
+    );
+    assertEq(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER), expected);
+  }
+
   // --- validatePaymasterUserOp ---------------------------------------------
 
   function test_validateAcceptsValidSponsorSignature() public {
@@ -173,6 +200,32 @@ contract OxidePaymasterTest is Test {
     (, uint256 validationData) = _validate(op);
     (bool sigFailed,,) = _decode(validationData);
     assertTrue(sigFailed, "tampered gas header must fail");
+  }
+
+  /// An EIP-7702 sender carries a constant `initCode` marker, so the wallet implementation it runs
+  /// under lives only in its on-chain code. A sponsorship must die when that implementation changes,
+  /// exactly as EntryPoint's `userOpHash` does.
+  function test_validateRejectsSponsorshipAfterDelegateSwap() public {
+    PackedUserOperation memory op = _baseOp();
+    op.initCode = EIP7702_INITCODE;
+    op.paymasterAndData = _header();
+    vm.etch(op.sender, _delegateCode(makeAddr("implA")));
+
+    bytes32 digest = MessageHashUtils.toEthSignedMessageHash(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerPk, digest);
+    op.paymasterAndData = bytes.concat(_header(), abi.encodePacked(VALID_UNTIL, VALID_AFTER, abi.encodePacked(r, s, v)));
+    bytes32 userOpHashA = entryPoint.getUserOpHash(op);
+
+    (, uint256 validationData) = _validate(op);
+    (bool sigFailed,,) = _decode(validationData);
+    assertFalse(sigFailed, "sponsorship must hold under the delegate it was issued for");
+
+    vm.etch(op.sender, _delegateCode(makeAddr("implB")));
+    assertTrue(entryPoint.getUserOpHash(op) != userOpHashA, "EntryPoint must see the swap");
+
+    (, validationData) = _validate(op);
+    (sigFailed,,) = _decode(validationData);
+    assertTrue(sigFailed, "sponsorship must not carry over to another delegate");
   }
 
   function test_validateRevertsWhenCallerIsNotEntryPoint() public {
@@ -248,6 +301,11 @@ contract OxidePaymasterTest is Test {
 
   function _dummySig() internal pure returns (bytes memory) {
     return new bytes(65);
+  }
+
+  /// The code an EIP-7702 authorization leaves on an EOA: the `0xef0100` prefix and the delegate.
+  function _delegateCode(address implementation) internal pure returns (bytes memory) {
+    return bytes.concat(hex"ef0100", abi.encodePacked(implementation));
   }
 
   /// Builds a `paymasterAndData` whose body carries `(validUntil, validAfter, sponsorSig)`, signing

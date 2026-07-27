@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {BasePaymaster} from "@account-abstraction/contracts/core/BasePaymaster.sol";
+import {Eip7702Support} from "@account-abstraction/contracts/core/Eip7702Support.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {_packValidationData} from "@account-abstraction/contracts/core/Helpers.sol";
@@ -34,16 +35,20 @@ contract OxidePaymaster is BasePaymaster {
   /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
   ///         this paymaster and chain, excluding both the account signature and the paymaster
   ///         signature itself (only the paymaster gas-limit header is committed, not its data).
+  /// @dev    The sponsor cannot sign EntryPoint's `userOpHash`: that hash commits to the whole
+  ///         `paymasterAndData`, which carries this very signature. EntryPoint's EIP-7702 override is
+  ///         reused so an EOA's installed delegate is part of the op's identity here too.
   function getHash(PackedUserOperation calldata userOp, uint48 validUntil, uint48 validAfter)
     public
     view
     returns (bytes32)
   {
+    bytes32 overrideInitCodeHash = Eip7702Support._getEip7702InitCodeHashOverride(userOp);
     return keccak256(
       abi.encode(
         userOp.sender,
         userOp.nonce,
-        keccak256(userOp.initCode),
+        overrideInitCodeHash != 0 ? overrideInitCodeHash : keccak256(userOp.initCode),
         keccak256(userOp.callData),
         userOp.accountGasLimits,
         userOp.preVerificationGas,
