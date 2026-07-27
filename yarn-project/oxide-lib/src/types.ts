@@ -75,14 +75,11 @@ function base64CharsFor(bytes: number): number {
   return 4 * Math.ceil(bytes / 3);
 }
 
-// Upstream hex schemas accept an optional `0x` prefix, so budget for it.
+// Includes "0x"
 function hexCharsFor(bytes: number): number {
   return 2 + 2 * bytes;
 }
 
-// Upstream buffer and address leaves accept `{ type: 'Buffer', data: [...] }`, validate that array one byte at a time,
-// and only length-check it afterwards. A crafted payload therefore yields one Zod issue per byte, and accumulating
-// enough of them overflows the stack inside `parseAsync` — before the enclave can cap the error. Bound size first.
 function boundedBytes(expectedBytes: number, maxChars: number, charUnit: string, field: string) {
   return (value: unknown) => {
     if (typeof value === 'string' && value.length > maxChars) {
@@ -102,8 +99,6 @@ function fixedSizeBufferSchema(expectedBytes: number, field: string) {
     .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
 }
 
-// `AztecAddress.schema` is a union whose buffer branch is refined to 32 bytes only after the byte array parses, so an
-// address amplifies exactly like a witness buffer.
 const aztecAddressSchema = (field: string): ZodFor<AztecAddress> =>
   z.preprocess(
     boundedBytes(AztecAddress.SIZE_IN_BYTES, hexCharsFor(AztecAddress.SIZE_IN_BYTES), 'hex', field),
