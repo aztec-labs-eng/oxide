@@ -6,6 +6,8 @@ import {
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  NULLIFIER_TREE_HEIGHT,
+  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
@@ -44,8 +46,6 @@ const buffer32Schema = z
 // `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
 // ---------------------------------------------------------------------------
 
-const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
-
 // Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
 //
 // Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
@@ -62,6 +62,44 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
     opts?.exact ? z.array(element).length(max) : z.array(element),
   );
 }
+
+// `schemas.Buffer` accepts a `{ type: 'Buffer', data: [...] }` JSON object and validates every byte before checking the
+// length, so a huge `data` array of invalid bytes yields one Zod issue per element — the same amplification
+// `boundedArray` guards against, reached through the witness buffers below.
+function assertBoundedBuffer(value: unknown, maxBytes: number, field: string): void {
+  const data = (value as { data?: unknown } | null | undefined)?.data;
+  if (Array.isArray(data) && data.length > maxBytes) {
+    throw new Error(`${field} has ${data.length} bytes, exceeds max ${maxBytes}`);
+  }
+}
+
+// A membership witness deserializes from a 32-byte leaf index plus one field per level.
+const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
+  z.preprocess(value => {
+    assertBoundedBuffer(value, 32 + height * 32, field);
+    return value;
+  }, MembershipWitness.schemaFor(height));
+
+// `PublicDataWitness` / `NullifierMembershipWitness` nest their sibling-path buffer inside an already-transformed
+// object, so the field cannot be swapped out — bound it on the way in. A sibling path deserializes from a 4-byte length
+// prefix plus one field per level.
+const siblingPathWitnessSchema = <T extends z.ZodTypeAny>(schema: T, height: number, field: string) =>
+  z.preprocess(value => {
+    assertBoundedBuffer((value as { siblingPath?: unknown } | null | undefined)?.siblingPath, 4 + height * 32, field);
+    return value;
+  }, schema);
+
+const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
+const publicDataWitnessSchema = siblingPathWitnessSchema(
+  PublicDataWitness.schema,
+  PUBLIC_DATA_TREE_HEIGHT,
+  'publicDataWitness.siblingPath',
+);
+const nullifierMembershipWitnessSchema = siblingPathWitnessSchema(
+  NullifierMembershipWitness.schema,
+  NULLIFIER_TREE_HEIGHT,
+  'nullifierMembershipWitness.siblingPath',
+);
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
@@ -244,7 +282,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -382,7 +420,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -442,7 +480,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
     lowNullifierMembershipWitnesses: boundedArray(
-      NullifierMembershipWitness.schema,
+      nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
       'lowNullifierMembershipWitnesses',
     ),
@@ -504,8 +542,8 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
-    messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
-    lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
+    messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
+    lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
     authSignature: GrumpkinPoseidonSignatureSchema,
   }),
 );
