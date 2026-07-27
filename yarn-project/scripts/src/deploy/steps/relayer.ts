@@ -45,15 +45,23 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [depositSubsidyManager, withdrawalSubsidyManager, operationExecutor, relayerKey, aztecNodeUrl, portal] =
-    await Promise.all([
-      versionState.getSubsidyManager(),
-      versionState.getExitSubsidyManager(),
-      versionState.getOperationExecutor(),
-      versionState.relayerKey(),
-      versionState.aztecNodeUrl(),
-      versionState.getPortal(),
-    ]);
+  const [
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
+    operationExecutor,
+    relayerKey,
+    aztecNodeUrl,
+    portal,
+    deploymentStartCheckpoint,
+  ] = await Promise.all([
+    versionState.getSubsidyManager(),
+    versionState.getExitSubsidyManager(),
+    versionState.getOperationExecutor(),
+    versionState.relayerKey(),
+    versionState.aztecNodeUrl(),
+    versionState.getPortal(),
+    versionState.getDeploymentStartCheckpoint(),
+  ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
     throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
@@ -123,6 +131,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
     shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;
+  }
+  // Fresh-DB withdrawal discovery starts at the portal's deploy-time checkpoint. Ignored once the store has a
+  // cursor, so it only matters on a first deploy or a state-loss rescan. An explicit env value wins.
+  if (!shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT && deploymentStartCheckpoint !== undefined) {
+    shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT = String(deploymentStartCheckpoint);
   }
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
   if (result.status !== 0) {
