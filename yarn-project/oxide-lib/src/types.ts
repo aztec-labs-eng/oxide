@@ -69,20 +69,12 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
 }
 
 const LEAF_INDEX_BYTES = 32;
-// Width of the element count `serializeArrayOfBufferableToVector` puts in front of a sibling path.
 const VECTOR_COUNT_BYTES = 4;
 
 function base64CharsFor(bytes: number): number {
   return 4 * Math.ceil(bytes / 3);
 }
 
-/**
- * Decodes a buffer of exactly `expectedBytes`, bounding the encoded form before upstream touches it.
- *
- * `schemas.Buffer` accepts base64 (what `jsonStringify` emits) or `{ type: 'Buffer', data: [...] }`, and validates the
- * byte array element by element — one Zod issue per byte — with no length limit. Both forms are capped here so an
- * over-length value costs nothing, and the exact-length refine runs before any decoder reads the bytes.
- */
 function fixedSizeBufferSchema(expectedBytes: number, field: string) {
   const maxChars = base64CharsFor(expectedBytes);
   return z
@@ -104,19 +96,11 @@ const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
     MembershipWitness.fromBuffer(buf, height),
   );
 
-/**
- * `SiblingPath.fromBuffer` trusts the vector's element count and slices past the end of the buffer without erroring, so
- * a count of `2**32 - 1` builds a four-billion-entry array before the height is ever checked. Pin the count to the tree
- * height up front; combined with the exact byte length, the deserializer can only walk the path it is supposed to.
- */
 const siblingPathSchema = <N extends number>(height: N, field: string) =>
   fixedSizeBufferSchema(VECTOR_COUNT_BYTES + height * Fr.SIZE_IN_BYTES, field)
     .refine(buf => buf.readUInt32BE(0) === height, `${field} must declare exactly ${height} entries`)
     .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
 
-// Rebuilt from the upstream field layout: `PublicDataWitness.schema` and `NullifierMembershipWitness.schema` reach
-// `SiblingPath.schemaFor`, which deserializes whatever count the buffer declares and only then compares it to the tree
-// height. The sibling path is the sole reason these are local — the other fields mirror upstream exactly.
 export const publicDataWitnessSchema = z
   .object({
     index: schemas.BigInt,
