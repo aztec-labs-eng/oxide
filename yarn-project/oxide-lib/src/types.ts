@@ -63,9 +63,6 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
   );
 }
 
-// `schemas.Buffer` accepts a `{ type: 'Buffer', data: [...] }` JSON object and validates every byte before checking the
-// length, so a huge `data` array of invalid bytes yields one Zod issue per element — the same amplification
-// `boundedArray` guards against, reached through the witness buffers below.
 function assertBoundedBuffer(value: unknown, maxBytes: number, field: string): void {
   const data = (value as { data?: unknown } | null | undefined)?.data;
   if (Array.isArray(data) && data.length > maxBytes) {
@@ -73,19 +70,19 @@ function assertBoundedBuffer(value: unknown, maxBytes: number, field: string): v
   }
 }
 
-// A membership witness deserializes from a 32-byte leaf index plus one field per level.
+const LEAF_INDEX_BYTES = 32;
+const PATH_LENGTH_PREFIX_BYTES = 4;
+
 const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
   z.preprocess(value => {
-    assertBoundedBuffer(value, 32 + height * 32, field);
+    assertBoundedBuffer(value, LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field);
     return value;
   }, MembershipWitness.schemaFor(height));
 
-// `PublicDataWitness` / `NullifierMembershipWitness` nest their sibling-path buffer inside an already-transformed
-// object, so the field cannot be swapped out — bound it on the way in. A sibling path deserializes from a 4-byte length
-// prefix plus one field per level.
 const siblingPathWitnessSchema = <T extends z.ZodTypeAny>(schema: T, height: number, field: string) =>
   z.preprocess(value => {
-    assertBoundedBuffer((value as { siblingPath?: unknown } | null | undefined)?.siblingPath, 4 + height * 32, field);
+    const maxBytes = PATH_LENGTH_PREFIX_BYTES + height * Fr.SIZE_IN_BYTES;
+    assertBoundedBuffer((value as { siblingPath?: unknown } | null | undefined)?.siblingPath, maxBytes, field);
     return value;
   }, schema);
 
