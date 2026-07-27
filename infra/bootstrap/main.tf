@@ -392,6 +392,7 @@ module "env_registry_bucket" {
   spa_fallback        = false
   default_root_object = ""
   allow_writer_delete = false
+  cors                = true
 }
 
 # static-site's bucket-name validation is generic; the OPA s3.rego whitelist only
