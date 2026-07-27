@@ -174,9 +174,10 @@ export class ResolverStore {
 
   /**
    * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only ever
-   * scanned for the pinned set, and the cursor never goes back to cover a newly added token.
+   * scanned for the initial deposit tokens and we do not yet handle re-scanning so throwing here is a safe initial
+   * solution. If we didn't do this deposits of the newly added tokens could be missed.
    */
-  async assertDepositTokens(tokens: Address[]): Promise<void> {
+  async assertDepositTokensUnchanged(tokens: Address[]): Promise<void> {
     const configured = tokens.map(t => t.toLowerCase()).sort();
     const pinned = await this.depositTokens.getAsync();
     if (!pinned) {
