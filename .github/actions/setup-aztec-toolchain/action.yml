@@ -61,11 +61,6 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/.aztec
-        # Exact key only, no restore-keys. `aztec-up` installs side by side under
-        # ~/.aztec/versions/<v>/, so a partial-key hit would seed the runner with the previous pin's
-        # ~1.4GB tree, then save it back alongside the new one under the new key. Every bump grew the
-        # cache by another version: one version compresses to ~298MB, the cache reached ~1.5GB, and
-        # every job paid ~50s unpacking ~200k files it never opened. A miss costs one reinstall.
         key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}
 
     - name: Install aztec toolchain (aztec-nargo + bb)
