@@ -6,6 +6,8 @@ import {
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  NULLIFIER_TREE_HEIGHT,
+  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
@@ -13,12 +15,17 @@ import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { isHex } from '@aztec/foundation/string';
-import { MembershipWitness } from '@aztec/foundation/trees';
+import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import {
+  NullifierLeafPreimage,
+  NullifierMembershipWitness,
+  PublicDataTreeLeafPreimage,
+  PublicDataWitness,
+} from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
@@ -44,8 +51,6 @@ const buffer32Schema = z
 // `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
 // ---------------------------------------------------------------------------
 
-const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
-
 // Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
 //
 // Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
@@ -62,6 +67,62 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
     opts?.exact ? z.array(element).length(max) : z.array(element),
   );
 }
+
+const LEAF_INDEX_BYTES = 32;
+const VECTOR_COUNT_BYTES = 4;
+
+function base64CharsFor(bytes: number): number {
+  return 4 * Math.ceil(bytes / 3);
+}
+
+function fixedSizeBufferSchema(expectedBytes: number, field: string) {
+  const maxChars = base64CharsFor(expectedBytes);
+  return z
+    .preprocess(value => {
+      if (typeof value === 'string' && value.length > maxChars) {
+        throw new Error(`${field} is ${value.length} base64 chars, exceeds max ${maxChars}`);
+      }
+      const data = (value as { data?: unknown } | null | undefined)?.data;
+      if (Array.isArray(data) && data.length > expectedBytes) {
+        throw new Error(`${field} has ${data.length} bytes, exceeds max ${expectedBytes}`);
+      }
+      return value;
+    }, schemas.Buffer)
+    .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
+}
+
+const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
+  fixedSizeBufferSchema(LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field).transform(buf =>
+    MembershipWitness.fromBuffer(buf, height),
+  );
+
+const siblingPathSchema = <N extends number>(height: N, field: string) =>
+  fixedSizeBufferSchema(VECTOR_COUNT_BYTES + height * Fr.SIZE_IN_BYTES, field)
+    .refine(
+      buf => buf.length >= VECTOR_COUNT_BYTES && buf.readUInt32BE(0) === height,
+      `${field} must declare exactly ${height} entries`,
+    )
+    .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
+
+export const publicDataWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: PublicDataTreeLeafPreimage.schema,
+    siblingPath: siblingPathSchema(PUBLIC_DATA_TREE_HEIGHT, 'publicDataWitness.siblingPath'),
+  })
+  .transform(({ index, leafPreimage, siblingPath }) => new PublicDataWitness(index, leafPreimage, siblingPath));
+
+export const nullifierMembershipWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: NullifierLeafPreimage.schema,
+    siblingPath: siblingPathSchema(NULLIFIER_TREE_HEIGHT, 'nullifierMembershipWitness.siblingPath'),
+  })
+  .transform(
+    ({ index, leafPreimage, siblingPath }) => new NullifierMembershipWitness(index, leafPreimage, siblingPath),
+  );
+
+export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
@@ -244,7 +305,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -382,7 +443,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -442,7 +503,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
     lowNullifierMembershipWitnesses: boundedArray(
-      NullifierMembershipWitness.schema,
+      nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
       'lowNullifierMembershipWitnesses',
     ),
@@ -504,8 +565,8 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
-    messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
-    lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
+    messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
+    lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
     authSignature: GrumpkinPoseidonSignatureSchema,
   }),
 );
