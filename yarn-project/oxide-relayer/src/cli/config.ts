@@ -21,10 +21,11 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `depositSubsidyManager` is required when deposit submission is enabled; `withdrawalSubsidyManager` when withdrawal submission is enabled.
+ * `depositSubsidyManager` defaults from the env registry and is only required from the CLI/env when the
+ * registry hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** Deposit SubsidyManager passed to `SIPA.sweep`. */
+  /** DepositSubsidyManager passed to `SIPA.sweep`. */
   depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;

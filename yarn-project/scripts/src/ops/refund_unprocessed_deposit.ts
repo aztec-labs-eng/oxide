@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 
 import { load as loadAccount } from '../lib/account_store.js';
 import { setupContext } from '../lib/setup.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
@@ -58,7 +57,7 @@ async function main() {
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const residual = JSON.parse(readFileSync(residualFile, 'utf8'));
 
-  const { accounts, node, wallet, paymentMethod, teeSigner, portal, l2Token, l1Client } = await setupContext({
+  const { accounts, node, teeSigner, portal, l2Token, l1Client } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -71,19 +70,12 @@ async function main() {
     );
   }
 
-  // refundUnprocessedDeposit resolves the freeze archive, which needs the witness-reference block (freeze
-  // checkpoint end + 1). Right after the freeze the L2 tip can still sit at the freeze checkpoint, so wait
-  // for the tip to reach that block + 2, self-driving filler blocks if needed. Driving blocks past the
-  // freeze cannot absorb this deposit's pre-freeze inbox leaf into the frozen archive the proof verifies
-  // against, so the unprocessed-deposit invariant is preserved.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
-
   const l2Recipient = accounts[alias].address;
   if (AztecAddress.fromStringUnsafe(residual.recipient).toString() !== l2Recipient.toString()) {
     throw new Error(`Residual recipient ${residual.recipient} != loaded ${alias} address ${l2Recipient.toString()}`);
   }
   const stored = loadAccount(alias);
-  const { addressPreimage, masterTaggingSecretKey } = await recipientKeysFor(stored);
+  const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
   const messageLeafIndex = BigInt(residual.messageLeafIndex);
   const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;
@@ -98,10 +90,11 @@ async function main() {
     {
       l1Recipient,
       amount,
-      messageSecret: Fr.fromString(residual.messageSecret),
+      sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       l2Recipient,
       l2RecipientAddressPreimage: addressPreimage,
       l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
       messageLeafIndex,
       inboxSiblingPath,
     },

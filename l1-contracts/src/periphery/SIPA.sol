@@ -14,18 +14,19 @@ import {Errors} from "@periphery/Errors.sol";
 /// it is swept into the Aztec L2 by a relayer.
 ///
 /// Each SIPA is an ERC-1167 clone of a single implementation with `Args` embedded in the clone's bytecode as immutable
-/// args (deployed by SIPAFactory), so the CREATE2 address commits to all five values while deployment pays only for
+/// args (deployed by SIPAFactory), so the CREATE2 address commits to all six values while deployment pays only for
 /// the small proxy.
 contract SIPA {
   using SafeERC20 for IERC20;
 
-  /// @notice The five per-SIPA values baked into each clone's bytecode.
+  /// @notice The six per-SIPA values baked into each clone's bytecode.
   struct Args {
-    bytes32 recipientHash;
+    bytes32 recipientCommitment;
     address recoveryAddress;
     uint256 rollupVersion;
     IDepositPool depositPool;
     address depositFeeStore;
+    bool resweepable;
   }
 
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
@@ -34,12 +35,15 @@ contract SIPA {
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
 
+  /// @notice Set on the first successful sweep of a non-resweepable SIPA; blocks further sweeps.
+  bool public swept;
+
   /// @notice Emitted on a successful sweep so the recipient can discover the deposit from L1 logs:
   ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
   event Sweep(uint256 index, uint256 amount);
 
-  function recipientHash() external view returns (bytes32) {
-    return _args().recipientHash;
+  function recipientCommitment() external view returns (bytes32) {
+    return _args().recipientCommitment;
   }
 
   function recoveryAddress() external view returns (address) {
@@ -58,19 +62,27 @@ contract SIPA {
     return _args().depositFeeStore;
   }
 
+  function resweepable() external view returns (bool) {
+    return _args().resweepable;
+  }
+
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the
   ///         per-token fee from the sweep amount (fee amount defined in SIPA's `depositFeeStore`) plus
   ///         whatever subsidy the `subsidyManager` grants.
   function sweep(address token, address relayer, address subsidyManager) public {
     Args memory args = _args();
     require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    if (!args.resweepable) {
+      require(!swept, Errors.SIPA__AlreadySwept());
+      swept = true;
+    }
 
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
     IERC20(token).forceApprove(address(args.depositPool), balance);
-    (, uint256 index, uint256 forwardedAmount) =
-      args.depositPool.tippedDeposit(token, relayer, balance, args.recipientHash, subsidyManager, args.depositFeeStore);
+    (, uint256 index, uint256 forwardedAmount) = args.depositPool
+      .relayedDeposit(token, relayer, balance, args.recipientCommitment, subsidyManager, args.depositFeeStore);
 
     emit Sweep(index, forwardedAmount);
   }

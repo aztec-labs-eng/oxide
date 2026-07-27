@@ -58,8 +58,10 @@ export const L2_ACCOUNT_KEYS = [
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
-  'subsidy-manager',
-  'exit-subsidy-manager',
+  'deposit-subsidy-manager',
+  'withdrawal-subsidy-manager',
+  'operation-executor',
+  'first-prover-proof-submitter',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -113,7 +115,8 @@ export interface CachedL2Account {
 export interface VersionDeployment {
   portal: string;
   pool: string;
-  subsidyManager: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
@@ -128,6 +131,9 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
+   *  status in the Pool. Absent on versions that predate it. */
+  firstProverProofSubmitter?: string;
 }
 
 /**
@@ -296,7 +302,7 @@ export class VersionState {
     }
     return value;
   }
-  /** The network's Chainlink ETH/USD feed the SubsidyManager is bound to. */
+  /** The network's Chainlink ETH/USD feed the subsidy managers are bound to. */
   async priceFeed(): Promise<string> {
     const value = await this.getOptional(this.l1Param('price-feed'));
     if (!value) {
@@ -528,19 +534,19 @@ export class VersionState {
   setPool(address: string): Promise<void> {
     return this.put(this.versionParam('pool'), address);
   }
-  /** The deposit-flow SubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
-  getSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('subsidy-manager'));
+  /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
+  getDepositSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-subsidy-manager'));
   }
-  setSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('subsidy-manager'), address);
+  setDepositSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-subsidy-manager'), address);
   }
-  /** The exit-flow WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
-  getExitSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('exit-subsidy-manager'));
+  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  getWithdrawalSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('withdrawal-subsidy-manager'));
   }
-  setExitSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('exit-subsidy-manager'), address);
+  setWithdrawalSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('withdrawal-subsidy-manager'), address);
   }
   /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
   getOperationExecutor(): Promise<string | undefined> {
@@ -548,6 +554,14 @@ export class VersionState {
   }
   setOperationExecutor(address: string): Promise<void> {
     return this.put(this.versionParam('operation-executor'), address);
+  }
+  /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
+   * so a proof captures first-prover status in the Pool atomically with its submission. */
+  getFirstProverProofSubmitter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('first-prover-proof-submitter'));
+  }
+  setFirstProverProofSubmitter(address: string): Promise<void> {
+    return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
@@ -630,18 +644,29 @@ export class VersionState {
 
   async readDeployment(opts: { requireRelayer?: boolean } = {}): Promise<VersionDeployment> {
     const requireRelayer = opts.requireRelayer ?? true;
-    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, aztecDeployment] =
-      await Promise.all([
-        this.getRequired(this.versionParam('portal')),
-        this.getRequired(this.versionParam('pool')),
-        this.getRequired(this.versionParam('subsidy-manager')),
-        this.getRequired(this.versionParam('l2-token')),
-        this.getRequired(this.versionParam('l2-sipa-broadcaster')),
-        this.getRequired(this.versionParam('verifiers')),
-        this.getRequired(this.versionParam('pcr0')),
-        this.getRequired(this.versionParam('enclave-url')),
-        this.getRequired(this.versionParam('aztec-deployment')),
-      ]);
+    const [
+      portal,
+      pool,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
+      l2Token,
+      l2SipaBroadcaster,
+      verifiers,
+      pcr0,
+      enclaveUrl,
+      aztecDeployment,
+    ] = await Promise.all([
+      this.getRequired(this.versionParam('portal')),
+      this.getRequired(this.versionParam('pool')),
+      this.getRequired(this.versionParam('deposit-subsidy-manager')),
+      this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
+      this.getRequired(this.versionParam('l2-token')),
+      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
+      this.getRequired(this.versionParam('verifiers')),
+      this.getRequired(this.versionParam('pcr0')),
+      this.getRequired(this.versionParam('enclave-url')),
+      this.getRequired(this.versionParam('aztec-deployment')),
+    ]);
     const relayerAddress = await this.getRelayerAddress();
     if (!relayerAddress && requireRelayer) {
       throw new Error(
@@ -650,12 +675,14 @@ export class VersionState {
       );
     }
     const operationExecutor = await this.getOperationExecutor();
+    const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
       pool,
-      subsidyManager,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
       l2Token,
       l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
@@ -666,6 +693,7 @@ export class VersionState {
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
+      ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
     };
   }
 }

@@ -106,7 +106,7 @@ export function buildWithdrawalFinalDigest(input: {
 
 export function buildFrozenNotesRefundFinalDigest(input: {
   portal: PortalContext;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -126,7 +126,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
     new Fr(input.portal.rollupVersion),
     input.portal.l1Portal.toField(),
     input.portal.l2Portal.toField(),
-    input.archiveRoot,
+    input.frozenArchiveRoot,
     new Fr(input.amount),
     new Fr(input.processorTip),
     input.l1Recipient.toField(),
@@ -141,7 +141,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
 
 export function buildFrozenDepositRefundFinalDigest(input: {
   portal: PortalContext;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -154,7 +154,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     new Fr(input.portal.l1ChainId),
     new Fr(input.portal.rollupVersion),
     input.portal.l1Portal.toField(),
-    input.archiveRoot,
+    input.frozenArchiveRoot,
     new Fr(input.amount),
     new Fr(input.processorTip),
     input.l1Recipient.toField(),

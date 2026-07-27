@@ -172,4 +172,53 @@ describe('EpochProfitTracker', () => {
     // The claim was discovered during the suppressed evaluation and served from cache here, not rediscovered.
     expect(discover).toHaveBeenCalledTimes(1);
   });
+
+  it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
+    const makePortal = (quoteBatch: () => Promise<{ subsidy: bigint }>): ProverPortalConfig =>
+      ({
+        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, subsidyManager: EthAddress.random() },
+        adaptor: {},
+        subsidyModel: { quoteBatch },
+        policy: {},
+      }) as unknown as ProverPortalConfig;
+
+    const claimFor = (p: ProverPortalConfig, tip: bigint): DiscoveredClaim =>
+      ({
+        portalId: portalId(p.context.l1Portal),
+        checkpointNumber: CheckpointNumber(1),
+        rewardContext: { tip } as any,
+        txRef: {} as any,
+        withdrawalIndex: 0,
+        leafId: 1n,
+      }) as DiscoveredClaim;
+
+    const healthy = makePortal(() => Promise.resolve({ subsidy: 0n }));
+    const broken = makePortal(() => Promise.reject(new Error('WrongPortal')));
+    const claims = [claimFor(healthy, 10_000_000n), claimFor(broken, 10_000_000n)];
+
+    const tracker = new EpochProfitTracker({
+      discoverer: { discover: () => Promise.resolve(claims) } as any,
+      pool,
+      portals: [healthy, broken],
+      priceOracle,
+      defaultClaimPolicy: {
+        minClaimReward: 0n,
+        minBatchReward: 0n,
+        minClaimProfit: 0n,
+        minClaimProfitMarginBps: 0n,
+        minBatchProfit: 0n,
+        minBatchProfitMarginBps: 0n,
+      },
+      rollupSubmitEpochProofGas: 0n,
+      batchGasLimit: L1_TRANSACTION_GAS_CAP,
+      minEpochProfit: 0n,
+      minEpochProfitMarginBps: 0n,
+      provingCostPerCheckpoint: 0n,
+    } satisfies EpochProfitTrackerOptions);
+
+    const decision = await tracker.evaluate(EpochNumber(1), checkpoints(2));
+
+    expect(decision.submit).toBe(true);
+    expect(decision.details?.claimCount).toBe(1);
+  });
 });

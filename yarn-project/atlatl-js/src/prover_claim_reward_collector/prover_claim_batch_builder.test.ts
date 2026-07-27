@@ -6,7 +6,7 @@ import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ClaimPolicy, DiscoveredClaim } from '../prover_claim_lib/index.js';
+import { BuildProverClaimResult, ClaimPolicy, DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
@@ -49,7 +49,6 @@ describe('ProverClaimBatchBuilder', () => {
     const rewardContext: RewardContext = {
       operationSelector: '0x12345678',
       epochNumber: EpochNumber(1),
-      checkpointNumber: CheckpointNumber(1),
       messageLeafIndex: BigInt(block),
       pathLength: 0n,
       tip,
@@ -77,6 +76,8 @@ describe('ProverClaimBatchBuilder', () => {
     portalPolicy: Partial<ClaimPolicy>,
     gas: bigint,
     onFatal?: (err: unknown) => void,
+    // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
+    cutOffBlocks: Set<number> = new Set(),
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -87,8 +88,21 @@ describe('ProverClaimBatchBuilder', () => {
       context,
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
-        buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<ProverClaim> =>
-          Promise.resolve({ claimData: '0x', path: [], proofLength, subsidyContext: byBlock.get(txRef.blockNumber)! }),
+        buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
+          Promise.resolve(
+            cutOffBlocks.has(txRef.blockNumber)
+              ? { status: 'error', reason: 'cut off by freeze' }
+              : {
+                  status: 'success',
+                  proverClaim: {
+                    claimData: '0x',
+                    path: [],
+                    proofLength,
+                    checkpointNumber: CheckpointNumber(1),
+                    subsidyContext: byBlock.get(txRef.blockNumber)!,
+                  },
+                },
+          ),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,
@@ -177,6 +191,21 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
+  it('excludes a claim the adaptor reports as cut off, still persisting the checkpoint', async () => {
+    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
+    // The block-1 claim is cut off by a freeze; only the block-2 claim reaches the batch.
+    const builder = build(claims, {}, 50_000n, undefined, new Set([1]));
+
+    await builder.onRange(range);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
   it('returns from onRange before confirmations and defers the checkpoint until they resolve', async () => {
     const claims = [makeClaim(3_000_000n, 1)];
     const builder = build(claims, {}, 50_000n);
@@ -212,6 +241,73 @@ describe('ProverClaimBatchBuilder', () => {
     confirmedResolvers[0].resolve();
     await builder.stop();
     expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
+  });
+
+  it('isolates a failing portal: the healthy portal publishes and the checkpoint persists', async () => {
+    const contextB = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() };
+    const claimA = makeClaim(3_000_000n, 1);
+    const claimB = { ...makeClaim(2_000_000n, 2), portalId: portalId(contextB.l1Portal) };
+    const byBlock = new Map([
+      [1, claimA.rewardContext],
+      [2, claimB.rewardContext],
+    ]);
+
+    const adaptor = {
+      buildProverClaims: () => Promise.resolve([]),
+      buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint): Promise<BuildProverClaimResult> =>
+        Promise.resolve({
+          status: 'success',
+          proverClaim: {
+            claimData: '0x',
+            path: [],
+            proofLength,
+            checkpointNumber: CheckpointNumber(1),
+            subsidyContext: byBlock.get(txRef.blockNumber)!,
+          },
+        }),
+    };
+    const makePortal = (ctx: any) =>
+      ({
+        context: ctx,
+        adaptor,
+        subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
+        policy: {},
+      }) as any;
+
+    const pool = {
+      claimed,
+      getContract: () => ({
+        estimateGas: {
+          // Portal B's simulation reverts (e.g. its subsidy manager is pinned to another portal).
+          processProverClaims: (args: readonly any[]) =>
+            args[0] === contextB.l1Portal.toString()
+              ? Promise.reject(new Error('WrongPortal'))
+              : Promise.resolve(50_000n),
+        },
+      }),
+    } as any;
+
+    const builder = new ProverClaimBatchBuilder({
+      pool,
+      portals: [makePortal(context), makePortal(contextB)],
+      priceOracle,
+      binding: {} as any,
+      discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
+      publisher: { publish } as any,
+      store: { setLastProcessedCheckpoint } as any,
+      defaultClaimPolicy: zeroPolicy,
+      batchGasLimit: 10_000_000n,
+      senderAddress: EthAddress.random(),
+    });
+
+    await builder.onRange(range);
+
+    // Only portal A's claim publishes; portal B's failure is contained.
+    expect(publishedTips()).toEqual([[3_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {

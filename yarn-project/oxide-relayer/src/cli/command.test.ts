@@ -141,7 +141,7 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('requires a subsidy manager when deposits submit', async () => {
+  it('leaves the deposit subsidy manager unset when omitted, to default from the env registry', async () => {
     const args = [
       '--env-registry',
       'https://registry.example/prod.json',
@@ -154,10 +154,11 @@ describe('createCliProgram', () => {
       '--modes',
       'deposits',
     ];
-    await expect(parseRunConfig(args, {})).rejects.toThrow(/deposit-subsidy-manager/);
+    const config = await parseRunConfig(args, {});
+    expect(config.depositSubmission?.depositSubsidyManager).toBeUndefined();
   });
 
-  it('requires a subsidy manager when withdrawals submit', async () => {
+  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env registry', async () => {
     const args = [
       '--env-registry',
       'https://registry.example/prod.json',
@@ -170,7 +171,8 @@ describe('createCliProgram', () => {
       '--modes',
       'withdrawals',
     ];
-    await expect(parseRunConfig(args, {})).rejects.toThrow(/withdrawal-subsidy-manager/);
+    const config = await parseRunConfig(args, {});
+    expect(config.withdrawalSubsidyManager).toBeUndefined();
   });
 
   it('requires distinct subsidy managers per enabled mode', async () => {

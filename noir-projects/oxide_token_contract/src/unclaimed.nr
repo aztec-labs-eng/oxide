@@ -2,7 +2,7 @@
 use aztec::{
     capsules::CapsuleArray,
     context::UtilityContext,
-    hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
+    keys::getters::{get_nhk_app, get_public_keys},
     oracle::{
         get_l1_to_l2_membership_witness::{get_l1_to_l2_membership_witness, UnsiloedNullifier},
         nullifiers::check_nullifier_exists,
@@ -15,9 +15,9 @@ use aztec::{
         traits::{Deserialize, Serialize},
     },
 };
-use oxide_lib::constants::PORTAL_CONSTANT_SECRET;
-use oxide_token_lib::content_hash::get_claim_content_hash;
-use sipa_broadcaster_contract::sipa_note::SIPANote;
+use oxide_token_lib::deposit_message_hashing::{
+    compute_deposit_message_hash, compute_deposit_message_nullifier,
+};
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());
@@ -29,7 +29,7 @@ pub global MAX_DEPOSITS_PER_CALL: u32 = MAX_NULLIFIERS_PER_CALL;
 pub struct UnclaimedDeposit {
     pub inbox_index: Field,
     pub amount: u128,
-    pub note: SIPANote,
+    pub shared_secret_salt: Field,
     // The following values are stored just so that we don't waste time to re-deriving them
     pub message_hash: Field,
     pub claim_nullifier: Field,
@@ -48,7 +48,7 @@ pub unconstrained fn store_unclaimed_deposit(
     inbox_index: Field,
     amount: u128,
     recipient: AztecAddress,
-    note: SIPANote,
+    shared_secret_salt: Field,
 ) {
     let contract_address = context.this_address();
 
@@ -57,23 +57,22 @@ pub unconstrained fn store_unclaimed_deposit(
     // a bug as pending nullifiers are not guaranteed to get into a block.
     prune_claimed(contract_address, recipient);
 
-    // TODO(GK-759): Restore nullifier unlinkability.
-    let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
-    let message_hash = compute_l1_to_l2_message_hash(
+    let message_hash = compute_deposit_message_hash(
         portal,
         context.chain_id(),
         contract_address,
         context.version(),
-        content_hash,
-        compute_secret_hash([PORTAL_CONSTANT_SECRET]),
+        shared_secret_salt,
+        recipient,
+        amount,
         inbox_index,
     );
 
     // The membership-witness oracle only serves non-nullified messages so we check the nullifier first to not get
     // an incorrect error.
-    let claim_nullifier =
-        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
-    assert(!check_nullifier_exists(claim_nullifier), "deposit already claimed");
+    let nhk_app = get_nhk_app(get_public_keys(recipient).npk_m_hash);
+    let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
+    assert(!check_nullifier_exists(inner_nullifier), "deposit already spent");
     assert(
         !contains_inbox_index(contract_address, recipient, inbox_index),
         "deposit already stored",
@@ -82,7 +81,7 @@ pub unconstrained fn store_unclaimed_deposit(
     let (_witness_index, sibling_path) = get_l1_to_l2_membership_witness(
         message_hash,
         Option::some(
-            UnsiloedNullifier { contract_address, nullifier: claim_nullifier },
+            UnsiloedNullifier { contract_address, nullifier: inner_nullifier },
         ),
     );
     let root = root_from_sibling_path(message_hash, inbox_index, sibling_path);
@@ -92,7 +91,13 @@ pub unconstrained fn store_unclaimed_deposit(
     );
 
     unclaimed_deposits(contract_address, recipient).push(
-        UnclaimedDeposit { inbox_index, amount, note, message_hash, claim_nullifier },
+        UnclaimedDeposit {
+            inbox_index,
+            amount,
+            shared_secret_salt,
+            message_hash,
+            claim_nullifier: inner_nullifier,
+        },
     );
 }
 
@@ -127,8 +132,8 @@ pub unconstrained fn contains_inbox_index(
     found
 }
 
-/// Selects up to `max_deposits` of unclaimed deposits whose claim nullifier does not exist yet. Stops selecting once
-/// `amount` is reached.
+/// Selects up to `max_deposits` of unclaimed deposits whose deposit-message nullifier does not exist yet. Stops
+/// selecting once `amount` is reached.
 pub unconstrained fn next_claimable_deposits(
     contract_address: AztecAddress,
     owner: AztecAddress,

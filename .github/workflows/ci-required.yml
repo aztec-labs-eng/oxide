@@ -16,8 +16,8 @@ name: ci-required
 on:
   pull_request:
     # labeled/unlabeled: the env-wide change guard flips on the `environment-breaking` label, so the
-    # umbrella must re-evaluate when labels change.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # umbrella must re-evaluate when labels change. ready_for_review: re-poll once e2e actually
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
   push:
     branches: [main]
 
@@ -62,11 +62,13 @@ jobs:
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_relayer_submission' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
+              { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
               { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
               { name: 'e2e: e2e_oxide_portal/lazy_claiming' },
               { name: 'e2e: e2e_oxide_portal/multi_operation' },
               { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
+              { name: 'e2e: e2e_oxide_portal/two_signer_withdrawal' },
               { name: 'e2e: e2e_frozen_notes_refund' },
               { name: 'e2e: e2e_frozen_deposit_refund' },
               { name: 'e2e: e2e_unprocessed_deposit_refund' },

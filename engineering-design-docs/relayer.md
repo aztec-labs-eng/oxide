@@ -43,7 +43,7 @@ The relayer has two required functionalities:
 
 A third optional mode, `l1-operations`, executes L1 operations broadcast on the SIPA broadcaster (primarily old-version frozen withdrawals, but the channel is generic). The relayer never interprets an operation: it quotes the execution through the `OperationExecutor` and submits only if the payout clears its profit policy.
 
-The withdrawal mode covers normal withdrawals and, after a portal freeze, `refundWithdrawal` operations. Both are backed by a published L2 withdrawal log, so they share the same discovery path; `refundWithdrawal` differs only in processing (see Freeze Handling).
+The withdrawal mode covers withdrawals both before and after a portal freeze. All are backed by a published L2 withdrawal log, so they share the same discovery path; a freeze only changes how requests are built (see Freeze Handling).
 
 The three proof-based refunds (`refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`) are built from private witnesses and published off-chain as user-prepared bundles, so they cannot be discovered by a chain watcher. They ship as a separate optional `refunds` mode fed by a bundle source (see Refund Bundle Intake), and are not required for the first release.
 
@@ -103,12 +103,14 @@ l2Token
 rollupVersion
 enclaveUrl
 l2SipaBroadcaster
+depositSubsidyManager
+withdrawalSubsidyManager
 operationExecutor
 ```
 
-The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block.
+The L1 `accountRegistry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
@@ -120,11 +122,11 @@ Operator-local runtime config includes:
 - prover rewards: the Pool pays prover-claim rewards to the claim transaction's sender, which must be the prover credited by the proof — claims cannot be relayed for a distinct prover, so that prover's own key must submit them. The relayer's early-proof mode only quotes subsidies (against the signer address) to decide whether a partial proof is worth submitting; it never claims.
 - early-proof policy: minimum partial-epoch profit, minimum profit margin in basis points of the reward value, and per-checkpoint proving cost, all in the price oracle's common quote currency (`--early-proof-min-profit`, `--early-proof-min-profit-margin-bps`, `--early-proof-proving-cost-per-checkpoint`). Unset values fall back to the defaults (0s).
 - deposit policy: resolver scope and resolver allowlist
-- SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
+- subsidy-manager addresses: `--deposit-subsidy-manager` names the DepositSubsidyManager funding deposit sweeps, `--withdrawal-subsidy-manager` the WithdrawalSubsidyManager funding Pool withdrawal batches and early prover tips. Both default to the env registry's `depositSubsidyManager` / `withdrawalSubsidyManager`. The CLI flag / `OXIDE_RELAYER_*` env var override the default. A submitting mode with neither errors.
 - `OperationExecutor` address: the l1-operations mode defaults to the version's published `operationExecutor`; `--operation-executor` overrides it. The executor pays whoever calls it, so an operator that does not trust the published deployment substitutes its own.
 - refund intake: optional bundle source
 
-The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the SubsidyManager tops the relayer reward if needed.
+The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the DepositSubsidyManager tops up the relayer reward if needed.
 
 `resolverScope` controls which resolver entries the relayer serves:
 
@@ -149,6 +151,8 @@ Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). 
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
+A tx still unmined after 5 L1 blocks is cancelled. Deposits and withdrawals share one signer and nonce sequence
+
 ---
 
 ## Data Model
@@ -168,11 +172,13 @@ KnownSIPA {
   sipaBroadcaster
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers share the deposit pool
-  recipientHash
+  recipientCommitment
   recoveryAddress
   rollupVersion
   depositPool
   depositFeeStore
+  resweepable         // false: the SIPA sweeps once, then it is retired
+  retiredAt           // set once a non-resweepable SIPA has been swept; retired SIPAs leave the watch set
   sipa
 }
 
@@ -206,7 +212,7 @@ WithdrawalJob (durable subset; the live pipeline keeps the full job in memory)
   withdrawalTxHash
   content             // L2->L1 message content
   messageHash
-  operationSelector   // withdraw or refundWithdrawal
+  operationSelector   // withdraw
   l1Recipient
   processorTip
   proverTip
@@ -314,7 +320,7 @@ many subsidy managers, selected by the relayer at sweep time
 The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
-2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
+2. Decodes `(recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
 3. Checks that `(deposit_pool, deposit_fee_store)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
@@ -335,17 +341,18 @@ For each new supported ERC20 `Transfer` log after the discovery cursor, the rela
 
 For each due `(sipa, token)` target, the submitter:
 
-1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the link and, if the SIPA balance is zero, the target — a nonzero balance means a top-up landed after the sweep, so the target is rescheduled to re-sweep. Any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
-2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-3. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
-4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
-5. Simulates the deploy-and-sweep transaction.
-6. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
+1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the link and, if the SIPA balance is zero, the target — a nonzero balance means a top-up landed after the sweep, so the target is rescheduled to re-sweep. For a non-resweepable SIPA a `MINED` success instead retires the `KnownSIPA`: the contract rejects any further sweep, so the relayer stops watching it and any balance left behind is reachable only through the recovery flow. Any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
+2. If the SIPA is non-resweepable, deployed, and its on-chain `swept` flag is set (someone else swept it), retires the `KnownSIPA` and stops.
+3. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
+4. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
+5. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+6. Simulates the deploy-and-sweep transaction.
+7. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
 
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
-registry.deploySIPAContract(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable);
 SIPA(sipa).sweep(token, relayer, subsidyManager);
 ```
 
@@ -353,7 +360,7 @@ The relayer address passed to `sweep` is the submitter EOA or a configured rewar
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
-**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
+**Deposit-pool trust.** The SIPA address is a create2 commitment over `(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable)`, so the deposit pool is fixed in the address itself. A sender resolves those components before funding and computes the address from them; sending funds to a SIPA is the sender consenting to that specific pool. The pool is the sender's chosen counterparty, not something the relayer or protocol validates on the sender's behalf — a pool that keeps the swept balance instead of portalling it is the sender's counterparty risk, the same as sending to any wrong address. The `(deposit_pool, deposit_fee_store)` registry check (discovery step 3) exists only to scope which resolvers a relayer serves, not to vouch for pool honesty.
 
 The relayer is not a custodian. It executes the sweep the sender already committed to and protects only its own economics: it simulates the deploy-and-sweep and submits only when the reward it receives exceeds gas cost plus minimum profit. It does not verify the funds reach the bridge, because a pool that pays the relayer its fee has satisfied the only thing the relayer is exposed to. A malicious pool can pay that fee and keep the rest, but that outcome is bounded by the sender's pool choice, above.
 
@@ -376,6 +383,8 @@ expectedProfit >= minProfit(token)
 ```
 
 The fee is a contract constant; the basefee-driven subsidy and gas prices are the inputs that move between evaluations, so the subsidy quote is reloaded immediately before simulation and again in the simulated call path.
+
+`maxFeePerGas` is set to the highest value that still leaves the job profitable at the current reward. The actual fee paid is `min(maxFeePerGas, basefee + priorityFee)`, so a high cap lets the tx survive a basefee spike without resubmission. Subsidy rises with basefee.
 
 The relayer should use conservative gas limits and prices:
 
@@ -441,13 +450,12 @@ On a fresh database the discovery start point is the current proven tip, or the 
 
 ### Freeze Handling
 
-`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged. Processing differs:
+Withdrawals initiated on L2 before a portal freeze but never claimed on L1 stay finalizable through the ordinary `withdraw` operation, built exactly as when live — anchored on the burn's own checkpoint. Discovery and request-building are unchanged; only the boundary check differs:
 
-- The processor monitors the portal's frozen state. On freeze, unfinalized withdrawals are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
-- For messages that landed in the frozen epoch, the request carries the extra outbox membership proof against the frozen-checkpoint boundary.
-- The TEE finalization signature is bound to the frozen archive root.
+- The processor monitors the portal's frozen state. Once frozen, it drops any burn the freeze no longer covers: a later epoch, or the freeze epoch beyond the freeze checkpoint. The boundary is re-checked against the current freeze snapshot at build time, so a freeze landing between a withdrawal's discovery and its finalization cuts it off if it now falls past the boundary.
+- Everything at or before the boundary the portal accepts as an ordinary withdrawal: the signature-anchor checkpoint and message epoch sit at or before the freeze checkpoint and freeze epoch, and the outbox consume depth is capped at the freeze checkpoint count — all satisfied by the standard node-built membership witness for any pre-freeze message.
 
-The job's `operationSelector` records which path it goes through; reward shape and Pool submission are unchanged.
+Reward shape and Pool submission are unchanged.
 
 ### Withdrawal Profitability
 
@@ -481,6 +489,8 @@ minProcessorReward = min per-withdrawal acceptable reward
 
 so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
 
+`maxFeePerGas` is set to the SubsidyManager's gas-price ceiling whenever that exceeds the network estimate. Subsidy reimburses gas 1:1 up to that ceiling, so profit is the same anywhere in the range; a high cap lets the batch survive a basefee spike.
+
 The operator's `allowUnprofitable` override (the same flag that forces deposit sweeps) also bypasses the per-withdrawal and per-batch profitability checks.
 
 ### Withdrawal Batching
@@ -491,7 +501,7 @@ Withdrawals can be batched together when they share:
 - Portal
 - Pool
 - underlying token
-- SubsidyManager or Pool subsidy policy
+- WithdrawalSubsidyManager or Pool subsidy policy
 
 Batch size is bounded by:
 
@@ -547,7 +557,7 @@ Bundle handling rules:
 
 ## Testnet Deployment (dev/staging)
 
-On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and SubsidyManager. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
+On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and subsidy managers. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
 
 Each version signs with its own L1 key (`env` signer mode), seeded into the version's config scope at seed time and funded by hand. The derived address is published in the version's env-registry entry as `relayerAddress` so operators can look it up and fund it. Keys are never shared across versions or envs: concurrent relayers sharing a signer would race on L1 nonces. The key outlives host teardowns, so a redeployed version resumes with the same funded signer.
 

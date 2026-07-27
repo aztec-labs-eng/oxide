@@ -1,84 +1,53 @@
-# Oxide v4 mainnet deployment runbook
+# Oxide v5 mainnet deployment runbook
+
+v5 deploys as an additional version onto the live prod environment. Everything version-independent — the AWS account bootstrap, secrets and env signing keys, the shared L1 contracts (CertManager, NitroValidator, the token / price-feed handles), and the env-level services stack (`deploy/deploy-env`) — is already live from the v4 deploy and is not touched here.
 
 ## 0. One-time machine setup
 
-Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=4.3.0 bash`).
+Install aztec toolchain (`curl -fsSL https://install.aztec.network | VERSION=5.1.0 bash`), then confirm `aztec --version` reports `5.1.0` (an older install earlier in `PATH` can shadow it).
 
 Clone the repo and build:
 
 `git clone https://github.com/aztec-labs-eng/oxide.git`
-`cd oxide && git fetch origin v4 && git checkout v4`
+`cd oxide && git fetch origin v5_throwaway && git checkout v5_throwaway`
 `./bootstrap.sh`
 
-## 1. Account bootstrap (admin creds)
-
-Get a hold of the production `account_id` and replace the `REPLACE_WITH_PROD_ACCOUNT_ID` placeholder in `infra/bootstrap/envs/prod.tfvars` with the prod account's 12-digit id.
-
-In `infra/bootstrap/backend.s3.tf.disabled`, set `bucket = "oxide-infra-tfstate-<account_id>"` and `key = "oxide-infra/prod/terraform.tfstate"`.
-
-### Run the infra bootstrap
+## 1. Version seed
 
 ```bash
-ENV_NAME=prod infra/scripts/bootstrap.sh   # terraform plan + apply; type the confirmation when prompted
+deploy/deploy seed --env prod --version v5 \
+  --aztec-node-url https://v5.mainnet.rpc.aztec-labs.com/b37edd1b155ab285dced26787c618331 \
+  --rollup-version 4248422647
 ```
 
-## 2. Keys and secrets (admin creds)
+## 2. Get $AZTEC for Fee Juice
+
+The deployer EOA needs to hold >= 200 $AZTEC for Fee Juice.
+
+## 3. The version deploy (stops before go-live)
 
 ```bash
-# Generate the env signing keys (domain-owner, resolver-record-owner, resolver-circuit; idempotent).
-node yarn-project/scripts/dest/deploy/seed_env_keys.js --env prod
-
-# Seed the human-provided secrets (interactive prompts; nothing lands in shell history):
-ENV_NAME=prod infra/scripts/seed-secrets.sh
+deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json --plan             # build + forge fork-simulation of the L1 tuple, zero txs
+deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json --to 05-registry   # the real thing
 ```
 
-Fill: deployer EOA key, mainnet RPC URL (with API key), Etherscan key. Leave the Pimlico/paymaster/bundler prompts blank.
+Runs build → 01-l1 → 02-l2 → 03-enclave → 04-register → 05-registry (`06-relayer` / `08-fund-subsidies` are always skipped on prod; `07-resolver-cutover` / `09-smoke` follow in step 3). At the keyboard: `01-l1` prompts you to type `v5` to confirm broadcasting to chain 1, and `04-register` ends by renouncing the v5 portal's ownership. `03-enclave` is slow (EC2 + EIF build).
 
-### Fund the resolver-record-owner EOA
-
-Send it 0.01 ETH from the deployer (covers its 3 txs; the address is in the `seed_env_keys` output above):
+Verify the published entry before go-live — the v5 tuple (portal, pool, operationExecutor, enclave) must be present and the v4 entry untouched:
 
 ```bash
-cast send <resolver-record-owner-address> --value 0.01ether \
-  --private-key "$(aws secretsmanager get-secret-value --secret-id oxide/prod/portal-deployer-key --query SecretString --output text)" \
-  --rpc-url "$(aws secretsmanager get-secret-value --secret-id oxide/prod/l1-rpc-url --query SecretString --output text)"
+aws s3 cp s3://oxide-env-registry-prod/prod.json - | jq '(.versions | keys), .versions.v5.current'
 ```
 
-## 3. Shared L1 — CertManager + NitroValidator
+## 4. Go-live: resolver cutover + smoke
+
+`07-resolver-cutover` is the flip: it repoints the shared resolver record (deposit pool + resolver L2 address) from v4 to v5, so new deposits resolve to v5 from this moment.
 
 ```bash
-ENV_NAME=prod infra/scripts/shared-l1.sh \
-  --token-address 0x6440f144b7e50D6a8439336510312d2F54beB01D --price-feed 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419 --plan   # fork simulation, no txs
-ENV_NAME=prod infra/scripts/shared-l1.sh \
-  --token-address 0x6440f144b7e50D6a8439336510312d2F54beB01D --price-feed 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419          # real; type "prod" to confirm
+deploy/deploy --env prod --version v5 --from 07-resolver-cutover
 ```
 
-Verify both addresses independently first (Liquity BOLD on etherscan; the ETH/USD aggregator on data.chain.link).
-
-## 4. Env-level deploy + version seed
-
-```bash
-deploy/deploy-env --env prod
-```
-
-Runs `01-contracts`, `03-resolver-signup`, `04-services`, `05-publish`; `02-ens` logs "skipped (env profile: prod)".
-
-```bash
-deploy/deploy seed --env prod --version v4 \
-  --aztec-node-url https://aztec-mainnet.drpc.org \
-  --rollup-version 2934756905 \
-```
-
-## 5. The version deploy
-
-Precondition: the deployer EOA holds ≥ 2 × 1e20 base units of the L1 fee asset (fee-juice bridges for the operator + resolver L2 accounts).
-
-```bash
-deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json --plan   # build + forge fork-simulation of the L1 tuple, zero txs
-deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json          # the real thing
-```
-
-Runs every internal step in order (build → 01-l1 → 02-l2 → 03-enclave → 04-register → 05-registry → 07-resolver-cutover → 09-smoke; `06-relayer` / `08-fund-subsidies` skipped on prod). At the keyboard: `01-l1` prompts you to type `v4` to confirm broadcasting to chain 1, and `04-register` ends by renouncing portal ownership. `03-enclave` is slow (EC2 + EIF build); `09-smoke` printing "All checks passed" means done.
+`09-smoke` printing "All checks passed" means done.
 
 ### Verify the resolver gateway
 
@@ -88,4 +57,13 @@ curl -s "$(aws ssm get-parameter --name /oxide/prod/shared/resolver-service-url 
 
 A 504 after ~30 s means the service (or host) is down.
 
+## 5. Freeze v4
 
+The freeze is a plain permissionless L1 call from any funded EOA (the v4 portal is ownerless, so there is no owner path):
+
+```bash
+cast send 0x1E6142c98D83c8D14b09668d90583E940A646458 'freeze()' \
+  --rpc-url https://mainnet.infura.io/v3/298aba3b6b0e4f7cad221c55fd6eb65a --private-key "$KEY"
+cast call 0x1E6142c98D83c8D14b09668d90583E940A646458 '$frozen()(bool)' \
+  --rpc-url https://mainnet.infura.io/v3/298aba3b6b0e4f7cad221c55fd6eb65a            # must print true
+```

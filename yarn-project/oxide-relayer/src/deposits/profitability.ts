@@ -1,9 +1,9 @@
 // Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// SubsidyManager's gas-priced top-up, both quoted on-chain immediately before submission.
+// deposit subsidy manager's gas-priced top-up, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, SubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
@@ -32,7 +32,7 @@ export async function estimateDepositReward(
 
   let subsidy = 0n;
   if (deps.depositSubsidyManager) {
-    const manager = new SubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
+    const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
     subsidy = await manager.depositSubsidy(deps.portal, token, fee);
   }
 
@@ -66,6 +66,41 @@ export interface ProfitEvaluation {
   ok: boolean;
   expectedProfit?: bigint;
   reason?: PendingSIPASweepReason;
+}
+
+interface ProfitAwareFeeCapParams {
+  /** Sweep reward converted to the oracle's common quote currency, quoted at the current block. */
+  rewardValue: bigint;
+  /** Minimum acceptable profit in the oracle's common quote currency. */
+  minProfit: bigint;
+  /** Gas units the sweep is expected to consume. */
+  gasLimit: bigint;
+  /** Quote-currency value of one wei of the native gas token (the oracle's per-wei native-token price). */
+  nativeUnitPrice: bigint;
+  networkMaxFeePerGas: bigint;
+  maxFeePerGasCap?: bigint;
+}
+
+/**
+ * The highest `maxFeePerGas` a sweep can afford and still clear `minProfit`, based on the reward already quoted at
+ * the current block.
+ *
+ * Floor at `networkMaxFeePerGas` as minimum needed for inclusion.
+ */
+export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams): bigint {
+  const { rewardValue, minProfit, gasLimit, nativeUnitPrice, networkMaxFeePerGas, maxFeePerGasCap } = params;
+  if (gasLimit <= 0n || nativeUnitPrice <= 0n) {
+    return networkMaxFeePerGas;
+  }
+
+  const affordableValue = rewardValue - minProfit;
+  if (affordableValue <= 0n) {
+    return networkMaxFeePerGas;
+  }
+
+  const feeCeiling = affordableValue / nativeUnitPrice / gasLimit;
+  const capped = maxFeePerGasCap === undefined || feeCeiling < maxFeePerGasCap ? feeCeiling : maxFeePerGasCap;
+  return capped > networkMaxFeePerGas ? capped : networkMaxFeePerGas;
 }
 
 /**

@@ -13,10 +13,10 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/bb.js": "4.3.0",
-    "@aztec/foundation": "5.0.1",
-    "@aztec/noir-noir_js": "4.3.0",
-    "@aztec/stdlib": "5.0.1",
+    "@aztec/bb.js": "5.0.0",
+    "@aztec/foundation": "5.1.0",
+    "@aztec/noir-noir_js": "5.0.0",
+    "@aztec/stdlib": "5.1.0",
     "@oxide/resolver-lib": "workspace:^"
   },
   "devDependencies": {

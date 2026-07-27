@@ -12,6 +12,8 @@ pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
 
+pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
+
 // Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
 pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
@@ -30,22 +32,24 @@ pub global CLAIM_EFFECT_TYPE: u8 = 4;
 pub global BALANCES_STORAGE_SLOT: Field = 3;
 pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 
-// TODO(GK-759): Restore nullifier unlinkability.
-// Oxide L1 -> L2 messages use a constant zero secret because we don't use standard message derivation (in oxide's case
-// message is owned by "recipient" and not by "secret")
+// Signer-registration L1 -> L2 messages use a constant zero secret: registration is public, so there is nothing to
+// hide.
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
-// Per-tx deposit/transfer/withdraw cap in token base units.
-pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
+// Per-tx deposit/transfer/withdraw cap in token base units. The client-facing deposit limit is 2500 USD; this enforced
+// cap sits above it because mainnet USDC/USDT deposits are swapped into BOLD by the Pool and capped on the swap OUTPUT,
+// which exceeds the sent USD amount whenever BOLD trades below 1 USDC. The value is deliberately non-round: it is an
+// internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
+pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
 // slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
 // cheapest case is the reference.
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
-// a 5% band above this value. Update this vallue accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 155_000;
+// a 6% band above this value. Update this value accordingly if the gas cost changes.
+pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 161_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
@@ -63,10 +67,6 @@ pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
 pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
-// Recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
-pub global DOMAIN_MAGIC: [u8; 16] = [
-    0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
-];
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;

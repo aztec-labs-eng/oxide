@@ -55,7 +55,6 @@ abstract contract GasModelBase is OxidePortalBase {
   uint256 internal constant DEPTH = 3;
   uint256 internal constant DEPTH_PC = 8;
   uint256 internal constant PROOF_LENGTH_PC = 1;
-  uint256 internal constant REFUND_DEPTH = 5;
   uint256 internal constant REFUND_AMOUNT = 100 ether;
   uint256 internal constant REFUND_TIP = 1 ether;
   uint256 internal constant REFUND_UD_MSG_LEAF_INDEX = 5000;
@@ -106,9 +105,7 @@ abstract contract GasModelBase is OxidePortalBase {
 
   // Extra manager per-context quote gas for the heavier refund-selector `_perOpGas` branches, over the
   // withdraw baseline that `subsidyManager*PerItemGas` measures. Folded into those selectors' baseGas.
-  uint256 internal smBranchDeltaRefundWithdrawalProc;
   uint256 internal smBranchDeltaRefundFrozenNotes;
-  uint256 internal smBranchDeltaRefundWithdrawalProver;
 
   // Pool-implementation split of the batch-base and per-item costs.
   uint256 internal poolProcessorStrictBatchBaseGas;
@@ -155,23 +152,16 @@ abstract contract GasModelBase is OxidePortalBase {
   // Per-selector operation gas (Portal execution + its calldata).
   uint256 internal baseGasWithdraw;
   uint256 internal baseCalldataGasWithdraw;
-  uint256 internal baseGasRefundWithdrawal;
-  uint256 internal baseCalldataGasRefundWithdrawal;
   uint256 internal baseGasRefundFrozenNotes;
   uint256 internal baseCalldataGasRefundFrozenNotes;
   uint256 internal baseGasRefundFrozenDeposit;
   uint256 internal baseCalldataGasRefundFrozenDeposit;
   uint256 internal baseGasRefundUnprocessedDeposit;
   uint256 internal baseCalldataGasRefundUnprocessedDeposit;
-  // Prover-rail per-selector gas: same selectors as the processor, but the Portal path is
-  // `consumeProverClaimContext` and the calldata is the `ProverClaim{Args,RefundWithdrawalArgs}` shape.
+  // Prover-rail per-selector gas: the withdraw selector run through the Portal `consumeProverClaimContext`
+  // path with the `ProverClaimArgs` calldata shape.
   uint256 internal baseGasProverWithdraw;
   uint256 internal baseCalldataGasProverWithdraw;
-  uint256 internal baseGasProverRefundWithdrawal;
-  uint256 internal baseCalldataGasProverRefundWithdrawal;
-
-  // Freeze-epoch refundWithdrawal fixture, built pre-freeze and reused for exec + calldata.
-  bytes32[] internal rwPath;
 
   function _setupOutbox() internal override {
     outbox = new MockOutbox();
@@ -193,7 +183,7 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      (under `givenPortalIsInitialized givenTeeIsRegistered`) then report + assert their slice.
   function _measureAll() internal {
     _measureAllNonFrozen();
-    // 7. Freeze with the refundWithdrawal tree root pinned as the freeze-epoch out hash.
+    // 7. Freeze, then measure the SNARK refund selectors that verify against the freeze snapshot.
     _freezeAndMeasureRefunds();
   }
 
@@ -263,7 +253,7 @@ abstract contract GasModelBase is OxidePortalBase {
     WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
     cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30, minTipToken: 0})
     );
     vm.prank(OWNER);
     fpm.setPricing(
@@ -401,7 +391,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
     ProverClaimLib.ProverClaim[] memory twoClaims = new ProverClaimLib.ProverClaim[](2);
     twoClaims[0] = ProverClaimLib.ProverClaim({
-      claimData: "", path: new bytes32[](0), proofLength: PROOF_LENGTH_PC, subsidyContext: _profileCtx("")
+      claimData: "",
+      path: new bytes32[](0),
+      proofLength: PROOF_LENGTH_PC,
+      checkpointNumber: _CD_CHECKPOINT,
+      subsidyContext: _profileCtx("")
     });
     twoClaims[1] = twoClaims[0];
     perProverClaimCalldataGas = (_eip2028Gas(_encodeProverCd(twoClaims, floors)) - proverBatchBaseCalldataGas) / 2;
@@ -415,8 +409,6 @@ abstract contract GasModelBase is OxidePortalBase {
     bytes memory withdrawPol =
       abi.encode(IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
     baseCalldataGasWithdraw = _procContentGas(_cdWithdraw(DEPTH), withdrawPol, floors) - perPathStepCalldataGas * DEPTH;
-    baseCalldataGasRefundWithdrawal = _procContentGas(_cdRefundWithdrawal(REFUND_DEPTH), withdrawPol, floors) - 2
-      * perPathStepCalldataGas * REFUND_DEPTH;
     baseCalldataGasRefundFrozenNotes = _procContentGas(
         _cdRefundFrozenNotes(1, _fixtureProof("test/fixtures/frozen_notes_refund_proof.json")),
         abi.encode(
@@ -441,9 +433,6 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(IOxidePortal.OxidePortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
     baseCalldataGasProverWithdraw =
       _provContentGas(_cdProverWithdraw(), _ffPath(DEPTH_PC), proverPol, floors) - perPathStepCalldataGas * DEPTH_PC;
-    baseCalldataGasProverRefundWithdrawal = _provContentGas(
-        _cdProverRefundWithdrawal(REFUND_DEPTH), _ffPath(REFUND_DEPTH), proverPol, floors
-      ) - 2 * perPathStepCalldataGas * REFUND_DEPTH;
   }
 
   /// @dev EIP-2028 calldata gas of a byte string: 16 per non-zero byte, 4 per zero byte.
@@ -464,7 +453,7 @@ abstract contract GasModelBase is OxidePortalBase {
   uint256 internal constant _CD_CHECKPOINT = type(uint32).max;
   uint256 internal constant _CD_EPOCH = 0xFFFFFF;
   uint256 internal constant _CD_LEAF_INDEX = 0x01FFFF;
-  /// @dev v5 outbox partial-proof depth: 1 byte — at most 32 checkpoints per epoch.
+  /// @dev Outbox partial-proof depth: 1 byte — at most 32 checkpoints per epoch.
   uint256 internal constant _CD_NUM_CHECKPOINTS = 32;
 
   /// @dev Calldata-profile value for capped amount fields (amount / tip / recipientAmount / RewardFloors): the
@@ -487,12 +476,11 @@ abstract contract GasModelBase is OxidePortalBase {
     return Pool.RewardFloors({perOp: _cdAmount(), batch: _cdAmount()});
   }
 
-  /// @dev Profile RewardContext: u32 epoch/checkpoint, sub-byte leafIndex/pathLength, capped tip.
+  /// @dev Profile RewardContext: u32 epoch, sub-byte leafIndex/pathLength, capped tip.
   function _profileCtx(bytes memory _policyData) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
       operationSelector: IOxidePortal.withdraw.selector,
       epochNumber: _CD_EPOCH,
-      checkpointNumber: _CD_CHECKPOINT,
       messageLeafIndex: _CD_LEAF_INDEX,
       pathLength: 0xFF,
       tip: _cdAmount(),
@@ -539,7 +527,11 @@ abstract contract GasModelBase is OxidePortalBase {
   {
     ProverClaimLib.ProverClaim[] memory one = new ProverClaimLib.ProverClaim[](1);
     one[0] = ProverClaimLib.ProverClaim({
-      claimData: _cd, path: _path, proofLength: PROOF_LENGTH_PC, subsidyContext: _profileCtx(_pol)
+      claimData: _cd,
+      path: _path,
+      proofLength: PROOF_LENGTH_PC,
+      checkpointNumber: _CD_CHECKPOINT,
+      subsidyContext: _profileCtx(_pol)
     });
     return _eip2028Gas(_encodeProverCd(one, _f)) - proverBatchBaseCalldataGas - perProverClaimCalldataGas;
   }
@@ -572,24 +564,6 @@ abstract contract GasModelBase is OxidePortalBase {
           leafIndex: _CD_LEAF_INDEX,
           path: _ffPath(_depth),
           checkpointNumber: _CD_CHECKPOINT,
-          withdrawalId: bytes32(type(uint256).max),
-          teeSignature: _nonZeroBytes(65)
-        })
-      )
-    );
-  }
-
-  function _cdRefundWithdrawal(uint256 _depth) internal pure returns (bytes memory) {
-    return abi.encodePacked(
-      IOxidePortal.refundWithdrawal.selector,
-      abi.encode(
-        IOxidePortal.RefundWithdrawalArgs({
-          content: _cdContent(),
-          epochNumber: _CD_EPOCH,
-          numCheckpointsInEpoch: _CD_NUM_CHECKPOINTS,
-          leafIndex: _CD_LEAF_INDEX,
-          frozenPath: _ffPath(_depth),
-          currentPath: _ffPath(_depth),
           withdrawalId: bytes32(type(uint256).max),
           teeSignature: _nonZeroBytes(65)
         })
@@ -654,26 +628,7 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.ProverClaimArgs({
           content: _cdContent(),
-          epochNumber: _CD_EPOCH,
-          leafIndex: _CD_LEAF_INDEX,
           checkpointNumber: _CD_CHECKPOINT,
-          withdrawalId: bytes32(type(uint256).max),
-          teeSignature: _nonZeroBytes(65)
-        })
-      )
-    );
-  }
-
-  function _cdProverRefundWithdrawal(uint256 _depth) internal pure returns (bytes memory) {
-    return abi.encodePacked(
-      IOxidePortal.refundWithdrawal.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimRefundWithdrawalArgs({
-          content: _cdContent(),
-          epochNumber: _CD_EPOCH,
-          leafIndex: _CD_LEAF_INDEX,
-          checkpointNumber: _CD_CHECKPOINT,
-          frozenPath: _ffPath(_depth),
           withdrawalId: bytes32(type(uint256).max),
           teeSignature: _nonZeroBytes(65)
         })
@@ -701,11 +656,10 @@ abstract contract GasModelBase is OxidePortalBase {
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
     WithdrawalSubsidyManager.OperationConfig memory cfg =
-      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0, minTipToken: 0});
     // Configure every selector whose per-context quote runs, so config SLOADs stay warm and equal across
     // the withdraw baseline and the refund-selector slopes.
-    bytes4[3] memory selectors =
-      [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
+    bytes4[2] memory selectors = [IOxidePortal.withdraw.selector, IOxidePortal.refundFrozenNotes.selector];
     WithdrawalSubsidyManager.SelectorGasModel[] memory selGas =
       new WithdrawalSubsidyManager.SelectorGasModel[](selectors.length);
     WithdrawalSubsidyManager.SelectorConfig[] memory selCfg =
@@ -777,7 +731,8 @@ abstract contract GasModelBase is OxidePortalBase {
 
     // Prover rail runs claim verification (Outbox membership walk over DEPTH_PC, priced by pathStepGas)
     // plus the Portal `consumeProverClaimContext` in the Pool; both belong to the per-op config, so
-    // subtract them from the Pool slope.
+    // subtract them from the Pool slope. The rail settles only tip + subsidy to `msg.sender` (always funded);
+    // it never transfers to the claim beneficiary in-call, so there is no zero-balance recipient cost to remove.
     _measureProverStrictNsm(_freshEpoch(), 1);
     poolProverStrictBatchBaseGas = 21_000 + _measureProverStrictNsm(_freshEpoch(), 0);
     proverStrictBatchBaseGas = poolProverStrictBatchBaseGas + subsidyManagerProverStrictBatchBaseGas;
@@ -840,15 +795,8 @@ abstract contract GasModelBase is OxidePortalBase {
     uint256 psm2 = pg - gasleft();
     subsidyManagerProverStrictBatchBaseGas = 2 * psm1 - psm2 + releaseSubsidyGas;
 
-    // Refund-selector branch deltas over the withdraw baseline slope (quote-only, no freeze needed).
-    // A dummy path just sets `pathLength`; the branch execution cost is independent of its value.
-    bytes32[] memory dummyPath = new bytes32[](REFUND_DEPTH);
-    smBranchDeltaRefundWithdrawalProc =
-      _smProcCtxSlope(_refundWithdrawalRequest(_refundWithdrawParams(), dummyPath).subsidyContext) - (sm2 - sm1);
+    // Refund-selector branch delta over the withdraw baseline slope (quote-only, no freeze needed).
     smBranchDeltaRefundFrozenNotes = _smProcCtxSlope(_frozenNotesRequest(1, hex"c0ffee").subsidyContext) - (sm2 - sm1);
-    smBranchDeltaRefundWithdrawalProver = _smProverCtxSlope(
-        _proverRefundWithdrawalClaim(_refundWithdrawParams(), dummyPath).subsidyContext
-      ) - (psm2 - psm1);
   }
 
   /// @dev Per-context quote slope for the processor rail: marginal `batchWithdrawalSubsidy` gas of a
@@ -866,22 +814,6 @@ abstract contract GasModelBase is OxidePortalBase {
     uint256 s1 = g - gasleft();
     g = gasleft();
     fpm.batchWithdrawalSubsidy(address(portal), c2, false, PROCESSOR);
-    return (g - gasleft()) - s1;
-  }
-
-  /// @dev Per-context quote slope for the prover rail (measured via `gasleft`, see `_smProcCtxSlope`).
-  function _smProverCtxSlope(ITippedPortal.RewardContext memory _ctx) internal returns (uint256) {
-    ITippedPortal.RewardContext[] memory c1 = new ITippedPortal.RewardContext[](1);
-    c1[0] = _ctx;
-    ITippedPortal.RewardContext[] memory c2 = new ITippedPortal.RewardContext[](2);
-    c2[0] = _ctx;
-    c2[1] = _ctx;
-    fpm.batchProverSubsidy(address(portal), c1, PROVER);
-    uint256 g = gasleft();
-    fpm.batchProverSubsidy(address(portal), c1, PROVER);
-    uint256 s1 = g - gasleft();
-    g = gasleft();
-    fpm.batchProverSubsidy(address(portal), c2, PROVER);
     return (g - gasleft()) - s1;
   }
 
@@ -952,20 +884,12 @@ abstract contract GasModelBase is OxidePortalBase {
   // ─── frozen: perFrozenNoteGas + refund configs ───
 
   function _freezeAndMeasureRefunds() internal {
-    // Pin the refundWithdrawal tree root as the freeze-epoch out hash so the frozen-path membership
-    // verifies. `_refundWithdrawParams` uses the warm RECIPIENT for a warm-balance transfer.
-    WithdrawParams memory rw = _refundWithdrawParams();
-    bytes32[] memory leaf1 = new bytes32[](1);
-    leaf1[0] = _messageHash(rw);
-    (bytes32 root, bytes32[][] memory paths) = _buildTree(leaf1, REFUND_DEPTH);
-    // Restore the proven checkpoint the prover measurements advanced, so `freeze()` captures the
-    // checkpoint `_setCheckpoint` writes (epoch `rw.epochNumber`) rather than a prover epoch.
+    // Freeze so the SNARK refund paths (which verify against the freeze snapshot) are reachable. Restore
+    // the proven checkpoint the prover measurements advanced, so `freeze()` captures the checkpoint
+    // `_setCheckpoint` writes rather than a prover epoch.
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
-    _setCheckpoint(rw.epochNumber, root);
+    _setCheckpoint(2);
     _freezeAsOwner();
-    vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(rw.epochNumber), 1, root);
-    rwPath = paths[0];
 
     // Warm the Portal + token contract accounts.
     _execRefundFrozenDeposit(0xD00D);
@@ -990,19 +914,6 @@ abstract contract GasModelBase is OxidePortalBase {
     uint256 udExec = _execRefundUnprocessedDeposit(0x500);
     baseGasRefundUnprocessedDeposit =
       udExec + realVerifyGasUnprocessed - mockVerifyGasUnprocessed - pathStepGas * INBOX_PATH_LEN;
-
-    // refundWithdrawal config: Outbox membership (no SNARK), drop both walked path terms, add the
-    // manager's heavier-branch quote overhead. `refundWithdrawal` also calls `OUTBOX.consume`, so `rwExec`
-    // is a first-in-freeze-epoch (cold) consume — subtract the shared `outboxConsumeGasPremium` so the
-    // per-op baseGas is warm and the cold surcharge is billed once per batch instead.
-    uint256 rwExec = _execRefundWithdrawal(rw, rwPath);
-    baseGasRefundWithdrawal =
-      rwExec - 2 * pathStepGas * REFUND_DEPTH + smBranchDeltaRefundWithdrawalProc - outboxConsumeGasPremium;
-
-    // Prover refundWithdrawal config: `consumeProverClaimContext` runs the frozen-path membership walk
-    // (dropped, priced by pathStepGas), TEE-sig recovery, and the spent SSTORE.
-    baseGasProverRefundWithdrawal = _measureConsumeProverRefundWithdrawal(rw, rwPath) - pathStepGas * REFUND_DEPTH
-      + smBranchDeltaRefundWithdrawalProver;
   }
 
   // ─── refund exec helpers (warm RECIPIENT, portal frozen) ───
@@ -1086,60 +997,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  function _execRefundWithdrawal(WithdrawParams memory _p, bytes32[] memory _path) internal returns (uint256) {
-    bytes memory processData = _refundWithdrawalProcessData(_p, _path);
-    vm.prank(address(pool));
-    portal.processWithdrawal(processData);
-    return vm.lastCallGas().gasTotalUsed;
-  }
-
   // ─── request builders (calldata sizing: dummy 65-byte sig, real fixture proof) ───
-
-  function _refundWithdrawParams() internal pure returns (WithdrawParams memory p) {
-    p = _defaultWithdrawParams();
-    p.recipient = RECIPIENT;
-    p.amount = REFUND_AMOUNT;
-    p.processorTip = REFUND_TIP;
-    p.proverTip = 0;
-    p.epochNumber = 2; // freeze epoch
-    p.leafIndex = 0;
-    p.withdrawalId = bytes32(uint256(0xF00D));
-  }
-
-  function _refundWithdrawalProcessData(WithdrawParams memory _p, bytes32[] memory _path)
-    internal
-    view
-    returns (bytes memory)
-  {
-    return abi.encodePacked(
-      IOxidePortal.refundWithdrawal.selector,
-      abi.encode(
-        IOxidePortal.RefundWithdrawalArgs({
-          content: _content(_p),
-          epochNumber: _p.epochNumber,
-          numCheckpointsInEpoch: 1,
-          leafIndex: _p.leafIndex,
-          frozenPath: _path,
-          currentPath: _path,
-          withdrawalId: _p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(_p))
-        })
-      )
-    );
-  }
-
-  function _refundWithdrawalRequest(WithdrawParams memory _p, bytes32[] memory _path)
-    internal
-    view
-    returns (Pool.ProcessWithdrawalRequest memory)
-  {
-    return _request(
-      _refundWithdrawalProcessData(_p, _path),
-      IOxidePortal.refundWithdrawal.selector,
-      _path.length,
-      _withdrawPolicyData()
-    );
-  }
 
   function _frozenNotesRequest(uint256 _noteCount, bytes memory _proof)
     internal
@@ -1238,7 +1096,6 @@ abstract contract GasModelBase is OxidePortalBase {
       subsidyContext: ITippedPortal.RewardContext({
         operationSelector: _selector,
         epochNumber: 0,
-        checkpointNumber: 0,
         messageLeafIndex: 0,
         pathLength: _pathLength,
         tip: REFUND_TIP,
@@ -1256,10 +1113,10 @@ abstract contract GasModelBase is OxidePortalBase {
       claimData: "",
       path: new bytes32[](0),
       proofLength: PROOF_LENGTH_PC,
+      checkpointNumber: 0,
       subsidyContext: ITippedPortal.RewardContext({
         operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: 0,
-        checkpointNumber: 0,
         messageLeafIndex: 0,
         pathLength: 0,
         tip: REFUND_TIP,
@@ -1274,7 +1131,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
     return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector, address(portal), subsidyManager, _batch, Pool.RewardFloors({perOp: 0, batch: 0})
+      Pool.processWithdrawals.selector,
+      address(portal),
+      withdrawalSubsidyManager,
+      _batch,
+      Pool.RewardFloors({perOp: 0, batch: 0})
     );
   }
 
@@ -1282,7 +1143,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processWithdrawalsAllowingSkip.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1292,7 +1153,7 @@ abstract contract GasModelBase is OxidePortalBase {
     return abi.encodeWithSelector(
       Pool.processProverClaims.selector,
       address(portal),
-      subsidyManager,
+      withdrawalSubsidyManager,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1379,8 +1240,8 @@ abstract contract GasModelBase is OxidePortalBase {
   }
 
   function _prepareProverRail(uint256 _epoch, uint256 _checkpoint, address _prover) internal {
-    rollup.setCheckpoint(_checkpoint, DEFAULT_ARCHIVE_ROOT, _epoch, bytes32(0));
-    rollup.setCheckpoint(_checkpoint - 1, bytes32(0), _epoch - 1, bytes32(0));
+    rollup.setCheckpoint(_checkpoint, DEFAULT_ARCHIVE_ROOT, _epoch);
+    rollup.setCheckpoint(_checkpoint - 1, bytes32(0), _epoch - 1);
     rollup.setHasSubmitted(_epoch, PROOF_LENGTH_PC, _prover, true);
     _registerFirstProver(_checkpoint, _prover);
   }
@@ -1388,86 +1249,14 @@ abstract contract GasModelBase is OxidePortalBase {
   /// @dev Warm cost of the Portal `consumeProverClaimContext` call — the prover rail's Portal
   ///      operation, analogous to `processWithdrawal`. Measures the second of two calls.
   function _measureConsumeProverClaim(uint256 _epoch, uint256 _checkpoint) internal returns (uint256) {
-    rollup.setCheckpoint(_checkpoint, DEFAULT_ARCHIVE_ROOT, _epoch, bytes32(0));
-    rollup.setCheckpoint(_checkpoint - 1, bytes32(0), _epoch - 1, bytes32(0));
+    rollup.setCheckpoint(_checkpoint, DEFAULT_ARCHIVE_ROOT, _epoch);
+    rollup.setCheckpoint(_checkpoint - 1, bytes32(0), _epoch - 1);
+    rollup.setProvenCheckpointNumber(_checkpoint);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _checkpoint, 2);
     vm.prank(address(pool));
-    portal.consumeProverClaimContext(batch[0].claimData);
+    portal.consumeProverClaimContext(batch[0].claimData, batch[0].subsidyContext.epochNumber, batch[0].proofLength);
     vm.prank(address(pool));
-    portal.consumeProverClaimContext(batch[1].claimData);
-    return vm.lastCallGas().gasTotalUsed;
-  }
-
-  /// @dev claimData for a prover `refundWithdrawal` claim (ProverClaimRefundWithdrawalArgs). The TEE
-  ///      signature is over `_finalDigest` (archiveRoot == `$freezeArchive` == DEFAULT_ARCHIVE_ROOT).
-  function _proverRefundWithdrawalClaimData(WithdrawParams memory _p, bytes32[] memory _frozenPath)
-    internal
-    view
-    returns (bytes memory)
-  {
-    return abi.encodePacked(
-      IOxidePortal.refundWithdrawal.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimRefundWithdrawalArgs({
-          content: _content(_p),
-          epochNumber: _p.epochNumber,
-          leafIndex: _p.leafIndex,
-          checkpointNumber: _p.checkpointNumber,
-          frozenPath: _frozenPath,
-          withdrawalId: _p.withdrawalId,
-          teeSignature: _signTee(teePk, _finalDigest(_p))
-        })
-      )
-    );
-  }
-
-  /// @dev A full prover `refundWithdrawal` ProverClaim, for calldata sizing. Outbox membership path is
-  ///      set to `_frozenPath.length` so both walked paths match the manager's single `pathLength`.
-  function _proverRefundWithdrawalClaim(WithdrawParams memory _p, bytes32[] memory _frozenPath)
-    internal
-    view
-    returns (ProverClaimLib.ProverClaim memory)
-  {
-    return ProverClaimLib.ProverClaim({
-      claimData: _proverRefundWithdrawalClaimData(_p, _frozenPath),
-      path: new bytes32[](_frozenPath.length),
-      proofLength: PROOF_LENGTH_PC,
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.refundWithdrawal.selector,
-        epochNumber: _p.epochNumber,
-        checkpointNumber: _p.checkpointNumber,
-        messageLeafIndex: _p.leafIndex,
-        pathLength: _frozenPath.length,
-        tip: _p.proverTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalProverClaimPolicyData({
-            recipient: _p.recipient, recipientAmount: _p.amount - _p.processorTip - _p.proverTip
-          })
-        )
-      })
-    });
-  }
-
-  /// @dev Warm `consumeProverClaimContext` cost for the prover refundWithdrawal path (portal frozen).
-  ///      Two distinct withdrawalIds so each pays its own cold spent-slot SSTORE.
-  function _measureConsumeProverRefundWithdrawal(WithdrawParams memory _p, bytes32[] memory _frozenPath)
-    internal
-    returns (uint256)
-  {
-    // Independent structs (a plain `= _p` aliases the same memory) with distinct withdrawalIds; content
-    // is identical so both share the frozen-path leaf, and each re-signs its own `_finalDigest`.
-    WithdrawParams memory a = _refundWithdrawParams();
-    a.withdrawalId = bytes32(uint256(_p.withdrawalId) + 1);
-    WithdrawParams memory b = _refundWithdrawParams();
-    b.withdrawalId = bytes32(uint256(_p.withdrawalId) + 2);
-    // Build claimData (which signs via the `vm.sign` cheatcode) before pranking — otherwise evaluating
-    // the argument consumes the prank and the Pool-only call reverts with `OxidePortal__NotPool`.
-    bytes memory dataA = _proverRefundWithdrawalClaimData(a, _frozenPath);
-    bytes memory dataB = _proverRefundWithdrawalClaimData(b, _frozenPath);
-    vm.prank(address(pool));
-    portal.consumeProverClaimContext(dataA);
-    vm.prank(address(pool));
-    portal.consumeProverClaimContext(dataB);
+    portal.consumeProverClaimContext(batch[1].claimData, batch[1].subsidyContext.epochNumber, batch[1].proofLength);
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -1567,7 +1356,6 @@ abstract contract GasModelBase is OxidePortalBase {
         subsidyContext: ITippedPortal.RewardContext({
           operationSelector: IOxidePortal.withdraw.selector,
           epochNumber: params[i].epochNumber,
-          checkpointNumber: params[i].checkpointNumber,
           messageLeafIndex: params[i].leafIndex,
           pathLength: paths[i].length,
           tip: params[i].processorTip,
@@ -1661,7 +1449,8 @@ abstract contract GasModelBase is OxidePortalBase {
   /// @dev The prover-rail analogue of `_buildMultiEpochBatch`: `_n` claims, each the sole message in its own
   ///      fresh epoch's shallow tree of depth `_depth`. Epochs advance by two so one op's `checkpoint - 1`
   ///      continuity slot isn't clobbered by the next op's `_prepareProverRail`. Keeps path depth independent of
-  ///      batch size, so the batch isolates the prover's inline-verification cost rather than a deep-tree artifact.
+  ///      batch size, isolating the prover's inline-verification cost. Claim beneficiaries are irrelevant to the
+  ///      measured gas — the rail settles only tip + subsidy to `msg.sender`, never paying beneficiaries in-call.
   function _buildMultiEpochProverClaims(uint256 _n, uint256 _depth, uint256 _tip, address _prover)
     internal
     returns (ProverClaimLib.ProverClaim[] memory batch)
@@ -1750,7 +1539,6 @@ abstract contract GasModelBase is OxidePortalBase {
       subsidyContext: ITippedPortal.RewardContext({
         operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: _p.epochNumber,
-        checkpointNumber: _p.checkpointNumber,
         messageLeafIndex: _p.leafIndex,
         pathLength: _path.length,
         tip: _tip,
@@ -1802,39 +1590,45 @@ abstract contract GasModelBase is OxidePortalBase {
 
     batch = new ProverClaimLib.ProverClaim[](_n);
     for (uint256 i = 0; i < _n; i++) {
-      bytes memory claimData = abi.encodePacked(
+      batch[i] = _proverWithdrawClaim(params[i], paths[i]);
+    }
+  }
+
+  /// @dev One `withdraw` `ProverClaim` from its params + Merkle path — its own frame keeps `_buildProverClaims`
+  ///      under the stack limit. All fields read off `_p` (epoch/checkpoint/leafIndex already set there).
+  function _proverWithdrawClaim(WithdrawParams memory _p, bytes32[] memory _path)
+    internal
+    view
+    returns (ProverClaimLib.ProverClaim memory)
+  {
+    return ProverClaimLib.ProverClaim({
+      claimData: abi.encodePacked(
         IOxidePortal.withdraw.selector,
         abi.encode(
           IOxidePortal.ProverClaimArgs({
-            content: _content(params[i]),
-            epochNumber: _epoch,
-            leafIndex: i,
-            checkpointNumber: _checkpoint,
-            withdrawalId: params[i].withdrawalId,
-            teeSignature: _signTee(teePk, _finalDigest(params[i]))
+            content: _content(_p),
+            checkpointNumber: _p.checkpointNumber,
+            withdrawalId: _p.withdrawalId,
+            teeSignature: _signTee(teePk, _finalDigest(_p))
           })
         )
-      );
-      batch[i] = ProverClaimLib.ProverClaim({
-        claimData: claimData,
-        path: paths[i],
-        proofLength: PROOF_LENGTH_PC,
-        subsidyContext: ITippedPortal.RewardContext({
-          operationSelector: IOxidePortal.withdraw.selector,
-          epochNumber: _epoch,
-          checkpointNumber: _checkpoint,
-          messageLeafIndex: i,
-          pathLength: paths[i].length,
-          tip: params[i].proverTip,
-          policyData: abi.encode(
-            IOxidePortal.OxidePortalProverClaimPolicyData({
-              recipient: params[i].recipient,
-              recipientAmount: params[i].amount - params[i].processorTip - params[i].proverTip
-            })
-          )
-        })
-      });
-    }
+      ),
+      path: _path,
+      proofLength: PROOF_LENGTH_PC,
+      checkpointNumber: _p.checkpointNumber,
+      subsidyContext: ITippedPortal.RewardContext({
+        operationSelector: IOxidePortal.withdraw.selector,
+        epochNumber: _p.epochNumber,
+        messageLeafIndex: _p.leafIndex,
+        pathLength: _path.length,
+        tip: _p.proverTip,
+        policyData: abi.encode(
+          IOxidePortal.OxidePortalProverClaimPolicyData({
+            recipient: _p.recipient, recipientAmount: _p.amount - _p.processorTip - _p.proverTip
+          })
+        )
+      })
+    });
   }
 
   function _buildTree(bytes32[] memory _leaves, uint256 _depth)

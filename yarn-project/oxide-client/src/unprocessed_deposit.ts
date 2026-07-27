@@ -8,7 +8,7 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
+import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
@@ -28,10 +28,11 @@ export async function buildUnprocessedDepositRefundProof(
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
@@ -41,19 +42,19 @@ export async function buildUnprocessedDepositRefundProof(
     );
   }
 
-  const anchorBlock = args.frozenArchive.checkpointEndBlock;
-  const anchorBlockHash = await anchorBlock.hash();
+  const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
+  const frozenTipHash = await frozenTip.hash();
 
   logger.info(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.frozenArchive.witnessReferenceBlockNumber,
-    anchorBlockHash,
+    frozenTipHash,
   );
-  if (!blockHeaderArchiveMembershipWitness) {
-    throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.frozenArchive.root}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.frozenArchive.root}`);
   }
 
   const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
@@ -63,8 +64,8 @@ export async function buildUnprocessedDepositRefundProof(
     l2Portal,
     rollupVersion,
   };
-  const messageHash = computeClaimMessageHash(portalContext, {
-    messageSecret: args.messageSecret,
+  const messageHash = await computeDepositMessageHash(portalContext, {
+    sharedSecretSalt: args.sharedSecretSalt,
     recipient: args.l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),
@@ -84,13 +85,14 @@ export async function buildUnprocessedDepositRefundProof(
     amount: args.amount,
     processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientTpkM,
+    l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    blockHeader: anchorBlock.header,
-    blockHeaderArchiveMembershipWitness,
+    frozenTip,
+    frozenTipMembershipWitness,
     authSignature,
   });
 
@@ -106,16 +108,14 @@ export async function buildUnprocessedDepositRefundProof(
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
-      blockHeader: anchorBlock.header,
-      blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
-        Fr,
-        typeof ARCHIVE_HEIGHT
-      >,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
-      messageSecret: args.messageSecret,
+      sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
       l2RecipientTpkM,
+      l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       authSignature,
     },
     { logger },

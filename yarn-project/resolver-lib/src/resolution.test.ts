@@ -1,8 +1,8 @@
 import { toBigIntBE, toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { describe, expect, test } from '@jest/globals';
 
@@ -25,7 +25,7 @@ const fixture = {
   ),
   userL2Address: 0x0ead00000000000000000000000000000000000000000000000000000000bee0n,
   resolverPrivateKey: toBufferBE(0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn, 32),
-  expectedRecipientHash: 0x00bad08cfd16a87a055afdad9a391e990146b5b50fd279d125bc113570d2c724n,
+  expectedRecipientCommitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n,
   expectedRecoveryAddress: '0xfd9df8ea9d7350063da52e60e7e1b6d78449786a',
 };
 
@@ -38,15 +38,18 @@ describe('circuit fixture', () => {
     expect(basePointMul(toBigIntBE(fixture.resolverPrivateKey))).toEqual(fixture.resolverPublicKey);
   });
 
-  test('derives the recipient hash of the circuit fixture', () => {
+  test('derives the recipient commitment of the circuit fixture', async () => {
     const sharedSecret = computeSharedSecret(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     );
-    const recipientHash = computeRecipientHash(sharedSecret, AztecAddress.fromBigIntUnsafe(fixture.userL2Address));
-    expect(recipientHash.toBigInt()).toBe(fixture.expectedRecipientHash);
+    const recipientCommitment = await computeRecipientCommitment(
+      sharedSecret,
+      AztecAddress.fromBigIntUnsafe(fixture.userL2Address),
+    );
+    expect(recipientCommitment.toBigInt()).toBe(fixture.expectedRecipientCommitment);
   });
 
   test('derives the recovery address of the circuit fixture', () => {

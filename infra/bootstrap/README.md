@@ -220,7 +220,7 @@ own — do one or the other, not both.
 Seed the env-registry object the per-version deploy appends to:
 
 ```bash
-echo '{"schemaVersion":"2","versions":{}}' \
+echo '{"schemaVersion":"3","versions":{}}' \
   | aws s3 cp - s3://oxide-env-registry-dev/dev.json \
     --content-type application/json --sse aws:kms \
     --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
@@ -246,7 +246,7 @@ from SSM.
 With the shared L1 handles in place and the env signing keys seeded + funded
 (deployer, resolver-record-owner, and bundler on the env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the env
-contracts (Registry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
+contracts (AccountRegistry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
 verifier), the ENS resolver wiring, the resolver record, and the off-chain
 services:
 

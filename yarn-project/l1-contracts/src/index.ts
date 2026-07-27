@@ -21,9 +21,9 @@ export {
   FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
-  SubsidyManagerAbi,
-  SubsidyManagerBytecode,
-  ISubsidyManagerAbi,
+  DepositSubsidyManagerAbi,
+  DepositSubsidyManagerBytecode,
+  IDepositSubsidyManagerAbi,
   WithdrawalSubsidyManagerAbi,
   WithdrawalSubsidyManagerBytecode,
   OxidePortalAbi,
@@ -41,7 +41,7 @@ export {
   deployNitroValidator,
   deployPool,
   deployFirstProverProofSubmitter,
-  deploySubsidyManager,
+  deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   deployOxidePortal,
 } from './deploy/index.js';
@@ -60,7 +60,7 @@ export {
   type RewardFloors,
   PoolContract,
 } from './pool.js';
-export { SubsidyManagerContract } from './subsidy_manager.js';
+export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 export { WithdrawalSubsidyManagerContract } from './withdrawal_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
@@ -78,9 +78,9 @@ export {
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
-  RegistryAbi,
-  RegistryBytecode,
-  RegistryLinkReferences,
+  AccountRegistryAbi,
+  AccountRegistryBytecode,
+  AccountRegistryLinkReferences,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
@@ -101,7 +101,7 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployRegistryAndSIPAFactory,
+  deployAccountRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -130,7 +130,7 @@ export {
   updateResolverDepositPool,
   updateResolverL2Address,
   userSignup,
-} from './registry.js';
+} from './account_registry.js';
 export type {
   DomainAuthArg,
   K1PointArg,
@@ -139,7 +139,7 @@ export type {
   ResolverSignupArg,
   SipaDeployArgs,
   UserArg,
-} from './registry.js';
+} from './account_registry.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,
@@ -189,5 +189,5 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, getSipaSweeps } from './sipa.js';
+export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';

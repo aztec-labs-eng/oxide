@@ -16,7 +16,8 @@ import {
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
+import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.js';
+import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
@@ -25,12 +26,12 @@ export interface ProfitablePartialEpochPublisherConfig {
   proverNodeUrl?: string;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManager the Pool calls at settlement, shared across the portals. */
-  subsidyManagerAddress: EthAddress;
+  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
+  subsidyManagerAddresses: EthAddress[];
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
-  /** Subsidy economics the estimator prices prover claims against, shared across the portals. */
-  subsidyModel: SubsidyModel;
+  /** Subsidy economics the estimator prices prover claims against, one per portal, aligned with `portalAddresses`. */
+  subsidyModels: SubsidyModel[];
   l1Client: ViemClient;
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
@@ -48,25 +49,33 @@ export class ProfitablePartialEpochPublisher {
   private constructor(
     readonly policy: ProfitablePartialEpochPolicy,
     readonly publisher: PartialEpochPublisher,
+    private readonly adaptors: ProverClaimDiscoveryAdaptor[],
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `WithdrawalSubsidyManager` at
-   * `subsidyManagerAddress`.
+   * Build a publisher whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
+   * `subsidyManagerAddresses`, each validated against its paired portal.
    */
   static async createWithWithdrawalSubsidyManager(
-    config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModel'>,
+    config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModels'>,
   ): Promise<ProfitablePartialEpochPublisher> {
-    const subsidyModel = await WithdrawalSubsidyModel.create(
+    const subsidyModels = await createAlignedWithdrawalSubsidyModels(
       config.l1Client,
-      config.subsidyManagerAddress,
+      config.portalAddresses,
+      config.subsidyManagerAddresses,
       'prover',
       config.rewardRecipient,
     );
-    return this.create({ ...config, subsidyModel });
+    return this.create({ ...config, subsidyModels });
   }
 
   static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
+    if (
+      config.subsidyManagerAddresses.length !== config.portalAddresses.length ||
+      config.subsidyModels.length !== config.portalAddresses.length
+    ) {
+      throw new Error('subsidyManagerAddresses and subsidyModels must align with portalAddresses');
+    }
     const node = createAztecNodeClient(config.nodeUrl);
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
@@ -82,8 +91,8 @@ export class ProfitablePartialEpochPublisher {
       config.portalAddresses.map((address, i) =>
         createPortalConfig({
           portal: new OxidePortalContract(config.l1Client, address),
-          subsidyManager: config.subsidyManagerAddress,
-          subsidyModel: config.subsidyModel,
+          subsidyManager: config.subsidyManagerAddresses[i],
+          subsidyModel: config.subsidyModels[i],
           policy: config.claimPolicies?.[i],
         }),
       ),
@@ -109,7 +118,11 @@ export class ProfitablePartialEpochPublisher {
       onError: config.onError,
     });
 
-    return new ProfitablePartialEpochPublisher(policy, publisher);
+    return new ProfitablePartialEpochPublisher(
+      policy,
+      publisher,
+      portals.map(portal => portal.adaptor),
+    );
   }
 
   async start(): Promise<void> {
@@ -118,5 +131,6 @@ export class ProfitablePartialEpochPublisher {
 
   async stop(): Promise<void> {
     await this.publisher.stop();
+    this.adaptors.forEach(adaptor => adaptor.stop());
   }
 }

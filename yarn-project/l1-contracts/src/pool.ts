@@ -11,7 +11,6 @@ import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from
 export interface RewardContext {
   operationSelector: Hex;
   epochNumber: EpochNumber;
-  checkpointNumber: CheckpointNumber;
   messageLeafIndex: bigint;
   pathLength: bigint;
   tip: bigint;
@@ -25,6 +24,7 @@ export interface ProverClaim {
   claimData: Hex;
   path: Hex[];
   proofLength: bigint;
+  checkpointNumber: CheckpointNumber;
   subsidyContext: RewardContext;
 }
 
@@ -195,6 +195,7 @@ export function toProverClaimArgs(c: ProverClaim) {
     claimData: c.claimData,
     path: c.path,
     proofLength: c.proofLength,
+    checkpointNumber: BigInt(c.checkpointNumber),
     subsidyContext: toRewardContextArgs(c.subsidyContext),
   };
 }
@@ -203,7 +204,6 @@ export function toRewardContextArgs(ctx: RewardContext) {
   return {
     operationSelector: ctx.operationSelector,
     epochNumber: BigInt(ctx.epochNumber),
-    checkpointNumber: BigInt(ctx.checkpointNumber),
     messageLeafIndex: ctx.messageLeafIndex,
     pathLength: ctx.pathLength,
     tip: ctx.tip,

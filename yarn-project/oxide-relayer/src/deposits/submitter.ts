@@ -6,13 +6,19 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { TestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
-import { type ProfitEvaluation, estimateDepositReward, evaluateProfit } from './profitability.js';
+import {
+  type ProfitEvaluation,
+  computeProfitAwareMaxFeePerGas,
+  estimateDepositReward,
+  evaluateProfit,
+} from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
@@ -26,7 +32,7 @@ const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
-  l1TxUtils: RelayerL1TxUtils;
+  l1TxUtils: QueuedL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
@@ -104,17 +110,39 @@ export class DepositSweepSubmitter {
       return;
     }
 
+    // A due target for a retired SIPA is a leftover, drop it.
+    if (known.retiredAt) {
+      await this.deleteTarget(target);
+      summary.deleted++;
+      return;
+    }
+
     // Reconcile an in-flight tx before considering a fresh send.
     const link = await this.deps.store.getDepositTxLink({
       sipa: target.sipa,
       token: target.token,
     });
     if (link) {
-      const handled = await this.reconcile(target, link, summary);
+      const handled = await this.reconcile(target, known, link, summary);
       if (handled) {
         return;
       }
       // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
+    }
+
+    const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
+
+    // A non-resweepable SIPA that anyone already swept can never be swept again: stop watching it. Funds it
+    // still holds (or later receives) are only recoverable via the recovery flow.
+    if (!known.resweepable && deployed && (await readSipaSwept(this.deps.publicClient, target.sipa.toString()))) {
+      this.log.info('Non-resweepable SIPA already swept; retiring SIPA', {
+        event: 'deposit_sweep_dropped',
+        cause: 'already_swept',
+        ...sweepLogFields(target),
+      });
+      await this.deps.store.retireKnownSIPA(target.sipa);
+      summary.deleted++;
+      return;
     }
 
     const balance = await this.readBalance(target.sipa);
@@ -179,7 +207,6 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
     const call = this.buildCall(known, target, deployed);
     const sender = this.txSenderAddress();
 
@@ -230,8 +257,20 @@ export class DepositSweepSubmitter {
           this.deps.token,
           known.depositFeeStore,
         );
-        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
         const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
+        const nativeUnitPrice = await this.deps.priceOracle.getNativeTokenPrice(1n);
+        gasPrice = {
+          ...gasPrice,
+          maxFeePerGas: computeProfitAwareMaxFeePerGas({
+            rewardValue,
+            minProfit: this.deps.config.minProfit,
+            gasLimit,
+            nativeUnitPrice,
+            networkMaxFeePerGas: gasPrice.maxFeePerGas,
+            maxFeePerGasCap: this.deps.maxFeePerGas,
+          }),
+        };
+        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
         profit = evaluateProfit({
           rewardValue,
           gasCostValue,
@@ -327,7 +366,12 @@ export class DepositSweepSubmitter {
    * Reconcile a target against its persisted L1TxState. Returns true when the target was handled.
    * Returns false when the link was cleared.
    */
-  private async reconcile(target: PendingSIPASweep, link: DepositTxLink, summary: SweepRunSummary): Promise<boolean> {
+  private async reconcile(
+    target: PendingSIPASweep,
+    known: KnownSIPA,
+    link: DepositTxLink,
+    summary: SweepRunSummary,
+  ): Promise<boolean> {
     const state = await this.deps.l1TxStore.loadState(link.account, link.stateId);
     if (!state) {
       // Lost track of the state. Drop the link to re-evaluate
@@ -347,6 +391,15 @@ export class DepositSweepSubmitter {
       return true;
     }
 
+    // NOT_MINED can be recorded while the tx is in fact still live: a timeout cancellation that failed to send
+    // (e.g. rejected as an underpriced replacement) leaves the original in the mempool. Submitting fresh work now
+    // would land at the next nonce, stacked behind it -- the exact duplication this submitter must never produce.
+    // Hold the link until the nonce either mines or drops out of the mempool.
+    if (state.status === TxUtilsState.NOT_MINED && (await this.nonceStillInMempool(link.account, state.nonce))) {
+      await this.defer(target, undefined, summary, { countDeferred: false });
+      return true;
+    }
+
     // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
 
@@ -360,7 +413,19 @@ export class DepositSweepSubmitter {
         remainingBalance: remainingBalance.toString(),
         ...sweepLogFields(target),
       });
-      if (remainingBalance === 0n) {
+      if (!known.resweepable) {
+        // A swept non-resweepable SIPA can never be swept again: stop watching it. Any remaining balance is
+        // only recoverable via the recovery flow.
+        if (remainingBalance > 0n) {
+          this.log.warn('Balance left on swept non-resweepable SIPA; recoverable only via recovery flow', {
+            event: 'deposit_sweep_stranded_balance',
+            remainingBalance: remainingBalance.toString(),
+            ...sweepLogFields(target),
+          });
+        }
+        await this.deps.store.retireKnownSIPA(target.sipa);
+        summary.deleted++;
+      } else if (remainingBalance === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
@@ -386,6 +451,16 @@ export class DepositSweepSubmitter {
     return true;
   }
 
+  /** True when the account's nonce is unconsumed on-chain but a tx for it still sits in the mempool. */
+  private async nonceStillInMempool(account: string, nonce: number): Promise<boolean> {
+    const address = account as `0x${string}`;
+    const [latest, pending] = await Promise.all([
+      this.deps.publicClient.getTransactionCount({ address, blockTag: 'latest' }),
+      this.deps.publicClient.getTransactionCount({ address, blockTag: 'pending' }),
+    ]);
+    return latest <= nonce && pending > nonce;
+  }
+
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
     return buildSweepCall({
       deployed,
@@ -393,11 +468,12 @@ export class DepositSweepSubmitter {
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
-        recipientHash: known.recipientHash.toString(),
+        recipientCommitment: known.recipientCommitment.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
         depositFeeStore: known.depositFeeStore.toString(),
+        resweepable: known.resweepable,
       },
       sweepArgs: {
         token: target.token.toString(),
@@ -485,6 +561,9 @@ function isMinedSuccess(state: L1TxState): boolean {
   }
   // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (retry) to be
   // safe -- a real success leaves the balance at zero and the next poll cleans the target up.
+  // A same-nonce cancellation (a plain self-transfer) also mines successfully without sweeping anything; the
+  // balance check in `reconcile` still sees a nonzero balance for that case and defers to re-sweep instead of
+  // deleting the target.
   return state.receipt?.status === 'success';
 }
 

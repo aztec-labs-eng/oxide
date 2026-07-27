@@ -65,7 +65,7 @@ export class SIPASyncer {
     if (logs.length > 0) {
       const pools = await this.deps.resolverReader.inScopePools();
       for (const log of logs) {
-        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = log;
+        const { recipientCommitment, recoveryAddress, depositPool, depositFeeStore, resweepable } = log;
         const txHash = log.txHash.toString();
 
         const match = pools.match(depositPool, depositFeeStore);
@@ -81,11 +81,12 @@ export class SIPASyncer {
         }
 
         const sipa = await predictSIPA(this.deps.publicClient, this.deps.registry, {
-          recipientHash,
+          recipientCommitment,
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
+          resweepable,
         });
 
         const known: KnownSIPA = {
@@ -93,11 +94,12 @@ export class SIPASyncer {
           sipaBroadcaster: this.deps.sipaBroadcaster,
           l2LogId: `${log.blockNumber}:${txHash}:${log.logIndexWithinTx}`,
           resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
-          recipientHash: Buffer32.fromString(recipientHash.toString()),
+          recipientCommitment: Buffer32.fromString(recipientCommitment.toString()),
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
+          resweepable,
           sipa: sipa,
         };
         await this.deps.store.upsertKnownSIPA(known);
@@ -110,6 +112,7 @@ export class SIPASyncer {
           recoveryAddress: recoveryAddress.toString().toLowerCase(),
           resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
           rollupVersion: this.deps.rollupVersion.toString(),
+          resweepable,
           l2LogId: known.l2LogId,
         });
       }

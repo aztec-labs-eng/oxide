@@ -8,14 +8,23 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {ICurveStableSwapNg} from "./interfaces/ICurveStableSwapNg.sol";
+import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
+
+// Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC swaps to BOLD through the Curve
+// BOLD/USDC stableswap-ng pool; USDT hops through the Curve 3pool into USDC first (no BOLD/USDT pool exists).
+IERC20 constant BOLD = IERC20(0x6440f144b7e50D6a8439336510312d2F54beB01D);
+IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
+IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
 /**
  * @title Pool
@@ -29,6 +38,10 @@ import {Errors} from "@periphery/Errors.sol";
  *
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
+ *
+ *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into BOLD through
+ *         hardcoded Curve pools before depositing. On every other chain only tokens with a registered Portal
+ *         can deposit.
  */
 contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
@@ -38,6 +51,25 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
+
+  // ##### SWAP RELATED CONSTANTS #####
+  ICurveStableSwapNg public constant BOLD_USDC_POOL = ICurveStableSwapNg(0xEFc6516323FbD28e80B85A497B65A86243a54B3E);
+  ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
+
+  int128 internal constant BOLD_IDX = 0;
+  int128 internal constant USDC_IDX = 1;
+  int128 internal constant POOL3_USDC_IDX = 1;
+  int128 internal constant POOL3_USDT_IDX = 2;
+
+  /// @dev USDC and USDT are 6-decimal, BOLD is 18-decimal.
+  uint256 internal constant SIX_TO_EIGHTEEN = 1e12;
+  uint256 internal constant BPS = 10_000;
+  uint256 internal constant USDC_SLIPPAGE_BPS = 50;
+  /// @dev The USDT route crosses two pools; the wider band absorbs the 3pool fee and USDT/USDC drift.
+  uint256 internal constant USDT_SLIPPAGE_BPS = 75;
+
+  uint256 internal constant MAINNET_CHAIN_ID = 1;
+  // ##################################
 
   /// @notice At most one Portal per token.
   mapping(IERC20 token => ITippedPortal portal) public $portalFor;
@@ -51,7 +83,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   event PortalRegistered(address indexed portal, address indexed token);
-  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the SubsidyManager.
+  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the subsidy manager.
   event WithdrawalsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -60,7 +92,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 totalProcessorTip,
     uint256 totalProcessorSubsidy
   );
-  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the SubsidyManager.
+  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the subsidy manager.
   event ProverClaimsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -102,6 +134,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
+
+    if (block.chainid == MAINNET_CHAIN_ID) {
+      USDC.forceApprove(address(BOLD_USDC_POOL), type(uint256).max);
+      USDT.forceApprove(address(THREE_POOL), type(uint256).max);
+    }
   }
 
   // ─── registration ───
@@ -134,39 +171,110 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /// @inheritdoc IDepositPool
-  // TODO(GK-746): swap the swept stablecoin into the portal token here before forwarding; this path
-  // forwards the swept token directly. Deferred — not needed for the initial release.
-  // https://linear.app/aztec-labs/issue/GK-746
-  function tippedDeposit(
-    address token,
+  function relayedDeposit(
+    address sentToken,
     address relayer,
     uint256 amount,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
-    IERC20 erc20 = IERC20(token);
-    IOxidePortalDeposit portal = IOxidePortalDeposit(address($portalFor[erc20]));
-    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(token));
+    IERC20 depositToken;
+    uint256 fee;
+    {
+      IOxidePortalDeposit portal;
+      uint256 depositAmount;
+      (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-    uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(erc20);
-    require(amount > fee, Errors.Pool__DepositBelowFee(amount, fee));
+      fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
+      require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
-    erc20.safeTransferFrom(msg.sender, address(this), amount);
+      forwardedAmount = depositAmount - fee;
+      (key, index) = portal.deposit(recipientCommitment, forwardedAmount);
+    }
 
-    forwardedAmount = amount - fee;
-    (key, index) = portal.deposit(recipientHash, forwardedAmount);
+    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
+  }
 
-    // Reward the relayer with the sender-funded fee plus a subsidy
-    uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
-    if (fee > 0) {
-      erc20.safeTransfer(relayer, fee);
+  /**
+   * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the Portal it lands in. A token with its own
+   *         Portal is held here for the Portal to pull; on mainnet USDC/USDT without one is swapped into BOLD.
+   */
+  function _pullDepositAndResolvePortal(IERC20 _tokenIn, uint256 _amount)
+    internal
+    returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
+  {
+    portal = IOxidePortalDeposit(address($portalFor[_tokenIn]));
+    if (address(portal) != address(0)) {
+      _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
+      return (portal, _tokenIn, _amount);
+    }
+
+    // There is no supported portal for the _tokenIn so we check if we are dealing with USDC or USDT on mainnet and
+    // if yes we swap to BOLD.
+    require(
+      block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
+      Errors.Pool__NoPortalForToken(address(_tokenIn))
+    );
+    depositToken = BOLD;
+    portal = IOxidePortalDeposit(address($portalFor[BOLD]));
+    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(address(BOLD)));
+    _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
+    depositAmount = _swapToBold(_tokenIn, _amount);
+  }
+
+  /**
+   * @notice Swap this contract's `_amountIn` of USDC/USDT into BOLD through the pinned Curve pools.
+   *
+   * @dev    Min-out is anchored to the BOLD/USDC pool's EMA oracle: deposits keep clearing when BOLD trades away from
+   *         1:1, while a sandwich can extract at most the band below the EMA price, which in-block manipulation cannot
+   *         move.
+   *         Note that sandwiching is not much of a concern here as we have low deposit caps and when the deposit caps
+   *         are to be removed it is expected that the swap here will be dropped as we will support more than 1
+   *         underlying asset.
+   */
+  function _swapToBold(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
+    if (address(_tokenIn) == address(USDC)) {
+      return
+        BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, _amountIn, _minOut(_amountIn, USDC_SLIPPAGE_BPS), address(this));
+    }
+    // The 3pool returns nothing so the hop's output is read as a balance delta. Reading the whole balance instead
+    // would let anyone brick the USDT route by donating USDC: the donation would ride along into every swap and push
+    // the deposit over the cap.
+    uint256 usdcBefore = USDC.balanceOf(address(this));
+    THREE_POOL.exchange(POOL3_USDT_IDX, POOL3_USDC_IDX, _amountIn, 0);
+    uint256 usdcOut = USDC.balanceOf(address(this)) - usdcBefore;
+    // Anchored to the original USDT amount so the band bounds the whole two-hop route.
+    return BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, usdcOut, _minOut(_amountIn, USDT_SLIPPAGE_BPS), address(this));
+  }
+
+  /// @dev Least acceptable BOLD out for `_amountIn` of a 6-decimal dollar stable: the EMA USDC-in-BOLD price minus
+  ///      the band.
+  function _minOut(uint256 _amountIn, uint256 _slippageBps) internal view returns (uint256) {
+    return (_amountIn * SIX_TO_EIGHTEEN * BOLD_USDC_POOL.price_oracle(0) * (BPS - _slippageBps)) / (1e18 * BPS);
+  }
+
+  /**
+   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. The subsidy
+   *         is quoted on the sent token so the manager can price the swap gas a route carries.
+   */
+  function _rewardRelayer(
+    address _subsidyManager,
+    IERC20 _sentToken,
+    IERC20 _depositToken,
+    uint256 _fee,
+    address _relayer
+  ) internal {
+    uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
+      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+    if (_fee > 0) {
+      _depositToken.safeTransfer(_relayer, _fee);
     }
     if (subsidy > 0) {
-      ISubsidyManager(subsidyManager).release(erc20, subsidy, relayer);
+      IDepositSubsidyManager(_subsidyManager).release(_depositToken, subsidy, _relayer);
     }
   }
 
@@ -177,15 +285,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    *         and the context-match check. The batch must also clear the batch reward floor. Any
    *         failure reverts the whole batch.
    *         Settlement then ships accumulated processor tips out of the Portal's escrow and
-   *         accumulated subsidy out of the SubsidyManager, both to `msg.sender`.
+   *         accumulated subsidy out of the subsidy manager, both to `msg.sender`.
    * @param _portal Portal handling these withdrawals. Must be registered.
-   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
+   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
    * @param _withdrawals Per-withdrawal opaque payload + processor-supplied subsidy context.
    * @param _floors Per-op and batch reward floors the processor demands.
    */
   function processWithdrawals(
     address _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     RewardFloors calldata _floors
   ) external {
@@ -232,7 +340,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    */
   function processWithdrawalsAllowingSkip(
     address _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     RewardFloors calldata _floors
   ) external returns (ProcessResult[] memory results) {
@@ -281,14 +389,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /**
    * @notice Batch of prover claims against `_portal`. `msg.sender` must be the prover.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
-   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
+   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
    *        context (operation selector, per-epoch anchor, advertised prover tip).
    * @param _floors Per-claim and batch reward floors the prover demands.
    */
   function processProverClaims(
     ITippedPortal _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     ProverClaimLib.ProverClaim[] calldata _claims,
     RewardFloors calldata _floors
   ) external {
@@ -401,7 +509,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   function _settleTo(
     ITippedPortal _portal,
-    ISubsidyManager _subsidyManager,
+    IWithdrawalSubsidyManager _subsidyManager,
     IERC20 _token,
     address _recipient,
     uint256 _totalTip,
@@ -434,8 +542,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   {
     require(
       _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
-        && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex
-        && _a.pathLength == _b.pathLength && _a.tip == _b.tip && keccak256(_a.policyData) == keccak256(_b.policyData),
+        && _a.messageLeafIndex == _b.messageLeafIndex && _a.pathLength == _b.pathLength && _a.tip == _b.tip
+        && keccak256(_a.policyData) == keccak256(_b.policyData),
       Errors.Pool__ContextMismatch()
     );
   }

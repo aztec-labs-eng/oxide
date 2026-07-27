@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessRefundWithdrawalRequest, buildRefundProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
 
 import { jest } from '@jest/globals';
 
@@ -34,17 +34,17 @@ describe('Refund withdrawal', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
     processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
     processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
@@ -56,7 +56,7 @@ describe('Refund withdrawal', () => {
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
 
-    logger.info('Freezing the Portal — refund branch becomes the only path for this epoch');
+    logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
     freezeArchiveRoot = await portal.freeze();
   }, TIMEOUT);
 
@@ -65,8 +65,8 @@ describe('Refund withdrawal', () => {
   it(
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals (refund branch)');
-      const request = await buildProcessRefundWithdrawalRequest(
+      logger.info('Finalising on L1 through Pool.processWithdrawals against the freeze archive');
+      const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,
@@ -78,7 +78,7 @@ describe('Refund withdrawal', () => {
 
       await portal.pool.processWithdrawals(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [request],
         { perOp: 0n, batch: 0n },
         {
@@ -100,8 +100,8 @@ describe('Refund withdrawal', () => {
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      logger.info(`Building refund prover claim for ${prover.toString()} (proofLength=${proofLength})`);
-      const proverClaim = await buildRefundProverClaim(
+      logger.info(`Building freeze-epoch prover claim for ${prover.toString()} (proofLength=${proofLength})`);
+      const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,
@@ -110,15 +110,10 @@ describe('Refund withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
-      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

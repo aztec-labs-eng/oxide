@@ -31,13 +31,4 @@ library GasModelConfig {
   function operationGasModel(string memory _cfg, string memory _suffix) internal pure returns (uint256) {
     return _cfg.readUint(string.concat(".opGas_", _suffix));
   }
-
-  /// @dev Per-selector subsidy economics — governance choices the caller supplies, not measured.
-  function operationConfig(uint256 _fixedProfit, uint256 _maxSubsidy)
-    internal
-    pure
-    returns (WithdrawalSubsidyManager.OperationConfig memory)
-  {
-    return WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: _fixedProfit, maxSubsidyToken: _maxSubsidy});
-  }
 }

@@ -62,7 +62,6 @@ export async function buildProcessRefundFrozenNotesRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_FROZEN_NOTES_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
     pathLength: 0n,
     tip: args.processorTip,
@@ -86,10 +85,11 @@ export async function buildProcessRefundFrozenDepositRequest(
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
   },
@@ -104,10 +104,11 @@ export async function buildProcessRefundFrozenDepositRequest(
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip: args.processorTip,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
   });
@@ -126,7 +127,6 @@ export async function buildProcessRefundFrozenDepositRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_FROZEN_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
     pathLength: 0n,
     tip: args.processorTip,
@@ -146,10 +146,11 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
   },
@@ -164,10 +165,11 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip: args.processorTip,
-    messageSecret: args.messageSecret,
+    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });
 
@@ -188,7 +190,6 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: args.messageLeafIndex,
     pathLength: BigInt(args.inboxSiblingPath.length),
     tip: args.processorTip,

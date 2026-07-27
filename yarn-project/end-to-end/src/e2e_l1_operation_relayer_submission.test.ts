@@ -38,7 +38,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ setupOptions: { startProverNode: false } });
+    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -105,7 +105,9 @@ describe('e2e_l1_operation_relayer_submission', () => {
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
-          allowUnprofitable: false,
+          // Profit-gating needs a real price oracle (only the identity placeholder exists); run with the
+          // profit check off, matching the deploy default, so the guard in main.ts admits startup.
+          allowUnprofitable: true,
           l1OperationsPollIntervalMs: 5_000,
           // No executor override: the relayer defaults to the registry entry's operationExecutor.
           l1OperationsSubmission: {
@@ -202,8 +204,8 @@ async function writeRelayerEnvRegistry(
     envRegistryPath,
     JSON.stringify(
       {
-        schemaVersion: '2',
-        shared: { registry: EthAddress.ZERO.toString() },
+        schemaVersion: '3',
+        shared: { accountRegistry: EthAddress.ZERO.toString() },
         versions: {
           local: {
             current: {

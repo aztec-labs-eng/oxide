@@ -34,17 +34,17 @@ describe('Regular withdrawal', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
     processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
     processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
@@ -76,7 +76,7 @@ describe('Regular withdrawal', () => {
 
       await portal.pool.processWithdrawals(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [request],
         { perOp: 0n, batch: 0n },
         {
@@ -108,15 +108,10 @@ describe('Regular withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
       );
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
-      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

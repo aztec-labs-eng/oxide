@@ -4,8 +4,10 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
-import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
+import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -32,7 +34,9 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
-  ISubsidyManager internal subsidyManager;
+  IDepositSubsidyManager internal depositSubsidyManager;
+  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
+  IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -76,9 +80,9 @@ abstract contract OxidePortalBase is Test {
 
   event Initialized(bytes32 l2Portal);
   event Frozen(
-    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
-  event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+  event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TipReleased(address indexed to, uint256 amount);
   event TEEAdded(
@@ -121,7 +125,7 @@ abstract contract OxidePortalBase is Test {
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
 
-    _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
+    _setCheckpoint(2);
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
     rollup.setInbox(wiredInbox);
     rollup.setOutbox(wiredOutbox);
@@ -146,8 +150,9 @@ abstract contract OxidePortalBase is Test {
       GLOBAL_LIMIT
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    subsidyManager =
-      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
+    AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
+    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
@@ -227,8 +232,8 @@ abstract contract OxidePortalBase is Test {
     return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
   }
 
-  function _setCheckpoint(uint256 _epochNumber, bytes32 _outHash) internal {
-    rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber, _outHash);
+  function _setCheckpoint(uint256 _epochNumber) internal {
+    rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber);
   }
 
   function _defaultWithdrawParams() internal pure returns (WithdrawParams memory p) {
@@ -354,21 +359,23 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  function _refundWithdrawal(
+  /// @dev `withdraw` with caller-chosen consume depth and leaf index, for freeze-epoch scenarios that cap
+  ///      the depth at the freeze checkpoint count.
+  function _withdrawFrozen(
     WithdrawParams memory p,
+    uint256 _numCheckpointsInEpoch,
     uint256 _leafIndex,
-    bytes32[] memory _frozenPath,
-    bytes32[] memory _currentPath,
+    bytes32[] memory _path,
     bytes memory _signature
   ) internal {
-    portal.refundWithdrawal(
-      IOxidePortal.RefundWithdrawalArgs({
+    portal.withdraw(
+      IOxidePortal.WithdrawArgs({
         content: _content(p),
         epochNumber: p.epochNumber,
-        numCheckpointsInEpoch: 1,
+        numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,
-        frozenPath: _frozenPath,
-        currentPath: _currentPath,
+        path: _path,
+        checkpointNumber: p.checkpointNumber,
         withdrawalId: p.withdrawalId,
         teeSignature: _signature
       })

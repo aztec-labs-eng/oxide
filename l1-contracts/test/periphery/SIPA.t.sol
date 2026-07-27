@@ -15,12 +15,12 @@ import {Errors} from "@periphery/Errors.sol";
 
 /// @dev Stand-in for the Oxide portal: escrows the forwarded amount (pulled from the pool, mirroring
 ///      `OxidePortal.deposit`'s `safeTransferFrom(msg.sender, ...)`) and records the last claim so the
-///      test can assert the recipient hash and amount that reached the portal.
+///      test can assert the recipient commitment and amount that reached the portal.
 contract MockDepositPortal is IOxidePortalDeposit {
   IERC20 internal immutable TOKEN;
   uint256 public nextIndex;
 
-  bytes32 public lastRecipientHash;
+  bytes32 public lastRecipientCommitment;
   uint256 public lastAmount;
   uint256 public escrowed;
 
@@ -28,18 +28,18 @@ contract MockDepositPortal is IOxidePortalDeposit {
     TOKEN = _token;
   }
 
-  function deposit(bytes32 recipientHash, uint256 amount) external override returns (bytes32 key, uint256 index) {
+  function deposit(bytes32 recipientCommitment, uint256 amount) external override returns (bytes32 key, uint256 index) {
     TOKEN.transferFrom(msg.sender, address(this), amount);
     escrowed += amount;
-    lastRecipientHash = recipientHash;
+    lastRecipientCommitment = recipientCommitment;
     lastAmount = amount;
     index = nextIndex++;
-    key = keccak256(abi.encode(recipientHash, amount, index));
+    key = keccak256(abi.encode(recipientCommitment, amount, index));
   }
 }
 
 /// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and
-///      forwards it to the portal, mirroring `Pool.tippedDeposit`. `rollupVersion` is fixed at
+///      forwards it to the portal, mirroring `Pool.relayedDeposit`. `rollupVersion` is fixed at
 ///      construction so the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositPool is IDepositPool {
   IOxidePortalDeposit internal immutable PORTAL;
@@ -54,12 +54,12 @@ contract MockDepositPool is IDepositPool {
     return VERSION;
   }
 
-  function tippedDeposit(
+  function relayedDeposit(
     address token,
     address,
     /* relayer */
     uint256 amount,
-    bytes32 recipientHash,
+    bytes32 recipientCommitment,
     address,
     address
   )
@@ -69,7 +69,7 @@ contract MockDepositPool is IDepositPool {
   {
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
-    (key, index) = PORTAL.deposit(recipientHash, amount);
+    (key, index) = PORTAL.deposit(recipientCommitment, amount);
     forwardedAmount = amount;
   }
 }
@@ -99,8 +99,12 @@ contract SIPATest is Test {
   }
 
   function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (SIPA) {
+    return _deployWithArgs(recoveryAddress, pool_, true);
+  }
+
+  function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable) internal returns (SIPA) {
     bytes memory args =
-      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"));
+      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"), resweepable);
     return SIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }
 
@@ -113,10 +117,10 @@ contract SIPATest is Test {
 
     deposit.sweep(address(token), relayer, subsidyManager);
 
-    // The whole balance reached the portal addressed by the recipient hash; nothing lingers in the
+    // The whole balance reached the portal addressed by the recipient commitment; nothing lingers in the
     // deposit or the pool (bare forwarder keeps no fee).
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
-    assertEq(portal.lastRecipientHash(), RECIPIENT_HASH);
+    assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
     assertEq(token.balanceOf(address(deposit)), 0);
     assertEq(token.balanceOf(address(pool)), 0);
@@ -126,6 +130,45 @@ contract SIPATest is Test {
     SIPA deposit = _deploy(makeAddr("recovery"));
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     deposit.sweep(address(token), relayer, subsidyManager);
+  }
+
+  function test_resweepableSweepsTwice() public {
+    SIPA deposit = _deploy(makeAddr("recovery"));
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    assertEq(portal.escrowed(), 2 * DEPOSIT_AMOUNT);
+    assertFalse(deposit.swept());
+  }
+
+  function test_nonResweepableSecondSweepReverts() public {
+    SIPA deposit = _deployWithArgs(makeAddr("recovery"), pool, false);
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+    assertTrue(deposit.swept());
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    vm.expectRevert(Errors.SIPA__AlreadySwept.selector);
+    deposit.sweep(address(token), relayer, subsidyManager);
+  }
+
+  // The sweep gate does not block recovery: funds stranded after a non-resweepable sweep stay recoverable.
+  function test_nonResweepableRecoverAfterSweep() public {
+    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
+    SIPA deposit = _deployWithArgs(recovery, pool, false);
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    deposit.sweep(address(token), relayer, subsidyManager);
+
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
+    deposit.recoverERC20(sig, target, address(token), nonce);
+
+    assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
@@ -144,7 +187,7 @@ contract SIPATest is Test {
     implementation.sweep(address(token), relayer, subsidyManager);
 
     vm.expectRevert(Errors.SIPA__NotClone.selector);
-    implementation.recipientHash();
+    implementation.recipientCommitment();
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {

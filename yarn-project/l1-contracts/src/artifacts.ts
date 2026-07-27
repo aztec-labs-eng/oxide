@@ -33,8 +33,8 @@ export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator
 export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
-export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
-export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
+export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
+export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
@@ -43,7 +43,7 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
-export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
+export { AccountRegistryAbi, AccountRegistryBytecode, AccountRegistryLinkReferences } from './abis/AccountRegistry.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
@@ -58,3 +58,4 @@ export {
   ResolverVerifierLinkReferences,
 } from './abis/ResolverVerifier.js';
 export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';
+export { ResolverRelationsLibAbi, ResolverRelationsLibBytecode } from './abis/ResolverRelationsLib.js';

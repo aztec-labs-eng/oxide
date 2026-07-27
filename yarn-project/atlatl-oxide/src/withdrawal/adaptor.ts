@@ -1,15 +1,13 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeWithdrawPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
-import {
-  buildProcessRefundWithdrawalRequest,
-  buildProcessWithdrawalRequest,
-} from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
+import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
-import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
+import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -22,7 +20,10 @@ import {
   PortalContext,
   TxRef,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
-import type { Hex, WatchContractEventReturnType } from 'viem';
+import type { WatchContractEventReturnType } from 'viem';
+
+/** The freeze snapshot fields the adaptor needs to gate withdrawals against the boundary. */
+type FreezeBoundary = Pick<FrozenEvent, 'checkpointNumber' | 'epochNumber'>;
 
 export class WithdrawalAdaptor implements PortalAdaptor {
   private unwatch?: WatchContractEventReturnType;
@@ -32,8 +33,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly portal: OxidePortalContract,
     private readonly rollup: RollupContract,
     private readonly signer: TeeSigner,
-    /** Freeze snapshot the adaptor routes against. Undefined until the portal freezes. */
-    private freeze: FrozenEvent | undefined,
+    /** Siloed tag identifying this portal's withdrawal logs. */
+    private readonly siloedWithdrawalTag: Fr,
+    /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
+    private freeze: FreezeBoundary | undefined,
   ) {}
 
   static async create(
@@ -42,25 +45,24 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     rollup: RollupContract,
     signer: TeeSigner,
   ): Promise<WithdrawalAdaptor> {
-    let freeze;
+    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
+    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
+    // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
+    adaptor.unwatch = portal.listenToFrozen(event => {
+      adaptor.freeze = event;
+      adaptor.unwatch?.();
+      adaptor.unwatch = undefined;
+    });
+    // The event only fires for freezes observed after subscribing, so a portal already frozen at startup is
+    // caught here.
     if (await portal.isFrozen()) {
-      // Reads the current freeze snapshot.
-      const [checkpointNumber, epochNumber, archive] = await Promise.all([
+      const [checkpointNumber, epochNumber] = await Promise.all([
         portal.getFreezeCheckpointNumber(),
         portal.getFreezeEpochNumber(),
-        portal.getFreezeArchive(),
       ]);
-      freeze = { checkpointNumber, epochNumber, archive };
-    }
-
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, freeze);
-    if (!freeze) {
-      // Subscribes to its one-shot `Frozen` event so freeze-epoch withdrawals route to the refund path.
-      adaptor.unwatch = portal.listenToFrozen(event => {
-        adaptor.freeze = event;
-        adaptor.unwatch?.();
-        adaptor.unwatch = undefined;
-      });
+      adaptor.freeze = { checkpointNumber, epochNumber };
+      adaptor.unwatch?.();
+      adaptor.unwatch = undefined;
     }
     return adaptor;
   }
@@ -71,13 +73,12 @@ export class WithdrawalAdaptor implements PortalAdaptor {
   }
 
   decodeMessages(tx: ObservedTx): DecodedMessage[] {
-    const operationSelector = this.operationSelectorFor(tx);
-    if (operationSelector === undefined) {
+    if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const withdrawals = extractWithdrawalMessages(tx.txEffect);
+    const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
-      operationSelector,
+      operationSelector: WITHDRAW_SELECTOR,
       content: getWithdrawContentHash(
         withdrawal.l1Recipient,
         withdrawal.amount,
@@ -102,16 +103,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     try {
-      // Re-derive the operation from the current freeze snapshot rather than trusting the selector
-      // decided at discovery: a freeze can land between a live withdrawal's discovery and its
-      // finalization, diverting it onto the refund path.
-      const operationSelector = this.operationSelectorFor(tx);
-      if (operationSelector === undefined) {
+      // Re-check the freeze boundary against the current snapshot rather than the one seen at discovery:
+      // a freeze can land between a withdrawal's discovery and its finalization.
+      if (this.isCutOffByFreeze(tx)) {
         return { status: 'error', reason: `Withdrawal in epoch ${tx.epochNumber} was cut off by the freeze` };
-      }
-
-      if (operationSelector === REFUND_WITHDRAWAL_SELECTOR) {
-        return await this.buildRefundProcessData(tx, message, portalContext);
       }
 
       const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
@@ -133,7 +128,6 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       return {
         status: 'success',
         processData: request.processData,
-        operationSelector,
       };
     } catch (error: any) {
       // Deterministic refusals (enclave application-level rejects, inconsistent witness inputs) are permanent;
@@ -143,43 +137,14 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     }
   }
 
-  /** Selector for a withdrawal burned in `tx`, or undefined if the freeze cut it off. */
-  private operationSelectorFor(tx: Pick<TxRef, 'epochNumber' | 'checkpointNumber'>): Hex | undefined {
-    if (!this.freeze || tx.epochNumber < this.freeze.epochNumber) {
-      return WITHDRAW_SELECTOR;
+  /** A withdrawal is cut off when the burn lands past the freeze boundary. */
+  private isCutOffByFreeze(tx: Pick<TxRef, 'epochNumber' | 'checkpointNumber'>): boolean {
+    if (!this.freeze) {
+      return false;
     }
-    if (tx.epochNumber === this.freeze.epochNumber && tx.checkpointNumber <= this.freeze.checkpointNumber) {
-      return REFUND_WITHDRAWAL_SELECTOR;
-    }
-    return undefined;
-  }
-
-  private async buildRefundProcessData(
-    tx: TxRef,
-    message: DiscoveredMessage,
-    portalContext: PortalContext,
-  ): Promise<BuildProcessDataResult> {
-    const freeze = this.freeze!;
-    // The refund proof resolves the freeze archive, whose checkpoint-end block must be on the node.
-    const checkpointEndBlock = await this.node.getBlockData({ archive: freeze.archive });
-    if (!checkpointEndBlock) {
-      return { status: 'retry', reason: 'Freeze archive block is not yet available' };
-    }
-
-    const request = await buildProcessRefundWithdrawalRequest(
-      { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
-      {
-        txHash: tx.txHash,
-        archiveRoot: freeze.archive,
-        withdrawalIndex: message.withdrawalIndex,
-        messageIndexInTx: message.messageIndexInTx,
-      },
+    return (
+      tx.epochNumber > this.freeze.epochNumber ||
+      (tx.epochNumber === this.freeze.epochNumber && tx.checkpointNumber > this.freeze.checkpointNumber)
     );
-    return {
-      status: 'success',
-      processData: request.processData,
-      operationSelector: REFUND_WITHDRAWAL_SELECTOR,
-      rewardCheckpointNumber: freeze.checkpointNumber,
-    };
   }
 }
