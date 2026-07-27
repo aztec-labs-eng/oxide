@@ -1,3 +1,4 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
@@ -6,7 +7,11 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
+  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
+import { jsonStringify } from '@aztec/foundation/json-rpc';
+import { MembershipWitness } from '@aztec/foundation/trees';
+import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -17,7 +22,16 @@ import {
   TokenOperationSchema,
   TxEffectsHintsSchema,
   WithdrawalFinalizationInputSchema,
+  archiveMembershipWitnessSchema,
+  nullifierMembershipWitnessSchema,
+  publicDataWitnessSchema,
 } from './types.js';
+
+const LEAF_INDEX_BYTES = 32;
+const VECTOR_COUNT_BYTES = 4;
+const ARCHIVE_BYTES = LEAF_INDEX_BYTES + ARCHIVE_HEIGHT * Fr.SIZE_IN_BYTES;
+const NULLIFIER_PATH_BYTES = VECTOR_COUNT_BYTES + NULLIFIER_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
+const PUBLIC_DATA_PATH_BYTES = VECTOR_COUNT_BYTES + PUBLIC_DATA_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
 
 // A malicious caller can send arrays long enough that per-element Zod validation blows the error message past V8's max
 // string length. The bounded-array caps reject an over-length array up front, before any element is validated,
@@ -83,17 +97,71 @@ describe('attacker-controlled array caps', () => {
   // Witness buffers arrive as `{ type: 'Buffer', data: [...] }`, whose bytes upstream validates one at a time.
   it('caps witness buffer byte arrays before validating bytes', async () => {
     const bytes = (n: number) => ({ type: 'Buffer', data: new Array(n).fill(-1) });
-    const archiveMax = 32 + ARCHIVE_HEIGHT * 32;
-    const nullifierMax = 4 + NULLIFIER_TREE_HEIGHT * 32;
 
     await expect(
-      WithdrawalFinalizationInputSchema.parseAsync({ hints: { archiveMembershipWitness: bytes(archiveMax + 1) } }),
-    ).rejects.toThrow(`archiveMembershipWitness has ${archiveMax + 1} bytes, exceeds max ${archiveMax}`);
+      WithdrawalFinalizationInputSchema.parseAsync({ hints: { archiveMembershipWitness: bytes(ARCHIVE_BYTES + 1) } }),
+    ).rejects.toThrow(`archiveMembershipWitness has ${ARCHIVE_BYTES + 1} bytes, exceeds max ${ARCHIVE_BYTES}`);
 
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        lowNullifierMembershipWitness: { siblingPath: bytes(nullifierMax + 1) },
+        lowNullifierMembershipWitness: { siblingPath: bytes(NULLIFIER_PATH_BYTES + 1) },
       }),
-    ).rejects.toThrow(`nullifierMembershipWitness.siblingPath has ${nullifierMax + 1} bytes`);
+    ).rejects.toThrow(`nullifierMembershipWitness.siblingPath has ${NULLIFIER_PATH_BYTES + 1} bytes`);
+  });
+});
+
+// `jsonStringify` encodes every Buffer as base64, so the base64 branch is the one real clients use — and the one an
+// attacker gets for free. A sibling path carries its own element count, which the deserializer walks before anything
+// compares it to the tree height, so both the encoded length and the count are pinned before decoding.
+describe('attacker-controlled witness buffers', () => {
+  const b64 = (buf: Buffer) => buf.toString('base64');
+  const vector = (count: number, entries: number) => {
+    const buf = Buffer.alloc(VECTOR_COUNT_BYTES + entries * Fr.SIZE_IN_BYTES);
+    buf.writeUInt32BE(count, 0);
+    return buf;
+  };
+
+  it('rejects a sibling path declaring more entries than the tree height', async () => {
+    // 153 bytes on the wire; upstream would allocate 2**32 - 1 entries from these four.
+    await expect(
+      WithdrawalFinalizationInputSchema.parseAsync({
+        signerApprovalWitness: { siblingPath: b64(vector(0xffffffff, 0)) },
+      }),
+    ).rejects.toThrow(`publicDataWitness.siblingPath must be exactly ${PUBLIC_DATA_PATH_BYTES} bytes`);
+
+    // Right length, lying count.
+    await expect(
+      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, NULLIFIER_TREE_HEIGHT)) },
+      }),
+    ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must declare exactly ${NULLIFIER_TREE_HEIGHT} entries`);
+  });
+
+  it('rejects an over-length base64 witness instead of decoding and truncating it', async () => {
+    const overlong = b64(Buffer.alloc(ARCHIVE_BYTES + 4 * 1024 * 1024));
+    await expect(
+      WithdrawalFinalizationInputSchema.parseAsync({ hints: { archiveMembershipWitness: overlong } }),
+    ).rejects.toThrow(`archiveMembershipWitness is ${overlong.length} base64 chars`);
+
+    // Just past the cap, so it survives the pre-decode bound and has to be caught on the decoded length.
+    await expect(
+      WithdrawalFinalizationInputSchema.parseAsync({
+        hints: { archiveMembershipWitness: b64(Buffer.alloc(ARCHIVE_BYTES + 1)) },
+      }),
+    ).rejects.toThrow(`archiveMembershipWitness must be exactly ${ARCHIVE_BYTES} bytes`);
+  });
+
+  it('still accepts witnesses encoded the way the client sends them', async () => {
+    const roundTrip = (value: unknown) => JSON.parse(jsonStringify(value));
+
+    await expect(
+      archiveMembershipWitnessSchema.parseAsync(roundTrip(MembershipWitness.random(ARCHIVE_HEIGHT))),
+    ).resolves.toBeInstanceOf(MembershipWitness);
+    await expect(publicDataWitnessSchema.parseAsync(roundTrip(PublicDataWitness.random()))).resolves.toBeInstanceOf(
+      PublicDataWitness,
+    );
+    await expect(
+      nullifierMembershipWitnessSchema.parseAsync(roundTrip(NullifierMembershipWitness.random())),
+    ).resolves.toBeInstanceOf(NullifierMembershipWitness);
   });
 });

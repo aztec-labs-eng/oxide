@@ -15,12 +15,17 @@ import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { isHex } from '@aztec/foundation/string';
-import { MembershipWitness } from '@aztec/foundation/trees';
+import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import {
+  NullifierLeafPreimage,
+  NullifierMembershipWitness,
+  PublicDataTreeLeafPreimage,
+  PublicDataWitness,
+} from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
@@ -63,40 +68,74 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
   );
 }
 
-function assertBoundedBuffer(value: unknown, maxBytes: number, field: string): void {
-  const data = (value as { data?: unknown } | null | undefined)?.data;
-  if (Array.isArray(data) && data.length > maxBytes) {
-    throw new Error(`${field} has ${data.length} bytes, exceeds max ${maxBytes}`);
-  }
+const LEAF_INDEX_BYTES = 32;
+// Width of the element count `serializeArrayOfBufferableToVector` puts in front of a sibling path.
+const VECTOR_COUNT_BYTES = 4;
+
+function base64CharsFor(bytes: number): number {
+  return 4 * Math.ceil(bytes / 3);
 }
 
-const LEAF_INDEX_BYTES = 32;
-const PATH_LENGTH_PREFIX_BYTES = 4;
+/**
+ * Decodes a buffer of exactly `expectedBytes`, bounding the encoded form before upstream touches it.
+ *
+ * `schemas.Buffer` accepts base64 (what `jsonStringify` emits) or `{ type: 'Buffer', data: [...] }`, and validates the
+ * byte array element by element — one Zod issue per byte — with no length limit. Both forms are capped here so an
+ * over-length value costs nothing, and the exact-length refine runs before any decoder reads the bytes.
+ */
+function fixedSizeBufferSchema(expectedBytes: number, field: string) {
+  const maxChars = base64CharsFor(expectedBytes);
+  return z
+    .preprocess(value => {
+      if (typeof value === 'string' && value.length > maxChars) {
+        throw new Error(`${field} is ${value.length} base64 chars, exceeds max ${maxChars}`);
+      }
+      const data = (value as { data?: unknown } | null | undefined)?.data;
+      if (Array.isArray(data) && data.length > expectedBytes) {
+        throw new Error(`${field} has ${data.length} bytes, exceeds max ${expectedBytes}`);
+      }
+      return value;
+    }, schemas.Buffer)
+    .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
+}
 
 const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
-  z.preprocess(value => {
-    assertBoundedBuffer(value, LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field);
-    return value;
-  }, MembershipWitness.schemaFor(height));
+  fixedSizeBufferSchema(LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field).transform(buf =>
+    MembershipWitness.fromBuffer(buf, height),
+  );
 
-const siblingPathWitnessSchema = <T extends z.ZodTypeAny>(schema: T, height: number, field: string) =>
-  z.preprocess(value => {
-    const maxBytes = PATH_LENGTH_PREFIX_BYTES + height * Fr.SIZE_IN_BYTES;
-    assertBoundedBuffer((value as { siblingPath?: unknown } | null | undefined)?.siblingPath, maxBytes, field);
-    return value;
-  }, schema);
+/**
+ * `SiblingPath.fromBuffer` trusts the vector's element count and slices past the end of the buffer without erroring, so
+ * a count of `2**32 - 1` builds a four-billion-entry array before the height is ever checked. Pin the count to the tree
+ * height up front; combined with the exact byte length, the deserializer can only walk the path it is supposed to.
+ */
+const siblingPathSchema = <N extends number>(height: N, field: string) =>
+  fixedSizeBufferSchema(VECTOR_COUNT_BYTES + height * Fr.SIZE_IN_BYTES, field)
+    .refine(buf => buf.readUInt32BE(0) === height, `${field} must declare exactly ${height} entries`)
+    .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
 
-const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
-const publicDataWitnessSchema = siblingPathWitnessSchema(
-  PublicDataWitness.schema,
-  PUBLIC_DATA_TREE_HEIGHT,
-  'publicDataWitness.siblingPath',
-);
-const nullifierMembershipWitnessSchema = siblingPathWitnessSchema(
-  NullifierMembershipWitness.schema,
-  NULLIFIER_TREE_HEIGHT,
-  'nullifierMembershipWitness.siblingPath',
-);
+// Rebuilt from the upstream field layout: `PublicDataWitness.schema` and `NullifierMembershipWitness.schema` reach
+// `SiblingPath.schemaFor`, which deserializes whatever count the buffer declares and only then compares it to the tree
+// height. The sibling path is the sole reason these are local — the other fields mirror upstream exactly.
+export const publicDataWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: PublicDataTreeLeafPreimage.schema,
+    siblingPath: siblingPathSchema(PUBLIC_DATA_TREE_HEIGHT, 'publicDataWitness.siblingPath'),
+  })
+  .transform(({ index, leafPreimage, siblingPath }) => new PublicDataWitness(index, leafPreimage, siblingPath));
+
+export const nullifierMembershipWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: NullifierLeafPreimage.schema,
+    siblingPath: siblingPathSchema(NULLIFIER_TREE_HEIGHT, 'nullifierMembershipWitness.siblingPath'),
+  })
+  .transform(
+    ({ index, leafPreimage, siblingPath }) => new NullifierMembershipWitness(index, leafPreimage, siblingPath),
+  );
+
+export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
