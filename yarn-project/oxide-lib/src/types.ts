@@ -75,15 +75,14 @@ function base64CharsFor(bytes: number): number {
   return 4 * Math.ceil(bytes / 3);
 }
 
-// Includes the `0x` prefix, which upstream's hex schemas accept but do not require.
+// Upstream hex schemas accept an optional `0x` prefix, so budget for it.
 function hexCharsFor(bytes: number): number {
   return 2 + 2 * bytes;
 }
 
-// A buffer leaf accepts `{ type: 'Buffer', data: [...] }`, whose bytes upstream validates one at a time, and any
-// length check only runs once that array has parsed. So a crafted payload earns one Zod issue per byte — enough of them
-// and accumulating the issues overflows the stack inside `parseAsync`, before the enclave can cap or discard them.
-// Bound both wire encodings on size first.
+// Upstream buffer and address leaves accept `{ type: 'Buffer', data: [...] }`, validate that array one byte at a time,
+// and only length-check it afterwards. A crafted payload therefore yields one Zod issue per byte, and accumulating
+// enough of them overflows the stack inside `parseAsync` — before the enclave can cap the error. Bound size first.
 function boundedBytes(expectedBytes: number, maxChars: number, charUnit: string, field: string) {
   return (value: unknown) => {
     if (typeof value === 'string' && value.length > maxChars) {
@@ -103,8 +102,8 @@ function fixedSizeBufferSchema(expectedBytes: number, field: string) {
     .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
 }
 
-// `AztecAddress.schema` is a union, and its buffer branch is a plain byte-array schema refined to 32 bytes afterwards,
-// so it amplifies the same way a witness buffer does.
+// `AztecAddress.schema` is a union whose buffer branch is refined to 32 bytes only after the byte array parses, so an
+// address amplifies exactly like a witness buffer.
 const aztecAddressSchema = (field: string): ZodFor<AztecAddress> =>
   z.preprocess(
     boundedBytes(AztecAddress.SIZE_IN_BYTES, hexCharsFor(AztecAddress.SIZE_IN_BYTES), 'hex', field),

@@ -178,8 +178,8 @@ describe('attacker-controlled witness buffers', () => {
   });
 });
 
-// `AztecAddress.schema` accepts a hex string or a byte array and only checks the 32-byte length after the array has
-// parsed, so an address field is as good an amplifier as a witness buffer. Both encodings are bounded up front.
+// Addresses reach the enclave as a hex string or as a byte array. Both encodings are capped on size, and the encoding a
+// real client sends still round-trips.
 describe('attacker-controlled addresses', () => {
   it('caps address byte arrays before validating bytes', async () => {
     const over = ADDRESS_BYTES + 1;
