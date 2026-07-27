@@ -93,12 +93,12 @@ Anything a user or developer can interact with, directly or indirectly.
    3. **Justification:** Load-tested on dev (`ops:resolver-load-test`): one resolve is ~11.7 s of native-bb proving that saturates the whole t3.2xlarge (8 vCPU) — bb parallelizes a single proof, so proofs run one at a time and a third concurrent request exceeds CloudFront's 30 s origin timeout and 504s.
 2. Presumed bottleneck is named and monitored
    1. **Value:** measured, logged, not alerted
-   2. **Status:** YELLOW
+   2. **Status:** RED
    3. **Justification:** Proof generation confirmed as the bottleneck (~11.7 s of a ~11.9 s request); the gateway logs per-request reads/proof/total timing, but no metric or alert on it.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** Cannot scale horizontally until the store is shared, and each added instance buys only ~0.085 resolves/s (one proof consumes a whole machine) — capacity needs a radically faster proof, not more hosts.
+   3. **Justification:** Cannot scale horizontally until the store is shared (not a problem to do) but each added instance buys only ~0.085 resolves/s. We could use AWS lambda here to scale elasticly which I think would make it workable under normal load but even with lambda any DoS attack would just kill it as the assymetry of cost here is brutal.
 
 ## Resilience
 
