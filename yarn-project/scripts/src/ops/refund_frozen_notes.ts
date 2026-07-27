@@ -53,7 +53,7 @@ async function main() {
     buildSpendMetadataFor(ownerAlias, nullified.creationTxHash);
 
   console.log(`Enumerating frozen-notes candidates for ${ownerAlias}...`);
-  const refundableNotes = await getRefundableFrozenNotes(portal, l2Token, owner.address, resolveSpendMetadata);
+  const refundableNotes = await getRefundableFrozenNotes(portal, l2Token, node, owner.address, resolveSpendMetadata);
   if (refundableNotes.length === 0) {
     throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}`);
   }

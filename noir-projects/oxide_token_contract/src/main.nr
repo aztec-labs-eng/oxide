@@ -43,7 +43,7 @@ pub contract OxideToken {
         messages::delivery::MessageDelivery,
         note::{
             lifecycle::destroy_note,
-            note_getter_options::{NoteGetterOptions, SortOrder},
+            note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
             note_interface::NoteProperties,
         },
         protocol::{
@@ -188,9 +188,11 @@ pub contract OxideToken {
 
     /// Emits nullification effects for one page of `owner`'s notes from `offset`.
     /// Used for the frozen-notes refund.
+    /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
     #[external("private")]
-    fn enumerate_spendable_notes(owner: AztecAddress, offset: u32) {
-        let options = NoteGetterOptions::new().set_offset(offset);
+    fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
+        let options =
+            NoteGetterOptions::new().set_status(NoteStatus.ACTIVE_OR_NULLIFIED).set_offset(offset);
         let notes = self.storage.balances.at(owner).get_notes(options);
 
         for i in 0..options.limit {
