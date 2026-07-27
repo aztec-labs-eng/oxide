@@ -8,7 +8,7 @@
 2. **Owner:** Spyros
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-24
+5. **Last reviewed:** 2026-07-27
 
 ## Component Description
 
@@ -88,17 +88,17 @@ Anything a user or developer can interact with, directly or indirectly.
 **Definition:** Safety factor (or "headroom") is the confirmed/load-tested breaking point divided by expected peak.
 
 1. Safety factor (headroom) measured
-   1. **Value:** never
+   1. **Value:** 2026-07-27, breaking point ~2 concurrent resolves (~0.085/s)
    2. **Status:** RED
-   3. **Justification:** No load test of resolution or broadcast throughput.
+   3. **Justification:** Load-tested on dev (`ops:resolver-load-test`): one resolve is ~11.7 s of native-bb proving that saturates the whole t3.2xlarge (8 vCPU) — bb parallelizes a single proof, so proofs run one at a time and a third concurrent request exceeds CloudFront's 30 s origin timeout and 504s.
 2. Presumed bottleneck is named and monitored
-   1. **Value:** named, not monitored
+   1. **Value:** measured, logged, not alerted
    2. **Status:** RED
-   3. **Justification:** Store and proof generation are known bottlenecks, not measured.
+   3. **Justification:** Proof generation confirmed as the bottleneck (~11.7 s of a ~11.9 s request); the gateway logs per-request reads/proof/total timing, but no metric or alert on it.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** Cannot scale horizontally until the store is shared, only manual instance resize.
+   3. **Justification:** Cannot scale horizontally until the store is shared (not a problem to do) but each added instance buys only ~0.085 resolves/s. We could use AWS lambda here to scale elasticly which I think would make it workable under normal load but even with lambda any DoS attack would just kill it as the assymetry of cost here is brutal.
 
 ## Resilience
 
