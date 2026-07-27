@@ -83,9 +83,16 @@ const withdrawalCheckpoint = (l1Portal: EthAddress, checkpoint: number) => {
   const txEffect = { privateLogs: [log], l2ToL1Msgs: [message], txHash: TxHash.random() };
   return {
     number: CheckpointNumber(checkpoint),
+    archive: { root: Fr.random() },
     blocks: [{ number: BlockNumber(checkpoint), body: { txEffects: [txEffect] } }],
   } as any;
 };
+
+// Nothing is covered by a prior first prover, so every discovered claim survives filtering.
+const pool = {
+  client: { getBlockNumber: () => Promise.resolve(0n) },
+  firstProver: () => Promise.resolve(EthAddress.ZERO),
+} as any;
 
 const makePolicy = async (portal: any) => {
   const config = await createPortalConfig({
@@ -95,8 +102,7 @@ const makePolicy = async (portal: any) => {
   });
   return new ProfitablePartialEpochPolicy({
     binding,
-    pool: {} as any,
-    rollup: {} as any,
+    pool,
     portals: [config],
     priceOracle,
   });
@@ -123,7 +129,8 @@ describe('ProfitablePartialEpochPolicy.shouldSubmit freeze gating', () => {
       checkpoints: [withdrawalCheckpoint(portal.address, 6)],
     });
     expect(decision.submit).toBe(false);
-    expect(decision.details?.claimCount).toBe(0);
+    // The freeze cuts the burn off, so discovery finds nothing claimable — the prefix is never priced.
+    expect(decision.reason).toBe('no claimable tips');
   });
 
   it('still submits for a frozen portal when the burn is within the freeze boundary', async () => {

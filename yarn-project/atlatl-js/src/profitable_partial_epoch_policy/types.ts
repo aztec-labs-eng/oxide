@@ -25,17 +25,22 @@ export interface EarlySubmitPolicy {
   // Minimum partial-epoch profit margin in basis points, measured against reward value.
   // Default to config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS.
   minEpochProfitMarginBps: bigint;
+  // Off-chain proving cost per checkpoint, in the oracle's common quote currency.
+  // Default to config.EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT.
+  provingCostPerCheckpoint: bigint;
 }
 
 /** Aggregate profit of claiming every prover-tipped message across a fed range of checkpoints, in
  *  the price oracle's common quote currency. */
 export interface ProverProfitEstimate {
-  // Net profit: total reward value − total gas cost value.
+  // Net profit: total reward value − total gas cost value − proving cost value.
   profit: bigint;
   // Prover tips + subsidy across all claims, valued in the common quote currency.
   rewardValue: bigint;
   // Cost of the prover-claim gas, valued in the common quote currency.
   gasCostValue: bigint;
+  // Off-chain proving cost: per-checkpoint cost times the proven prefix length, in the common quote currency.
+  provingCostValue: bigint;
   // Total prover-claim gas units across all portals.
   gas: bigint;
   // Number of claimable and profitable messages found.
