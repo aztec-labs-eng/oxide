@@ -38,7 +38,6 @@ export interface ProfitablePartialEpochPolicyOptions extends Omit<
 > {
   binding: Binding;
   pool: PoolContract;
-  rollup: RollupContract;
 }
 
 /**
@@ -61,7 +60,6 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
     this.tracker = new EpochProfitTracker({
       discoverer,
       pool: options.pool,
-      rollup: options.rollup,
       portals: options.portals,
       priceOracle,
       defaultClaimPolicy: {
@@ -110,24 +108,11 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
     return new ProfitablePartialEpochPolicy({
       ...options,
       pool,
-      rollup,
       binding,
     });
   }
 
-  async start(): Promise<void> {
-    await this.tracker.start();
-  }
-
-  stop(): void {
-    this.tracker.stop();
-  }
-
   shouldSubmit(input: PartialProofPolicyInput): Promise<PartialProofDecision> {
     return this.tracker.evaluate(input.epoch, input.checkpoints);
-  }
-
-  handleReorg(): void {
-    this.tracker.handleReorg();
   }
 }

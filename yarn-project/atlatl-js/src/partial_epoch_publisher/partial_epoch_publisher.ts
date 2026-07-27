@@ -1,6 +1,7 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { ViemClient } from '@aztec/ethereum/types';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
@@ -181,17 +182,27 @@ export class PartialEpochPublisher {
       const jobId = await this.options.proverNode.startProof(epoch);
       this.log.info(`Started partial proof job ${jobId} for epoch ${epoch} (${prefix.length} checkpoint(s))`);
 
-      await this.waitUntil(
+      // `getJobs` lists only live sessions: a job reaching a terminal state is pruned on the prover
+      // node's next reconcile, which a successful proof triggers by advancing the proven tip. So the
+      // completion signal is the started job either reporting a terminal status or vanishing — both mean
+      // it is no longer in progress, freeing the worker to re-evaluate newer tipped withdrawals. Since
+      // `startProof` returns only after the session exists, a subsequent absence can only be terminal-
+      // then-pruned, never not-yet-created. `waitUntil` also returns early on reorg/stop.
+      const finished = await this.waitUntil(
         async () => {
           const job = (await this.options.proverNode.getJobs()).find(j => j.uuid === jobId);
-          return job !== undefined && EpochProvingJobTerminalState.includes(job.status);
+          return job === undefined || EpochProvingJobTerminalState.includes(job.status);
         },
         generation,
         this.timings.completionPollIntervalMs,
         this.timings.completionTimeoutMs,
         `partial proof job ${jobId} to finish`,
       );
-      this.log.info(`Partial proof for epoch ${epoch} finished`);
+      if (finished) {
+        this.log.info(`Partial proof job ${jobId} for epoch ${epoch} no longer in progress`);
+      } else if (this.isCurrent(generation)) {
+        this.log.warn(`Timed out waiting for partial proof job ${jobId} for epoch ${epoch} to finish`);
+      }
     } catch (error) {
       this.log.error(`Error starting partial proof for epoch ${epoch}: ${error}`);
       await this.options.onError?.(error);
@@ -203,7 +214,8 @@ export class PartialEpochPublisher {
     return !this.stopped && this.generation === generation;
   }
 
-  /** Poll `check` every `intervalMs` until it is true. Stops if the evaluation is not current or timed out. */
+  /** Poll `check` every `intervalMs` until it is true. Returns false if the evaluation stops being current or
+   *  the timeout elapses first. */
   private async waitUntil(
     check: () => Promise<boolean>,
     generation: number,
@@ -211,18 +223,25 @@ export class PartialEpochPublisher {
     timeoutMs: number,
     name: string,
   ): Promise<boolean> {
-    const { ready } = await retryUntil(
-      async () => {
-        if (!this.isCurrent(generation)) {
-          return { ready: false };
-        }
-        return (await check()) ? { ready: true } : undefined;
-      },
-      name,
-      timeoutMs / 1000,
-      intervalMs / 1000,
-    );
-    return ready;
+    try {
+      const { ready } = await retryUntil(
+        async () => {
+          if (!this.isCurrent(generation)) {
+            return { ready: false };
+          }
+          return (await check()) ? { ready: true } : undefined;
+        },
+        name,
+        timeoutMs / 1000,
+        intervalMs / 1000,
+      );
+      return ready;
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   /** Handle a reorg immediately - not behind the worker's (possibly long) proof wait. */
