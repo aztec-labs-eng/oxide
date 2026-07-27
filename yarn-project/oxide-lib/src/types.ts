@@ -75,21 +75,41 @@ function base64CharsFor(bytes: number): number {
   return 4 * Math.ceil(bytes / 3);
 }
 
+// Includes the `0x` prefix, which upstream's hex schemas accept but do not require.
+function hexCharsFor(bytes: number): number {
+  return 2 + 2 * bytes;
+}
+
+// A buffer leaf accepts `{ type: 'Buffer', data: [...] }`, whose bytes upstream validates one at a time, and any
+// length check only runs once that array has parsed. So a crafted payload earns one Zod issue per byte — enough of them
+// and accumulating the issues overflows the stack inside `parseAsync`, before the enclave can cap or discard them.
+// Bound both wire encodings on size first.
+function boundedBytes(expectedBytes: number, maxChars: number, charUnit: string, field: string) {
+  return (value: unknown) => {
+    if (typeof value === 'string' && value.length > maxChars) {
+      throw new Error(`${field} is ${value.length} ${charUnit} chars, exceeds max ${maxChars}`);
+    }
+    const data = (value as { data?: unknown } | null | undefined)?.data;
+    if (Array.isArray(data) && data.length > expectedBytes) {
+      throw new Error(`${field} has ${data.length} bytes, exceeds max ${expectedBytes}`);
+    }
+    return value;
+  };
+}
+
 function fixedSizeBufferSchema(expectedBytes: number, field: string) {
-  const maxChars = base64CharsFor(expectedBytes);
   return z
-    .preprocess(value => {
-      if (typeof value === 'string' && value.length > maxChars) {
-        throw new Error(`${field} is ${value.length} base64 chars, exceeds max ${maxChars}`);
-      }
-      const data = (value as { data?: unknown } | null | undefined)?.data;
-      if (Array.isArray(data) && data.length > expectedBytes) {
-        throw new Error(`${field} has ${data.length} bytes, exceeds max ${expectedBytes}`);
-      }
-      return value;
-    }, schemas.Buffer)
+    .preprocess(boundedBytes(expectedBytes, base64CharsFor(expectedBytes), 'base64', field), schemas.Buffer)
     .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
 }
+
+// `AztecAddress.schema` is a union, and its buffer branch is a plain byte-array schema refined to 32 bytes afterwards,
+// so it amplifies the same way a witness buffer does.
+const aztecAddressSchema = (field: string): ZodFor<AztecAddress> =>
+  z.preprocess(
+    boundedBytes(AztecAddress.SIZE_IN_BYTES, hexCharsFor(AztecAddress.SIZE_IN_BYTES), 'hex', field),
+    AztecAddress.schema,
+  );
 
 const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
   fixedSizeBufferSchema(LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field).transform(buf =>
@@ -277,7 +297,7 @@ export interface NoteData {
 export const NoteDataSchema = zodFor<NoteData>()(
   z.object({
     amount: schemas.Fr,
-    owner: AztecAddress.schema,
+    owner: aztecAddressSchema('note.owner'),
     randomness: schemas.Fr,
   }),
 );
@@ -321,7 +341,7 @@ export interface DepositClaim {
 
 export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
-    recipient: AztecAddress.schema,
+    recipient: aztecAddressSchema('depositClaim.recipient'),
     recipientAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
     amount: schemas.BigInt,
@@ -373,7 +393,7 @@ export const PortalContextSchema = zodFor<PortalContext>()(
   z.object({
     l1Portal: EthAddress.schema,
     l1ChainId: schemas.BigInt,
-    l2Portal: AztecAddress.schema,
+    l2Portal: aztecAddressSchema('portalContext.l2Portal'),
     rollupVersion: schemas.BigInt,
   }),
 );
@@ -547,7 +567,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
-    l2Recipient: AztecAddress.schema,
+    l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
@@ -602,7 +622,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
-    l2Recipient: AztecAddress.schema,
+    l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,

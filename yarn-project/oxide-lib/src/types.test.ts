@@ -11,6 +11,7 @@ import {
 } from '@aztec/constants';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
@@ -19,6 +20,7 @@ import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
+  NoteDataSchema,
   TokenOperationSchema,
   TxEffectsHintsSchema,
   WithdrawalFinalizationInputSchema,
@@ -29,6 +31,8 @@ import {
 
 const LEAF_INDEX_BYTES = 32;
 const VECTOR_COUNT_BYTES = 4;
+const ADDRESS_BYTES = AztecAddress.SIZE_IN_BYTES;
+const ADDRESS_HEX_CHARS = 2 + 2 * ADDRESS_BYTES;
 const ARCHIVE_BYTES = LEAF_INDEX_BYTES + ARCHIVE_HEIGHT * Fr.SIZE_IN_BYTES;
 const NULLIFIER_PATH_BYTES = VECTOR_COUNT_BYTES + NULLIFIER_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
 const PUBLIC_DATA_PATH_BYTES = VECTOR_COUNT_BYTES + PUBLIC_DATA_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
@@ -171,5 +175,39 @@ describe('attacker-controlled witness buffers', () => {
     await expect(
       nullifierMembershipWitnessSchema.parseAsync(roundTrip(NullifierMembershipWitness.random())),
     ).resolves.toBeInstanceOf(NullifierMembershipWitness);
+  });
+});
+
+// `AztecAddress.schema` accepts a hex string or a byte array and only checks the 32-byte length after the array has
+// parsed, so an address field is as good an amplifier as a witness buffer. Both encodings are bounded up front.
+describe('attacker-controlled addresses', () => {
+  it('caps address byte arrays before validating bytes', async () => {
+    const over = ADDRESS_BYTES + 1;
+    await expect(
+      TokenOperationSchema.parseAsync({
+        spentNotes: [],
+        createdNotes: [{ owner: { type: 'Buffer', data: new Array(over).fill(-1) } }],
+        deposits: [],
+        withdrawals: [],
+      }),
+    ).rejects.toThrow(`note.owner has ${over} bytes, exceeds max ${ADDRESS_BYTES}`);
+
+    await expect(
+      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        l2Recipient: { type: 'Buffer', data: new Array(1024 * 1024).fill(-1) },
+      }),
+    ).rejects.toThrow(`l2Recipient has ${1024 * 1024} bytes, exceeds max ${ADDRESS_BYTES}`);
+  });
+
+  it('caps an over-length address string before matching it', async () => {
+    const overlong = `0x${'f'.repeat(4 * 1024 * 1024)}`;
+    await expect(FrozenDepositRefundFinalizationInputSchema.parseAsync({ l2Recipient: overlong })).rejects.toThrow(
+      `l2Recipient is ${overlong.length} hex chars, exceeds max ${ADDRESS_HEX_CHARS}`,
+    );
+  });
+
+  it('still accepts addresses encoded the way the client sends them', async () => {
+    const note = { amount: Fr.random(), owner: await AztecAddress.random(), randomness: Fr.random() };
+    await expect(NoteDataSchema.parseAsync(JSON.parse(jsonStringify(note)))).resolves.toEqual(note);
   });
 });
