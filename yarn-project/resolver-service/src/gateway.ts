@@ -76,12 +76,14 @@ export function decodeNameHash(callData: Hex): Hex {
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
+  const t0 = performance.now();
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
   const [{ userAddress, user, resolver }, block] = await Promise.all([
     readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
+  const tReads = performance.now();
 
   const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day);
@@ -131,7 +133,11 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     nonce,
   });
 
-  deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
+  const tProof = performance.now();
+  deps.log.info(
+    `resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce}) ` +
+      `[reads ${Math.round(tReads - t0)}ms, proof ${Math.round(tProof - tReads)}ms, total ${Math.round(tProof - t0)}ms]`,
+  );
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
