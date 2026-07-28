@@ -10,7 +10,14 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
-import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, RewardFloors, WithdrawalJob, portalId } from './types.js';
+import {
+  CandidateWithdrawalJob,
+  PortalConfig,
+  ProvenWithdrawalJob,
+  RewardFloors,
+  WithdrawalJob,
+  portalId,
+} from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 const FLOOR_REVERT_NAMES = ['Pool__BatchProcessorRewardBelowFloor', 'Pool__ProcessorRewardBelowFloor'];
