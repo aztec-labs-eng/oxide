@@ -39,6 +39,7 @@ OXIDE_ACCOUNT_CHAIN_ID
 OXIDE_ACCOUNT_L1_RPC_URL
 OXIDE_ACCOUNT_HTTP_HOST                       # default 127.0.0.1
 OXIDE_ACCOUNT_HTTP_PORT                       # default 8082
+OXIDE_ACCOUNT_REGISTRY                        # name registry contract
 
 # pimlico mode (set the key to enable; the self-mode vars below are then unused)
 OXIDE_ACCOUNT_PIMLICO_API_KEY
@@ -56,7 +57,6 @@ OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT        # default 50000
 OXIDE_ACCOUNT_PAYMASTER_MAX_CALLS_PER_OP        # default 4
 
 # domain gatekeeper
-OXIDE_ACCOUNT_REGISTRY                          # name registry contract
 OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY          # 32-byte hex — domain owner
 OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS    # default 3600
 ```

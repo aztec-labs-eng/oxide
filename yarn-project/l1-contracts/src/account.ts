@@ -190,8 +190,7 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
 }
 
 /// Decodes {@link encodeExecuteBatch} calldata. Throws unless it is an `execute` call in
-/// {@link EXECUTE_BATCH_MODE} — any other selector or mode carries a different authorization path, so callers
-/// inspecting a batch must not be handed one.
+/// {@link EXECUTE_BATCH_MODE}.
 export function decodeExecuteBatch(callData: Hex): Call[] {
   const { functionName, args } = decodeFunctionData({ abi: OxideAccountAbi, data: callData });
   if (functionName !== 'execute') {
