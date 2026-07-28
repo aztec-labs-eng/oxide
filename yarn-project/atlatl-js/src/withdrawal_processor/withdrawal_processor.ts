@@ -111,7 +111,9 @@ export class WithdrawalProcessor {
       transactionPolicy,
       priceOracle,
       deferralBackoffMs,
+      maxRetries,
       defaultBatchingPolicy: {
+        minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
         minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
         minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,

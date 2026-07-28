@@ -58,7 +58,10 @@ export interface PortalAdaptor {
 }
 
 export interface BatchingPolicy {
-  // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
+  // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
+  minWithdrawalTip: bigint;
+  // Minimum per-withdrawal processor reward (tip + per-op subsidy), denominated in the portal token. Default to
+  // config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
   minWithdrawalReward: bigint;
   // Minimum reward for the batch, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_BATCH_REWARD.
   minBatchReward: bigint;
@@ -94,7 +97,7 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'failed';
+export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'unqualified' | 'failed';
 
 /** Discovery progress marker: the last block of a checkpoint whose withdrawals have all been persisted. */
 export interface DiscoveryCursor {
@@ -134,6 +137,8 @@ export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
+  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

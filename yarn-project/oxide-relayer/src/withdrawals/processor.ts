@@ -51,6 +51,7 @@ export async function startWithdrawals(
     l1TxUtils,
     priceOracle,
     batchingPolicy: {
+      minWithdrawalTip: config.withdrawalMinTip,
       minBatchReward: config.withdrawalMinBatchReward,
       minBatchProfit: config.withdrawalMinBatchProfit,
       minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
