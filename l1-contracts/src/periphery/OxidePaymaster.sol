@@ -35,9 +35,6 @@ contract OxidePaymaster is BasePaymaster {
   /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
   ///         this paymaster and chain, excluding both the account signature and the paymaster
   ///         signature itself (only the paymaster gas-limit header is committed, not its data).
-  /// @dev    The sponsor cannot sign EntryPoint's `userOpHash`: that hash commits to the whole
-  ///         `paymasterAndData`, which carries this very signature. EntryPoint's EIP-7702 override is
-  ///         reused so an EOA's installed delegate is part of the op's identity here too.
   function getHash(PackedUserOperation calldata userOp, uint48 validUntil, uint48 validAfter)
     public
     view
