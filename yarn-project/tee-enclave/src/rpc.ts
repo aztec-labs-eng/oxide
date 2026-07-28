@@ -1,6 +1,4 @@
-import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   decodeRequest,
@@ -9,7 +7,7 @@ import {
   encodeOkResponse,
   parseParams,
 } from '@oxide/oxide-lib/codec.js';
-import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
+import { type EnclaveEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   FrozenDepositRefundFinalizationInput,
@@ -23,6 +21,7 @@ import type {
 import * as net from 'node:net';
 
 import { LocalTeeSigner } from './signer.js';
+import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {
   handle(method: RpcMethod, params: unknown): Promise<unknown>;
@@ -34,18 +33,17 @@ export interface EnclaveDispatcher {
 }
 
 /**
- * In-memory state of an enclave instance: ephemeral signer + boot attestation.
- *
- * The portal context is supplied to `create()` at boot from process env vars baked into the EIF
- * at build time, so it ends up inside PCR0. There is no `init` RPC; clients only see
- * `getAttestation` + the four `sign*` methods.
- */
-/**
  * Methods clients are allowed to call without encryption. Currently only the bootstrap RPC —
  * everything else carries private payloads and must be tunneled through HPKE.
  */
 const PLAINTEXT_METHODS: ReadonlySet<RpcMethod> = new Set(['getAttestation']);
 
+/**
+ * Per-worker dispatcher over the shared enclave key material: ephemeral signer + boot
+ * attestation. The portal context comes from process env vars baked into the EIF at build time,
+ * so it ends up inside PCR0. There is no `init` RPC; clients only see `getAttestation` + the
+ * `sign*` methods.
+ */
 export class EnclaveSession implements EnclaveDispatcher {
   private constructor(
     private readonly signer: LocalTeeSigner,
@@ -53,31 +51,12 @@ export class EnclaveSession implements EnclaveDispatcher {
     private readonly attestation: AttestationData,
   ) {}
 
-  static async create(portalContext: PortalContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
-    const signer = LocalTeeSigner.random(portalContext);
-    const encryptionKeypair = await generateEncryptionKeypair();
-    const userData = {
-      publicKeyX: signer.publicKey.x,
-      publicKeyY: signer.publicKey.y,
-      encPubKeyX: encryptionKeypair.publicKey.x,
-      encPubKeyY: encryptionKeypair.publicKey.y,
-    };
-    const attestationUserData = computeAttestationUserData(userData);
-    const attestation = await attestationProvider.attest(attestationUserData);
-    return new EnclaveSession(signer, encryptionKeypair, {
-      attestation,
-      userData,
-    });
-  }
-
-  /** Public surface for boot-time logging — full doc is exposed via the RPC. */
-  get bootAttestation(): AttestationData {
-    return this.attestation;
-  }
-
-  /** Used by the connection handler to open inbound encrypted frames. */
-  get encryption(): EnclaveEncryptionKeypair {
-    return this.encryptionKeypair;
+  static fromKeyMaterial(material: EnclaveKeyMaterial, portalContext: PortalContext): EnclaveSession {
+    return new EnclaveSession(
+      new LocalTeeSigner(material.signingKey, portalContext),
+      material.encryptionKeypair,
+      material.attestation,
+    );
   }
 
   isPlaintextAllowed(method: RpcMethod): boolean {
@@ -113,12 +92,15 @@ export class EnclaveSession implements EnclaveDispatcher {
   }
 }
 
+/** Turns one request frame into a response JSON string. Never throws. */
+export type FrameHandler = (payload: Buffer) => Promise<string>;
+
 /**
  * Bind a framed-RPC server to a socket. Every connection carries one request frame, gets one
  * response frame, then closes — matches the round-trip pattern in `RemoteTeeSigner`.
  */
 export function startRpcServer(
-  dispatcher: EnclaveDispatcher,
+  handleRequest: FrameHandler,
   listen: net.ListenOptions,
   onError?: (err: unknown) => void,
 ): net.Server {
@@ -142,8 +124,8 @@ export function startRpcServer(
         return;
       }
       handled = true;
-      handleFrame(socket, dispatcher, frames[0]).catch(err => {
-        logEnclaveError('handle', err);
+      respond(socket, handleRequest, frames[0]).catch(err => {
+        logEnclaveError('respond', err);
         socket.destroy();
       });
     });
@@ -158,12 +140,12 @@ export function startRpcServer(
   return server;
 }
 
-async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, payload: Buffer): Promise<void> {
+async function respond(socket: net.Socket, handleRequest: FrameHandler, payload: Buffer): Promise<void> {
   let response: string;
   try {
-    response = await dispatchFrame(dispatcher, payload);
+    response = await handleRequest(payload);
   } catch (err) {
-    logEnclaveError('outer', err);
+    logEnclaveError('handle', err);
     response = encodeErrorResponse(err);
   }
   // A response that overflows the frame cap (e.g. an amplified error message) must not crash the enclave.
@@ -176,6 +158,16 @@ async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, pa
   }
   socket.write(framed);
   socket.end();
+}
+
+/** Dispatch one request frame against a session and encode the response. Never throws. */
+export async function processFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Promise<string> {
+  try {
+    return await dispatchFrame(dispatcher, payload);
+  } catch (err) {
+    logEnclaveError('outer', err);
+    return encodeErrorResponse(err);
+  }
 }
 
 async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Promise<string> {
@@ -224,7 +216,7 @@ function sendErrorAndClose(socket: net.Socket, err: unknown): void {
  * The error message can embed private info (balance amounts, refund `l2Recipient`); safe to log only because
  * production seals enclave stderr in the Nitro VM.
  */
-function logEnclaveError(stage: string, err: unknown): void {
+export function logEnclaveError(stage: string, err: unknown): void {
   const e = err instanceof Error ? err : new Error(String(err));
   let detail: string;
   try {

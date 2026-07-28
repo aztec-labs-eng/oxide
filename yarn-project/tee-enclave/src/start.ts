@@ -1,23 +1,17 @@
 // Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls
-// `startEnclave(provider)` to set up env reading, portal-context derivation, session creation,
-// and the RPC server.
-import { Barretenberg } from '@aztec/bb.js';
+// `startEnclave(provider)` to set up env reading, portal-context derivation, key generation,
+// the request worker pool, and the RPC server.
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
-import { EnclaveSession, startRpcServer } from './rpc.js';
+import { availableParallelism } from 'node:os';
 
-// `@aztec/foundation/crypto/poseidon` uses the async `Barretenberg.initSingleton()` on Node,
-// and `Barretenberg.new()` calls `initSRSChonk(getDefaultSrsSize())` with a default of 2^20 —
-// which lazily downloads the 64 MB BN254 G1 file from crs.aztec-cdn.foundation the first time
-// poseidon2Hash runs. Inside the enclave there is no outbound network, so the first sign
-// request fails with "TypeError: fetch failed". Force srsSize=1 so the 128-byte minimal G1
-// we bake into the image at /app/.bb-crs is sufficient. The grumpkin CRS is loaded full-size
-// regardless (~16 MB), already pre-downloaded.
-(Barretenberg.prototype as { getDefaultSrsSize: () => number }).getDefaultSrsSize = () => 1;
+import { startRpcServer } from './rpc.js';
+import { createEnclaveKeyMaterial, toWorkerData } from './worker_data.js';
+import { WorkerPool } from './worker_pool.js';
 
 const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
 
@@ -40,8 +34,9 @@ function portalContextFromEnv(): PortalContext {
 
 /**
  * Boot the enclave runtime against the supplied attestation provider. Reads portal context from
- * env, generates ephemeral keys, fetches the boot attestation, and starts the TCP RPC server on
- * loopback. Resolves once the server is listening; rejects on bind error.
+ * env, generates ephemeral keys, fetches the boot attestation, spawns the request worker pool
+ * (one worker per logical cpu), and starts the TCP RPC server on loopback. Resolves once the
+ * server is listening; rejects on bind or worker-boot error.
  */
 export async function startEnclave(attestationProvider: AttestationProvider): Promise<void> {
   const portalContext = portalContextFromEnv();
@@ -50,14 +45,22 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
       `l2Portal=${portalContext.l2Portal} rollupVersion=${portalContext.rollupVersion}`,
   );
 
-  const session = await EnclaveSession.create(portalContext, attestationProvider);
+  const material = await createEnclaveKeyMaterial(portalContext, attestationProvider);
+  const { userData } = material.attestation;
   console.log(
     `[oxide-tee enclave] generated keys ` +
-      `secp256k1Pub=(0x${session.bootAttestation.userData.publicKeyX.toString()}, 0x${session.bootAttestation.userData.publicKeyY.toString()})`,
+      `secp256k1Pub=(${userData.publicKeyX.toString()}, ${userData.publicKeyY.toString()})`,
   );
 
-  const server = startRpcServer(session, { host: '127.0.0.1', port: LISTEN_PORT }, err =>
-    console.error('[oxide-tee enclave] socket error:', err),
+  const workerCount = availableParallelism();
+  const pool = new WorkerPool(workerCount, toWorkerData(material, portalContext));
+  await pool.start();
+  console.log(`[oxide-tee enclave] ${workerCount} request workers ready`);
+
+  const server = startRpcServer(
+    payload => pool.dispatch(payload),
+    { host: '127.0.0.1', port: LISTEN_PORT },
+    err => console.error('[oxide-tee enclave] socket error:', err),
   );
   server.on('listening', () => {
     console.log(`[oxide-tee enclave] listening on 127.0.0.1:${LISTEN_PORT}`);
