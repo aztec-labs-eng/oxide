@@ -45,6 +45,11 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
+  'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_OPERATION_EXECUTOR',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -212,6 +217,37 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal max retries'),
   },
   {
+    flags: '--withdrawal-deferral-backoff-ms <ms>',
+    description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
+    parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
+  },
+  {
+    flags: '--withdrawal-min-tip <amount>',
+    description:
+      'minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
+    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
+  },
+  {
+    flags: '--withdrawal-min-batch-reward <amount>',
+    description: 'minimum batch reward in portal token base units, pinned as the Pool batch floor',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD',
+    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch reward'),
+  },
+  {
+    flags: '--withdrawal-min-batch-profit <amount>',
+    description: "minimum withdrawal batch profit in the price oracle's common quote currency",
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
+    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch profit'),
+  },
+  {
+    flags: '--withdrawal-min-batch-profit-margin-bps <bps>',
+    description: 'minimum withdrawal batch profit margin in basis points of the reward value (0-9999)',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
+    parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
+  },
+  {
     flags: '--operation-executor <address>',
     description: 'OperationExecutor for broadcast L1 operations (defaults to the env registry entry)',
     env: 'OXIDE_RELAYER_OPERATION_EXECUTOR',
@@ -356,6 +392,15 @@ function parseNonNegativeInteger(value: string | boolean, label: string): number
   const result = schemas.Integer.safeParse(value);
   if (!result.success || result.data < 0) {
     throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
+  }
+  return result.data;
+}
+
+/** A profit margin of 100% or more can never be met (profit is always below the reward), so cap bps below 10000. */
+function parseBps(value: string | boolean, label: string): number {
+  const result = schemas.Integer.safeParse(value);
+  if (!result.success || result.data < 0 || result.data >= 10_000) {
+    throw new InvalidArgumentError(`${label} must be an integer between 0 and 9999.`);
   }
   return result.data;
 }

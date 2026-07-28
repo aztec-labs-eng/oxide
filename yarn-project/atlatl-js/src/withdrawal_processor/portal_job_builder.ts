@@ -233,6 +233,10 @@ export class PortalJobBuilder {
       processData: buildResult.processData,
       message,
       status: 'proven',
+      // Defensive: a rebuild can only inherit a backoff via the retrying path, where the timestamp is already in the
+      // past and would pass the eligibility check anyway. Clearing it keeps "a rebuilt proven job carries no backoff"
+      // true by construction rather than relying on that timing.
+      deferredUntil: undefined,
     };
   }
 

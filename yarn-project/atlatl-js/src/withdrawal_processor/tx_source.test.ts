@@ -182,6 +182,45 @@ describe('TxSource', () => {
     );
   });
 
+  it('rewinds correctly for a prune arriving before the first checkpoint event after a resume', async () => {
+    checkpoints.push(await Checkpoint.random(CheckpointNumber(4), { numBlocks: 1, startBlockNumber: 4 }));
+    checkpoints.push(await Checkpoint.random(CheckpointNumber(5), { numBlocks: 1, startBlockNumber: 5 }));
+
+    // A source resuming from block 4 (checkpoint 3 already covered): start() anchors the walk to that point.
+    const resumed = new TxSource({
+      binding: { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 },
+      node,
+      pollingIntervalMS: 1_000_000,
+      fromBlock: BlockNumber(4),
+    });
+    const resumedObserved: { cursor: DiscoveryCursor; txs: ObservedTx[] }[] = [];
+    await resumed.start({
+      onBlocksAdded: () => {},
+      onObservedTxs: (cursor, txs) => {
+        resumedObserved.push({ cursor, txs });
+      },
+      onBlocksProven: () => {},
+      onChainPruned: () => {},
+    });
+    await (resumed as any).blockStream.stop();
+
+    // A deep reorg to block 1 lands before any chain-checkpointed event. The rewind keys off the block cursor,
+    // which start() anchored to the resume point — so it must still fire; otherwise checkpoint 2 is skipped.
+    await resumed.handleBlockStreamEvent({
+      type: 'chain-pruned',
+      block: blockId(1),
+      checkpointed: { block: blockId(5), checkpoint: { number: CheckpointNumber(5), hash: '0x00' } },
+      proven: { block: blockId(0), checkpoint: { number: CheckpointNumber(0), hash: '0x00' } },
+    } as any);
+    await resumed.handleBlockStreamEvent(await checkpointedEvent(checkpoints[4]));
+
+    // The re-walk covers the whole replaced region [2..5]; checkpoint 2 — just below the resume point — is not
+    // skipped, which it would be if `lastProcessedBlock` were left at 0 and the rewind never fired.
+    expect(resumedObserved.map(o => o.cursor.checkpointNumber)).toEqual([2, 3, 4, 5]);
+
+    await resumed.stop();
+  });
+
   it('skips the event when the node no longer serves a promised checkpoint', async () => {
     const event = await checkpointedEvent(checkpoints[2]);
     checkpoints = [];

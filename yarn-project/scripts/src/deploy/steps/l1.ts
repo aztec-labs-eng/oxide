@@ -1,3 +1,5 @@
+import { createAztecNodeClient } from '@aztec/aztec.js/node';
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -231,6 +233,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
     await state.setAztecDeployment(aztecDeployment);
+
+    // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
+    // Skip while nothing is proven.
+    const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
+    if (provenCheckpoint >= 1) {
+      await state.setDeploymentStartCheckpoint(provenCheckpoint);
+    }
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +

@@ -520,6 +520,19 @@ export class VersionState {
     return this.put(this.versionParam('aztec-deployment'), JSON.stringify(d));
   }
 
+  /**
+   * The proven L2 checkpoint at portal-deploy time. A general "when did this deployment go live" marker: no
+   * transfer, deposit, or withdrawal for this version can predate it. Absent for versions deployed before
+   * this was recorded, and while nothing is proven.
+   */
+  async getDeploymentStartCheckpoint(): Promise<number | undefined> {
+    const raw = await this.getOptional(this.versionParam('deployment-start-checkpoint'));
+    return raw === undefined ? undefined : Number(raw);
+  }
+  setDeploymentStartCheckpoint(checkpoint: number): Promise<void> {
+    return this.put(this.versionParam('deployment-start-checkpoint'), String(checkpoint));
+  }
+
   getL2Token(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-token'));
   }

@@ -50,10 +50,17 @@ export async function startWithdrawals(
     teeSigner,
     l1TxUtils,
     priceOracle,
-    batchingPolicy: { allowUnprofitable: config.allowUnprofitable },
+    batchingPolicy: {
+      minWithdrawalTip: config.withdrawalMinTip,
+      minBatchReward: config.withdrawalMinBatchReward,
+      minBatchProfit: config.withdrawalMinBatchProfit,
+      minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
+      allowUnprofitable: config.allowUnprofitable,
+    },
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
     sanctionsScreening: config.sanctionsScreening,
     maxRetries: config.withdrawalMaxRetries,
+    deferralBackoffMs: config.withdrawalDeferralBackoffMs,
     createStore: portal => state.createWithdrawalJobStore([portal]),
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);

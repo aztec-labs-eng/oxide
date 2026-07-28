@@ -446,7 +446,9 @@ Discovery advances a checkpoint-keyed cursor recording each checkpoint's last bl
 
 A job that exhausts its retry budget, or hits an unrecoverable build or submission error, becomes a `failed` tombstone rather than being deleted, so persisted history is never silently lost. The retry budget — how many times a job may be re-queued after a failed build or submission before it is dropped — is set by `--withdrawal-max-retries`. Only two outcomes hard-delete a job: an Outbox-confirmed withdrawal, and a job orphaned by a re-org.
 
-On a fresh database the discovery start point is the current proven tip, or the first block of `--withdrawal-start-checkpoint` when that option is set. Once the store holds a cursor, the cursor wins and the start option is ignored.
+On a fresh database the discovery start point is the first block of `--withdrawal-start-checkpoint` when that option is set, and otherwise genesis — never the proven tip, which would silently skip any pending withdrawal already proven below it. Once the store holds a cursor, the cursor wins and the start option is ignored.
+
+The AWS staging path never deletes the state database on restage. It binds the state path to the deployment's contracts (scoped by portal address), so an ordinary redeploy reuses the existing store and preserves all persisted state — in-flight L1 transactions, retry counts, and tombstones, none of which are rederivable from chain. A genuine binding change (redeployed contracts) resolves to a fresh path and therefore a fresh database rather than opening against mismatched contracts. Deployment records the proven L2 checkpoint the portal was deployed against and passes it as `--withdrawal-start-checkpoint`, so a fresh database starts discovery there; no withdrawal can predate the portal, so the pinned start never skips one. When nothing is proven at deploy time the checkpoint is not recorded and the fresh start falls back to genesis.
 
 ### Freeze Handling
 
@@ -481,6 +483,8 @@ The batch is profitable when:
 expectedProfit >= minBatchProfit(token)
 ```
 
+The batch thresholds are operator flags: `--withdrawal-min-batch-profit` (absolute, in the oracle's quote currency), `--withdrawal-min-batch-profit-margin-bps` (profit as a share of reward value), and `--withdrawal-min-batch-reward` (an absolute token-denominated reward floor passed to the Pool). `--withdrawal-min-tip` sets a per-withdrawal tip floor checked off-chain before selection; withdrawals tipping less are parked terminally — only a restart can requalify them. With the deployed WithdrawalSubsidyManager all subsidy is batch-level (per-op subsidy is always zero), so this plain tip bound is the per-withdrawal dust guard.
+
 The relayer passes:
 
 ```
@@ -511,6 +515,8 @@ Batch size is bounded by:
 - maximum time a profitable withdrawal should wait before submission
 
 `processWithdrawalsAllowingSkip` is the default because another relayer may process some entries first. The relayer should cap stale entries per batch so skipped work does not dominate gas.
+
+When selection finds a batch unprofitable, the jobs are held in the proven pool under a short backoff (default set above the price-oracle TTLs, tunable with `--withdrawal-deferral-backoff-ms`); a batch that cleared at selection but not at the submission-time re-price is deferred the same way. The backoff only throttles how often an unchanged set is re-priced; it never removes jobs from selection. The backoff applies only to price declines; a batch declined because it went stale (a re-org dropped one of its entries) returns to the pool with no backoff and is reselected on the next poll.
 
 ### TEE Dependency
 

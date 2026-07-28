@@ -45,17 +45,35 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [depositSubsidyManager, withdrawalSubsidyManager, operationExecutor, relayerKey, aztecNodeUrl] =
-    await Promise.all([
-      versionState.getDepositSubsidyManager(),
-      versionState.getWithdrawalSubsidyManager(),
-      versionState.getOperationExecutor(),
-      versionState.relayerKey(),
-      versionState.aztecNodeUrl(),
-    ]);
+  const [
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
+    operationExecutor,
+    relayerKey,
+    aztecNodeUrl,
+    portal,
+    deploymentStartCheckpoint,
+  ] = await Promise.all([
+    versionState.getDepositSubsidyManager(),
+    versionState.getWithdrawalSubsidyManager(),
+    versionState.getOperationExecutor(),
+    versionState.relayerKey(),
+    versionState.aztecNodeUrl(),
+    versionState.getPortal(),
+    versionState.getDeploymentStartCheckpoint(),
+  ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
     throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
+  if (!portal) {
+    throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
+  }
+  // Bind the relayer's SQLite path to the deployment's portal. An ordinary restage then reuses the existing DB —
+  // preserving in-flight L1 txs, retry counts, and tombstones, none of which are rederivable from chain — while a
+  // genuine binding change (redeployed contracts => new portal) resolves to a fresh path instead of opening
+  // against mismatched contracts and crash-looping. Staging never deletes the store. An explicit
+  // OXIDE_RELAYER_STATE_PATH in the environment wins.
+  const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
   if (plan) {
@@ -110,6 +128,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
+  }
+  if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
+    shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;
+  }
+  // Fresh-DB withdrawal discovery starts at the portal's deploy-time checkpoint. Ignored once the store has a
+  // cursor, so it only matters on a first deploy or a state-loss rescan. An explicit env value wins.
+  if (!shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT && deploymentStartCheckpoint !== undefined) {
+    shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT = String(deploymentStartCheckpoint);
   }
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
   if (result.status !== 0) {
