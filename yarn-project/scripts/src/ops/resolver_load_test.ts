@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { getAddress } from 'viem';
 
-import { type DeployEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { type DeployEnv, hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { EnvState } from '../lib/env_state.js';
 import { type LoadSummary, type RequestResult, resolveOnce, runClosedLoop, summarize } from '../lib/resolver_load.js';
@@ -11,22 +11,23 @@ import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { registerName } from './register_name.js';
 
 /**
- * Load-profile the resolver gateway. Subcommands:
+ * Load-profile the resolver gateway. Use `--env dev` (staging carries throwaway code). Subcommands:
  *
- *   setup    --env staging [--names 20]            register loadtest-0..N.<ensDomain> (idempotent)
- *   baseline --env staging [--n 10]                sequential proof-latency floor + a no-proof (unregistered) floor
- *   run      --env staging --concurrency C --duration S [--names N] [--out f.jsonl] [--cloudwatch <instance-id>]
- *   ramp     --env staging --steps 1,2,4,8,16 [--step-duration 180] [--names N]
+ *   setup    --env dev --version <v> [--names 20]   register loadtest-0..N.<ensDomain> (idempotent)
+ *   baseline --env dev [--n 10]                     sequential proof-latency floor + a no-proof (unregistered) floor
+ *   run      --env dev --concurrency C --duration S [--names N] [--out f.jsonl] [--cloudwatch <instance-id>]
+ *   ramp     --env dev --steps 1,2,4,8,16 [--step-duration 180] [--names N]
  *
- * Resolution only succeeds for names registered in the env's AccountRegistry, so run `setup` first. The default
- * per-(IP,name) rate limit is 20/hr; raise OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR on the host for sustained load,
- * or pass --respect-rate-limit to cap total requests at the safe burst. Target is resolved from SSM; override with
- * --url / --registry / --domain. Never runs against prod.
+ * Resolution only succeeds for names registered in the env's AccountRegistry, so run `setup` first. `setup` pulls
+ * all its config (L2 node, sponsored FPC, contracts) from SSM given `--version`, so no scripts/.env is needed. The
+ * default per-(IP,name) rate limit is 20/hr; raise OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR on the host for sustained
+ * load, or pass --respect-rate-limit to cap total requests at the safe burst. Target is resolved from SSM; override
+ * with --url / --registry / --domain / --names-list. Never runs against prod.
  */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
   if (env === 'prod') {
-    throw new Error('resolver-load-test refuses to target prod — load-test staging.');
+    throw new Error('resolver-load-test refuses to target prod — load-test dev.');
   }
   const cmd = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : undefined;
 
@@ -67,9 +68,22 @@ async function target(env: DeployEnv, nameCount: number) {
 }
 
 async function setup(env: DeployEnv, nameCount: number): Promise<void> {
+  // Pull the L2 node URL, sponsored FPC, and contract handles from version-scoped SSM so no scripts/.env is
+  // required. registerName also needs ROLLUP_VERSION; we take it from the node itself below.
+  if (isAwsEnv(env)) {
+    const version = parseStringFlag(process.argv, 'version');
+    if (!version) {
+      throw new Error('setup on an AWS env needs --version <v> (e.g. --version v6) to hydrate config from SSM.');
+    }
+    await hydrateProcessEnvFor(env, version);
+  }
+
   const { domain } = await target(env, nameCount);
   log(`setup: ensuring ${nameCount} accounts + registrations under *.${domain} (env ${env})`);
   const ctx = await setupContext();
+  if (!process.env.ROLLUP_VERSION) {
+    process.env.ROLLUP_VERSION = String(ctx.info.rollupVersion);
+  }
   for (let i = 0; i < nameCount; i++) {
     const alias = `loadtest-${i}`;
     log(`[${i + 1}/${nameCount}] ${alias}`);

@@ -22,7 +22,7 @@ function decodeNameHash(callData: Hex): Hex {
 
 describe('encodeResolveCallData', () => {
   it('round-trips to the queried nameHash via the gateway decoder', () => {
-    const name = 'loadtest-3.oxidestaging.eth';
+    const name = 'loadtest-3.oxidedev.eth';
     expect(decodeNameHash(encodeResolveCallData(name))).toBe(namehash(name));
   });
 });
@@ -30,12 +30,10 @@ describe('encodeResolveCallData', () => {
 describe('resolveRequestPath', () => {
   it('is /{sender}/{data}.json with the registry as sender', () => {
     const registry = '0x1111111111111111111111111111111111111111';
-    const path = resolveRequestPath(registry, 'a.oxidestaging.eth');
+    const path = resolveRequestPath(registry, 'a.oxidedev.eth');
     expect(path.startsWith(`/${registry}/`)).toBe(true);
     expect(path.endsWith('.json')).toBe(true);
-    expect(decodeNameHash(path.slice(registry.length + 2, -'.json'.length) as Hex)).toBe(
-      namehash('a.oxidestaging.eth'),
-    );
+    expect(decodeNameHash(path.slice(registry.length + 2, -'.json'.length) as Hex)).toBe(namehash('a.oxidedev.eth'));
   });
 });
 
