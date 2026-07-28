@@ -114,7 +114,8 @@ instance="$(aws ec2 describe-instances \
   echo
   echo "Latency is measured client-side per request (send → sealed response decrypted), so it includes network,"
   echo "HPKE, and the enclave's own work. \`err\` counts non-ok verdicts; \`shed\` counts arrivals the driver dropped"
-  echo "because the in-flight cap was hit, which means that row's offered rate was never achieved."
+  echo "because the in-flight cap was hit, which means that row's offered rate was never achieved. \`late p99\` is"
+  echo "scheduler lateness (intended vs actual send time): driver-side lag, not enclave latency."
   echo
   echo "| op class | enclave RPC |"
   echo "|---|---|"
@@ -131,8 +132,8 @@ instance="$(aws ec2 describe-instances \
     echo
     jq -r --arg c "$category" '.categories[]|select(.name==$c)|.description // ""' "$CONFIG"
     echo
-    echo "| class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms |"
-    echo "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    echo "| class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms | late p99 ms |"
+    echo "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
     for class in $(jq -r --arg c "$category" '.categories[]|select(.name==$c)|.classes|keys_unsorted[]' "$CONFIG"); do
       report="${WORK}/reports/${category}__${class}.json"
       test -f "$report" || continue
@@ -144,7 +145,7 @@ instance="$(aws ec2 describe-instances \
         | .results[]
         | "| \($class) | \($shape) | \($kb) | \(.rate) | \(.verdicts.ok // 0) | \(.completed - (.verdicts.ok // 0))"
           + " | \(.shed) | \(.latencyMs.p50 | round) | \(.latencyMs.p90 | round) | \(.latencyMs.p99 | round)"
-          + " | \(.latencyMs.max | round) |"' "$report"
+          + " | \(.latencyMs.max | round) | \(.latenessMs.p99 | round) |"' "$report"
     done
   done
 } > "$OUT"

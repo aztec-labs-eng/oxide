@@ -6,11 +6,13 @@ Requires=nitro-enclaves-allocator.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Written by host_stage.sh: ENCLAVE_CPU_COUNT / ENCLAVE_MEMORY_MIB computed from the host size
+EnvironmentFile=/etc/default/oxide-tee-enclave
 ExecStartPre=/usr/bin/nitro-cli terminate-enclave --all
 ExecStart=/usr/bin/nitro-cli run-enclave \
     --eif-path /var/lib/oxide-tee/oxide-tee.eif \
-    --cpu-count 2 \
-    --memory 4096 \
+    --cpu-count ${ENCLAVE_CPU_COUNT} \
+    --memory ${ENCLAVE_MEMORY_MIB} \
     --enclave-cid 16
 ExecStop=/usr/bin/nitro-cli terminate-enclave --all
 TimeoutStartSec=120

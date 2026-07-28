@@ -16,43 +16,32 @@ MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 : "${L2_TOKEN_ADDRESS:?L2_TOKEN_ADDRESS is required (AztecAddress hex)}"
 : "${ROLLUP_VERSION:?ROLLUP_VERSION is required}"
 
-# Source hash to bust Docker layer cache only when enclave-relevant files change.
-# Portal context fields are intentionally folded in so a different portal gets a different
-# layer hash even if the source is identical.
-SOURCE_HASH=$(
-    {
-        find \
-            "${REPO_ROOT}/yarn-project/oxide-lib/src" \
-            "${REPO_ROOT}/yarn-project/tee-enclave/src" \
-            "${REPO_ROOT}/enclave" \
-            -type f \
-            -not -path "${REPO_ROOT}/enclave/nsm-attest/target/*" \
-            \( -name '*.ts' -o -name '*.rs' -o -name '*.sh' -o -name 'Dockerfile' -o -name 'package.json' \
-               -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name 'rust-toolchain.toml' \) \
-            | sort \
-            | xargs sha256sum
-        echo "portal=${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}"
-    } | sha256sum | cut -d' ' -f1
-)
+# The exporter rewrites build-layer file mtimes to SOURCE_DATE_EPOCH (rewrite-timestamp below).
+# The rewrite only clamps timestamps newer than the epoch, so any epoch > 0 preserves
+# checkout-specific mtimes on context files edited before their commit; 0 clamps everything and
+# makes the image (and PCR0) independent of the machine that built it.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 
-# SOURCE_DATE_EPOCH stamps deterministic mtimes inside the image. Default to the
-# HEAD commit's timestamp when inside a git checkout; fall back to 0 otherwise, so
-# two builds of the same commit produce byte-identical images.
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
+# rewrite-timestamp needs a docker-container builder: the default docker driver silently skips
+# the rewrite when layers come from the daemon's cache.
+BUILDER_NAME=oxide-tee-builder
+docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
+    || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null
 
-echo "Building oxide-tee Docker image (SOURCE_HASH=${SOURCE_HASH}, SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
+echo "Building oxide-tee Docker image (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
 echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
 echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # Build-args listed in stable alphabetical order — a different order can affect
 # layer-cache lookup hashes on some buildkit versions, surfacing as spurious
 # "non-reproducible" diffs even when the underlying inputs are identical.
-docker build \
+docker buildx build \
+    --builder "${BUILDER_NAME}" \
     --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \
     --build-arg "L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}" \
     --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
     --build-arg "ROLLUP_VERSION=${ROLLUP_VERSION}" \
     --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
-    --build-arg "SOURCE_HASH=${SOURCE_HASH}" \
+    --output "type=docker,rewrite-timestamp=true" \
     -t "${IMAGE_TAG}" \
     -f "${SCRIPT_DIR}/Dockerfile" \
     "${REPO_ROOT}"

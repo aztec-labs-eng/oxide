@@ -44,6 +44,28 @@ for unit in oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy; do
   test -f "${UNITS_DIR}/${unit}.service" || { echo "missing ${UNITS_DIR}/${unit}.service" >&2; exit 1; }
 done
 
+# Enclave sizing: the host keeps a fixed reservation, the enclave takes everything else.
+HOST_RESERVED_MIB=3072
+HOST_RESERVED_CPUS=2
+MIN_TOTAL_MIB=7168
+MIN_TOTAL_CPUS=4
+TOTAL_MIB="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
+# Count present CPUs, not `nproc`: the running allocator offlines the CPUs it holds, so nproc
+# would undercount by whatever the previous allocator config claimed.
+TOTAL_CPUS="$(awk -F- '{print $NF + 1}' /sys/devices/system/cpu/present)"
+if [ "$TOTAL_MIB" -lt "$MIN_TOTAL_MIB" ]; then
+  echo "host has ${TOTAL_MIB} MiB of RAM, need at least ${MIN_TOTAL_MIB}" >&2
+  exit 1
+fi
+if [ "$TOTAL_CPUS" -lt "$MIN_TOTAL_CPUS" ]; then
+  echo "host has ${TOTAL_CPUS} vCPUs, need at least ${MIN_TOTAL_CPUS}" >&2
+  exit 1
+fi
+ENCLAVE_MEMORY_MIB=$(( TOTAL_MIB - HOST_RESERVED_MIB ))
+ENCLAVE_CPU_COUNT=$(( TOTAL_CPUS - HOST_RESERVED_CPUS ))
+echo "enclave allocation: ${ENCLAVE_CPU_COUNT} vCPUs, ${ENCLAVE_MEMORY_MIB} MiB" \
+  "(host keeps ${HOST_RESERVED_CPUS} vCPUs, ${HOST_RESERVED_MIB} MiB of ${TOTAL_CPUS} vCPUs, ${TOTAL_MIB} MiB)"
+
 # ECR login (instance-profile creds on the host) + pull both images.
 aws ecr get-login-password \
   | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
@@ -59,7 +81,6 @@ sudo systemctl stop nitro-enclaves-allocator 2>/dev/null || true
 for f in /sys/kernel/mm/hugepages/hugepages-*kB/nr_hugepages; do
   echo 0 | sudo tee "$f" >/dev/null
 done
-sudo systemctl start nitro-enclaves-allocator
 
 # Build the EIF — measurements.json is where PCR0 falls out.
 sudo mkdir -p /var/lib/oxide-tee
@@ -69,6 +90,27 @@ sudo nitro-cli build-enclave \
   | sudo tee /var/lib/oxide-tee/measurements.json
 PCR0="$(sudo jq -r '.Measurements.PCR0' /var/lib/oxide-tee/measurements.json)"
 EIF_SHA="$(sudo sha256sum /var/lib/oxide-tee/oxide-tee.eif | awk '{print $1}')"
+
+# Reserve hugepages for run-enclave. The allocator config must match the numbers the enclave
+# unit passes to nitro-cli run-enclave. On a re-staged (warm) host the image pull + EIF build
+# fragment physical memory and the hugepage reservation can come up short, so drop caches and
+# compact before each attempt.
+sudo tee /etc/nitro_enclaves/allocator.yaml >/dev/null <<EOF
+---
+memory_mib: ${ENCLAVE_MEMORY_MIB}
+cpu_count: ${ENCLAVE_CPU_COUNT}
+EOF
+allocated=
+for _ in 1 2 3; do
+  sync
+  echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+  echo 1 | sudo tee /proc/sys/vm/compact_memory >/dev/null
+  if sudo systemctl start nitro-enclaves-allocator; then
+    allocated=1
+    break
+  fi
+done
+test -n "$allocated" || { echo "allocator failed to reserve ${ENCLAVE_MEMORY_MIB} MiB after 3 attempts" >&2; exit 1; }
 
 # Extract the proxy bundle from its image. `docker create` allocates the layered
 # filesystem without running the entrypoint so `docker cp` can read it out.
@@ -89,6 +131,10 @@ sudo tee /etc/default/oxide-tee-vsock-bridge >/dev/null <<EOF
 OXIDE_BRIDGE_TCP_PORT=${BRIDGE_TCP_PORT}
 OXIDE_BRIDGE_VSOCK_CID=${BRIDGE_VSOCK_CID}
 OXIDE_BRIDGE_VSOCK_PORT=${BRIDGE_VSOCK_PORT}
+EOF
+sudo tee /etc/default/oxide-tee-enclave >/dev/null <<EOF
+ENCLAVE_CPU_COUNT=${ENCLAVE_CPU_COUNT}
+ENCLAVE_MEMORY_MIB=${ENCLAVE_MEMORY_MIB}
 EOF
 
 # Install the checked-in systemd units verbatim.

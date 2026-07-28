@@ -8,13 +8,11 @@
 #   1. Docker image ID (`docker image inspect --format '{{.Id}}'`) — the cheap
 #      first-line check. Drifts when *any* layer changes, including the order
 #      readdir hands back files inside a tar that ends up COPYed into a layer.
-#   2. EIF sha256 — the actual byte string `nitro-cli build-enclave` emits.
-#      Skipped if nitro-cli isn't on PATH (i.e., ubuntu-latest runners). The
-#      Docker image ID diff is a strict superset of EIF reproducibility — if
-#      image IDs match, the resulting EIF will too — so the image diff is
-#      sufficient signal until self-hosted Nitro runners come online.
-#   3. PCR0 — same caveat as EIF. Read from measurements.json on the second
-#      build to confirm the value is stable.
+#   2. PCR0 — the value the L1 allow-list pins, read from measurements.json of
+#      both builds. Skipped if nitro-cli isn't on PATH (i.e., ubuntu-latest
+#      runners). EIF *bytes* are expected to differ across runs: nitro-cli
+#      stamps wall-clock BuildTime into the EIF's unmeasured metadata section,
+#      so byte-equality of the EIF is not a meaningful target — PCR0 equality is.
 #
 # Usage:
 #   cd enclave && ./test/reproduce.sh
@@ -37,11 +35,8 @@ export L1_CHAIN_ID="${L1_CHAIN_ID:-11155111}"
 export L2_TOKEN_ADDRESS="${L2_TOKEN_ADDRESS:-0x0000000000000000000000000000000000000000000000000000000000000000}"
 export ROLLUP_VERSION="${ROLLUP_VERSION:-0}"
 
-# Pin SOURCE_DATE_EPOCH to the HEAD commit's timestamp so two runs against the
-# same SHA agree on mtimes even when invoked seconds apart. (build.sh defaults
-# the same way; we re-export here so subshells of this script see the same
-# value regardless of cwd at invocation time.)
-export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${ENCLAVE_DIR}/.." log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
+# SOURCE_DATE_EPOCH is left to build.sh's default (0): the exporter clamps every build-layer
+# mtime to it, so builds agree regardless of when — or from which checkout — they run.
 
 EIF_PATH="${ENCLAVE_DIR}/oxide-tee.eif"
 MEASUREMENTS_PATH="${ENCLAVE_DIR}/measurements.json"
@@ -54,9 +49,6 @@ run_build() {
   rm -f "${EIF_PATH}" "${MEASUREMENTS_PATH}" "${IMAGE_ID_PATH}"
   (cd "${ENCLAVE_DIR}" && ./build.sh)
   cp "${IMAGE_ID_PATH}" "${ENCLAVE_DIR}/image.id.${label}"
-  if [ -f "${EIF_PATH}" ]; then
-    sha256sum "${EIF_PATH}" | awk '{print $1}' > "${ENCLAVE_DIR}/eif.sha256.${label}"
-  fi
   if [ -f "${MEASUREMENTS_PATH}" ]; then
     cp "${MEASUREMENTS_PATH}" "${ENCLAVE_DIR}/measurements.json.${label}"
   fi
@@ -76,15 +68,7 @@ if [ "${ID_A}" != "${ID_B}" ]; then
   exit 1
 fi
 
-if [ -f "${ENCLAVE_DIR}/eif.sha256.a" ] && [ -f "${ENCLAVE_DIR}/eif.sha256.b" ]; then
-  EIF_A="$(cat "${ENCLAVE_DIR}/eif.sha256.a")"
-  EIF_B="$(cat "${ENCLAVE_DIR}/eif.sha256.b")"
-  echo "EIF sha256 A: ${EIF_A}"
-  echo "EIF sha256 B: ${EIF_B}"
-  if [ "${EIF_A}" != "${EIF_B}" ]; then
-    echo "::error::EIF sha256 drifted between builds."
-    exit 1
-  fi
+if [ -f "${ENCLAVE_DIR}/measurements.json.a" ] && [ -f "${ENCLAVE_DIR}/measurements.json.b" ]; then
   PCR0_A="$(jq -r '.Measurements.PCR0' "${ENCLAVE_DIR}/measurements.json.a")"
   PCR0_B="$(jq -r '.Measurements.PCR0' "${ENCLAVE_DIR}/measurements.json.b")"
   echo "PCR0 A: ${PCR0_A}"
@@ -94,7 +78,7 @@ if [ -f "${ENCLAVE_DIR}/eif.sha256.a" ] && [ -f "${ENCLAVE_DIR}/eif.sha256.b" ];
     exit 1
   fi
 else
-  echo "nitro-cli not available; skipped EIF + PCR0 diff. Docker image ID match is sufficient signal."
+  echo "nitro-cli not available; skipped PCR0 diff. Docker image ID match is sufficient signal."
 fi
 
 echo
