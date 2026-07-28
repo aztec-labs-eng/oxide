@@ -7,10 +7,11 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { BatchPublisher } from './batch_publisher.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
+const DEFERRAL_BACKOFF_MS = 30_000;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
   checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -27,7 +28,7 @@ describe('BatchPublisher', () => {
   let onError: jest.Mock<(error: unknown) => void>;
   let publisher: BatchPublisher;
 
-  const alwaysProfitable = () => Promise.resolve(true);
+  const floors = { perOp: 0n, batch: 0n };
 
   // A candidate job not backed by the store (for the stale path).
   const detachedCandidate = (leafId: bigint): CandidateWithdrawalJob => ({
@@ -92,8 +93,8 @@ describe('BatchPublisher', () => {
     return job;
   };
 
-  const publish = (batch: CandidateWithdrawalJob[], reassess = alwaysProfitable) =>
-    (publisher as any).publishBatch(batch, reassess);
+  const publish = (batch: CandidateWithdrawalJob[], pinnedFloors = floors) =>
+    (publisher as any).publishBatch(batch, pinnedFloors);
 
   beforeEach(async () => {
     store = new InMemoryWithdrawalJobStore();
@@ -108,12 +109,6 @@ describe('BatchPublisher', () => {
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onError = jest.fn();
 
-    const portal: PortalConfig = {
-      context,
-      adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
-      subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
-    };
-
     publisher = new BatchPublisher({
       store,
       pool: {
@@ -123,15 +118,13 @@ describe('BatchPublisher', () => {
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
-      portals: [portal],
       allowSkip: true,
       l1TxUtils: {
         getSenderAddress: () => EthAddress.random(),
         sendAndMonitorTransaction: (...args: any[]) => (sendAndMonitorTransaction as any)(...args),
       } as any,
-      defaultMinWithdrawalReward: 0n,
-      defaultMinBatchReward: 0n,
       maxRetries: MAX_RETRIES,
+      deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       onError,
     });
   });
@@ -141,6 +134,20 @@ describe('BatchPublisher', () => {
 
     expect(simulateAllowingSkip).not.toHaveBeenCalled();
     expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+  });
+
+  it('returns a stale batch survivor to proven with no backoff, ready for the next poll', async () => {
+    const survivor = await seedCandidate(1n);
+    // The batch also carries a job no longer in the store (dropped by a re-org), so the batch reads as stale.
+    await publish([survivor, detachedCandidate(2n)]);
+
+    expect(simulateAllowingSkip).not.toHaveBeenCalled();
+    // Staleness is structural, not a price decline: the survivor is immediately eligible, not backed off.
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('simulates and sends a current, profitable batch', async () => {
@@ -155,26 +162,76 @@ describe('BatchPublisher', () => {
     expect(await store.getJobs()).toHaveLength(0);
   });
 
-  it('does not send when the pre-submission reassessment rejects the batch', async () => {
+  it('pins the floors into the simulated and broadcast Pool call', async () => {
     const job = await seedCandidate(1n);
+    const pinned = { perOp: 5n, batch: 250_000n };
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
 
-    await publish([job], () => Promise.resolve(false));
+    await publish([job], pinned);
 
     expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
-    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
-
-    const [reconciled] = await store.getJobs();
-    expect(reconciled.status).toBe('retrying');
+    // args = [portal, subsidyManager, withdrawals, floors]; the pinned floors are the on-chain revert threshold.
+    const simulatedFloors = (simulateAllowingSkip.mock.calls[0] as any)[0][3];
+    expect(simulatedFloors).toEqual(pinned);
+    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
   });
 
-  it('tombstones a job that has exhausted its submission retry budget instead of marking it retrying', async () => {
-    const seeded = await seedCandidate(1n);
-    // Present the job already at the retry cap; the next failed submission must tombstone it, not re-queue it.
-    const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
+  it('defers a batch drained below its floor: the simulated revert costs no gas and no retry budget', async () => {
+    const job = await seedCandidate(1n);
+    // The subsidy was drained between selection and now, so the pinned-floor call reverts in simulation.
+    simulateAllowingSkip.mockRejectedValueOnce(new Error('Pool__BatchProcessorRewardBelowFloor()'));
 
-    await publish([job], () => Promise.resolve(false));
+    await publish([job], { perOp: 0n, batch: 250_000n });
 
+    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+    // An economic decline is a deliberate skip, not a failure: the job returns to 'proven' with its budget intact
+    // and a backoff stamped, so it is re-priced later rather than counted toward the give-up budget.
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeGreaterThan(Date.now());
+  });
+
+  it('detects a floor revert nested in the error cause chain', async () => {
+    const job = await seedCandidate(1n);
+    // Viem wraps the decoded revert: the name only appears on an inner cause.
+    const inner = Object.assign(new Error('execution reverted'), {
+      data: { errorName: 'Pool__BatchProcessorRewardBelowFloor' },
+    });
+    simulateAllowingSkip.mockRejectedValueOnce(Object.assign(new Error('simulation failed'), { cause: inner }));
+
+    await publish([job], { perOp: 0n, batch: 250_000n });
+
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+  });
+
+  it('still burns retry budget on a non-floor simulation revert', async () => {
+    const job = await seedCandidate(1n);
+    simulateAllowingSkip.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
+
+    await publish([job]);
+
+    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('retrying');
+    expect(reconciled.retries).toBe(1);
+  });
+
+  it('tombstones a job that has exhausted its submission retry budget on a genuine send failure', async () => {
+    const seeded = await seedCandidate(1n);
+    // At the retry cap; a real send failure (not a profitability skip) is what spends the last of the budget.
+    const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
+    await store.updateJobs([job]);
+    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
+
+    await publish([job]);
+
+    // Reported twice: once for the send failure, once for the resulting tombstone.
+    expect(onError).toHaveBeenCalledTimes(2);
     const [reconciled] = await store.getJobs();
     expect(reconciled.status).toBe('failed');
     expect((reconciled as any).failureReason).toMatch(/submission retries/);
@@ -220,8 +277,8 @@ describe('BatchPublisher', () => {
     const a = await seedCandidate(1n);
     const b = await seedCandidate(2n);
 
-    publisher.addBatch([a], alwaysProfitable);
-    publisher.addBatch([b], alwaysProfitable);
+    publisher.addBatch([a], floors);
+    publisher.addBatch([b], floors);
     // Drain by enqueuing a trailing no-op behind both batches.
     await (publisher as any).publishQueue.put(() => {});
 

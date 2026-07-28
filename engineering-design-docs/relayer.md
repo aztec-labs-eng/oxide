@@ -474,6 +474,8 @@ The batch is profitable when:
 expectedProfit >= minBatchProfit(token)
 ```
 
+The batch thresholds are operator flags: `--withdrawal-min-batch-profit` (absolute, in the oracle's quote currency), `--withdrawal-min-batch-profit-margin-bps` (profit as a share of reward value), and `--withdrawal-min-batch-reward` (an absolute token-denominated reward floor passed to the Pool). `--withdrawal-min-tip` sets a per-withdrawal tip floor checked off-chain before selection; withdrawals tipping less are parked terminally — only a restart can requalify them. With the deployed WithdrawalSubsidyManager all subsidy is batch-level (per-op subsidy is always zero), so this plain tip bound is the per-withdrawal dust guard.
+
 The relayer passes:
 
 ```
@@ -502,6 +504,8 @@ Batch size is bounded by:
 - maximum time a profitable withdrawal should wait before submission
 
 `processWithdrawalsAllowingSkip` is the default because another relayer may process some entries first. The relayer should cap stale entries per batch so skipped work does not dominate gas.
+
+When selection finds a batch unprofitable, the jobs are held in the proven pool under a short backoff (default set above the price-oracle TTLs, tunable with `--withdrawal-deferral-backoff-ms`); a batch that cleared at selection but not at the submission-time re-price is deferred the same way. The backoff only throttles how often an unchanged set is re-priced; it never removes jobs from selection. The backoff applies only to price declines; a batch declined because it went stale (a re-org dropped one of its entries) returns to the pool with no backoff and is reselected on the next poll.
 
 ### TEE Dependency
 

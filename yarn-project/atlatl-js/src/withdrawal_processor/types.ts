@@ -3,6 +3,8 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
+import type { RewardFloors } from '@oxide/l1-contracts/pool.js';
+
 import type { Hex } from 'viem';
 
 import { SubsidyModel } from '../subsidy_model.js';
@@ -11,7 +13,8 @@ import { ObservedTx, PortalContext, TxRef } from '../types.js';
 export type { PriceOracle } from '../price_oracle/index.js';
 export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
-export { portalId } from '../types.js';
+export type { RewardFloors };
+export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
@@ -55,7 +58,10 @@ export interface PortalAdaptor {
 }
 
 export interface BatchingPolicy {
-  // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
+  // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
+  minWithdrawalTip: bigint;
+  // Minimum per-withdrawal processor reward (tip + per-op subsidy), denominated in the portal token. Default to
+  // config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
   minWithdrawalReward: bigint;
   // Minimum reward for the batch, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_BATCH_REWARD.
   minBatchReward: bigint;
@@ -91,7 +97,7 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'failed';
+export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'unqualified' | 'failed';
 
 /** Discovery progress marker: the last block of a checkpoint whose withdrawals have all been persisted. */
 export interface DiscoveryCursor {
@@ -122,6 +128,8 @@ interface WithdrawalJobBase {
   tx: TxRef;
   updatedAt: number;
   retries: number;
+  // In-memory backoff marker.
+  deferredUntil?: number;
 }
 
 export type WithdrawalJob =
@@ -129,6 +137,8 @@ export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
+  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

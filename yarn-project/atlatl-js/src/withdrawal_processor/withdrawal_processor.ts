@@ -36,6 +36,8 @@ export interface WithdrawalProcessorCreateOptions {
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
+  // How long an unprofitable batch is held out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
@@ -78,17 +80,16 @@ export class WithdrawalProcessor {
     };
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
+    const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
 
     this.publisher = new BatchPublisher({
       store,
       pool: options.pool,
       outbox: options.outbox,
-      portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
-      defaultMinWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
-      defaultMinBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
       maxRetries,
+      deferralBackoffMs,
       onError: options.onError,
     });
 
@@ -109,7 +110,10 @@ export class WithdrawalProcessor {
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle,
+      deferralBackoffMs,
+      maxRetries,
       defaultBatchingPolicy: {
+        minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
         minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
         minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
@@ -118,9 +122,7 @@ export class WithdrawalProcessor {
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
         allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
-      onProfitableBatch: (batch, reassess) => {
-        this.publisher.addBatch(batch, reassess);
-      },
+      publisher: this.publisher,
       onError: options.onError,
     });
 

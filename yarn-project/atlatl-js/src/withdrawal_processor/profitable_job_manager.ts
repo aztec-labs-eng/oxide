@@ -5,7 +5,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import { selectProfitableBatch } from '../batch_selection.js';
+import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import {
   BatchingPolicy,
@@ -13,7 +13,9 @@ import {
   PortalConfig,
   PriceOracle,
   ProvenWithdrawalJob,
+  RewardFloors,
   TransactionPolicy,
+  omitUndefined,
 } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -27,7 +29,9 @@ export interface ProfitableJobManagerOptions {
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   intervalMs: number;
-  onProfitableBatch: (jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void;
+  deferralBackoffMs: number;
+  maxRetries: number;
+  publisher: { addBatch(batch: CandidateWithdrawalJob[], floors: RewardFloors): void };
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -65,12 +69,19 @@ export class ProfitableJobManager {
         portal: portal.context.l1Portal,
         statuses: ['proven', 'candidate'],
       });
-      const provenJobs = jobs.filter(job => job.status === 'proven');
-      // If some jobs are candidates, wait for the publisher to publish them before evaluating the portal to create
-      // another batch.
-      const hasCandidates = provenJobs.length !== jobs.length;
-      if (provenJobs.length > 0 && !hasCandidates) {
-        await this.evaluatePortal(portal, provenJobs);
+      // A candidate is a batch already handed to the publisher; wait for it to settle before selecting another.
+      if (jobs.some(job => job.status === 'candidate')) {
+        return;
+      }
+      const proven = jobs.filter((job): job is ProvenWithdrawalJob => job.status === 'proven');
+      // Only one job needs to be ready (no backoff or its backoff expired) to trigger re-pricing. Always evaluate all
+      // proven jobs together, even if some are currently deferred — sometimes a batch is only profitable if combined,
+      // while the jobs alone would not meet the profit threshold. Splitting them up by backoff timing could stop
+      // profitable batches from ever forming.
+      const now = Date.now();
+      const ready = proven.some(job => job.deferredUntil === undefined || job.deferredUntil <= now);
+      if (ready) {
+        await this.evaluatePortal(portal, proven);
       }
     } catch (error) {
       this.log.error(`Error polling portal: ${error}`);
@@ -100,32 +111,142 @@ export class ProfitableJobManager {
       return;
     }
 
-    const { batch, reassess } = await this.findProfitableJobs(portal, candidates);
-    if (batch.length > 0) {
-      const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
-      try {
-        // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
-        await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
-        this.options.onProfitableBatch(candidateJobs, reassess);
-      } catch (error: any) {
-        this.log.debug(`Error updating candidate jobs: ${error}`);
-      }
+    let batch: ProvenWithdrawalJob[];
+    let floors: RewardFloors;
+    let underRewardedJobs: ProvenWithdrawalJob[];
+    let portalFailedJobs: ProvenWithdrawalJob[];
+    let underTippedJobs: ProvenWithdrawalJob[];
+    try {
+      ({ batch, floors, underRewardedJobs, portalFailedJobs, underTippedJobs } = await this.findProfitableJobs(
+        portal,
+        candidates,
+      ));
+    } catch (error) {
+      // Selection is deterministic over the candidate set, so a persistent failure (e.g. an op that makes the strict
+      // Pool call revert during gas estimation) would re-select and re-fail the same set every poll. Back the set off
+      // so the poller is not hot-looping on it.
+      await this.deferJobs(candidates);
+      // Rethrow for onError visibility
+      throw error;
     }
+
+    if (underTippedJobs.length > 0) {
+      this.log.warn(
+        `Parking ${underTippedJobs.length} withdrawal(s) tipping below the configured minimum; re-screened on restart: ` +
+          underTippedJobs.map(job => `${job.id} (tip ${job.message.processorTip})`).join(', '),
+      );
+      await this.options.store.updateJobs(underTippedJobs.map(job => ({ ...job, status: 'unqualified' as const })));
+    }
+
+    if (portalFailedJobs.length > 0) {
+      this.log.warn(
+        `Retrying ${portalFailedJobs.length} withdrawal(s) whose Portal call reverts in the pre-screen: ` +
+          portalFailedJobs.map(job => `${job.id} (tip ${job.message.processorTip})`).join(', '),
+      );
+      await this.options.store.updateJobs(
+        portalFailedJobs.map(job => {
+          const retries = job.retries + 1;
+          return retries > this.options.maxRetries
+            ? {
+                ...job,
+                status: 'failed' as const,
+                failureReason: `Portal call reverting in pre-screen after ${job.retries} retries`,
+              }
+            : { ...job, status: 'retrying' as const, retries };
+        }),
+      );
+    }
+
+    if (batch.length === 0) {
+      // Nothing submittable — every candidate misses a floor or the set is unprofitable: hold the evaluated set
+      // out of re-pricing until quotes could have moved.
+      await this.deferJobs(candidates.filter(job => !underTippedJobs.includes(job) && !portalFailedJobs.includes(job)));
+      return;
+    }
+
+    if (underRewardedJobs.length > 0) {
+      this.log.warn(
+        `Deferring ${underRewardedJobs.length} withdrawal(s) whose reward (tip + subsidy) misses the per-op floor: ` +
+          underRewardedJobs.map(job => `${job.id} (tip ${job.message.processorTip})`).join(', '),
+      );
+      await this.deferJobs(underRewardedJobs);
+    }
+
+    const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
+    try {
+      // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
+      await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
+      this.options.publisher.addBatch(candidateJobs, floors);
+    } catch (error: any) {
+      // A failure here can leave rows 'candidate' and pollPortal waits forever. Roll the batch back to 'proven' so
+      // the next poll re-evaluates it; rows that vanished mid-flip are skipped.
+      this.log.warn(`Error staging candidate batch, rolling it back to proven: ${error}`);
+      await this.options.store.updateJobs(batch, /* throwIfMissing */ false);
+    }
+  }
+
+  // Stamp a backoff on jobs the profit manager declined so they are not re-priced until quotes could have changed.
+  private async deferJobs(jobs: ProvenWithdrawalJob[]): Promise<void> {
+    const deferredUntil = Date.now() + this.options.deferralBackoffMs;
+    await this.options.store.updateJobs(jobs.map(job => ({ ...job, deferredUntil })));
   }
 
   private async findProfitableJobs(
     { context, subsidyModel, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
-  ): Promise<{ batch: ProvenWithdrawalJob[]; reassess: () => Promise<boolean> }> {
+  ): Promise<{
+    batch: ProvenWithdrawalJob[];
+    floors: RewardFloors;
+    underRewardedJobs: ProvenWithdrawalJob[];
+    portalFailedJobs: ProvenWithdrawalJob[];
+    underTippedJobs: ProvenWithdrawalJob[];
+  }> {
     const policy = {
       ...this.options.defaultBatchingPolicy,
-      ...portalPolicy,
+      ...omitUndefined(portalPolicy ?? {}),
     };
 
     const allowingSkip = this.options.transactionPolicy.allowSkip;
-    const floors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
+    const configuredFloors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
+
+    const underTippedJobs = candidates.filter(job => job.message.processorTip < policy.minWithdrawalTip);
+    let eligibleJobs = candidates.filter(job => job.message.processorTip >= policy.minWithdrawalTip);
+    let underRewardedJobs: ProvenWithdrawalJob[] = [];
+    let portalFailedJobs: ProvenWithdrawalJob[] = [];
+
+    if (eligibleJobs.length > 0) {
+      // Simulate the allow-skip call to find the jobs the Pool would skip, and exclude them from the eligible jobs.
+      const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(
+        0,
+        policy.maxItemsPerBatch ?? eligibleJobs.length,
+      );
+      const { result } = await poolContract.simulate.processWithdrawalsAllowingSkip(
+        [
+          context.l1Portal.toString(),
+          context.subsidyManager.toString(),
+          screened.map(toWithdrawalRequest),
+          { perOp: configuredFloors.perOp, batch: 0n },
+        ],
+        { account },
+      );
+      eligibleJobs = screened.filter((_, i) => result[i].success);
+      // A skipped entry failed the per-op reward floor or the Portal call itself. We can't always tell apart the two,
+      // but a skipped entry with tip >= perOp provably passed the floor and its Portal call must have reverted.
+      // The converse is not provable. It's deferred forever instead of burning retries. Harmless today (the only
+      // WithdrawalSubsidyManager pays zero per-op subsidy, so a sane relayer should always set configuredFloors.perOp
+      // to zero).
+      // TODO: if a subsidy manager that pays per-op subsidy is deployed, disambiguate by re-simulating just the
+      // skipped sub-perOp entries with `perOp: 0` — anything still skipped is then provably a Portal failure.
+      const skipped = screened.filter((_, i) => !result[i].success);
+      portalFailedJobs = skipped.filter(job => job.message.processorTip >= configuredFloors.perOp);
+      underRewardedJobs = skipped.filter(job => job.message.processorTip < configuredFloors.perOp);
+    }
+
+    if (eligibleJobs.length === 0) {
+      return { batch: [], floors: configuredFloors, underRewardedJobs, portalFailedJobs, underTippedJobs };
+    }
 
     // Get tx gas from simulating the Pool call; get subsidy from the manager, at the given gas price.
     const quote = async (
@@ -143,7 +264,7 @@ export class ProfitableJobManager {
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
-        floors,
+        configuredFloors,
       ] as const;
       // Gas estimation is still needed to honour the batch gas cap.
       const totalGas = allowingSkip
@@ -165,32 +286,62 @@ export class ProfitableJobManager {
 
     // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
     const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await this.options.priceOracle.getGasCost(1n);
-    const batch = await selectProfitableBatch(candidates, jobs => quote(jobs, gasPriceAtSelection), {
-      tipOf: job => job.message.processorTip,
-      maxItemsPerBatch: policy.maxItemsPerBatch,
-      maxBatchGas: this.options.transactionPolicy.maxBatchGas,
-      isBatchProfitable,
-    });
+    const { batch, quote: selectedQuote } = await selectProfitableBatch(
+      eligibleJobs,
+      jobs => quote(jobs, gasPriceAtSelection),
+      {
+        tipOf: job => job.message.processorTip,
+        maxItemsPerBatch: policy.maxItemsPerBatch,
+        maxBatchGas: this.options.transactionPolicy.maxBatchGas,
+        isBatchProfitable,
+      },
+    );
 
-    // Called before submission to reassess profitability.
-    const reassess = async (): Promise<boolean> => {
-      if (policy.allowUnprofitable) {
-        // Submitting regardless of profit: no re-quote or re-price needed.
-        return true;
-      }
-      // Gas price is the dominant, effectively monotonic driver of a fixed batch's profit — if it has not risen
-      // since selection, the batch is at least as profitable as when it cleared, so we skip the re-quote.
-      // A prompt submission within oracle's TTL reads the same cached gas price and short-circuits.
-      const gasPriceNow = await this.options.priceOracle.getGasCost(1n);
-      if (gasPriceNow <= gasPriceAtSelection) {
-        return true;
-      }
-      const { totalGas, subsidy } = await quote(batch, gasPriceNow);
-      const reward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + subsidy;
-      return isBatchProfitable(totalGas, reward);
+    // A non-empty batch already cleared the profit policy during selection, so derive the floors from that same
+    // quote. `allowUnprofitable` submits regardless of profit, so it pins only the operator's configured floors.
+    if (policy.allowUnprofitable || batch.length === 0) {
+      return { batch, floors: configuredFloors, underRewardedJobs, portalFailedJobs, underTippedJobs };
+    }
+    const batchFloor = await this.computeBatchFloor(context.token, selectedQuote.totalGas, policy);
+    // Round-up in the quote->token conversion can push the computed floor just above the reward that cleared
+    // selection; cap it at that reward so the pinned floor never rejects the very state it was derived from.
+    const selectionReward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + selectedQuote.subsidy;
+    return {
+      batch,
+      floors: { perOp: configuredFloors.perOp, batch: max(configuredFloors.batch, min(batchFloor, selectionReward)) },
+      underRewardedJobs,
+      portalFailedJobs,
+      underTippedJobs,
     };
+  }
 
-    return { batch, reassess };
+  // Minimum batch reward, in portal-token units, that still clears the operator's profit policy at `gas`. Pinned as
+  // the Pool's batch reward floor, it makes a batch whose reward no longer clears the profit policy revert — free
+  // under a private mempool, and never a silent loss on the public one.
+  private async computeBatchFloor(
+    token: EthAddress,
+    gas: bigint,
+    policy: Pick<BatchingPolicy, 'minBatchProfit' | 'minBatchProfitMarginBps'>,
+  ): Promise<bigint> {
+    const oracle = this.options.priceOracle;
+
+    // Flat constraint: the reward must cover gas plus the minimum absolute profit.
+    const gasValue = await oracle.getNativeTokenPrice(await oracle.getGasCost(gas));
+    const fromProfit = gasValue + policy.minBatchProfit;
+
+    // The margin rule requires profit to be at least `margin` bps of the reward:
+    // `profit / reward >= margin`, which gives `reward >= gasValue * 10000 / (10000 - margin)`.
+    const margin = policy.minBatchProfitMarginBps;
+    const fromMargin = margin > 0n && margin < 10_000n ? ceilDiv(gasValue * 10_000n, 10_000n - margin) : 0n;
+
+    // The binding floor is whichever constraint demands the larger reward.
+    const floorValue = max(fromProfit, fromMargin);
+
+    // Convert quote currency -> token: go via native and round up to keep the floor conservative (never below the
+    // true break-even).
+    const unitNative = await oracle.getNativeTokenPrice(1n);
+    const floorNative = unitNative === 0n ? 0n : ceilDiv(floorValue, unitNative);
+    return oracle.getTokenAmountForNative(token, floorNative, /* roundUp */ true);
   }
 
   private async isProfitable({
@@ -217,6 +368,18 @@ export class ProfitableJobManager {
 
     return profit * 10_000n >= rewardPrice * minProfitMarginBps;
   }
+}
+
+function max(a: bigint, b: bigint): bigint {
+  return a > b ? a : b;
+}
+
+function min(a: bigint, b: bigint): bigint {
+  return a < b ? a : b;
+}
+
+function ceilDiv(a: bigint, b: bigint): bigint {
+  return (a + b - 1n) / b;
 }
 
 function toRewardContext(job: ProvenWithdrawalJob): RewardContext {

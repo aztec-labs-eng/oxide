@@ -128,6 +128,11 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
+    withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
+    withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
+    withdrawalMinBatchReward: toOptionalBigInt(opts.withdrawalMinBatchReward),
+    withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
+    withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }
@@ -215,6 +220,10 @@ function parseEnumValue<const T extends readonly string[]>(value: string, allowe
   } catch {
     throw new Error(`invalid ${label} '${value}'. Expected one of: ${allowed.join(', ')}.`);
   }
+}
+
+function toOptionalBigInt(value: string | number | undefined): bigint | undefined {
+  return value === undefined ? undefined : BigInt(value);
 }
 
 function missing(label: string): never {

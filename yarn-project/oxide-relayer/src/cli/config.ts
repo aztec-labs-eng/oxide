@@ -89,6 +89,16 @@ export interface RunConfig {
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
   withdrawalMaxRetries?: number;
+  /** How long an unprofitable withdrawal batch is held out of re-pricing. */
+  withdrawalDeferralBackoffMs?: number;
+  /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
+  withdrawalMinTip?: bigint;
+  /** Minimum batch reward in portal token base units, pinned as the Pool batch floor. */
+  withdrawalMinBatchReward?: bigint;
+  /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
+  withdrawalMinBatchProfit?: bigint;
+  /** Minimum withdrawal batch profit margin in basis points of the reward value. */
+  withdrawalMinBatchProfitMarginBps?: bigint;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -133,6 +143,11 @@ export interface CommanderRunOptions {
   withdrawalSubsidyManager?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
+  withdrawalDeferralBackoffMs?: number;
+  withdrawalMinTip?: string;
+  withdrawalMinBatchReward?: string;
+  withdrawalMinBatchProfit?: string;
+  withdrawalMinBatchProfitMarginBps?: number;
   operationExecutor?: string;
   l1OperationsPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
