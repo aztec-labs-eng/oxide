@@ -12,6 +12,7 @@ import { makePublicClient } from '../../clients.js';
 import { ENTRY_POINT } from '../../entrypoint.js';
 import type { PaymasterService, Sponsorship } from './paymaster_service.js';
 import { paymasterRouter } from './router.js';
+import { type SponsorshipPolicy, assertSponsorable } from './sponsorship_policy.js';
 
 export type SelfPaymasterConfig = {
   chainId: number;
@@ -20,6 +21,8 @@ export type SelfPaymasterConfig = {
   paymaster: Address;
   /** Signs paymaster sponsorships. */
   signer: LocalAccount;
+  /** What the signer is willing to pay for. */
+  policy: SponsorshipPolicy;
   /** Seconds a sponsorship stays valid; its `validUntil` is now + this. */
   validityWindowSeconds: number;
   /** Gas the EntryPoint allots to the paymaster's validate/postOp hooks */
@@ -55,6 +58,7 @@ export class SelfPaymasterService implements PaymasterService {
 
   /** The paymaster hash binds the op's gas fields, so they are echoed as part of the sponsorship. */
   async sponsor(op: PackedUserOperation): Promise<Sponsorship> {
+    assertSponsorable(op, this.config.policy);
     const { paymaster, verificationGasLimit, postOpGasLimit } = this.config;
     const validAfter = 0n;
     const validUntil = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);

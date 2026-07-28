@@ -5,6 +5,8 @@ import {
   type PublicClient,
   type WalletClient,
   concatHex,
+  decodeAbiParameters,
+  decodeFunctionData,
   encodeAbiParameters,
   encodeFunctionData,
   getContractAddress,
@@ -41,7 +43,7 @@ export type WebAuthnAuthArg = {
 export type Call = { target: Address; value: bigint; data: Hex };
 
 /// ERC-7821 single-batch mode (CALLTYPE_BATCH, EXECTYPE_DEFAULT, no opData).
-const EXECUTE_BATCH_MODE = pad('0x01', { size: 32, dir: 'right' });
+export const EXECUTE_BATCH_MODE = pad('0x01', { size: 32, dir: 'right' });
 
 // ---------------------------------------------------------------------------
 // Factory: deterministic deployment from a bootstrap key
@@ -185,6 +187,22 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
     functionName: 'execute',
     args: [EXECUTE_BATCH_MODE, executionData],
   });
+}
+
+/// Decodes {@link encodeExecuteBatch} calldata. Throws unless it is an `execute` call in
+/// {@link EXECUTE_BATCH_MODE} — any other selector or mode carries a different authorization path, so callers
+/// inspecting a batch must not be handed one.
+export function decodeExecuteBatch(callData: Hex): Call[] {
+  const { functionName, args } = decodeFunctionData({ abi: OxideAccountAbi, data: callData });
+  if (functionName !== 'execute') {
+    throw new Error(`expected an execute call, got ${functionName}`);
+  }
+  const [mode, executionData] = args as [Hex, Hex];
+  if (mode.toLowerCase() !== EXECUTE_BATCH_MODE.toLowerCase()) {
+    throw new Error(`unsupported ERC-7821 mode ${mode}`);
+  }
+  const [calls] = decodeAbiParameters(parseAbiParameters('(address target,uint256 value,bytes data)[]'), executionData);
+  return calls as Call[];
 }
 
 /// Encodes `addAuthKey(key, metadata)` calldata

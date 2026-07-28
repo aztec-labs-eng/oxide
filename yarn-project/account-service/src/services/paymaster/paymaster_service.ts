@@ -35,6 +35,10 @@ export function createPaymasterService(): PaymasterService {
     l1RpcUrl,
     paymaster: requireAddress('OXIDE_ACCOUNT_PAYMASTER'),
     signer: privateKeyToAccount(requireHex32('OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY') as Hex),
+    policy: {
+      accountRegistry: requireAddress('OXIDE_ACCOUNT_REGISTRY'),
+      maxCallsPerOp: parseInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_MAX_CALLS_PER_OP') ?? '4', 10),
+    },
     validityWindowSeconds: parseInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS') ?? '3600', 10),
     verificationGasLimit: BigInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT') ?? '100000'),
     postOpGasLimit: BigInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT') ?? '50000'),

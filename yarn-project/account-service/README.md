@@ -28,7 +28,7 @@ Each service is mounted under `/{name}`:
 | GET    | `/{service}/info`    | —                           | that service's mode + wired contracts/addresses                                               |
 | POST   | `/bundler/bundle`    | `{ userOp }`                | `{ userOpHash }`                                                                              |
 | POST   | `/bundler/receipt`   | `{ userOpHash }`            | `{ receipt: { txHash, success } \| null }` (null while pending)                               |
-| POST   | `/paymaster/sponsor` | `{ userOp }`                | `{ accountGasLimits, preVerificationGas, gasFees, paymasterAndData, validUntil, validAfter }` |
+| POST   | `/paymaster/sponsor` | `{ userOp }`                | `{ accountGasLimits, preVerificationGas, gasFees, paymasterAndData, validUntil, validAfter }`; 403 when the op falls outside the sponsorship policy |
 | POST   | `/domain/sign`       | `{ nameHash, userAddress }` | `{ signature, nonce, deadline }`                                                              |
 
 ## Environment variables
@@ -53,6 +53,7 @@ OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY     # 32-byte hex — sponsorship sig
 OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS # default 3600
 OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT  # default 100000
 OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT        # default 50000
+OXIDE_ACCOUNT_PAYMASTER_MAX_CALLS_PER_OP        # default 4
 
 # domain gatekeeper
 OXIDE_ACCOUNT_REGISTRY                          # name registry contract

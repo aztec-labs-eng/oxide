@@ -149,6 +149,8 @@ export {
   predictAccountAddress,
   predictAccountAddressLocally,
   DUMMY_K1_SIGNATURE,
+  EXECUTE_BATCH_MODE,
+  decodeExecuteBatch,
   deployAccount,
   dummyR1Signature,
   encodeAccountInitCode,
