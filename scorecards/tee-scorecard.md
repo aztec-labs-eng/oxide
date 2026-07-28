@@ -92,13 +92,13 @@ Anything a user or developer can interact with, directly or indirectly.
 **Definition:** Safety factor (or "headroom") is the confirmed/load-tested breaking point divided by expected peak.
 
 1. Safety factor (headroom) measured
-   1. **Value:** never
+   1. **Value:** 2026-07-28
    2. **Status:** RED
-   3. **Justification:**
+   3. **Justification:** TEE doesn't scale to serve basic demand
 2. Presumed bottleneck is named and monitored
-   1. **Value:** no
+   1. **Value:** tee-enclave/README.md
    2. **Status:** RED
-   3. **Justification:**
+   3. **Justification:** Heavy bottlenecks present
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** no
    2. **Status:** RED

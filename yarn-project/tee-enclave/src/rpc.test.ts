@@ -1,4 +1,4 @@
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
@@ -36,8 +36,8 @@ describe('startRpcServer framing robustness', () => {
   }
 
   it('replies with a short error instead of crashing when the response overflows the frame cap', async () => {
-    // A 17 MB result overflows the 16 MB frame cap, so `frame(response)` throws inside `handleFrame`.
-    const oversized = 'x'.repeat(17 * 1024 * 1024);
+    // A result just over MAX_MESSAGE_SIZE overflows the cap, so `frame(response)` throws inside `handleFrame`.
+    const oversized = 'x'.repeat(MAX_MESSAGE_SIZE + 1024);
     const dispatcher: EnclaveDispatcher = {
       isPlaintextAllowed: () => true,
       handle: () => Promise.resolve(oversized),

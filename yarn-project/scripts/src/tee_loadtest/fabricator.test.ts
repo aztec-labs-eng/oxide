@@ -1,0 +1,178 @@
+import { Fr } from '@aztec/aztec.js/fields';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from '@aztec/stdlib/block';
+import { BlockHeader } from '@aztec/stdlib/tx';
+
+import { type RpcMethod, decodeRequest, encodeRequest, parseParams } from '@oxide/oxide-lib/codec.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+
+import { describe, expect, it } from '@jest/globals';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { type HistoryFile, type Manifest, type OpClass, type Variant, loadCorpus, writeCorpus } from './corpus.js';
+import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory } from './history.js';
+import { type FabricatedRequest, assembleRequest } from './operation.js';
+import { portalContextFromEnv } from './portal_context.js';
+
+const { portalContext } = portalContextFromEnv();
+const signer = new LocalTeeSigner(Buffer32.random(), portalContext);
+
+/** Dispatch table mirroring the enclave's, so a request is signed by exactly the RPC it names. */
+const SIGN: Record<string, (s: LocalTeeSigner, params: never) => Promise<unknown>> = {
+  signTokenOperation: (s, p) => s.signTokenOperation(p),
+  signWithdrawalFinalization: (s, p) => s.signWithdrawalFinalization(p),
+  signFrozenNotesRefundFinalization: (s, p) => s.signFrozenNotesRefundFinalization(p),
+  signFrozenDepositRefundFinalization: (s, p) => s.signFrozenDepositRefundFinalization(p),
+  signUnprocessedDepositRefundFinalization: (s, p) => s.signUnprocessedDepositRefundFinalization(p),
+};
+
+/** Round-trips a fabricated request through the wire codec (as the enclave sees it), then signs it. */
+async function signViaCodec({ method, params }: FabricatedRequest): Promise<unknown> {
+  const request = await decodeRequest(encodeRequest(method, params as never));
+  if (request.kind !== 'plaintext') {
+    throw new Error('expected plaintext request');
+  }
+  const parsed = await parseParams(method as RpcMethod, request.params);
+  return await SIGN[method](signer, parsed as never);
+}
+
+async function variantFor(indexes: number[], notes = 0, withdrawals = 0): Promise<Variant> {
+  return {
+    indexes,
+    noteRandomness: Array.from({ length: notes }, () => Fr.random()),
+    withdrawalRandomness: Array.from({ length: withdrawals }, () => Fr.random()),
+    l2Owner: await AztecAddress.random(),
+    l1Recipient: EthAddress.random(),
+  };
+}
+
+const spendHistory = (kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization', withdrawals = 0) =>
+  buildSpendHistory({
+    portalContext,
+    creationTxs: 2,
+    notesPerTx: 3,
+    targetBlobFields: 900,
+    withdrawalsInCreationTx: withdrawals,
+  }).then(h => ({ kind, ...h }) as HistoryFile);
+
+const depositHistory = (kind: 'deposit' | 'frozen-deposit-refund' | 'unprocessed-deposit-refund') =>
+  buildDepositHistory({ portalContext, numDeposits: 4, amount: INPUT_UNIT_AMOUNT }).then(
+    h => ({ kind, ...h }) as HistoryFile,
+  );
+
+describe('signTokenOperation classes', () => {
+  it('signs a spend', async () => {
+    const history = await spendHistory('spend');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([0, 4], 1)))) as {
+      signatures: unknown[];
+      requiredNullifiers: unknown[];
+    };
+    expect(output.signatures.length).toBe(1);
+    expect(output.requiredNullifiers.length).toBe(2);
+  }, 120_000);
+
+  it('signs a spend with many created notes and withdrawals', async () => {
+    const history = await spendHistory('spend');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([0], 16, 8)))) as {
+      signatures: unknown[];
+      withdrawalSignatures: unknown[];
+    };
+    expect(output.signatures.length).toBe(16);
+    expect(output.withdrawalSignatures.length).toBe(8);
+  }, 120_000);
+
+  it('signs a deposit funding notes and withdrawals', async () => {
+    const history = await depositHistory('deposit');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([0, 1], 8, 2)))) as {
+      signatures: unknown[];
+      withdrawalSignatures: unknown[];
+      requiredNullifiers: unknown[];
+    };
+    expect(output.signatures.length).toBe(8);
+    expect(output.withdrawalSignatures.length).toBe(2);
+    expect(output.requiredNullifiers.length).toBe(2);
+  }, 60_000);
+
+  it('signs a noop', async () => {
+    const noop: HistoryFile = { kind: 'noop', portalContext, anchorBlockHeader: BlockHeader.empty() };
+    const output = (await signViaCodec(await assembleRequest(noop, await variantFor([])))) as {
+      signatures: unknown[];
+    };
+    expect(output.signatures.length).toBe(0);
+  }, 60_000);
+});
+
+describe('refund and finalization classes', () => {
+  it('signs a frozen-notes refund', async () => {
+    const history = await spendHistory('frozen-notes-refund');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([0, 3])))) as {
+      nullifiers: unknown[];
+      signature: unknown;
+    };
+    expect(output.nullifiers.length).toBe(2);
+    expect(output.signature).toBeDefined();
+  }, 120_000);
+
+  it('signs a frozen-deposit refund', async () => {
+    const history = await depositHistory('frozen-deposit-refund');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([2])))) as {
+      siloedNullifier: unknown;
+      signature: unknown;
+    };
+    expect(output.siloedNullifier).toBeDefined();
+    expect(output.signature).toBeDefined();
+  }, 60_000);
+
+  it('signs an unprocessed-deposit refund', async () => {
+    const history = await depositHistory('unprocessed-deposit-refund');
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([1])))) as {
+      messageHash: unknown;
+      signature: unknown;
+    };
+    expect(output.messageHash).toBeDefined();
+    expect(output.signature).toBeDefined();
+  }, 60_000);
+
+  it('signs a withdrawal finalization', async () => {
+    const history = await spendHistory('withdrawal-finalization', 2);
+    const output = (await signViaCodec(await assembleRequest(history, await variantFor([0])))) as {
+      withdrawalId: unknown;
+      messageHash: unknown;
+    };
+    expect(output.withdrawalId).toBeDefined();
+    expect(output.messageHash).toBeDefined();
+  }, 120_000);
+});
+
+describe('corpus round-trip', () => {
+  it.each<OpClass>(['spend', 'frozen-notes-refund', 'frozen-deposit-refund', 'unprocessed-deposit-refund'])(
+    'survives write/load for %s',
+    async opClass => {
+      const history =
+        opClass === 'spend' || opClass === 'frozen-notes-refund'
+          ? await spendHistory(opClass)
+          : await depositHistory(opClass as 'frozen-deposit-refund' | 'unprocessed-deposit-refund');
+      const variant = await variantFor([1], opClass === 'spend' ? 1 : 0);
+      const manifest: Manifest = {
+        opClass,
+        histories: 1,
+        variantsPerHistory: 1,
+        portalContext: {},
+        params: {},
+        approxRequestBytes: 0,
+      };
+      const dir = mkdtempSync(join(tmpdir(), 'oxide-tee-loadtest-'));
+      try {
+        writeCorpus(dir, manifest, [history], [[variant]]);
+        const corpus = await loadCorpus(dir);
+        expect(await signViaCodec(await assembleRequest(corpus.histories[0], corpus.variants[0][0]))).toBeDefined();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    180_000,
+  );
+});

@@ -21,8 +21,10 @@ import { FrameReader, frame } from './framing.js';
 const HTTP_PORT = parseInt(process.env.OXIDE_PROXY_HTTP_PORT ?? '8080', 10);
 const TCP_HOST = process.env.OXIDE_PROXY_TCP_HOST ?? '127.0.0.1';
 const TCP_PORT = parseInt(process.env.OXIDE_PROXY_TCP_PORT ?? '5001', 10);
-const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '60000', 10);
-const MAX_BODY_BYTES = 16 * 1024 * 1024;
+// A max-size operation costs the enclave tens of seconds of verification; leave queueing headroom on top.
+const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '180000', 10);
+// Matches the framing MAX_MESSAGE_SIZE: one framed request per body.
+const MAX_BODY_BYTES = 160 * 1024 * 1024;
 
 function connectToEnclave(): Promise<net.Socket> {
   return new Promise((resolve, reject) => {

@@ -20,7 +20,7 @@
     "@oxide/l1-contracts": "workspace:^",
     "express": "^4.21.2",
     "viem": "npm:@aztec/viem@2.38.2",
-    "zod": "^3.23.8"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

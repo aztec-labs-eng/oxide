@@ -1,0 +1,123 @@
+{
+  "_comment": [
+    "Benchmark suite for tee_benchmark.sh. Tune freely — the script reads this file and nothing else.",
+    "",
+    "A category runs exactly the op classes listed under its `classes` map and skips every class it omits,",
+    "so dropping a key removes that enclave function from the category. Classes run in the order written.",
+    "",
+    "`generate` and `run` flags are passed verbatim to the tee-loadtest generate / run CLIs, so any flag those",
+    "accept works here without changing the script. `defaults` merge underneath each class's own settings.",
+    "The report's corpus column shows only the class's own `generate` block, so knobs that change enclave cost",
+    "belong in the class; variety-only knobs (notes-per-tx, creation-txs, pool, creation-withdrawals) live in",
+    "defaults.",
+    "",
+    "One setting per class per category, so a sweep is expressed as sibling categories.",
+    "",
+    "generate knobs (corpus = histories x variants distinct requests):",
+    "  histories: fabricated chain fragments — the expensive shareable part (blob, trees, signatures); keep few",
+    "      and let variants carry the pool size",
+    "  variants: cheap per-history request variations (which inputs + fresh randomness and recipients); size",
+    "      histories x variants past a run's total sends so no request content repeats (repeats would be harmless —",
+    "      every send is sealed fresh and the enclave is stateless)",
+    "  spends: input notes per request; spend spends them, frozen-notes-refund refunds them (<= 64, refund <= 10)",
+    "  blob-fields: creation-block blob size in field elements (<= 24576); the enclave re-hashes the whole blob once",
+    "      per input note, so cost scales with spends x blob-fields",
+    "  creation-txs / notes-per-tx: block structure only, no enclave-cost effect (the blob is padded to blob-fields",
+    "      regardless); their product is the input-note pool and must be >= spends",
+    "  creation-withdrawals: withdrawal-finalization's input pool — withdrawals the first creation tx emits (<= 8);",
+    "      every other class forces it to 0",
+    "  deposits: deposit claims consumed per request (deposit only, <= 64)",
+    "  pool: deposits in the fabricated message tree the claims prove against (deposit + both deposit refunds);",
+    "      fixed-height witnesses make it cost-inert — it's the deposit-side input pool and must be >= deposits",
+    "  out-notes / out-withdrawals: outputs created (<= 64 / <= 8); spend + deposit only (refunds pay out on L1)",
+    "      and they need at least one output between them",
+    "",
+    "run knobs (open-loop driver: fires at the target rate regardless of completions):",
+    "  steps: comma-separated <rate>x<seconds> stages, each reported separately, e.g. 2x30,4x30",
+    "  warmup: seconds at the first step's rate before measuring; samples discarded",
+    "  timeout: per-request abort, ms",
+    "  max-in-flight: outstanding-request cap; arrivals past it are shed and counted (shed > 0 = saturated)",
+    "  prepare-depth: requests pre-assembled and sealed ahead of firing, keeps driver-side HPKE off the hot path"
+  ],
+  "defaults": {
+    "generate": {
+      "histories": 4,
+      "variants": 128,
+      "creation-txs": 5,
+      "notes-per-tx": 64,
+      "pool": 64,
+      "creation-withdrawals": 8
+    },
+    "run": { "steps": "1x10", "warmup": 15 }
+  },
+  "categories": [
+    {
+      "name": "typical",
+      "description": "Everyday request shapes.",
+      "classes": {
+        "noop": {
+          "generate": { "variants": 1 },
+          "run": { "steps": "1x10", "warmup": 3 }
+        },
+        "spend": {
+          "generate": { "spends": 2, "blob-fields": 2048, "out-notes": 2, "out-withdrawals": 0 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "deposit": {
+          "generate": { "deposits": 4, "out-notes": 0, "out-withdrawals": 1 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "frozen-notes-refund": {
+          "generate": { "spends": 5, "blob-fields": 2048 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "frozen-deposit-refund": {
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "unprocessed-deposit-refund": {
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "withdrawal-finalization": {
+          "generate": { "blob-fields": 2048 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        }
+      }
+    },
+    {
+      "name": "heavy",
+      "description": "Heavy request shapes.",
+      "classes": {
+        "spend": {
+          "generate": { "spends": 8, "blob-fields": 2048, "out-notes": 4, "out-withdrawals": 0 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "deposit": {
+          "generate": { "deposits": 64, "out-notes": 0, "out-withdrawals": 1 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "frozen-notes-refund": {
+          "generate": { "spends": 10, "blob-fields": 2048 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        }
+      }
+    },
+    {
+      "name": "bigblock",
+      "description": "Requests affected by big blocks (two blobs each) in history",
+      "classes": {
+        "spend": {
+          "generate": { "spends": 2, "blob-fields": 8192, "out-notes": 2, "out-withdrawals": 0 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "frozen-notes-refund": {
+          "generate": { "spends": 5, "blob-fields": 8192 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        },
+        "withdrawal-finalization": {
+          "generate": { "blob-fields": 8192 },
+          "run": { "steps": "2x30,4x30,8x30" }
+        }
+      }
+    }
+  ]
+}
