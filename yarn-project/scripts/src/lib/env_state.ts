@@ -20,7 +20,7 @@ export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000
 /** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
 export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
 
-/** The EIP-3668 CCIP gateway URL template the Registry hands back verbatim, derived from the resolver
+/** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
 export function ccipGatewayUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
@@ -30,13 +30,13 @@ const DEFAULT_REGION = 'us-east-1';
 
 /** The env-level contract addresses the env deploy writes, read back by the publish + resolver steps. */
 export interface EnvContracts {
-  registry: string;
+  accountRegistry: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries (Registry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
+  /** Linked libraries (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
    *  source verification can pass `--libraries`. Optional: envs deployed before this was captured
    *  won't have them until re-deployed (or backfilled). */
   sipaFactory?: string;
@@ -186,7 +186,7 @@ export class EnvState {
   accountServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-service-url'));
   }
-  /** Optional multisig `Registry.domainOwner` is handed to after the resolver signup. Seeded
+  /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
    *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
@@ -224,8 +224,8 @@ export class EnvState {
 
   // ── env contract addresses (read/write) ───────────────────────────────────────
 
-  getRegistry(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('registry'));
+  getAccountRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('account-registry'));
   }
   getDepositFeeStore(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('deposit-fee-store'));
@@ -233,7 +233,7 @@ export class EnvState {
 
   async getContracts(): Promise<EnvContracts | undefined> {
     const [
-      registry,
+      accountRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -242,7 +242,7 @@ export class EnvState {
       sipaFactory,
       zkTranscriptLib,
     ] = await Promise.all([
-      this.getOptional(this.sharedParam('registry')),
+      this.getOptional(this.sharedParam('account-registry')),
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
       this.getOptional(this.sharedParam('resolver-proof-verifier')),
@@ -251,11 +251,18 @@ export class EnvState {
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
     ]);
-    if (!registry || !paymaster || !accountFactory || !resolverProofVerifier || !depositFeeStore || !entryPoint) {
+    if (
+      !accountRegistry ||
+      !paymaster ||
+      !accountFactory ||
+      !resolverProofVerifier ||
+      !depositFeeStore ||
+      !entryPoint
+    ) {
       return undefined;
     }
     return {
-      registry,
+      accountRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -267,7 +274,7 @@ export class EnvState {
   }
 
   async writeContracts(c: EnvContracts): Promise<void> {
-    await this.put(this.sharedParam('registry'), c.registry);
+    await this.put(this.sharedParam('account-registry'), c.accountRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);

@@ -15,6 +15,10 @@ export interface EnvRegistryPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
+  /** DepositSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  depositSubsidyManager: EthAddress;
+  /** WithdrawalSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
 }
 
@@ -33,7 +37,7 @@ export interface ResolveEnvRegistryOptions {
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface EnvRegistryDocument {
   schemaVersion?: unknown;
-  shared: { registry: string };
+  shared: { accountRegistry: string };
   versions?: Record<string, { current?: VersionEntry }>;
 }
 interface VersionEntry {
@@ -42,6 +46,8 @@ interface VersionEntry {
   rollupVersion: string;
   enclaveUrl: string;
   l2SipaBroadcaster: string;
+  depositSubsidyManager?: string;
+  withdrawalSubsidyManager?: string;
   operationExecutor: string;
 }
 
@@ -65,11 +71,19 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,
-      registry: EthAddress.fromString(doc.shared.registry),
+      registry: EthAddress.fromString(doc.shared.accountRegistry),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
+      depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
+      withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
       operationExecutor: EthAddress.fromString(current.operationExecutor),
     },
   };
+}
+
+/** Parse a registry address field, defaulting an absent field (older/hand-built documents predating it) to the
+ *  same zero-address sentinel the schema uses for "not yet provisioned". */
+function parseAddressOrZero(value: string | undefined): EthAddress {
+  return value ? EthAddress.fromString(value) : EthAddress.ZERO;
 }
 
 async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegistryDocument> {
@@ -80,9 +94,9 @@ async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegi
   } catch (err: unknown) {
     throw new Error(`env registry ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (doc?.schemaVersion !== '2') {
+  if (doc?.schemaVersion !== '3') {
     throw new Error(
-      `env registry ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "2").`,
+      `env registry ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "3").`,
     );
   }
   return doc;

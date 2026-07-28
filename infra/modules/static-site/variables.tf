@@ -69,6 +69,12 @@ variable "allow_writer_delete" {
   default     = true
 }
 
+variable "cors" {
+  description = "When true, serve cross-origin reads from any web origin: `access-control-allow-origin: *` on every response and S3-answered preflight."
+  type        = bool
+  default     = false
+}
+
 variable "price_class" {
   description = "CloudFront price class. PriceClass_100 = NA + EU only (cheapest); 200 adds Asia; All is global."
   type        = string

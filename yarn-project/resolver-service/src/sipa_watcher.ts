@@ -41,6 +41,30 @@ export class SIPAWatcher {
   constructor(private readonly deps: WatcherDeps) {}
 
   /**
+   * Initialize the scan cursor at the finalized L1 block below the current tip, so the first poll starts from a block
+   * no resolution can predate.
+   */
+  async initScanCursor(): Promise<void> {
+    const { store, publicClient, log } = this.deps;
+    if (await store.getLastScannedBlock()) {
+      return;
+    }
+    const { number: chainTip } = await publicClient.getBlock();
+    const floor = chainTip! > MAX_REORG_DEPTH ? chainTip! - MAX_REORG_DEPTH : 0n;
+    // Finalized, so the hash cannot be reorged out from under the first poll's reorg check.
+    const { hash } = await publicClient.getBlock({ blockNumber: floor });
+
+    const stranded = await store.getUnfundedSIPAs();
+    if (stranded.length > 0) {
+      throw new Error(
+        `${stranded.length} unfunded SIPAs exist before scan cursor got initialized. This should never happen.`,
+      );
+    }
+    await store.setLastScannedBlock(floor, hash!);
+    log.info(`scan cursor initialized at ${floor}`);
+  }
+
+  /**
    * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.
    */
   async pollOnce(): Promise<void> {
@@ -107,8 +131,7 @@ export class SIPAWatcher {
     const { store, publicClient, log } = this.deps;
     const cursor = await store.getLastScannedBlock();
     if (!cursor) {
-      // Fresh store: no watched resolution predates it, so start near the tip rather than at genesis.
-      return chainTip > MAX_REORG_DEPTH ? chainTip - MAX_REORG_DEPTH : 0n;
+      throw new Error('scan cursor missing; `initScanCursor` must run before the first poll');
     }
     const { block: lastScannedBlock, hash: lastScannedHash } = cursor;
     // A tip further behind the cursor than any real reorg means a stale or broken RPC node. Fail the

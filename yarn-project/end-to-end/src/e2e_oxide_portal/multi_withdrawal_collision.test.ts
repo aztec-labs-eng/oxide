@@ -38,11 +38,11 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
     'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
     async () => {
       // Deposit to give Bob enough balance for two equal withdraws.
-      const messageSecret = Fr.random();
-      const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, messageSecret);
+      const sharedSecretSalt = Fr.random();
+      const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT_MULTI, messageSecret, messageLeafIndex);
+      await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt, messageLeafIndex);
 
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 

@@ -7,10 +7,11 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { OxidePortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -23,6 +24,9 @@ export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
+  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
+  l1TxUtils?: QueuedL1TxUtils;
+  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -37,8 +41,6 @@ export interface DepositRelayerConfig {
    * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
-  l1TxUtils?: RelayerL1TxUtils;
-  l1TxStore?: IL1TxStore;
   priceOracle?: PriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
@@ -73,7 +75,9 @@ export class DepositRelayer {
     const l2Net = l2NetworkName(config.rollupVersion);
 
     const portal = new OxidePortalContract(config.publicClient, config.portal);
-    const token = await portal.getUnderlying();
+    const portalToken = await portal.getUnderlying();
+    const tokens = depositTokensFor(config.chainId, portalToken);
+    log.info(`Watching deposit tokens ${tokens.join(', ')} (portal underlying ${portalToken})`);
 
     let resolverReader: ResolverRegistryReader;
     if (config.resolverScope === 'allowlist') {
@@ -106,7 +110,7 @@ export class DepositRelayer {
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
-      token,
+      tokens,
       chainId: config.chainId,
       networkName: l1Net,
       logger: log.createChild('deposit-syncer'),
@@ -126,7 +130,7 @@ export class DepositRelayer {
         resolverReader,
         registry: config.registry,
         portal: config.portal,
-        token,
+        portalToken,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,

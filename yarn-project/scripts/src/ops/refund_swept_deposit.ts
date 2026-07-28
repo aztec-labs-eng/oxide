@@ -3,17 +3,17 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
-import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { load as loadAccount } from '../lib/account_store.js';
+import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
-import { driveUntilFreezeWitnessBlock } from '../lib/wait_freeze_archive.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**
@@ -21,7 +21,7 @@ import { recipientKeysFor } from './recipient_keys.js';
  * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never claimed on L2. The
  * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
  * the deposit facts are re-derived from chain state: the SIPABroadcaster notes carry each deposit's
- * `message_secret`, and the portal's `Deposit` event (indexed by the recipient hash that secret commits
+ * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
  * to) carries the message key + inbox leaf index. Each unclaimed deposit gets the TEE-signed
  * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
  * `amount` to `<l1-recipient>`.
@@ -29,6 +29,9 @@ import { recipientKeysFor } from './recipient_keys.js';
  * `--assume-unclaimed` skips the claimed-filter: the simulate runs against the pending chain, so a claim the
  * freeze erased (a claim tx in a block past the freeze checkpoint) makes it reject a deposit that is unclaimed
  * in frozen history — the state the TEE and portal actually judge.
+ *
+ * Deposits are independent: one that is already refunded on L1 is skipped, and one whose refund fails is reported
+ * and stepped over, so a single bad deposit never strands the rest. A run with any failure exits non-zero.
  *
  * Usage: ops:refund-swept-deposit <recipient-alias> <l1-recipient> [--assume-unclaimed]
  */
@@ -41,7 +44,7 @@ async function main() {
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
-  const { accounts, node, wallet, paymentMethod, teeSigner, portal, l2Token } = await setupContext({
+  const { accounts, node, wallet, teeSigner, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -54,25 +57,21 @@ async function main() {
     );
   }
 
-  // refundFrozenDeposit resolves the freeze archive, which needs the witness-reference block (freeze
-  // checkpoint end + 1); wait for the tip to get there.
-  await driveUntilFreezeWitnessBlock(portal, node, wallet, paymentMethod);
-
   const recipient = accounts[alias].address;
   const stored = loadAccount(alias);
-  const { addressPreimage, masterTaggingSecretKey } = await recipientKeysFor(stored);
+  const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
-  // Same discovery path as the lazy-claiming sync: the Registry record (keyed by the account's L1 smart
-  // account) names the resolver whose L2 account published the SIPA notes; each note's message_secret
+  // Same discovery path as the lazy-claiming sync: the AccountRegistry record (keyed by the account's L1 smart
+  // account) names the resolver whose L2 account published the SIPA notes; each note's shared_secret_salt
   // identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = env.registryAddress();
+  const registry = env.accountRegistryAddress();
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
-    throw new Error(`${alias} has no Registry record — it can hold no SIPA deposits.`);
+    throw new Error(`${alias} has no AccountRegistry record — it can hold no SIPA deposits.`);
   }
 
   const sender =
@@ -80,31 +79,36 @@ async function main() {
     AztecAddress.fromStringUnsafe((await readResolver(publicClient, registry, user.resolver)).l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
-  const secrets = await fetchSipaNoteSecrets(broadcaster, recipient);
-  if (secrets.length === 0) {
+  const notes = await fetchSipaNotes(broadcaster, recipient);
+  if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
   }
-  console.log(`${alias}: ${secrets.length} SIPA note(s); scanning portal Deposit events...`);
+  console.log(`${alias}: ${notes.length} SIPA note(s); scanning portal Deposit events...`);
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks.
   const head = await publicClient.getBlockNumber();
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
+  const portalContext = await portalContextOf(portal);
+
   let refunded = 0n;
-  for (const messageSecret of secrets) {
-    const recipientHash = computeRecipientHash(messageSecret, recipient);
+  let alreadyRefunded = 0;
+  const failures: string[] = [];
+  for (const note of notes) {
+    const sharedSecretSalt = note.sharedSecretSalt;
+    const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,
       abi: OxidePortalEventsAbi,
       eventName: 'Deposit',
-      args: { recipientHash: recipientHash.toString() as Hex },
+      args: { recipientCommitment: recipientCommitment.toString() as Hex },
       fromBlock,
       toBlock: 'latest',
     });
     if (logs.length === 0) {
       console.log(
-        `  no Deposit event for recipientHash ${recipientHash.toString()} — not swept, or older than the lookback window; skipping.`,
+        `  no Deposit event for recipientCommitment ${recipientCommitment.toString()} — not swept, or older than the lookback window; skipping.`,
       );
       continue;
     }
@@ -117,8 +121,7 @@ async function main() {
       if (!assumeUnclaimed) {
         try {
           await l2Token.methods
-            // eslint-disable-next-line camelcase
-            .store_unclaimed_deposit(new Fr(leafIndex), amount, recipient, { message_secret: messageSecret })
+            .store_unclaimed_deposit(new Fr(leafIndex), amount, recipient, sharedSecretSalt)
             .simulate({ from: recipient });
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
@@ -127,31 +130,64 @@ async function main() {
         }
       }
 
+      const nullifier = await computeDepositRefundNullifier(portalContext, {
+        sharedSecretSalt,
+        recipient,
+        amount,
+        messageLeafIndex: leafIndex,
+        masterNullifierHidingKey,
+      });
+      if (await portal.isRefundNullifierSpent(nullifier)) {
+        console.log(`  deposit (inbox leaf ${leafIndex}) is already refunded on L1; skipping.`);
+        alreadyRefunded++;
+        continue;
+      }
+
       console.log(
         `Refunding swept deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
-      const { txHash } = await l1Ops.refundFrozenDeposit(
-        { portal, node, signer: teeSigner, l2Token: l2Token.address },
-        {
-          l1Recipient,
-          amount,
-          messageSecret,
-          l2Recipient: recipient,
-          l2RecipientAddressPreimage: addressPreimage,
-          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
-          messageKey: Fr.fromHexString(log.args.key!),
-          messageLeafIndex: leafIndex,
-        },
-        { waitForReceipt: true },
-      );
-      console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
-      refunded += amount;
+      try {
+        const { txHash } = await l1Ops.refundFrozenDeposit(
+          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          {
+            l1Recipient,
+            amount,
+            sharedSecretSalt,
+            l2Recipient: recipient,
+            l2RecipientAddressPreimage: addressPreimage,
+            l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+            l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+            messageKey: Fr.fromHexString(log.args.key!),
+            messageLeafIndex: leafIndex,
+          },
+          { waitForReceipt: true },
+        );
+        console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+        refunded += amount;
+      } catch (err) {
+        const reason = (err instanceof Error ? err.message : String(err)).split('\n')[0];
+        // A receipt-level revert carries no reason string, so re-read the marker: set means a refund landed in the
+        // window between the check above and this submission, which is a skip rather than a failure.
+        if (await portal.isRefundNullifierSpent(nullifier)) {
+          console.log(`  deposit (inbox leaf ${leafIndex}) was refunded concurrently; skipping. (${reason})`);
+          alreadyRefunded++;
+          continue;
+        }
+        console.error(`  refund failed for deposit (inbox leaf ${leafIndex}): ${reason}`);
+        failures.push(`inbox leaf ${leafIndex}: ${reason}`);
+      }
     }
   }
-  if (refunded === 0n) {
+  console.log(`REFUNDED_TOTAL=${refunded}`);
+  if (alreadyRefunded > 0) {
+    console.log(`ALREADY_REFUNDED=${alreadyRefunded}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`${failures.length} deposit(s) failed to refund for ${alias}:\n  ${failures.join('\n  ')}`);
+  }
+  if (refunded === 0n && alreadyRefunded === 0) {
     throw new Error(`no unclaimed swept deposit refunded for ${alias}.`);
   }
-  console.log(`REFUNDED_TOTAL=${refunded}`);
 }
 
 main().catch(err => {

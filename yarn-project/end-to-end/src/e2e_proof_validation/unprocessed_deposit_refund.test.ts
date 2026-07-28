@@ -84,7 +84,10 @@ describe('proof_validation unprocessed-deposit refund', () => {
     'UnprocessedDepositRefundVerifier accepts a real proof',
     async () => {
       const frozenArchive = await portal.getFrozenArchive();
-      const { addressPreimage, masterTaggingSecretKey } = await recipientPreimageAndTsk(rollupSetup, bob);
+      const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientPreimageAndTsk(
+        rollupSetup,
+        bob,
+      );
 
       const { proof, publicInputs } = await buildUnprocessedDepositRefundProof(portal.portal, {
         node: rollupSetup.context.aztecNode,
@@ -94,10 +97,11 @@ describe('proof_validation unprocessed-deposit refund', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: UNPROCESSED_AMOUNT,
         processorTip: 0n,
-        messageSecret: depositSecret,
+        sharedSecretSalt: depositSecret,
         l2Recipient: bob,
         l2RecipientAddressPreimage: addressPreimage,
         l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
         messageLeafIndex: depositHandle.event!.leafIndex,
       });
 

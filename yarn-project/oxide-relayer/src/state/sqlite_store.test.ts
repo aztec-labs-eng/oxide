@@ -27,11 +27,12 @@ const KNOWN_SIPA: KnownSIPA = {
   sipaBroadcaster: SIPA_BROADCASTER,
   l2LogId: '12:3:0',
   resolver: EthAddress.fromString('0x0000000000000000000000000000000000000005'),
-  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
   rollupVersion: 4n,
   depositPool: DEPOSIT_POOL,
   depositFeeStore: DEPOSIT_FEE_STORE,
+  resweepable: true,
   sipa: SIPA,
 };
 
@@ -149,6 +150,7 @@ describe('SqliteStateStore', () => {
         resolver: undefined,
         depositPool: DEPOSIT_POOL_ALT,
         depositFeeStore: DEPOSIT_FEE_STORE_ALT,
+        resweepable: false,
       });
 
       await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({
@@ -156,8 +158,28 @@ describe('SqliteStateStore', () => {
         depositPool: DEPOSIT_POOL_ALT,
         depositFeeStore: DEPOSIT_FEE_STORE_ALT,
         resolver: undefined,
+        resweepable: false,
       });
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('retires a known SIPA: marks it, deletes its pending sweeps, and rejects new ones', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+
+      await expect(store.retireKnownSIPA(KNOWN_SIPA.sipa)).resolves.toBe(true);
+      const retired = await store.getKnownSIPA(KNOWN_SIPA.sipa);
+      expect(retired?.retiredAt).toBeDefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.retireKnownSIPA(KNOWN_SIPA.sipa)).resolves.toBe(false);
+
+      // A broadcast-log rescan re-upserts the row; the mark must survive. New sweep targets stay rejected.
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ retiredAt: retired!.retiredAt });
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
 

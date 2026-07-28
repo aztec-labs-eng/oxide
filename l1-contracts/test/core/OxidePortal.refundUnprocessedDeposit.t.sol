@@ -338,7 +338,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     assertEq(ctx.operationSelector, IOxidePortal.refundUnprocessedDeposit.selector);
     assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
-    assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
     assertEq(ctx.messageLeafIndex, DEFAULT_MESSAGE_LEAF_INDEX);
     assertEq(ctx.tip, 0);
 

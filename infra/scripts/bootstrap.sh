@@ -180,7 +180,7 @@ Next steps (out-of-band, see bootstrap/README.md):
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/prover-node-url \\
          --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
   2. Seed the env-registry object:
-       echo '{"schemaVersion":"2","versions":{}}' | aws s3 cp - s3://oxide-env-registry-${ENV_NAME}/${ENV_NAME}.json \\
+       echo '{"schemaVersion":"3","versions":{}}' | aws s3 cp - s3://oxide-env-registry-${ENV_NAME}/${ENV_NAME}.json \\
          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-${ENV_NAME}
   3. Enable plan-only CI: add repo variable AWS_ACCOUNT_ID = ${ACCOUNT_ID}.
 EOF

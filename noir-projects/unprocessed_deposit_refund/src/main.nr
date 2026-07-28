@@ -2,26 +2,28 @@
 
 mod tests;
 
-use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
+use std::embedded_curve_ops::{
+    EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
+};
 
 use schnorr::assert_valid_signature;
 
-use aztec::{
-    hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
-    protocol::{
-        abis::block_header::BlockHeader,
-        address::{AztecAddress, EthAddress, PartialAddress},
-        constants::ARCHIVE_HEIGHT,
-        hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        public_keys::{hash_public_key, PublicKeys},
-        traits::ToField,
-    },
+use aztec::protocol::{
+    abis::block_header::BlockHeader,
+    address::{AztecAddress, EthAddress, PartialAddress},
+    constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M},
+    hash::{compute_app_siloed_secret_key, compute_siloed_nullifier, poseidon2_hash_with_separator},
+    public_keys::{hash_public_key, PublicKeys},
+    scalar::Scalar,
+    traits::ToField,
 };
-use oxide_token_lib::content_hash::get_claim_content_hash;
-use refund_lib::assert_block_header_is_frozen_archive_tip;
+use oxide_token_lib::deposit_message_hashing::{
+    compute_deposit_message_hash, compute_deposit_message_nullifier,
+};
+use refund_lib::assert_is_frozen_tip;
 
 // Domain separator for the per-deposit authorization signature under `tpk_m`.
-use oxide_lib::constants::{DOM_SEP__UNPROCESSED_DEPOSIT_AUTH, PORTAL_CONSTANT_SECRET};
+use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
 
 fn main(
     // ===== Public inputs =====
@@ -40,13 +42,14 @@ fn main(
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`.
-    block_header: BlockHeader,
-    block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    message_secret: Field,
+    frozen_tip: BlockHeader,
+    frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
+    shared_secret_salt: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
     l2_recipient_tpk_m: EmbeddedCurvePoint,
+    l2_recipient_nhk_m: Scalar,
     // Signature over the message, recipient, and tip under `l2_recipient`'s tagging secret.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
@@ -55,12 +58,8 @@ fn main(
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
-    assert_block_header_is_frozen_archive_tip(
-        block_header,
-        block_header_archive_sibling_path,
-        frozen_archive_root,
-    );
+    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
@@ -68,7 +67,7 @@ fn main(
     // the tree of the provided block header.
     assert(
         message_leaf_index as u128
-            >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
+            >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
         "attempting to claim a processed message via the unprocessed deposit refund",
     );
 
@@ -76,16 +75,14 @@ fn main(
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
-    // TODO(GK-759): Restore nullifier unlinkability.
-    let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
-    let recomputed_message_hash = compute_l1_to_l2_message_hash(
+    let recomputed_message_hash = compute_deposit_message_hash(
         l1_portal,
         chain_id,
         l2_token,
         rollup_version,
-        content_hash,
-        secret_hash,
+        shared_secret_salt,
+        l2_recipient,
+        amount,
         message_leaf_index,
     );
     assert(
@@ -112,12 +109,18 @@ fn main(
     );
     assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
 
-    // 3. RETURN THE SILOED CLAIM NULLIFIER
+    // 3. RETURN THE SILOED DEPOSIT-MESSAGE NULLIFIER
     //
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    let inner_nullifier =
-        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
+    assert_eq(
+        hash_public_key(derive_public_key(l2_recipient_nhk_m)),
+        l2_recipient_public_keys.npk_m_hash,
+        "l2_recipient_nhk_m does not match l2_recipient's npk_m_hash",
+    );
+    let nhk_app =
+        compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
+    let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }

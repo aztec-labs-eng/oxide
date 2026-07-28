@@ -37,11 +37,11 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -122,7 +122,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
 
       logger.info('Freezing OxidePortal');
       await portal.freeze();
-      await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
       // All three slices withdrawn: Bob's balance and the portal are drained.

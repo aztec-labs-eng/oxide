@@ -4,7 +4,7 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x05b3ff4b43c662bfca919dbffece74edc750514f22f3f6479188dd176f6ef81c';
 export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
@@ -46,9 +46,9 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 name Registry / CCIP resolver — the env-shared `shared.registry`. */
-export function registryAddress(): Hex {
-  return requireEnv('REGISTRY_ADDRESS') as Hex;
+/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.accountRegistry`. */
+export function accountRegistryAddress(): Hex {
+  return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;
 }
 
 /** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */

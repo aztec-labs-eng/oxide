@@ -1,3 +1,7 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
+import { depositTokensFor } from '@oxide/l1-contracts';
+
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +43,7 @@ export async function stageServices(
     throw new Error('no env contracts recorded — run the env 01-contracts step first.');
   }
   const stageAccount = profileFor(state.env).deploysAccountAbstraction;
-  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, depositToken, resolverCircuitKey] =
+  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId] =
     await Promise.all([
       state.ecrResolverServiceUri(),
       state.svcHostLaunchTemplateId(),
@@ -47,7 +51,9 @@ export async function stageServices(
       state.l1RpcUrl(),
       state.token(),
       state.resolverCircuitKey(),
+      state.chainId(),
     ]);
+  const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -59,14 +65,13 @@ export async function stageServices(
     EIP_ALLOCATION_ID: eipAllocationId,
     // resolver-service env (version-independent half).
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
-    OXIDE_RESOLVER_REGISTRY_ADDRESS: contracts.registry,
+    OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositToken,
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
   };
   if (stageAccount) {
-    const [accountUri, chainId, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
+    const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
       state.ecrAccountServiceUri(),
-      state.chainId(),
       state.domainOwnerKey(),
       state.pimlicoApiKey(),
       state.pimlicoSponsorshipPolicyId(),
@@ -74,7 +79,7 @@ export async function stageServices(
     env.ACCOUNT_SERVICE_URI = accountUri;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
-    env.OXIDE_ACCOUNT_REGISTRY = contracts.registry;
+    env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
     env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = domainOwnerKey;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
     if (pimlicoApiKey) {

@@ -5,6 +5,7 @@ import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -12,7 +13,6 @@ import path from 'node:path';
 import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
@@ -32,15 +32,18 @@ const KNOWN_SIPA: KnownSIPA = {
   registry: REGISTRY,
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
-  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,
   depositFeeStore: FEE_STORE,
+  resweepable: true,
   sipa: SIPA,
 };
 
 const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
+const SWAP_INPUT_TOKEN = EthAddress.random();
+const SWAP_SWEEP_TARGET = { sipa: SIPA, token: SWAP_INPUT_TOKEN };
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
@@ -58,17 +61,25 @@ interface FakeClientOpts {
   /** Balance returned from the second read on (failed-simulation re-read, mined-sweep reconcile), if different. */
   balanceAfter?: bigint;
   deployed?: boolean;
+  swept?: boolean;
   rollupVersion?: number;
   depositFee?: bigint;
   depositSubsidy?: bigint;
+  /** Account nonces for the NOT_MINED mempool check; defaults model a genuinely dropped tx (nonce free). */
+  latestNonce?: number;
+  pendingNonce?: number;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
   let balanceReads = 0;
   const balances = [opts.balance ?? 1_000n, opts.balanceAfter ?? opts.balance ?? 1_000n];
+  /** Tokens `balanceOf` was read against, so tests can pin the read to the target's token. */
+  const balanceTokens: string[] = [];
   return {
-    readContract: jest.fn((args: { functionName: string }) => {
+    balanceTokens,
+    readContract: jest.fn((args: { functionName: string; address: string }) => {
       if (args.functionName === 'balanceOf') {
+        balanceTokens.push(args.address.toLowerCase());
         const value = balances[Math.min(balanceReads, balances.length - 1)];
         balanceReads++;
         return Promise.resolve(value);
@@ -82,11 +93,17 @@ function fakeClient(opts: FakeClientOpts = {}) {
       if (args.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.depositSubsidy ?? 0n);
       }
+      if (args.functionName === 'swept') {
+        return Promise.resolve(opts.swept ?? false);
+      }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
+    getTransactionCount: jest.fn((args: { blockTag: string }) =>
+      Promise.resolve(args.blockTag === 'pending' ? (opts.pendingNonce ?? 0) : (opts.latestNonce ?? 0)),
+    ),
   } as any;
 }
 
@@ -101,7 +118,7 @@ interface FakeL1TxUtilsOpts {
   gasPrice?: GasPrice;
 }
 
-/** Drives both the RelayerL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
+/** Drives both the QueuedL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
 function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
   let nextId = 0;
   let nextNonce = 0;
@@ -155,7 +172,7 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
     estimateGas,
     getGasPrice,
     getSenderAddress: () => SENDER,
-  } as unknown as RelayerL1TxUtils;
+  } as unknown as QueuedL1TxUtils;
 
   // The submitter only reads loadState; one test reads loadStates for a nonce assertion. The rest of
   // IL1TxStore is unused here, so stub a minimal object.
@@ -218,7 +235,7 @@ function makeSubmitter(
     resolverReader: opts.resolver ?? fakeResolver(),
     registry: REGISTRY,
     portal: PORTAL,
-    token: TOKEN,
+    portalToken: TOKEN,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,
@@ -305,6 +322,47 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.deleted).toBe(1);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('retires a non-resweepable SIPA already swept by someone else', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, resweepable: false });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      // Deployed, swept on-chain, and topped up again: the balance is unsweepable.
+      const client = fakeClient({ deployed: true, swept: true, balance: 1_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { client, l1 }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ retiredAt: expect.any(Date) });
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('sweeps an unswept non-resweepable SIPA, then retires it once confirmed', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, resweepable: false });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      // Top-up lands after the sweep: the leftover balance must not requeue a non-resweepable SIPA.
+      const client = fakeClient({ deployed: true, swept: false, balanceAfter: 500n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { client, l1, dateProvider });
+
+      const summary = await submitter.runOnce();
+      expect(summary.submitted).toBe(1);
+
+      dateProvider.advanceTimeMs(31_000);
+      l1.setStateOutcome(0, TxUtilsState.MINED, { status: 'success' });
+
+      const second = await submitter.runOnce();
+      expect(second.confirmed).toBe(1);
+      expect(second.deleted).toBe(1);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ retiredAt: expect.any(Date) });
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
@@ -484,6 +542,46 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('pins a maxFeePerGas above the network estimate when the reward affords more', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      // (2_000_000 fee - 500_000 minProfit) / 100_000 gas = 15, above the network's 10.
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ minProfit: 500_000n });
+
+      await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+        maxFeePerGas: 15n,
+        maxPriorityFeePerGas: 1n,
+      });
+    });
+  });
+
+  it('caps the raised maxFeePerGas at the operator ceiling', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ minProfit: 500_000n });
+
+      const summary = await makeSubmitter(store, {
+        client,
+        l1,
+        config,
+        allowUnprofitable: false,
+        maxFeePerGas: 12n,
+      }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+        maxFeePerGas: 12n,
+        maxPriorityFeePerGas: 1n,
+      });
+    });
+  });
+
   it('submits when fee plus subsidy clears the profit floor', async () => {
     await withStore(async store => {
       await seedTarget(store);
@@ -512,6 +610,26 @@ describe('DepositSweepSubmitter', () => {
       dateProvider.advanceTimeMs(31_000);
       await submitter.runOnce();
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not resubmit while a same-nonce cancellation of the previous tx is in flight', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { l1, dateProvider });
+
+      await submitter.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+
+      // The tx timed out and L1TxUtils is now monitoring a same-nonce cancellation: still non-terminal.
+      l1.setStateOutcome(0, TxUtilsState.CANCELLED);
+      dateProvider.advanceTimeMs(31_000);
+      await submitter.runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 
@@ -598,6 +716,29 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('holds the link while a NOT_MINED tx still occupies its nonce in the mempool', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      // Nonce 0 is unconsumed on-chain but a tx for it is still pending.
+      const client = fakeClient({ latestNonce: 0, pendingNonce: 1 });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { client, l1, dateProvider });
+
+      await submitter.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+
+      // A cancellation that failed to send records NOT_MINED while the original is still live; resubmitting
+      // now would stack a duplicate sweep at the next nonce.
+      l1.setStateOutcome(0, TxUtilsState.NOT_MINED);
+      dateProvider.advanceTimeMs(31_000);
+      await submitter.runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
   it('discards a non-compliant sweep and never broadcasts', async () => {
     await withStore(async store => {
       await seedTarget(store);
@@ -658,6 +799,35 @@ describe('DepositSweepSubmitter', () => {
       const input = isCompliant.mock.calls[0][0];
       expect(input.sipa.equals(SIPA)).toBe(true);
       expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
+    });
+  });
+
+  // Reading the portal underlying instead sees zero and drops every swap-input target as empty.
+  it('reads the balance of the target token, not the portal underlying', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWAP_SWEEP_TARGET);
+      const client = fakeClient();
+
+      const summary = await makeSubmitter(store, { client, l1: fakeL1TxUtilsAndStore() }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(client.balanceTokens).toContain(SWAP_INPUT_TOKEN.toString().toLowerCase());
+      expect(client.balanceTokens).not.toContain(TOKEN.toString().toLowerCase());
+      await expect(store.getDepositTxLink(SWAP_SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('sweeps with the target token', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWAP_SWEEP_TARGET);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      await makeSubmitter(store, { client: fakeClient({ deployed: true }), l1 }).runOnce();
+
+      const data = l1.sendTransaction.mock.calls[0][0].data as Hex;
+      expect(data.toLowerCase()).toContain(SWAP_INPUT_TOKEN.toString().slice(2).toLowerCase());
     });
   });
 });

@@ -3,6 +3,7 @@
 // Field names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_deposit_refund/src/main.nr`.
 import { Fr } from '@aztec/aztec.js/fields';
+import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
@@ -20,14 +21,15 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
     amount: input.amount.toString(),
     processor_tip: input.processorTip.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
-    block_header: mapBlockHeader(input.blockHeader),
-    block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
+    frozen_tip: mapBlockHeader(input.frozenTip),
+    frozen_tip_sibling_path: input.frozenTipSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
-    message_secret: fieldStr(input.messageSecret),
+    shared_secret_salt: fieldStr(input.sharedSecretSalt),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
     l2_recipient_tpk_m: mapPoint(input.l2RecipientTpkM),
+    l2_recipient_nhk_m: mapGrumpkinScalar(input.l2RecipientNhkM),
     message_leaf_index: fieldStr(input.messageLeafIndex),
     message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
     low_nullifier_preimage: {
@@ -66,6 +68,13 @@ function mapPoint(point: { x: Fr; y: Fr; isInfinite: boolean }): Record<string, 
 
 function fieldStr(field: Fr): string {
   return field.toString();
+}
+
+function mapGrumpkinScalar(scalar: GrumpkinScalar): Record<string, unknown> {
+  return {
+    hi: fieldStr(scalar.hi),
+    lo: fieldStr(scalar.lo),
+  };
 }
 
 function mapMembershipWitness<N extends number>(witness: MembershipWitness<N>): Record<string, unknown> {

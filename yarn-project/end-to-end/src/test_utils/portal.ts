@@ -1,7 +1,7 @@
 // A single portal instance: one set of L1 contracts (TestERC20 + OxidePortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
-// so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
+// so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
@@ -25,11 +25,13 @@ import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
+import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -75,7 +77,7 @@ export class Portal {
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
-  readonly subsidyManagerAddress: EthAddress;
+  readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -96,30 +98,31 @@ export class Portal {
     public readonly signer: TeeSigner,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
+    /** Cert chain + PCR0 the portal attests against; lets {@link registerPeerSigner} add more peers. */
+    private readonly attestation: TeeAttestationChain,
   ) {
     this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
-    this.subsidyManagerAddress = l1Contracts.subsidyManagerAddress;
+    this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
-  async deposit(recipient: AztecAddress, amount: bigint, messageSecret: Fr): Promise<l1Ops.DepositResult> {
-    return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
+  async deposit(recipient: AztecAddress, amount: bigint, sharedSecretSalt: Fr): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecretSalt }, { waitForReceipt: true });
   }
 
   async storeUnclaimedDeposit(
     recipient: AztecAddress,
     amount: bigint,
-    messageSecret: Fr,
+    sharedSecretSalt: Fr,
     inboxIndex: bigint,
   ): Promise<void> {
     await this.contract.methods
-      // eslint-disable-next-line camelcase
-      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { message_secret: messageSecret })
+      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, sharedSecretSalt)
       .simulate({ from: recipient });
   }
 
@@ -131,8 +134,7 @@ export class Portal {
 
   /**
    * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
-   * Delegates to `oxide-client::l2Ops.submit`.
+   * finalize step is `completeWithdraw`.
    */
   async withdraw(
     from: AztecAddress,
@@ -181,18 +183,21 @@ export class Portal {
       signer: this.signer,
       operations,
       resolveSpendMetadata: this.resolveSpendMetadata,
+      resolveClaimantMetadata: async recipient => {
+        const { addressPreimage, masterNullifierHidingKey } =
+          await this.getFundedAccountsCompleteAddressAndTsk(recipient);
+        return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
+      },
     });
   }
 
   /**
-   * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the withdrawal finalization, and submits OxidePortal.withdraw.
-   * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
-   * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
+   * L1 finalize for the withdraw path, before or after a freeze. Caller MUST have already run
+   * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(initiation.receipt);
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
+    this.assertProverNodeForOutbox('completeWithdraw');
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -200,15 +205,50 @@ export class Portal {
    * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
    * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
+   *
+   * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
+   * finalize with a different approved enclave than the one that burned the withdrawal.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
+  async completeWithdrawPublished(
+    burnTxHash: TxHash,
+    withdrawalIndex: number,
+    signer: TeeSigner = this.signer,
+  ): Promise<void> {
+    this.assertProverNodeForOutbox('completeWithdrawPublished');
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
-      this.l1Ctx(),
+      this.l1Ctx(signer),
       { txHash: burnTxHash, archiveRoot, withdrawalIndex },
       { waitForReceipt: true },
     );
+  }
+
+  async registerPeerSigner(): Promise<LocalTeeSigner> {
+    const peer = LocalTeeSigner.random(this.portalContext);
+    await registerTeeSigner({
+      portal: this.portal,
+      l2Token: this.contract,
+      rollupSetup: this.rollupSetup,
+      deployer: this.deployer,
+      attestation: this.attestation,
+      signer: peer,
+    });
+    return peer;
+  }
+
+  /**
+   * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
+   * fast when the suite has neither (pipelined sequencer with no prover node).
+   */
+  private assertProverNodeForOutbox(flow: string): void {
+    const ctx = this.rollupSetup.context;
+    if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
+      throw new Error(
+        `${flow} consumes an L1 outbox message, but this setup runs no prover node and no ` +
+          'AutomineSequencer, so nothing ever inserts outbox roots.',
+      );
+    }
   }
 
   /**
@@ -240,21 +280,6 @@ export class Portal {
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
   }
 
-  /**
-   * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
-   * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
-   * finalization against the freeze archive and submits OxidePortal.refundWithdrawal.
-   */
-  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
-    // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
-    // archive includes the burn).
-    await this.rollupSetup.assertReceiptProven(initiation.receipt);
-
-    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
-  }
-
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
@@ -282,7 +307,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -294,6 +319,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       },
       { waitForReceipt: true },
     );
@@ -303,7 +329,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip?: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -316,6 +342,7 @@ export class Portal {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
         l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
         inboxSiblingPath,
       },
       { waitForReceipt: true },
@@ -337,7 +364,7 @@ export class Portal {
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
@@ -351,7 +378,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -361,10 +388,11 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
@@ -378,7 +406,7 @@ export class Portal {
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
@@ -388,11 +416,12 @@ export class Portal {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
     await this.pool.processWithdrawals(
       this.portal.address,
-      this.subsidyManagerAddress,
+      this.withdrawalSubsidyManagerAddress,
       [request],
       { perOp: 0n, batch: 0n },
       {
@@ -413,9 +442,11 @@ export class Portal {
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
-  private async getFundedAccountsCompleteAddressAndTsk(
-    l2Recipient: AztecAddress,
-  ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
+  private async getFundedAccountsCompleteAddressAndTsk(l2Recipient: AztecAddress): Promise<{
+    addressPreimage: CompleteAddress;
+    masterTaggingSecretKey: GrumpkinScalar;
+    masterNullifierHidingKey: GrumpkinScalar;
+  }> {
     const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
@@ -430,6 +461,7 @@ export class Portal {
     return {
       addressPreimage: meta.ownerAddressPreimage,
       masterTaggingSecretKey: meta.masterTaggingSecretKey,
+      masterNullifierHidingKey: meta.masterNullifierHidingKey,
     };
   }
 
@@ -445,7 +477,6 @@ export class Portal {
 
   /**
    * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this portal.
-   * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `refundFrozenNotes`.
    */
   async getPortalBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
@@ -459,13 +490,12 @@ export class Portal {
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / refundWithdrawal /
-   *  refundFrozenNotes) expects. */
-  private l1Ctx(): l1Ops.L1SubmitContext {
+  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
+  private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       node: this.rollupSetup.context.aztecNode,
-      signer: this.signer,
+      signer,
       l2Token: this.contract.address,
     };
   }

@@ -7,6 +7,7 @@ library OxideConstants {
   uint32 internal constant DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d55;
   uint32 internal constant DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac72;
   uint32 internal constant DOM_SEP__FROZEN_DEPOSIT_AUTH = 0xf302e55a;
+  uint32 internal constant DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER = 0xd3b0511f;
   uint8 internal constant TEE_SIG_DOMAIN_NOTE = 0;
   uint8 internal constant TEE_SIG_DOMAIN_WITHDRAWAL = 1;
   uint8 internal constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
@@ -21,8 +22,8 @@ library OxideConstants {
   uint256 internal constant APPROVED_SIGNERS_STORAGE_SLOT = 4;
   uint256 internal constant PORTAL_CONSTANT_SECRET = 0;
   bytes32 internal constant PORTAL_CONSTANT_SECRET_HASH = bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
-  uint128 internal constant TX_AMOUNT_CAP = 0x878678326eac900000;
-  uint32 internal constant CHEAPEST_SIPA_SWEEP_GAS = 155000;
+  uint128 internal constant TX_AMOUNT_CAP = 0x8c06536eadf1fc0000;
+  uint32 internal constant CHEAPEST_SIPA_SWEEP_GAS = 161000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 18;
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;

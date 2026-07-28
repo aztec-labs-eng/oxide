@@ -36,9 +36,10 @@ export async function startEarlyProofPublisher(
     l1Client: l1TxUtils.client,
     poolAddress,
     portalAddresses: [publicConfig.portal],
-    subsidyManagerAddress: subsidyManager,
+    subsidyManagerAddresses: [subsidyManager],
     rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
+    earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {
       console.error(`early proof publisher error: ${error}`);
     },

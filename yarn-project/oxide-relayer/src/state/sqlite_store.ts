@@ -254,10 +254,10 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, recipient_hash,
-            recovery_address, rollup_version, deposit_pool, deposit_fee_store, created_at, updated_at
+            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           sipa_broadcaster = excluded.sipa_broadcaster,
@@ -268,6 +268,7 @@ export class SqliteStateStore implements StateStore {
           rollup_version = excluded.rollup_version,
           deposit_pool = excluded.deposit_pool,
           deposit_fee_store = excluded.deposit_fee_store,
+          resweepable = excluded.resweepable,
           updated_at = excluded.updated_at
       `,
       normalizeAddress(sipa.sipa),
@@ -275,11 +276,12 @@ export class SqliteStateStore implements StateStore {
       normalizeL2Address(sipa.sipaBroadcaster),
       sipa.l2LogId,
       normalizeAddress(sipa.resolver),
-      normalizeHash(sipa.recipientHash),
+      normalizeHash(sipa.recipientCommitment),
       normalizeAddress(sipa.recoveryAddress),
       sipa.rollupVersion.toString(),
       normalizeAddress(sipa.depositPool),
       normalizeAddress(sipa.depositFeeStore),
+      sipa.resweepable ? 1 : 0,
       createdAt,
       now,
     );
@@ -295,9 +297,22 @@ export class SqliteStateStore implements StateStore {
     return rows.map(knownSIPAFromRow);
   }
 
+  async retireKnownSIPA(sipa: EthAddress): Promise<boolean> {
+    const address = normalizeAddress(sipa);
+    const now = iso(new Date());
+    const result = await this.db.run(
+      'UPDATE known_sipas SET retired_at = ?, updated_at = ? WHERE sipa = ? AND retired_at IS NULL',
+      now,
+      now,
+      address,
+    );
+    await this.db.run('DELETE FROM pending_sipa_sweeps WHERE sipa = ?', address);
+    return (result.changes ?? 0) > 0;
+  }
+
   /**
-   * Idempotent target insert. Balance bootstraps preserve an existing retry backoff, while transfer triggers can wake a
-   * backed-off target by clearing `next_check_at` and `last_reason`.
+   * Idempotent target insert for blocked-free, unretired SIPAs. Balance bootstraps preserve an existing retry
+   * backoff, while transfer triggers can wake a backed-off target by clearing `next_check_at` and `last_reason`.
    */
   async upsertPendingSIPASweep(sweep: PendingSIPASweep, opts: UpsertPendingSIPASweepOptions = {}): Promise<void> {
     const wake = opts.wake ? 1 : 0;
@@ -309,6 +324,7 @@ export class SqliteStateStore implements StateStore {
           (sipa, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
         SELECT ?, ?, ?, ?, ?, ?, ?
         WHERE NOT EXISTS (SELECT 1 FROM blocked_sipas WHERE sipa = ?)
+          AND NOT EXISTS (SELECT 1 FROM known_sipas WHERE sipa = ? AND retired_at IS NOT NULL)
         ON CONFLICT(sipa, token) DO UPDATE SET
           next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
           last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
@@ -321,6 +337,7 @@ export class SqliteStateStore implements StateStore {
       sweep.lastReason ?? null,
       createdAt,
       now,
+      normalizeAddress(sweep.sipa),
       normalizeAddress(sweep.sipa),
       wake,
       wake,
@@ -691,6 +708,8 @@ export class SqliteStateStore implements StateStore {
         rollup_version TEXT NOT NULL,
         deposit_pool TEXT NOT NULL,
         deposit_fee_store TEXT NOT NULL,
+        resweepable INTEGER NOT NULL,
+        retired_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -825,11 +844,13 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
-    recipientHash: Buffer32.fromString(stringField(row, 'recipient_hash')),
+    recipientCommitment: Buffer32.fromString(stringField(row, 'recipient_hash')),
     recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
     depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
+    resweepable: numberField(row, 'resweepable') !== 0,
+    retiredAt: dateField(row, 'retired_at', { optional: true }),
     sipa: EthAddress.fromString(stringField(row, 'sipa')),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),

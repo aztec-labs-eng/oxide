@@ -6,11 +6,12 @@ import { predictSIPA as predictSIPAFromRegistry } from '@oxide/l1-contracts';
 import type { PublicClient } from 'viem';
 
 export interface SIPAConstructorArgs {
-  recipientHash: Fr;
+  recipientCommitment: Fr;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
+  resweepable: boolean;
 }
 
 export async function predictSIPA(
@@ -21,11 +22,12 @@ export async function predictSIPA(
   const address = await predictSIPAFromRegistry(
     publicClient,
     registry.toString(),
-    args.recipientHash.toString(),
+    args.recipientCommitment.toString(),
     args.recoveryAddress.toString(),
     args.rollupVersion,
     args.depositPool.toString(),
     args.depositFeeStore.toString(),
+    args.resweepable,
   );
   return EthAddress.fromString(address);
 }

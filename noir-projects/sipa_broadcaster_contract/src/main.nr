@@ -23,7 +23,7 @@ pub contract SIPABroadcaster {
             L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_64K,
             L1_OPERATION_METADATA_FIELDS, SIPA_BROADCAST_TAG,
         },
-        recipient_hash::compute_recipient_hash,
+        recipient_commitment::compute_recipient_commitment,
     };
 
     #[event]
@@ -37,27 +37,29 @@ pub contract SIPABroadcaster {
     #[external("private")]
     fn broadcast_sipa(
         recipient: AztecAddress,
-        message_secret: Field,
+        shared_secret_salt: Field,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
+        resweepable: bool,
     ) {
         // A note that informs the `recipient` about the existence of the SIPA contract. Unconstrained delivery is
         // sufficient here as the resolver is trusted to broadcast honestly - see the trust model in
         // engineering-design-docs/sipa.md#resolver.
-        let note = SIPANote { message_secret };
+        let note = SIPANote { shared_secret_salt, resweepable };
         self.storage.notes.at(recipient).insert(note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
 
-        let recipient_hash = compute_recipient_hash(message_secret, recipient);
+        let recipient_commitment = compute_recipient_commitment(shared_secret_salt, recipient);
 
         let mut sipa_broadcast: BoundedVec<Field, 15> = BoundedVec::new();
         sipa_broadcast.extend_from_array([
-            recipient_hash,
+            recipient_commitment,
             recovery_address.to_field(),
             deposit_pool.to_field(),
             deposit_fee_store.to_field(),
+            resweepable as Field,
         ]);
         self.context.emit_private_log_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
     }

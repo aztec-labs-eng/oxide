@@ -5,9 +5,12 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { Hex } from 'viem';
 
+import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { SubsidyModel } from '../subsidy_model.js';
 import { BatchPublisher } from './batch_publisher.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
@@ -118,6 +121,7 @@ describe('BatchPublisher', () => {
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
+      portals: [],
       allowSkip: true,
       l1TxUtils: {
         getSenderAddress: () => EthAddress.random(),
@@ -126,6 +130,73 @@ describe('BatchPublisher', () => {
       maxRetries: MAX_RETRIES,
       deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       onError,
+    });
+  });
+
+  const makePinnedPublisher = (
+    maxGasPriceWei: bigint | undefined,
+    maxPriorityFeeWei: bigint | undefined,
+    network = { maxFeePerGas: 10n, maxPriorityFeePerGas: 5n },
+  ) => {
+    const subsidyModel: SubsidyModel = {
+      quoteBatch: () => ({ subsidy: 0n }),
+      getMaxGasPriceWei: () => Promise.resolve(maxGasPriceWei),
+      getMaxPriorityFeeWei: () => Promise.resolve(maxPriorityFeeWei),
+    };
+    const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
+    const l1TxUtils = new QueuedL1TxUtils(
+      {} as any,
+      EthAddress.random(),
+      signer,
+      undefined,
+      undefined,
+      {},
+      false,
+      undefined,
+    );
+    jest.spyOn(l1TxUtils, 'getGasPrice').mockResolvedValue(network as any);
+    const sendWithGasPrice = jest
+      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
+      .mockResolvedValue({ receipt: {}, state: {} } as any);
+    const portal: PortalConfig = {
+      context,
+      adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
+      subsidyModel,
+    };
+    const pinnedPublisher = new BatchPublisher({
+      store,
+      pool: { getContract: () => ({}), address: EthAddress.random() } as any,
+      outbox: {} as any,
+      portals: [portal],
+      allowSkip: true,
+      l1TxUtils,
+      maxRetries: MAX_RETRIES,
+      deferralBackoffMs: DEFERRAL_BACKOFF_MS,
+    });
+    return { pinnedPublisher, sendWithGasPrice };
+  };
+
+  it('pins at the model gas ceiling and clamps the tip to its reimbursement cap', async () => {
+    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(50n, 2n);
+    const request = { to: EthAddress.random().toString(), data: '0x' as Hex };
+
+    await (pinnedPublisher as any).send(request, context.l1Portal);
+
+    expect(sendWithGasPrice).toHaveBeenCalledWith(request, undefined, {
+      maxFeePerGas: 50n,
+      maxPriorityFeePerGas: 2n,
+    });
+  });
+
+  it('never pins below the network estimate', async () => {
+    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(5n, undefined);
+    const request = { to: EthAddress.random().toString(), data: '0x' as Hex };
+
+    await (pinnedPublisher as any).send(request, context.l1Portal);
+
+    expect(sendWithGasPrice).toHaveBeenCalledWith(request, undefined, {
+      maxFeePerGas: 10n,
+      maxPriorityFeePerGas: 5n,
     });
   });
 

@@ -62,6 +62,7 @@ describe('tipped frozen-notes refund', () => {
       const notesToRefund = await getRefundableFrozenNotes(
         portal.portal,
         portal.contract,
+        rollupSetup.context.aztecNode,
         bob,
         portal.resolveSpendMetadata,
       );

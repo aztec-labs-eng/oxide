@@ -1,5 +1,5 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
@@ -8,7 +8,9 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
-import { CandidateWithdrawalJob, ProvenWithdrawalJob, RewardFloors, WithdrawalJob } from './types.js';
+import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { computeSafeGasPriceWei } from '../subsidy_model.js';
+import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, RewardFloors, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 const FLOOR_REVERT_NAMES = ['Pool__BatchProcessorRewardBelowFloor', 'Pool__ProcessorRewardBelowFloor'];
@@ -17,6 +19,7 @@ export interface BatchPublisherOptions {
   store: WithdrawalJobStore;
   pool: PoolContract;
   outbox: OutboxContract;
+  portals: PortalConfig[];
   allowSkip: boolean;
   l1TxUtils: L1TxUtils;
   maxRetries: number;
@@ -27,9 +30,13 @@ export interface BatchPublisherOptions {
 
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
+  private readonly subsidyModelByPortal = new Map<string, PortalConfig['subsidyModel']>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
+    for (const { context, subsidyModel } of options.portals) {
+      this.subsidyModelByPortal.set(portalId(context.l1Portal), subsidyModel);
+    }
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
   }
 
@@ -79,7 +86,7 @@ export class BatchPublisher {
         data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
       }
 
-      await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
+      await this.send({ to: this.options.pool.address.toString(), data }, l1Portal);
     } catch (error) {
       // A floor revert is a deliberate economic skip (the reward declined below the pinned floor since selection),
       // not a failure: defer the batch to be re-priced after the backoff.
@@ -134,6 +141,30 @@ export class BatchPublisher {
     );
   }
 
+  /**
+   * Reads the subsidy model's gas-price ceiling and tip reimbursement cap, and sends the batch at the highest
+   * `maxFeePerGas` that still clears the model's profit floor. The priority fee is clamped to the model's tip
+   * reimbursement cap.
+   */
+  private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<void> {
+    const { l1TxUtils } = this.options;
+    if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
+      await l1TxUtils.sendAndMonitorTransaction(request);
+      return;
+    }
+
+    const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
+    const network = await l1TxUtils.getGasPrice();
+    const maxFeePerGas = computeSafeGasPriceWei({
+      networkGasPriceWei: network.maxFeePerGas,
+      maxGasPriceWei: await subsidyModel?.getMaxGasPriceWei?.(),
+    });
+    const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
+    const maxPriorityFeePerGas =
+      tipCap !== undefined && tipCap < network.maxPriorityFeePerGas ? tipCap : network.maxPriorityFeePerGas;
+    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, undefined, { maxFeePerGas, maxPriorityFeePerGas });
+  }
+
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
   private async isBatchStale(batch: CandidateWithdrawalJob[]): Promise<boolean> {
     const portal = batch[0].portal;
@@ -161,7 +192,6 @@ export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdraw
     subsidyContext: toRewardContextArgs({
       operationSelector: job.message.operationSelector,
       epochNumber: job.tx.epochNumber,
-      checkpointNumber: job.message.rewardCheckpointNumber ?? job.tx.checkpointNumber,
       messageLeafIndex: job.message.membershipWitness.leafIndex,
       pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
       tip: job.message.processorTip,

@@ -37,11 +37,11 @@ describe('frozen withdrawals after the outbox has progressed', () => {
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
     // Hand the deposit to Bob so he has the balance to withdraw.
     await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
 
@@ -68,7 +68,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
 
       expect(await rollupSetup.rollup.getProvenCheckpointNumber()).toBeGreaterThan(freezeCheckpoint);
 
-      await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FINALIZABLE_WITHDRAW);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - FINALIZABLE_WITHDRAW);
@@ -79,7 +79,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
   );
 
   it('a withdrawal burned after the freeze cannot be finalized', async () => {
-    await expect(portal.completeFrozenWithdraw(postFreezeWithdrawal, 0 /* withdrawal_index */)).rejects.toThrow();
+    await expect(portal.completeWithdraw(postFreezeWithdrawal, 0 /* withdrawal_index */)).rejects.toThrow();
 
     // All balances are unchanged.
     expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FINALIZABLE_WITHDRAW);

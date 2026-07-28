@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
-import { buildRefundProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
 
 import { jest } from '@jest/globals';
 
@@ -27,7 +27,7 @@ describe('Refund prover claim', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
   }, TIMEOUT);
@@ -45,10 +45,10 @@ describe('Refund prover claim', () => {
       await rollupSetup.context.cheatCodes.rollup.markAsProven();
 
       logger.info('Alice deposits and withdraws');
-      const messageSecret = Fr.random();
-      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+      const sharedSecretSalt = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
       await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       const receipt = initiation.receipt;
@@ -70,11 +70,11 @@ describe('Refund prover claim', () => {
       expect(Number(freezeCheckpoint)).toBeGreaterThan(Number(burnCheckpoint));
       expect(Number(freezeEpoch)).toBe(Number(burnEpoch));
 
-      logger.info('Building refund prover claim for the earlier-checkpoint withdrawal');
+      logger.info('Building freeze-epoch prover claim for the earlier-checkpoint withdrawal');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      const proverClaim = await buildRefundProverClaim(
+      const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
           node: rollupSetup.context.aztecNode,
@@ -84,18 +84,13 @@ describe('Refund prover claim', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
 
-      // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
-      expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
+      // The claim must carry the burn's own checkpoint, not the freeze snapshot's.
+      expect(Number(proverClaim.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      await rollupSetup.seedFirstProverCapture(
-        portal.pool.address,
-        BigInt(proverClaim.subsidyContext.checkpointNumber),
-        prover,
-      );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,
-        portal.subsidyManagerAddress,
+        portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

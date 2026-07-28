@@ -8,6 +8,7 @@ mod validation;
 mod delivery;
 mod da;
 mod balance;
+mod deposit_claim;
 mod withdrawal;
 mod strict_mode;
 mod unclaimed;
@@ -26,22 +27,23 @@ pub contract OxideToken {
             prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
+        deposit_claim::consume_deposit_message,
         effects::{emit_claim_effect, emit_nullification_effect},
-        randomness::{next_randomness, store_randomness_index},
+        randomness::next_randomness,
         unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
     use aztec::{
-        authwit::auth::assert_current_call_valid_authwit,
+        keys::getters::get_public_keys,
         macros::{
             events::event,
-            functions::{external, initializer, internal, only_self, view},
+            functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
         messages::delivery::MessageDelivery,
         note::{
             lifecycle::destroy_note,
-            note_getter_options::{NoteGetterOptions, SortOrder},
+            note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
             note_interface::NoteProperties,
         },
         protocol::{
@@ -54,11 +56,13 @@ pub contract OxideToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
-    use oxide_token_lib::content_hash::{
-        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
+    use oxide_lib::constants::{
+        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
+        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
     };
-    use sipa_broadcaster_contract::sipa_note::SIPANote;
+    use oxide_token_lib::content_hash::{
+        get_register_signer_content_hash, get_withdraw_content_hash,
+    };
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -96,13 +100,9 @@ pub contract OxideToken {
             .call(self.context)
     }
 
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, _authwit_nonce: Field) {
-        let sender = self.msg_sender();
-        if (!from.eq(sender)) {
-            assert_current_call_valid_authwit::<4>(self.context, from);
-        }
-
+    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
@@ -138,6 +138,7 @@ pub contract OxideToken {
     //
     // `processor_tip` and `prover_tip` are user-funded amounts the L1 portal deducts from `amount` at settlement to
     // pay the withdrawal processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
+    #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn withdraw(
         from: AztecAddress,
@@ -145,8 +146,8 @@ pub contract OxideToken {
         amount: u128,
         processor_tip: u128,
         prover_tip: u128,
+        authwit_nonce: Field,
     ) {
-        assert(from == self.msg_sender(), "caller must be sender");
         assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
@@ -183,6 +184,25 @@ pub contract OxideToken {
             prover_tip,
             randomness,
         );
+    }
+
+    /// Emits nullification effects for one page of `owner`'s notes from `offset`.
+    /// Used for the frozen-notes refund.
+    /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
+    #[external("private")]
+    fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
+        let options =
+            NoteGetterOptions::new().set_status(NoteStatus.ACTIVE_OR_NULLIFIED).set_offset(offset);
+        let notes = self.storage.balances.at(owner).get_notes(options);
+
+        for i in 0..options.limit {
+            if i < notes.len() {
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
+                };
+            }
+        }
     }
 
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
@@ -226,7 +246,7 @@ pub contract OxideToken {
         for i in 0..tee_notes_payloads.max_len() {
             if i < tee_notes_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_NOTES_DA_TAG,
                     tee_notes_payloads.get_unchecked(i),
                 );
             }
@@ -238,7 +258,7 @@ pub contract OxideToken {
         for i in 0..required_nullifiers_payloads.max_len() {
             if i < required_nullifiers_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_REQUIRED_NULLIFIERS_DA_TAG,
                     required_nullifiers_payloads.get_unchecked(i),
                 );
             }
@@ -251,7 +271,7 @@ pub contract OxideToken {
         for i in 0..withdrawal_message_payloads.max_len() {
             if i < withdrawal_message_payloads.len() {
                 self.context.emit_private_log_unsafe(
-                    0, // We don't use note tags
+                    TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
                     withdrawal_message_payloads.get_unchecked(i),
                 );
             }
@@ -265,14 +285,8 @@ pub contract OxideToken {
             )
         };
         let mut tee_metadata_payload = BoundedVec::new();
-        tee_metadata_payload.push(TEE_METADATA_DA_TAG);
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
-        self
-            .context
-            .emit_private_log_unsafe(
-                0, // We don't use note tags
-                tee_metadata_payload,
-            );
+        self.context.emit_private_log_unsafe(TEE_METADATA_DA_TAG, tee_metadata_payload);
     }
 
     #[external("private")]
@@ -328,24 +342,26 @@ pub contract OxideToken {
         let deposits = unsafe {
             next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
         };
+
+        let nhk_app = self.context.request_nhk_app(get_public_keys(account).npk_m_hash);
         for i in 0..max_deposits {
             if i < deposits.len() {
                 let deposit = deposits.get_unchecked(i);
-                let content_hash =
-                    get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
-                // TODO(GK-759): Restore nullifier unlinkability.
-                self.context.consume_l1_to_l2_message(
-                    content_hash,
-                    [PORTAL_CONSTANT_SECRET],
+                consume_deposit_message(
+                    self.context,
                     portal,
+                    deposit.shared_secret_salt,
+                    account,
+                    deposit.amount,
                     deposit.inbox_index,
+                    nhk_app,
                 );
                 // Safety: Offchain effects are by definition unconstrained.
                 unsafe {
                     emit_claim_effect(
                         account,
                         deposit.amount,
-                        deposit.note.message_secret,
+                        deposit.shared_secret_salt,
                         deposit.inbox_index,
                         deposit.message_hash,
                     )
@@ -372,7 +388,7 @@ pub contract OxideToken {
         inbox_index: Field,
         amount: u128,
         recipient: AztecAddress,
-        note: SIPANote,
+        shared_secret_salt: Field,
     ) {
         let portal = self.storage.portal_address.read();
         crate::unclaimed::store_unclaimed_deposit(
@@ -381,7 +397,7 @@ pub contract OxideToken {
             inbox_index,
             amount,
             recipient,
-            note,
+            shared_secret_salt,
         );
     }
 
@@ -390,19 +406,6 @@ pub contract OxideToken {
         // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
-    }
-
-    /// Resets the persistent randomness-index capsule to 0.
-    ///
-    /// Intended to be the first call in any BatchCall that creates notes, so that both simulation and execution land
-    /// on the same randomness sequence. This is also why it's private rather than utility: the reset must re-run on
-    /// each execution pass of the tx and only private/public functions can be batched.
-    ///
-    /// Note: Writable transient storage in the simulator would make this function unnecessary.
-    #[external("private")]
-    fn reset_randomness_index() {
-        // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
     #[external("public")]

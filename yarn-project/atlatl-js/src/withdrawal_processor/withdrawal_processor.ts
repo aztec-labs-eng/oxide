@@ -86,6 +86,7 @@ export class WithdrawalProcessor {
       store,
       pool: options.pool,
       outbox: options.outbox,
+      portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
       maxRetries,

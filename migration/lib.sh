@@ -5,7 +5,7 @@
 # non-canonical, v5 canonical, both producing blocks) and the standing `dev` AWS env:
 #   - this checkout (the driver): only the orchestrator itself runs here; it needs no yarn install
 #   - the v4 tree (a worktree of the v4 branch, Aztec 4.3.0 deps): deploys, uses, freezes, drains v4
-#   - the v5 tree (a worktree of main, Aztec 5.0.1 deps): deploys + uses v5 oxide
+#   - the v5 tree (a worktree of main, Aztec 5.1.0 deps): deploys + uses v5 oxide
 # v4 and v5 Aztec deps cannot coexist in one node_modules, so each tree has its own install; the
 # orchestrator changes directory between them per step. See SETUP.md for creating the worktrees.
 #
@@ -34,7 +34,7 @@ NODE_URL_V5="${NODE_URL_V5:-https://v5.testnet.rpc.aztec-labs.com}"
 # Each tree's pinned SponsoredFPC, already published + funded on its rollup (the pin's artifact + salt
 # are baked into the tree's deploy code; the address is only a seed input).
 SEED_FPC_V4="${SEED_FPC_V4:-0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257}"
-SEED_FPC_V5="${SEED_FPC_V5:-0x06e7f5250fe0675bdcaf8c8d556fd2167393cc70a8daa17246f6c83171d31e01}"
+SEED_FPC_V5="${SEED_FPC_V5:-0x05b3ff4b43c662bfca919dbffece74edc750514f22f3f6479188dd176f6ef81c}"
 
 # Sweeps and finalizations must land regardless of relayer pricing; the deploy funds both subsidy
 # managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.
@@ -135,7 +135,7 @@ jset() { # jset <jq-path-expr> <value>
 }
 jget() { [[ -f "$RUN_STATE" ]] && jq -r "$1 // empty" "$RUN_STATE" 2>/dev/null || true; }
 
-# Aliases are unique per run: the shared Registry outlives runs, and a reused name would still carry the
+# Aliases are unique per run: the shared AccountRegistry outlives runs, and a reused name would still carry the
 # previous run's record (possibly already upgraded to a prior v5), breaking version-binding assumptions.
 ensure_aliases() {
   RUN_ID="$(jget '.runId')"

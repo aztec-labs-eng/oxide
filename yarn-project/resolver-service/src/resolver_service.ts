@@ -27,7 +27,6 @@ export class ResolverService {
     const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
     const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
 
-    const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
     const watcher = new SIPAWatcher({
       config,
       store,
@@ -37,7 +36,16 @@ export class ResolverService {
       log: createLogger('oxide:resolver:watcher'),
     });
 
-    return new ResolverService(store, gateway, watcher);
+    try {
+      await store.assertDepositTokensUnchanged(config.depositTokens);
+      // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
+      await watcher.initScanCursor();
+      const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
+      return new ResolverService(store, gateway, watcher);
+    } catch (err) {
+      await store.close();
+      throw err;
+    }
   }
 
   /** Starts the watcher background loop; the gateway already listens after `create()`. */

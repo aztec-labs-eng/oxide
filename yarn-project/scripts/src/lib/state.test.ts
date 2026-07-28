@@ -369,7 +369,8 @@ describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
-    ssm.seed(st.versionParam('subsidy-manager'), '0xsubsidy');
+    ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
+    ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
     ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
     ssm.seed(
@@ -389,11 +390,13 @@ describe('VersionState.readDeployment', () => {
     seedOutputs(st, ssm);
     ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
     ssm.seed(st.versionParam('operation-executor'), '0xexecutor');
+    ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
       pool: '0xpool',
-      subsidyManager: '0xsubsidy',
+      depositSubsidyManager: '0xsubsidy',
+      withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',
       l2SipaBroadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
@@ -404,6 +407,7 @@ describe('VersionState.readDeployment', () => {
       rollupVersion: '42',
       relayerAddress: '0xrelayer',
       operationExecutor: '0xexecutor',
+      firstProverProofSubmitter: '0xsubmitter',
     });
   });
 
@@ -420,6 +424,7 @@ describe('VersionState.readDeployment', () => {
     expect(tuple.portal).toBe('0xportal');
     expect('relayerAddress' in tuple).toBe(false);
     expect('operationExecutor' in tuple).toBe(false);
+    expect('firstProverProofSubmitter' in tuple).toBe(false);
   });
 });
 

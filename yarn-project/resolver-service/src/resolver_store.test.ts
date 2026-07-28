@@ -153,3 +153,38 @@ describe('ResolverStore scan cursor', () => {
     expect((await store.getLastScannedBlock())!.block).toBe(90n);
   });
 });
+
+describe('ResolverStore deposit tokens', () => {
+  let store: ResolverStore;
+  const TOKEN_A = '0x000000000000000000000000000000000000AAaa' as Address;
+  const TOKEN_B = '0x000000000000000000000000000000000000bBbB' as Address;
+
+  beforeEach(async () => {
+    store = await ResolverStore.openEphemeral();
+  });
+  afterEach(async () => {
+    await store.close();
+  });
+
+  it('pins the set on first use and accepts it again', async () => {
+    await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
+    await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).resolves.toBeUndefined();
+  });
+
+  it('ignores ordering and casing', async () => {
+    await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
+    await expect(
+      store.assertDepositTokensUnchanged([TOKEN_B.toLowerCase() as Address, TOKEN_A.toUpperCase() as Address]),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects an added token', async () => {
+    await store.assertDepositTokensUnchanged([TOKEN_A]);
+    await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).rejects.toThrow(/deposit tokens changed/);
+  });
+
+  it('rejects a removed token', async () => {
+    await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
+    await expect(store.assertDepositTokensUnchanged([TOKEN_A])).rejects.toThrow(/deposit tokens changed/);
+  });
+});

@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations'] as const;
@@ -20,10 +21,11 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `depositSubsidyManager` is required when deposit submission is enabled; `withdrawalSubsidyManager` when withdrawal submission is enabled.
+ * `depositSubsidyManager` defaults from the env registry and is only required from the CLI/env when the
+ * registry hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** Deposit SubsidyManager passed to `SIPA.sweep`. */
+  /** DepositSubsidyManager passed to `SIPA.sweep`. */
   depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
@@ -62,6 +64,9 @@ export interface RunConfig {
   aztecNodeUrl: string;
   /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
+  /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
+   *  fall back to the atlatl-js defaults. */
+  earlyProofPolicy?: Partial<EarlySubmitPolicy>;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
@@ -124,6 +129,9 @@ export interface CommanderRunOptions {
   l1Rpc?: string;
   aztecNode?: string;
   proverNodeUrl?: string;
+  earlyProofMinProfit?: string;
+  earlyProofMinProfitMarginBps?: string;
+  earlyProofProvingCostPerCheckpoint?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;

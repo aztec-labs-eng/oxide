@@ -43,25 +43,33 @@ export function broadcastL1Operation(
   return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
 }
 
-/**
- * Page `recipient`'s SIPA notes off the broadcaster, returning each note's `message_secret` (all a
- * `SIPANote` carries).
- */
-export async function fetchSipaNoteSecrets(
+/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+export interface SipaNote {
+  sharedSecretSalt: Fr;
+  resweepable: boolean;
+}
+
+/** Page `recipient`'s SIPA notes off the broadcaster. */
+export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
   recipient: AztecAddress,
-): Promise<Fr[]> {
-  const secrets: Fr[] = [];
+): Promise<SipaNote[]> {
+  const notes: SipaNote[] = [];
   for (let offset = 0; ; offset += MAX_NOTES_PER_PAGE) {
     const { result } = await broadcaster.methods.get_sipa_notes(recipient, offset).simulate({ from: recipient });
     const len = Number(result.len);
     for (let i = 0; i < len; i++) {
-      const secret = result.storage[i].message_secret;
-      secrets.push(secret instanceof Fr ? secret : new Fr(BigInt(secret)));
+      const note = result.storage[i];
+      const secret = note.shared_secret_salt;
+      const resweepable = note.resweepable;
+      notes.push({
+        sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
+        resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+      });
     }
     if (len < MAX_NOTES_PER_PAGE) {
       break;
     }
   }
-  return secrets;
+  return notes;
 }

@@ -21,7 +21,7 @@ export type ResolverConfig = {
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
   resolverPrivateKey: Uint8Array;
   resolverPublicKey: Secp256k1Point;
-  registryAddress: Address;
+  accountRegistryAddress: Address;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: Address[];
@@ -77,16 +77,21 @@ export function loadConfig(): ResolverConfig {
   }
   const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
 
-  const depositTokens = (optionalEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS') ?? '')
+  // Required: the watcher advances its scan cursor whether or not it has tokens to scan, so booting with an empty
+  // list would silently skip every deposit made before one is configured.
+  const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
     .split(',')
     .map(t => t.trim())
     .filter(t => t.length > 0)
     .map(t => getAddress(t));
+  if (depositTokens.length === 0) {
+    throw new Error('OXIDE_RESOLVER_DEPOSIT_TOKENS must list at least one token');
+  }
 
   return {
     resolverPrivateKey,
     resolverPublicKey,
-    registryAddress: getAddress(requireEnv('OXIDE_RESOLVER_REGISTRY_ADDRESS')),
+    accountRegistryAddress: getAddress(requireEnv('OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),

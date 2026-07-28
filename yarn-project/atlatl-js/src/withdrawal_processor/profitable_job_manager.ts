@@ -6,6 +6,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
+import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import {
   BatchingPolicy,
@@ -273,19 +274,28 @@ export class ProfitableJobManager {
       return { totalGas, subsidy };
     };
 
-    const isBatchProfitable = (gas: bigint, reward: bigint): Promise<boolean> =>
+    const isBatchProfitable = (gas: bigint, reward: bigint, gasPriceWei: bigint): Promise<boolean> =>
       policy.allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
             token: context.token,
             gas,
+            gasPriceWei,
             reward,
             minProfit: policy.minBatchProfit,
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
+    // The price a batch is quoted, checked, and pinned at: the network estimate raised to the model's
+    // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
+    const safeGasPrice = async (): Promise<bigint> =>
+      computeSafeGasPriceWei({
+        networkGasPriceWei: await this.options.priceOracle.getGasCost(1n),
+        maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
+      });
+
     // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
-    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await this.options.priceOracle.getGasCost(1n);
+    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await safeGasPrice();
     const { batch, quote: selectedQuote } = await selectProfitableBatch(
       eligibleJobs,
       jobs => quote(jobs, gasPriceAtSelection),
@@ -293,7 +303,7 @@ export class ProfitableJobManager {
         tipOf: job => job.message.processorTip,
         maxItemsPerBatch: policy.maxItemsPerBatch,
         maxBatchGas: this.options.transactionPolicy.maxBatchGas,
-        isBatchProfitable,
+        isBatchProfitable: (gas, reward) => isBatchProfitable(gas, reward, gasPriceAtSelection),
       },
     );
 
@@ -302,7 +312,7 @@ export class ProfitableJobManager {
     if (policy.allowUnprofitable || batch.length === 0) {
       return { batch, floors: configuredFloors, underRewardedJobs, portalFailedJobs, underTippedJobs };
     }
-    const batchFloor = await this.computeBatchFloor(context.token, selectedQuote.totalGas, policy);
+    const batchFloor = await this.computeBatchFloor(context.token, selectedQuote.totalGas, gasPriceAtSelection, policy);
     // Round-up in the quote->token conversion can push the computed floor just above the reward that cleared
     // selection; cap it at that reward so the pinned floor never rejects the very state it was derived from.
     const selectionReward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + selectedQuote.subsidy;
@@ -321,12 +331,14 @@ export class ProfitableJobManager {
   private async computeBatchFloor(
     token: EthAddress,
     gas: bigint,
+    gasPriceWei: bigint,
     policy: Pick<BatchingPolicy, 'minBatchProfit' | 'minBatchProfitMarginBps'>,
   ): Promise<bigint> {
     const oracle = this.options.priceOracle;
 
-    // Flat constraint: the reward must cover gas plus the minimum absolute profit.
-    const gasValue = await oracle.getNativeTokenPrice(await oracle.getGasCost(gas));
+    // Value gas at the same price the batch was quoted and will be broadcast at (the model's reimbursement ceiling
+    // when one is known), so the pinned floor stays sound even when the send raises the gas price to that ceiling.
+    const gasValue = await oracle.getNativeTokenPrice(gas * gasPriceWei);
     const fromProfit = gasValue + policy.minBatchProfit;
 
     // The margin rule requires profit to be at least `margin` bps of the reward:
@@ -347,20 +359,22 @@ export class ProfitableJobManager {
   private async isProfitable({
     token,
     gas,
+    gasPriceWei,
     reward,
     minProfit,
     minProfitMarginBps,
   }: {
     token: EthAddress;
     gas: bigint;
+    /** Same price the batch was quoted and will be pinned at; keeps this check consistent with the quote. */
+    gasPriceWei: bigint;
     reward: bigint;
     minProfit: bigint;
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
-    const gasCost = await this.options.priceOracle.getGasCost(gas);
-    const gasPrice = await this.options.priceOracle.getNativeTokenPrice(gasCost);
+    const gasCostValue = await this.options.priceOracle.getNativeTokenPrice(gas * gasPriceWei);
     const rewardPrice = await this.options.priceOracle.getTokenPrice(token, reward);
-    const profit = rewardPrice - gasPrice;
+    const profit = rewardPrice - gasCostValue;
 
     if (profit < minProfit) {
       return false;
@@ -386,7 +400,6 @@ function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
   return {
     operationSelector: job.message.operationSelector,
     epochNumber: job.tx.epochNumber,
-    checkpointNumber: job.message.rewardCheckpointNumber ?? job.tx.checkpointNumber,
     messageLeafIndex: job.message.membershipWitness.leafIndex,
     pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
     tip: job.message.processorTip,

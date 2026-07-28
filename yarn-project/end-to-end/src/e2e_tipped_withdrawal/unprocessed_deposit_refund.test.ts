@@ -75,7 +75,7 @@ describe('tipped unprocessed-deposit refund', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: PROCESSOR_TIP,
-        messageSecret: depositSecret,
+        sharedSecretSalt: depositSecret,
         l2Recipient: bob,
         messageLeafIndex: deposit.event!.leafIndex,
       });

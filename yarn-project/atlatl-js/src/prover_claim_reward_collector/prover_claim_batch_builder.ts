@@ -62,7 +62,14 @@ export class ProverClaimBatchBuilder {
     const proofLength = BigInt(range.epochCheckpoints.length);
     const confirmed: Promise<void>[] = [];
     for (const [id, portalClaims] of byPortal) {
-      confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
+      try {
+        confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
+      } catch (err) {
+        // A portal-scoped failure must not block the range: the other portals still publish and the
+        // checkpoint still advances. The failed portal's claims in this range are skipped; they stay
+        // claimable through the Pool by hand.
+        this.log.error(`Failed to build prover claim batch for portal ${id}: ${err}`);
+      }
     }
 
     // The captured checkpoint is the last in the proven prefix. Persist it off the submission path, but only after
@@ -92,17 +99,24 @@ export class ProverClaimBatchBuilder {
       return confirmed;
     }
 
-    const built = await Promise.all(
-      unclaimed.map(async claim => ({
-        ...claim,
-        proverClaim: await portal.adaptor.buildProverClaimData(
+    const assembled = await Promise.all(
+      unclaimed.map(async claim => {
+        const result = await portal.adaptor.buildProverClaimData(
           claim.txRef,
           claim.withdrawalIndex,
           proofLength,
           portal.context,
-        ),
-      })),
+        );
+        if (result.status === 'error') {
+          this.log.warn(`Excluding prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}`, {
+            reason: result.reason,
+          });
+          return undefined;
+        }
+        return { ...claim, proverClaim: result.proverClaim };
+      }),
     );
+    const built = assembled.filter((claim): claim is NonNullable<typeof claim> => claim !== undefined);
 
     const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
     const floors = { perOp: policy.minClaimReward, batch: policy.minBatchReward };

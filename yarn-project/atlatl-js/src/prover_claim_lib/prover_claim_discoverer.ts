@@ -63,7 +63,6 @@ export class ProverClaimDiscoverer {
         const rewardContext = {
           operationSelector,
           epochNumber: tx.epochNumber,
-          checkpointNumber: tx.checkpointNumber,
           messageLeafIndex: leafIndex,
           pathLength: BigInt(siblingPath.pathSize),
           tip: proverTip,

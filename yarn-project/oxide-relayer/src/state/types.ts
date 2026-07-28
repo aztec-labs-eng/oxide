@@ -76,12 +76,13 @@ export interface KnownSIPA {
   sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
-  /** Recipient commitment (bytes32), not an address. */
-  recipientHash: Buffer32;
+  recipientCommitment: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
+  resweepable: boolean;
+  retiredAt?: Date;
   sipa: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
@@ -230,6 +231,7 @@ export interface StateStore extends IL1TxStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  retireKnownSIPA(sipa: EthAddress): Promise<boolean>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;

@@ -1,6 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
 import type { ARCHIVE_HEIGHT } from '@aztec/constants';
+import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -21,12 +22,13 @@ export interface UnprocessedDepositRefundProofInput {
   messageHash: Fr;
   messageLeafIndex: Fr;
   l2Token: AztecAddress;
-  blockHeader: BlockHeader;
-  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
-  messageSecret: Fr;
+  frozenTip: BlockHeader;
+  frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
   l2RecipientTpkM: PublicKey;
+  l2RecipientNhkM: GrumpkinScalar;
   authSignature: GrumpkinPoseidonSignature;
 }
 

@@ -116,18 +116,20 @@ test_cmd() {
   done
 
   # Launch the stock @aztec/txe bin — yarn-project's install when present (matches yarn.lock), else
-  # the aztec-up toolchain's (the CI noir job installs the toolchain but not yarn-project).
+  # the aztec-up toolchain's (the CI noir job installs the toolchain but not yarn-project). Driven via
+  # node like AZTEC_CLI above: the npm tarball ships the bin without an exec bit, and a `-x` check here
+  # would silently fall back to the toolchain's TXE, whose version can drift from yarn.lock.
   export LOG_LEVEL="${LOG_LEVEL:-error}"
-  local txe_bin
-  if [ -x "$YARN_NM/.bin/txe" ]; then
-    txe_bin="$YARN_NM/.bin/txe"
+  local txe_cmd
+  if [ -f "$YARN_NM/@aztec/txe/dest/bin/index.js" ]; then
+    txe_cmd=(node --no-warnings "$YARN_NM/@aztec/txe/dest/bin/index.js")
   elif [ -x "$HOME/.aztec/current/node_modules/.bin/txe" ]; then
-    txe_bin="$HOME/.aztec/current/node_modules/.bin/txe"
+    txe_cmd=("$HOME/.aztec/current/node_modules/.bin/txe")
   else
     echo "@aztec/txe not found; run 'yarn install' in yarn-project/ or install the aztec toolchain via aztec-up" >&2
     exit 1
   fi
-  TXE_PORT=8081 "$txe_bin" &
+  TXE_PORT=8081 "${txe_cmd[@]}" &
   # Not `local`: the EXIT trap fires at global scope after this function returns, so a function-scoped
   # txe_pid would be unbound there under `set -u`.
   txe_pid=$!

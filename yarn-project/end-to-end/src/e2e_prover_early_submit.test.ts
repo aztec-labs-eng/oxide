@@ -23,11 +23,10 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 1_000n;
 const WITHDRAW_AMOUNT = 400n;
 const PROCESSOR_TIP = 0n;
-const PROVER_TIP = 20n;
-
-// The withdrawal subsidy manager offers a non-zero prover subsidy on top of the tip. It must exceed
-// PROVER_TIP so the subsidy is positive; the factory leaves the gas-price ceiling at 0, so the prover's net
-// take is topped up to exactly FIXED_PROFIT_TOKEN (a subsidy of `FIXED_PROFIT_TOKEN − PROVER_TIP`).
+// The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
+// factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
+// (the oracle prices gas as free); the publisher still consults the manager on the quoting path under test.
+const PROVER_TIP = 50n;
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
 const SUBSIDY_BUDGET = 1_000_000n;
@@ -57,23 +56,24 @@ describe('e2e_prover_early_submit', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1 });
+    // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
+    // proof atomically captures first-prover status in the Pool.
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      subsidyManager: 'withdrawal',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
     });
 
     logger.info('Alice deposits so she has a private balance to withdraw');
-    const messageSecret = Fr.random();
-    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
     // Serve the in-process node (root, `node` namespace) and prover node (`prover` namespace, at `/prover`)
     // over one HTTP endpoint so the publisher can reach them the way it does in production.
@@ -82,7 +82,7 @@ describe('e2e_prover_early_submit', () => {
     // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
     const proverNode = rollupSetup.context.proverNode?.getProverNode();
     if (!proverNode) {
-      throw new Error('Prover node is required for this test (startProverNode must be enabled)');
+      throw new Error("Prover node is required for this test (create the RollupSetup with `mode: 'prover'`)");
     }
 
     const nodeHandler = createNamespacedSafeJsonRpcServer({ aztec: [aztecNode, AztecNodeApiSchema] })
@@ -108,7 +108,7 @@ describe('e2e_prover_early_submit', () => {
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
-      subsidyManagerAddress: portal.subsidyManagerAddress,
+      subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Publisher error: ${error}`),
@@ -124,7 +124,7 @@ describe('e2e_prover_early_submit', () => {
   });
 
   it(
-    'submits a partial epoch proof once a tipped withdrawal is checkpointed',
+    'submits a partial epoch proof through the FirstProverProofSubmitter once a tipped withdrawal is checkpointed',
     async () => {
       // Nothing else proves the in-progress epoch (no epoch advance / waitForReceiptProven), so a rise
       // in the proven checkpoint can only come from the publisher's partial proof.
@@ -142,6 +142,15 @@ describe('e2e_prover_early_submit', () => {
         300,
         2,
       );
+
+      // The proof went through the FirstProverProofSubmitter, so the Pool must have captured the
+      // prover node as first prover of the newly proven checkpoint.
+      logger.info('Verifying the Pool captured first-prover status for the proven checkpoint');
+      const proverId = rollupSetup.context.proverNode!.getProverNode()!.getProverId();
+      const provenAfter = await rollupSetup.rollup.getProvenCheckpointNumber();
+      const captures = await portal.pool.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
+      expect(captures).toHaveLength(1);
+      expect(captures[0].prover.toString()).toBe(proverId.toString());
     },
     TIMEOUT,
   );

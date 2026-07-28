@@ -76,6 +76,33 @@ describe('createCliProgram', () => {
     expect(config.proverNodeUrl).toBe('https://prover.example');
   });
 
+  it('parses the early-proof profitability policy from CLI flags', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--early-proof-min-profit',
+        '1000',
+        '--early-proof-min-profit-margin-bps',
+        '500',
+        '--early-proof-proving-cost-per-checkpoint',
+        '250',
+      ],
+      {},
+    );
+
+    expect(config.earlyProofPolicy).toEqual({
+      minEpochProfit: 1000n,
+      minEpochProfitMarginBps: 500n,
+      provingCostPerCheckpoint: 250n,
+    });
+  });
+
+  it('leaves the early-proof policy unset when no knob is given', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+
+    expect(config.earlyProofPolicy).toEqual({});
+  });
+
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
       OXIDE_ENV_REGISTRY_URL: 'https://registry.example/dev.json',
@@ -114,7 +141,7 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('requires a subsidy manager when deposits submit', async () => {
+  it('leaves the deposit subsidy manager unset when omitted, to default from the env registry', async () => {
     const args = [
       '--env-registry',
       'https://registry.example/prod.json',
@@ -127,10 +154,11 @@ describe('createCliProgram', () => {
       '--modes',
       'deposits',
     ];
-    await expect(parseRunConfig(args, {})).rejects.toThrow(/deposit-subsidy-manager/);
+    const config = await parseRunConfig(args, {});
+    expect(config.depositSubmission?.depositSubsidyManager).toBeUndefined();
   });
 
-  it('requires a subsidy manager when withdrawals submit', async () => {
+  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env registry', async () => {
     const args = [
       '--env-registry',
       'https://registry.example/prod.json',
@@ -143,7 +171,8 @@ describe('createCliProgram', () => {
       '--modes',
       'withdrawals',
     ];
-    await expect(parseRunConfig(args, {})).rejects.toThrow(/withdrawal-subsidy-manager/);
+    const config = await parseRunConfig(args, {});
+    expect(config.withdrawalSubsidyManager).toBeUndefined();
   });
 
   it('requires distinct subsidy managers per enabled mode', async () => {

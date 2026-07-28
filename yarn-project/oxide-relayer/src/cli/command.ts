@@ -73,19 +73,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 
   const modes = parseModes(opts.modes!);
 
-  if (!disableSubmission) {
-    if (modes.includes('deposits') && opts.depositSubsidyManager === undefined) {
-      throw new Error(
-        '--deposit-subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
-      );
-    }
-    if (modes.includes('withdrawals') && opts.withdrawalSubsidyManager === undefined) {
-      throw new Error(
-        '--withdrawal-subsidy-manager is required when the withdrawals mode is enabled and submission is not disabled.',
-      );
-    }
-  }
-
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
 
@@ -101,6 +88,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     proverNodeUrl: opts.proverNodeUrl,
+    earlyProofPolicy: toEarlyProofPolicy(opts),
     modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
@@ -179,6 +167,17 @@ function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmission
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,
+  };
+}
+
+function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPolicy'] {
+  const { earlyProofMinProfit, earlyProofMinProfitMarginBps, earlyProofProvingCostPerCheckpoint } = opts;
+  return {
+    minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
+    minEpochProfitMarginBps:
+      earlyProofMinProfitMarginBps === undefined ? undefined : BigInt(earlyProofMinProfitMarginBps),
+    provingCostPerCheckpoint:
+      earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
   };
 }
 

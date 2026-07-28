@@ -4,8 +4,8 @@
   "private": true,
   "packageManager": "yarn@4.5.2",
   "dependencies": {
-    "@aztec/bb.js": "5.0.1",
-    "@aztec/l1-artifacts": "5.0.1"
+    "@aztec/bb.js": "5.1.0",
+    "@aztec/l1-artifacts": "5.1.0"
   },
   "devDependencies": {
     "@account-abstraction/contracts": "0.8.0",

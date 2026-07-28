@@ -1,3 +1,5 @@
+import { TxHash } from '@aztec/stdlib/tx';
+
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { setupContext } from '../lib/setup.js';
@@ -30,6 +32,7 @@ async function main() {
     signer: teeSigner!,
     operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+    resolveClaimantMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
   console.log(`  transfer tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 }

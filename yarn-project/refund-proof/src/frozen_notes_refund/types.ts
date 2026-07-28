@@ -82,12 +82,12 @@ export interface FrozenNotesRefundProofInput {
   rollupVersion: bigint;
   l1Portal: EthAddress;
   l2Token: AztecAddress;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
-  blockHeader: BlockHeader;
-  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   notes: Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>;
 }
 

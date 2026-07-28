@@ -10,20 +10,22 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { fetchSipaBroadcastLogs } from './sipa_broadcaster_log.js';
 
 interface Args {
-  recipientHash: Fr;
+  recipientCommitment: Fr;
   recoveryAddress: EthAddress;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
+  resweepable: boolean;
 }
 
 function buildLogData(args: Args): Fr[] {
   // field 0 is the siloed broadcast tag the kernel prepends; the decoder reads the payload from field 1.
   return [
     Fr.random(),
-    args.recipientHash,
+    args.recipientCommitment,
     args.recoveryAddress.toField(),
     args.depositPool.toField(),
     args.depositFeeStore.toField(),
+    new Fr(args.resweepable ? 1n : 0n),
   ];
 }
 
@@ -39,10 +41,11 @@ function logAt(blockNumber: number, logIndexWithinTx = 0, logData: Fr[] = buildL
 
 function randomArgs(): Args {
   return {
-    recipientHash: Fr.random(),
+    recipientCommitment: Fr.random(),
     recoveryAddress: EthAddress.random(),
     depositPool: EthAddress.random(),
     depositFeeStore: EthAddress.random(),
+    resweepable: Math.random() < 0.5,
   };
 }
 
@@ -68,10 +71,11 @@ describe('fetchSipaBroadcastLogs', () => {
     const { node } = fakeNode([[logAt(5, 3, buildLogData(args))]]);
     const logs = await fetchSipaBroadcastLogs(node, fetchParams());
     expect(logs).toHaveLength(1);
-    expect(logs[0].recipientHash.equals(args.recipientHash)).toBe(true);
+    expect(logs[0].recipientCommitment.equals(args.recipientCommitment)).toBe(true);
     expect(logs[0].recoveryAddress.equals(args.recoveryAddress)).toBe(true);
     expect(logs[0].depositPool.equals(args.depositPool)).toBe(true);
     expect(logs[0].depositFeeStore.equals(args.depositFeeStore)).toBe(true);
+    expect(logs[0].resweepable).toBe(args.resweepable);
     expect(logs[0].blockNumber).toBe(5);
     expect(logs[0].logIndexWithinTx).toBe(3);
   });

@@ -9,7 +9,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.1.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
 import { DEFAULT_TESTNET_NODE, DEFAULT_TESTNET_SPONSORED_FPC } from '../lib/env.js';
 
 async function main() {

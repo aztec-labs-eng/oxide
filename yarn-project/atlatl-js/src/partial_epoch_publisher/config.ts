@@ -1,9 +1,7 @@
 export const CHECKPOINT_SOURCE__POLLING_INTERVAL_MS = 1_000;
 
-export const PROVER_NODE_SYNC__POLL_INTERVAL_MS = 1_000;
-// Timeout for waiting for the prover node's checkpointed tip to reach the batch's last checkpoint.
-export const PROVER_NODE_SYNC__TIMEOUT_MS = 60_000;
-// Wait this long after prover node syncs before starting partial proof.
+// Grace period for the prover node, whose sync state is not observable over RPC, to ingest the priced
+// checkpoints before `startProof` snapshots its CheckpointStore.
 export const PROVER_NODE_SYNC__SETTLE_DELAY_MS = 1_000;
 
 // Poll interval for checking the prover node's partial proof job status until it reaches a terminal state.

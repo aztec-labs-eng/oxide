@@ -23,6 +23,9 @@ export const RELAYER_ENV_VARS = [
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'OXIDE_RELAYER_PROVER_NODE_URL',
+  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
+  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
+  'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
   'OXIDE_RELAYER_PRIVATE_KEY_ENV',
@@ -89,6 +92,24 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     flags: '--prover-node-url <url>',
     description: 'ProverNode RPC URL used to request early withdrawal proofs',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
+  },
+  {
+    flags: '--early-proof-min-profit <amount>',
+    description: "minimum partial-epoch proof profit in the price oracle's common quote currency",
+    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
+    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit'),
+  },
+  {
+    flags: '--early-proof-min-profit-margin-bps <bps>',
+    description: 'minimum partial-epoch proof profit margin in basis points of the reward value',
+    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
+    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit margin'),
+  },
+  {
+    flags: '--early-proof-proving-cost-per-checkpoint <amount>',
+    description: "off-chain proving cost per checkpoint in the price oracle's common quote currency",
+    env: 'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
+    parseVal: value => parseNonNegativeIntString(value, 'early proof proving cost per checkpoint'),
   },
   {
     flags: '--modes <list>',
@@ -169,13 +190,17 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--deposit-subsidy-manager <address>',
-    description: 'SubsidyManager for deposit sweeps (required when deposits submit)',
+    description:
+      'DepositSubsidyManager for deposit sweeps (defaults from the env registry; required if unpublished and ' +
+      'deposits submit)',
     env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'deposit subsidy manager'),
   },
   {
     flags: '--withdrawal-subsidy-manager <address>',
-    description: 'SubsidyManager for Pool withdrawal batches (required when withdrawals submit)',
+    description:
+      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env registry; required if ' +
+      'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
