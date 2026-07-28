@@ -2,41 +2,42 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
+import type { CursorStore } from '@oxide/watcher-lib/cursor';
+import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
 
-import type { Address, PublicClient } from 'viem';
+import type { PublicClient } from 'viem';
 
 import { type L1LogCursor, LogCursorSources, type PendingSIPASweep, type StateStore } from '../state/types.js';
 
 const DEFAULT_LOG_WINDOW = 50n;
 
-type TransferLog = {
-  transactionHash: `0x${string}` | null;
-  blockNumber: bigint | null;
-  logIndex: number | null;
-  args: {
-    to?: Address;
-  };
-};
+/** How stale a SIPA's last balance check must be before it's due for periodic revalidation. */
+const DEFAULT_FULL_REVALIDATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** Cap on SIPAs balance-checked per poll so a large known-SIPA set doesn't burst RPC calls on one tick. */
+const DEFAULT_MAX_BALANCE_CHECKS_PER_POLL = 50;
 
 export interface DepositSyncerDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /** Tokens a SIPA may be funded with; each is scanned separately and carries its own discovery cursor. */
+  /** Tokens a SIPA may be funded with; one ingester scans them all under a single discovery cursor. */
   tokens: EthAddress[];
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
   networkName: string;
   logWindow?: bigint;
+  fullRevalidationIntervalMs?: number;
+  maxBalanceChecksPerPoll?: number;
+  maxReorgDepth?: bigint;
   logger?: Logger;
 }
 
 /**
- * Discovers sweepable SIPA/token targets. Newly seen SIPAs are checked with `balanceOf`; after the transfer cursor is
- * initialized, ERC20 `Transfer` logs only act as wake-up signals for later deposits or top-ups.
+ * Discovers sweepable SIPA/token targets. Performs per-SIPA `balanceOf` checks across every watched token, once for
+ * a newly discovered SIPA and then periodically to catch any missed transfer logs. Ingested `Transfer` logs are
+ * matched against known SIPAs with an indexed DB lookup.
  */
 export class DepositSyncer {
-  /** `token:sipa` pairs already balance-checked. Keyed by pair: a SIPA needs one bootstrap per watched token. */
-  private readonly initialized = new Set<string>();
   private readonly log: Logger;
 
   constructor(private readonly deps: DepositSyncerDeps) {
@@ -45,191 +46,172 @@ export class DepositSyncer {
 
   /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
   async runOnce(): Promise<number> {
-    const head = await this.deps.publicClient.getBlockNumber();
+    const observedFromBalances = await this.checkDueBalances();
 
-    const sipas = await this.deps.store.listKnownSIPAs();
-    if (sipas.length === 0) {
+    let matched = 0;
+    const ingester = new TransferIngester({
+      publicClient: this.deps.publicClient,
+      cursorStore: this.cursorStore(),
+      tokens: this.deps.tokens,
+      window: this.deps.logWindow ?? DEFAULT_LOG_WINDOW,
+      maxReorgDepth: this.deps.maxReorgDepth,
+      log: this.log,
+      onEvents: async events => {
+        matched += await this.recordMatches(events);
+      },
+      onReorg: block => this.dropOrphanedTriggers(block),
+    });
+    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock();
+    await ingester.ingestUpTo(chainTip!, chainTipHash!);
+
+    return observedFromBalances + matched;
+  }
+
+  /**
+   * Checks `balanceOf` for every watched token on SIPAs never checked or checked before the revalidation cutoff. A
+   * SIPA is only marked checked once every token's check fully succeeds.
+   */
+  private async checkDueBalances(): Promise<number> {
+    const cutoff = new Date(
+      Date.now() - (this.deps.fullRevalidationIntervalMs ?? DEFAULT_FULL_REVALIDATION_INTERVAL_MS),
+    );
+    const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
+    const due = await this.deps.store.listSIPAsDueForBalanceCheck(cutoff, limit);
+
+    let observed = 0;
+    for (const address of due) {
       for (const token of this.deps.tokens) {
-        await this.advanceCursor(token, head);
+        const balance = await this.readBalance(token, address);
+        if (balance === 0n) {
+          continue;
+        }
+        const target = this.pendingTarget(token, address);
+        await this.deps.store.upsertPendingSIPASweep(target);
+        await this.deps.store.recordSIPASweepTrigger({
+          triggerId: this.balanceTriggerId(token, address),
+          sipa: target.sipa,
+          token: target.token,
+          source: 'balance',
+          chainId: this.deps.chainId,
+          balance,
+        });
+        this.log.info('SIPA holds tokens on L1; scheduling deposit sweep', {
+          event: 'deposit_sweep_queued',
+          source: 'balance',
+          balance: balance.toString(),
+          sipa: target.sipa.toString().toLowerCase(),
+          token: target.token.toString().toLowerCase(),
+        });
+        observed++;
       }
+      await this.deps.store.markSIPABalanceChecked(address);
+    }
+    return observed;
+  }
+
+  /**
+   * Matches ingested transfer recipients against known SIPAs with one indexed DB lookup for the whole batch.
+   * @returns the number of matching transfers recorded.
+   */
+  private async recordMatches(events: TransferEvent[]): Promise<number> {
+    const recipients = dedupeAddresses(events.map(e => e.recipient));
+    const matched = await this.deps.store.findKnownUnblockedSIPAs(recipients);
+    if (matched.length === 0) {
       return 0;
     }
-
-    // Blocked SIPAs (e.g. confirmed non-compliant) are never swept; retired ones can never be swept again.
-    const blocked = new Set((await this.deps.store.listBlockedSIPAs()).map(a => a.toString().toLowerCase()));
-    const allAddresses = sipas
-      .filter(s => !s.retiredAt)
-      .map(s => s.sipa.toString())
-      .filter(a => !blocked.has(a.toLowerCase()));
-
-    let observed = 0;
-    for (const token of this.deps.tokens) {
-      observed += await this.runOnceForToken(token, allAddresses, head);
-    }
-    return observed;
-  }
-
-  private async runOnceForToken(token: EthAddress, addresses: Address[], head: bigint): Promise<number> {
-    const cursor = await this.deps.store.getL1Cursor(this.cursorKey(token));
-
-    let observed = await this.bootstrapNewSIPAs(token, addresses);
-    for (const a of addresses) {
-      this.initialized.add(this.initKey(token, a));
-    }
-
-    if (cursor) {
-      // Forward scan token transfers and match watched SIPAs locally.
-      const from = cursor.blockNumber + 1n;
-      if (head >= from) {
-        observed += await this.scanRange(token, addresses, from, head);
-      }
-    }
-
-    await this.advanceCursor(token, head);
-    return observed;
-  }
-
-  private async bootstrapNewSIPAs(token: EthAddress, addresses: Address[]): Promise<number> {
-    let observed = 0;
-    for (const address of addresses.filter(a => !this.initialized.has(this.initKey(token, a)))) {
-      const balance = await this.readBalance(token, address);
-      if (balance === 0n) {
+    const matchedKeys = new Set(matched.map(a => a.toString().toLowerCase()));
+    let recorded = 0;
+    for (const event of events) {
+      if (!matchedKeys.has(event.recipient.toString().toLowerCase())) {
         continue;
       }
-      const target = this.pendingTarget(token, address);
-      await this.deps.store.upsertPendingSIPASweep(target);
-      await this.deps.store.recordSIPASweepTrigger({
-        triggerId: this.balanceTriggerId(token, address),
-        sipa: target.sipa,
-        token: target.token,
-        source: 'balance',
-        chainId: this.deps.chainId,
-        balance,
-      });
-      this.log.info('Known SIPA already holds tokens on L1 (first balance check); scheduling deposit sweep', {
-        event: 'deposit_sweep_queued',
-        source: 'balance',
-        balance: balance.toString(),
-        sipa: target.sipa.toString().toLowerCase(),
-        token: target.token.toString().toLowerCase(),
-      });
-      observed++;
-    }
-    return observed;
-  }
-
-  private async readBalance(token: EthAddress, address: Address): Promise<bigint> {
-    return (await this.deps.publicClient.readContract({
-      address: token.toString(),
-      abi: TestERC20Abi,
-      functionName: 'balanceOf',
-      args: [address],
-    })) as bigint;
-  }
-
-  private async scanRange(
-    token: EthAddress,
-    toAddresses: Address[],
-    fromBlock: bigint,
-    toBlock: bigint,
-  ): Promise<number> {
-    const window = this.deps.logWindow ?? DEFAULT_LOG_WINDOW;
-    // TODO(GK-738): match transfer recipients via an indexed DB lookup instead of holding every SIPA in memory.
-    const watched = new Set(toAddresses.map(a => a.toLowerCase()));
-    let inserted = 0;
-    for (let lo = fromBlock; lo <= toBlock; lo += window) {
-      const hi = lo + window - 1n > toBlock ? toBlock : lo + window - 1n;
-      inserted += await this.scanWindow(token, watched, lo, hi);
-    }
-    return inserted;
-  }
-
-  private async scanWindow(
-    token: EthAddress,
-    watched: Set<string>,
-    fromBlock: bigint,
-    toBlock: bigint,
-  ): Promise<number> {
-    const logs = await this.fetchTransferLogs(token, fromBlock, toBlock);
-    const inserted = await this.recordWatchedTransfers(token, watched, logs);
-    await this.advanceCursor(token, toBlock);
-    return inserted;
-  }
-
-  private async recordWatchedTransfers(token: EthAddress, watched: Set<string>, logs: TransferLog[]): Promise<number> {
-    let inserted = 0;
-    for (const log of logs) {
-      if (log.transactionHash === null || log.blockNumber === null || log.logIndex === null) {
-        continue;
-      }
-      const recipient = log.args.to;
-      if (!recipient || !watched.has(recipient.toLowerCase())) {
-        continue;
-      }
-      const target = this.pendingTarget(token, recipient);
+      const target = this.pendingTarget(event.token, event.recipient);
       await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
       await this.deps.store.recordSIPASweepTrigger({
-        triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
+        triggerId: `transfer:${this.deps.chainId}:${event.txHash}:${event.logIndex}`,
         sipa: target.sipa,
         token: target.token,
         source: 'transfer',
         chainId: this.deps.chainId,
-        block: log.blockNumber,
-        txHash: log.transactionHash,
-        logIndex: log.logIndex,
+        block: event.block,
+        txHash: event.txHash,
+        logIndex: event.logIndex,
       });
       this.log.info('L1 ERC20 Transfer received at SIPA; scheduling deposit sweep', {
         event: 'deposit_sweep_queued',
         source: 'transfer',
-        l1Block: Number(log.blockNumber),
-        l1TxHash: log.transactionHash,
-        l1LogIndex: log.logIndex,
+        l1Block: Number(event.block),
+        l1TxHash: event.txHash,
+        l1LogIndex: event.logIndex,
         sipa: target.sipa.toString().toLowerCase(),
         token: target.token.toString().toLowerCase(),
       });
-      inserted++;
+      recorded++;
     }
-    return inserted;
+    return recorded;
   }
 
-  private async fetchTransferLogs(token: EthAddress, fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]> {
-    return await this.deps.publicClient.getContractEvents({
-      address: token.toString(),
-      abi: TestERC20Abi,
-      eventName: 'Transfer',
-      fromBlock,
-      toBlock,
-    });
+  /** A rewound reorg range invalidates any transfer triggers recorded from the blocks that got reorged out. */
+  private async dropOrphanedTriggers(fromBlock: bigint): Promise<void> {
+    const dropped = await this.deps.store.deleteSIPASweepTriggersFromBlock(fromBlock);
+    if (dropped > 0) {
+      this.log.warn(`L1 reorg: dropped ${dropped} sipa sweep trigger(s) at or above block ${fromBlock}`);
+    }
   }
 
-  private pendingTarget(token: EthAddress, sipa: Address): PendingSIPASweep {
+  private cursorStore(): CursorStore {
+    const key = this.cursorKey();
     return {
-      sipa: EthAddress.fromString(sipa),
-      token,
+      get: async () => {
+        const cursor = await this.deps.store.getL1Cursor(key);
+        return cursor?.blockHash ? { block: cursor.blockNumber, hash: cursor.blockHash } : undefined;
+      },
+      set: async ref => {
+        await this.deps.store.upsertL1Cursor({
+          ...key,
+          blockNumber: ref.block,
+          blockHash: ref.hash,
+          lastPolledAt: new Date(),
+        });
+      },
     };
   }
 
-  private initKey(token: EthAddress, sipa: Address): string {
-    return `${token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
+  private async readBalance(token: EthAddress, address: EthAddress): Promise<bigint> {
+    return (await this.deps.publicClient.readContract({
+      address: token.toString(),
+      abi: TestERC20Abi,
+      functionName: 'balanceOf',
+      args: [address.toString()],
+    })) as bigint;
   }
 
-  private balanceTriggerId(token: EthAddress, sipa: Address): string {
-    return `balance:${this.deps.chainId}:${token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
+  private pendingTarget(token: EthAddress, sipa: EthAddress): PendingSIPASweep {
+    return { sipa, token };
   }
 
-  private cursorKey(token: EthAddress): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  private balanceTriggerId(token: EthAddress, sipa: EthAddress): string {
+    return `balance:${this.deps.chainId}:${token.toString().toLowerCase()}:${sipa.toString().toLowerCase()}`;
+  }
+
+  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
       networkName: this.deps.networkName,
-      address: token,
+      // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
+      address: EthAddress.ZERO,
     };
   }
+}
 
-  private async advanceCursor(token: EthAddress, blockNumber: bigint): Promise<void> {
-    await this.deps.store.upsertL1Cursor({
-      ...this.cursorKey(token),
-      blockNumber,
-      lastPolledAt: new Date(),
-    });
+/** Dedupes by lowercased address string, keeping the first-seen `EthAddress` instance for each. */
+function dedupeAddresses(addresses: EthAddress[]): EthAddress[] {
+  const byKey = new Map<string, EthAddress>();
+  for (const address of addresses) {
+    const key = address.toString().toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, address);
+    }
   }
+  return [...byKey.values()];
 }

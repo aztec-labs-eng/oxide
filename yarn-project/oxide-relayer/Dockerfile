@@ -37,6 +37,7 @@ COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-serv
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the relayer's build graph only.
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
@@ -46,6 +47,7 @@ COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
 COPY yarn-project/atlatl-js /repo/yarn-project/atlatl-js
 COPY yarn-project/atlatl-oxide /repo/yarn-project/atlatl-oxide
+COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/oxide-relayer /repo/yarn-project/oxide-relayer
 
 # refund-proof imports these compiled circuit JSONs at build time.
@@ -65,6 +67,7 @@ RUN cd yarn-project && \
     yarn workspace @oxide/oxide-client build && \
     yarn workspace @atlatl/atlatl-js build && \
     yarn workspace @oxide/atlatl-oxide build && \
+    yarn workspace @oxide/watcher-lib build && \
     yarn workspace @oxide/oxide-relayer build && \
     yarn workspaces focus @oxide/oxide-relayer --production
 

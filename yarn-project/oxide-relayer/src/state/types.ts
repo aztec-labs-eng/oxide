@@ -57,6 +57,7 @@ export interface BaseLogCursor {
 
 export interface L1LogCursor extends BaseLogCursor {
   address: EthAddress;
+  blockHash?: Hex;
 }
 
 export interface L2LogCursor extends BaseLogCursor {
@@ -86,6 +87,7 @@ export interface KnownSIPA {
   sipa: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
+  lastBalanceCheckedAt?: Date;
 }
 
 /**
@@ -231,6 +233,10 @@ export interface StateStore extends IL1TxStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  /** Filters `recipients` down to known SIPAs that are neither blocked nor retired. */
+  findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
+  listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;
+  markSIPABalanceChecked(sipa: EthAddress, at?: Date): Promise<void>;
   retireKnownSIPA(sipa: EthAddress): Promise<boolean>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
@@ -241,6 +247,7 @@ export interface StateStore extends IL1TxStore {
   listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
+  deleteSIPASweepTriggersFromBlock(block: bigint): Promise<number>;
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
   deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;

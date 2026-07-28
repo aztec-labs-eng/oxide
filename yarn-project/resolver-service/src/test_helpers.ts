@@ -1,19 +1,18 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { TxHash } from '@aztec/stdlib/tx';
-
-import type { Address } from 'viem';
 
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
 /** By default builds an UNFUNDED resolution record with placeholder fields; let's caller override defaults. */
-export function record(sipa: Address, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
+export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
   return {
     recipientCommitment: '0x',
     sharedSecret: '0x',
-    recoveryAddress: '0x' as Address,
+    recoveryAddress: EthAddress.ZERO,
     recipientL2Address: '0x',
     rollupVersion: 1n,
-    depositPool: '0x' as Address,
-    depositFeeStore: '0x' as Address,
+    depositPool: EthAddress.ZERO,
+    depositFeeStore: EthAddress.ZERO,
     sipa,
     day: 1,
     nonce: 0,

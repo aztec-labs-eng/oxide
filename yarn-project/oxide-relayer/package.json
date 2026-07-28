@@ -26,6 +26,7 @@
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
+    "@oxide/watcher-lib": "workspace:^",
     "commander": "^15.0.0",
     "ethers": "^6.13.5",
     "sqlite": "^5.1.1",

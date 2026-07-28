@@ -88,6 +88,7 @@ COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 

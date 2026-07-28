@@ -1,10 +1,11 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import type { AztecAsyncMap, AztecAsyncSingleton } from '@aztec/kv-store';
 import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec/kv-store/lmdb-v2';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
-import type { Address, Hex } from 'viem';
+import type { Hex } from 'viem';
 
 /** Lifecycle of a SIPA: created → deposit observed → broadcast on L2. */
 export enum SIPAState {
@@ -22,12 +23,12 @@ export enum SIPAState {
 export type ResolutionRecord = {
   recipientCommitment: Hex;
   sharedSecret: Hex;
-  recoveryAddress: Address;
+  recoveryAddress: EthAddress;
   recipientL2Address: Hex;
   rollupVersion: bigint;
-  depositPool: Address;
-  depositFeeStore: Address;
-  sipa: Address;
+  depositPool: EthAddress;
+  depositFeeStore: EthAddress;
+  sipa: EthAddress;
   day: number;
   nonce: number;
   sipaState: SIPAState;
@@ -35,8 +36,35 @@ export type ResolutionRecord = {
   broadcastTxHash?: string;
 };
 
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'recoveryAddress' | 'depositPool' | 'depositFeeStore'> & {
+  sipa: string;
+  recoveryAddress: string;
+  depositPool: string;
+  depositFeeStore: string;
+};
+
+function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
+  return {
+    ...stored,
+    sipa: EthAddress.fromString(stored.sipa),
+    recoveryAddress: EthAddress.fromString(stored.recoveryAddress),
+    depositPool: EthAddress.fromString(stored.depositPool),
+    depositFeeStore: EthAddress.fromString(stored.depositFeeStore),
+  };
+}
+
+function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
+  return {
+    ...record,
+    sipa: record.sipa.toString(),
+    recoveryAddress: record.recoveryAddress.toString(),
+    depositPool: record.depositPool.toString(),
+    depositFeeStore: record.depositFeeStore.toString(),
+  };
+}
+
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
-const EXPIRATION_TIME_DAYS = 1;
+export const EXPIRATION_TIME_DAYS = 1;
 
 // TODO(GK-740): Replace this LMDB-backed store (or front it with an interface) with a SQL DB (or some other scalable
 // db) for production so state is shared across instances. See https://linear.app/aztec-labs/issue/GK-740
@@ -44,7 +72,7 @@ export class ResolverStore {
   private constructor(
     private readonly store: AztecLMDBStoreV2,
     private readonly nonces: AztecAsyncMap<string, number>,
-    private readonly resolutions: AztecAsyncMap<string, ResolutionRecord>,
+    private readonly resolutions: AztecAsyncMap<string, StoredResolutionRecord>,
     private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
     private readonly depositTokens: AztecAsyncSingleton<string[]>,
   ) {}
@@ -93,12 +121,12 @@ export class ResolverStore {
   }
 
   async #writeResolution(record: ResolutionRecord): Promise<void> {
-    const sipa = record.sipa.toLowerCase() as Address;
-    await this.resolutions.set(sipa, { ...record, sipa });
+    const stored = resolutionToStored(record);
+    await this.resolutions.set(stored.sipa, stored);
   }
 
   /** Moves the given SIPAs to FUNDED. Skips any that are unknown or already past UNFUNDED. */
-  async flipToFunded(sipas: Address[]): Promise<void> {
+  async flipToFunded(sipas: EthAddress[]): Promise<void> {
     for (const sipa of sipas) {
       const record = await this.getResolution(sipa);
       if (record?.sipaState === SIPAState.UNFUNDED) {
@@ -108,7 +136,7 @@ export class ResolverStore {
   }
 
   /** Moves the given SIPA to BROADCASTED, recording the L2 broadcast tx hash. */
-  async flipToBroadcasted(sipa: Address, broadcastTxHash: TxHash): Promise<void> {
+  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void> {
     const record = await this.getResolution(sipa);
     if (!record) {
       // Only funded SIPAs are broadcast and funded SIPAs are never deleted, so a missing record here is a bug.
@@ -122,7 +150,7 @@ export class ResolverStore {
   }
 
   /** Reverts a BROADCASTED resolution whose broadcast L2 tx dropped back to FUNDED. */
-  async revertToFunded(sipa: Address): Promise<void> {
+  async revertToFunded(sipa: EthAddress): Promise<void> {
     const record = await this.getResolution(sipa);
     // Only BROADCASTED SIPAs are reverted and they are never deleted, so anything else here is a bug.
     if (record?.sipaState !== SIPAState.BROADCASTED) {
@@ -132,25 +160,26 @@ export class ResolverStore {
     await this.#writeResolution({ ...rest, sipaState: SIPAState.FUNDED });
   }
 
-  getResolution(sipa: Address): Promise<ResolutionRecord | undefined> {
-    return this.resolutions.getAsync(sipa.toLowerCase());
+  async getResolution(sipa: EthAddress): Promise<ResolutionRecord | undefined> {
+    const stored = await this.resolutions.getAsync(sipa.toString());
+    return stored ? resolutionFromStored(stored) : undefined;
   }
 
-  async #deleteResolution(sipa: Address): Promise<void> {
-    await this.resolutions.delete(sipa.toLowerCase());
+  async #deleteResolution(sipa: EthAddress): Promise<void> {
+    await this.resolutions.delete(sipa.toString());
   }
 
   async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
     const out: ResolutionRecord[] = [];
-    for await (const record of this.resolutions.valuesAsync()) {
-      if (record.sipaState === state) {
-        out.push(record);
+    for await (const stored of this.resolutions.valuesAsync()) {
+      if (stored.sipaState === state) {
+        out.push(resolutionFromStored(stored));
       }
     }
     return out;
   }
 
-  async getUnfundedSIPAs(): Promise<Address[]> {
+  async getUnfundedSIPAs(): Promise<EthAddress[]> {
     return (await this.#resolutionsInState(SIPAState.UNFUNDED)).map(r => r.sipa);
   }
 
@@ -177,8 +206,8 @@ export class ResolverStore {
    * scanned for the initial deposit tokens and we do not yet handle re-scanning so throwing here is a safe initial
    * solution. If we didn't do this deposits of the newly added tokens could be missed.
    */
-  async assertDepositTokensUnchanged(tokens: Address[]): Promise<void> {
-    const configured = tokens.map(t => t.toLowerCase()).sort();
+  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
+    const configured = tokens.map(t => t.toString()).sort();
     const pinned = await this.depositTokens.getAsync();
     if (!pinned) {
       await this.depositTokens.set(configured);
@@ -209,7 +238,7 @@ export class ResolverStore {
   }
 
   /** Drops a BROADCASTED SIPA whose broadcast L2 tx finalized. */
-  async pruneFinalized(sipa: Address): Promise<void> {
+  async pruneFinalized(sipa: EthAddress): Promise<void> {
     const record = await this.getResolution(sipa);
     // Only BROADCASTED SIPAs finalize and they are never deleted otherwise, so anything else here is a bug.
     if (record?.sipaState !== SIPAState.BROADCASTED) {

@@ -13,8 +13,9 @@ Two legs run from one process (`node dest/main.js`):
   them to L2 via a `SipaBroadcaster`.
 
 State (per-`(user, day)` nonces, resolution records, watcher cursor) lives in an LMDB store under
-`OXIDE_RESOLVER_DATA_DIR`. The gateway additionally keeps an in-memory per-`(IP, name)` rate-limit bucket to protect
-against DoS attacks.
+`OXIDE_RESOLVER_DATA_DIR`. The watcher also ingests every deposit-token `Transfer` into a SQLite table under the same
+directory, unfiltered by recipient, and matches unfunded SIPAs against it locally. The gateway additionally keeps an in-memory per-`(IP, name)`
+rate-limit bucket to protect against DoS attacks.
 
 ## Configuration
 
@@ -23,7 +24,7 @@ against DoS attacks.
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes      | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain |
 | `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`                       | yes      | AccountRegistry contract address                                                                      |
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 RPC                                                                                         |
-| `OXIDE_RESOLVER_DATA_DIR`                               | yes      | LMDB data directory                                                                            |
+| `OXIDE_RESOLVER_DATA_DIR`                               | yes      | data directory (LMDB store plus the ingested-transfers SQLite file)                            |
 | `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | yes      | Aztec node the watcher broadcasts SIPAs through                                                |
 | `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | yes      | L2 `SIPABroadcaster` contract address (32-byte hex)                                            |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | yes      | L2 broadcasting account secret (32-byte hex)                                                   |
