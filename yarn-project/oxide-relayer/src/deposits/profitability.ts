@@ -14,26 +14,34 @@ export interface DepositRewardDeps {
   depositSubsidyManager?: EthAddress;
 }
 
+export interface DepositRewardTokens {
+  /** Token sent to the SIPA. The subsidy is quoted on it so the manager can price the swap gas its route carries. */
+  sentToken: EthAddress;
+  /** The Portal underlying. The fee is charged on the post-swap amount, and the whole reward is paid in it. */
+  portalToken: EthAddress;
+}
+
 /**
- * Reward a sweep would pay the relayer, denominated in the swept token. The fee comes from that store — third-party
- * stores can serve a different value than the canonical constant — and the subsidy from the configured manager.
+ * Reward a sweep would pay the relayer, denominated in the Portal underlying. The fee comes from the SIPA's own store
+ * — third-party stores can serve a different value than the canonical constant — and the subsidy from the configured
+ * manager.
  */
 export async function estimateDepositReward(
   deps: DepositRewardDeps,
-  token: EthAddress,
+  tokens: DepositRewardTokens,
   depositFeeStore: EthAddress,
 ): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
     address: depositFeeStore.toString(),
     abi: DepositFeeStoreAbi,
     functionName: 'depositFee',
-    args: [token.toString()],
+    args: [tokens.portalToken.toString()],
   });
 
   let subsidy = 0n;
   if (deps.depositSubsidyManager) {
     const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-    subsidy = await manager.depositSubsidy(deps.portal, token, fee);
+    subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
   }
 
   return fee + subsidy;

@@ -3,7 +3,7 @@ import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-ty
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, type WatchContractEventReturnType, getContract } from 'viem';
+import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
@@ -69,8 +69,11 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.OUTBOX());
   }
 
-  async firstProver(checkpointNumber: CheckpointNumber): Promise<EthAddress> {
-    return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)]));
+  async firstProver(
+    checkpointNumber: CheckpointNumber,
+    options: { blockNumber?: bigint; strict?: boolean } = {},
+  ): Promise<EthAddress> {
+    return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)], options));
   }
 
   async claimed(portal: EthAddress, epoch: EpochNumber, leafId: bigint): Promise<boolean> {
@@ -102,26 +105,6 @@ export class PoolContract {
       prover: EthAddress.fromString(log.args.prover!),
       l1BlockNumber: log.blockNumber,
     }));
-  }
-
-  listenToFirstProverRecorded(callback: (args: FirstProverRecordedEvent) => unknown): WatchContractEventReturnType {
-    return this.pool.watchEvent.FirstProverRecorded(
-      {},
-      {
-        onLogs: logs => {
-          for (const log of logs) {
-            const args = log.args;
-            if (args.checkpointNumber !== undefined && args.prover !== undefined) {
-              callback({
-                checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
-                prover: EthAddress.fromString(args.prover),
-                l1BlockNumber: log.blockNumber,
-              });
-            }
-          }
-        },
-      },
-    );
   }
 
   async registerPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {

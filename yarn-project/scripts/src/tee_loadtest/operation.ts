@@ -140,8 +140,8 @@ export async function buildFrozenNotesRefund(
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
-    anchorBlockHeader: history.anchorBlockHeader,
-    anchorBlockHashMembershipWitness: history.tipWitness,
+    frozenTip: history.anchorBlockHeader,
+    frozenTipMembershipWitness: history.tipWitness,
     notes: spent.map(note => spendValidationData(history, note)),
     l1Recipient: variant.l1Recipient,
     processorTip: PROCESSOR_TIP,
@@ -169,8 +169,8 @@ export async function buildFrozenDepositRefund(
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
-    anchorBlockHeader: history.anchorBlockHeader,
-    anchorBlockHashMembershipWitness: history.tipWitness,
+    frozenTip: history.anchorBlockHeader,
+    frozenTipMembershipWitness: history.tipWitness,
     amount: claim.amount,
     processorTip: PROCESSOR_TIP,
     l1Recipient: variant.l1Recipient,
@@ -204,8 +204,8 @@ export async function buildUnprocessedDepositRefund(
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
-    anchorBlockHeader: history.anchorBlockHeader,
-    anchorBlockHashMembershipWitness: history.tipWitness,
+    frozenTip: history.anchorBlockHeader,
+    frozenTipMembershipWitness: history.tipWitness,
     amount: claim.amount,
     processorTip: PROCESSOR_TIP,
     l1Recipient: variant.l1Recipient,

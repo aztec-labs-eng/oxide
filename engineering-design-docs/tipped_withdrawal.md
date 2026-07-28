@@ -736,7 +736,7 @@ The processor can enforce a per-withdrawal floor through `RewardFloors.perOp` an
 
 ## Prover Economics
 
-For a prover to profit from submitting an early partial proof, the expected reward should exceed the proof submission and claim costs. The economic model assumes the prover uses first-prover capture around the proof submission:
+For a prover to profit from submitting an early partial proof, the expected reward should exceed the proving, proof submission, and claim costs. The economic model assumes the prover uses first-prover capture around the proof submission:
 
 ```text
 prepareFirstProver
@@ -757,15 +757,18 @@ over withdrawals controlled by the prover's captured checkpoint.
 The proof is profitable when:
 
 ```text
-expectedReward > proofSubmissionCost + claimCost
+expectedReward > provingCost + proofSubmissionCost + claimCost
 ```
 
 where:
 
 ```text
+provingCost = provingCostPerCheckpoint * L
 proofSubmissionCost = gas_submitEpochRootProof * tokenPricePerGas
 claimCost = gas_processProverClaims * tokenPricePerGas
 ```
+
+`provingCostPerCheckpoint` is the prover's off-chain cost of proving one checkpoint.
 
 Gas estimates:
 

@@ -5,6 +5,10 @@
 //   POST /rpc        body = framed enclave RPC bytes (4-byte BE length + JSON), one frame per
 //                    request. Response body = one framed response.
 //   GET  /health     200 OK (liveness; doesn't actually probe the enclave).
+//   OPTIONS *        204, CORS preflight (browser POSTs of application/octet-stream always preflight).
+//
+// Every response carries `access-control-allow-origin: *` — the endpoint is already open to the world
+// and payloads are HPKE-sealed, so any web origin may call it.
 //
 // Topology:
 //   - Local dev: client → HTTP → proxy → TCP loopback → enclave (Node, port 5001).
@@ -88,11 +92,18 @@ async function forwardOne(reqBody: Buffer): Promise<Buffer> {
 function send(res: ServerResponse, status: number, body: string | Buffer): void {
   const buf = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
   res.statusCode = status;
+  res.setHeader('access-control-allow-origin', '*');
   res.setHeader('content-length', String(buf.length));
   res.end(buf);
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('access-control-allow-methods', 'GET, POST');
+    res.setHeader('access-control-allow-headers', 'content-type');
+    res.setHeader('access-control-max-age', '86400');
+    return send(res, 204, '');
+  }
   if (req.method === 'GET' && req.url === '/health') {
     return send(res, 200, 'OK\n');
   }

@@ -21,8 +21,8 @@ export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<strin
     amount: input.amount.toString(),
     processor_tip: input.processorTip.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
-    block_header: mapBlockHeader(input.blockHeader),
-    block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
+    frozen_tip: mapBlockHeader(input.frozenTip),
+    frozen_tip_sibling_path: input.frozenTipSiblingPath.map(fieldStr),
     notes: input.notes.map(mapInputNote),
   };
 }

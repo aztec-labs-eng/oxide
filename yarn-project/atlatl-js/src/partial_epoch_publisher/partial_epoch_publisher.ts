@@ -1,6 +1,7 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { ViemClient } from '@aztec/ethereum/types';
-import { BlockNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
@@ -11,6 +12,13 @@ import { CheckpointSource } from './checkpoint_source.js';
 import * as config from './config.js';
 import { PartialProofPolicy } from './types.js';
 
+/** Poll/timeout/delay durations (ms). Defaults come from `config`; overridable to keep tests fast. */
+export interface PartialEpochPublisherTimings {
+  settleDelayMs: number;
+  completionPollIntervalMs: number;
+  completionTimeoutMs: number;
+}
+
 export interface PartialEpochPublisherCreateOptions {
   node: AztecNode;
   l1Client: ViemClient;
@@ -19,6 +27,7 @@ export interface PartialEpochPublisherCreateOptions {
   /** Block to begin syncing from. Defaults to the latest proven block. */
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
+  timings?: Partial<PartialEpochPublisherTimings>;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -31,6 +40,7 @@ export interface PartialEpochPublisherOptions extends Omit<PartialEpochPublisher
 export class PartialEpochPublisher {
   private readonly source: CheckpointSource;
   private readonly log: Logger;
+  private readonly timings: PartialEpochPublisherTimings;
 
   // Latest checkpoint event awaiting evaluation. Overwritten by each new event so a long-running
   // proof never builds a backlog of stale prefixes — only the newest prefix is ever evaluated.
@@ -39,10 +49,21 @@ export class PartialEpochPublisher {
   private worker?: Promise<void>;
   // Bumped on reorg / stop to cancel any in-flight wait and abandon the current evaluation.
   private generation = 0;
+  // Checkpoint the policy has decided through for the epoch; prefixes at or below it are skipped. The
+  // tip-extension re-price runs ahead of the block-stream events, which later redeliver the same
+  // checkpoints. Reset on reorg.
+  private evaluated?: { epoch: EpochNumber; checkpoint: CheckpointNumber };
   private stopped = false;
 
   constructor(private readonly options: PartialEpochPublisherOptions) {
     this.log = options.log ?? createLogger('atlatl:partial-epoch-proof-publisher');
+
+    this.timings = {
+      settleDelayMs: config.PROVER_NODE_SYNC__SETTLE_DELAY_MS,
+      completionPollIntervalMs: config.PROOF_COMPLETION__POLL_INTERVAL_MS,
+      completionTimeoutMs: config.PROOF_COMPLETION__TIMEOUT_MS,
+      ...options.timings,
+    };
 
     this.source = new CheckpointSource({
       node: options.node,
@@ -101,65 +122,87 @@ export class PartialEpochPublisher {
   }
 
   private async evaluateAndSubmit(epoch: EpochNumber, checkpoints: Checkpoint[], generation: number): Promise<void> {
-    let shouldSubmit = false;
-    try {
-      const decision = await this.options.partialProofPolicy.shouldSubmit({ epoch, checkpoints });
-      this.log.debug(
-        `Epoch ${epoch} prefix of ${checkpoints.length} checkpoint(s): ` +
-          `${decision.submit ? 'submit' : 'wait'}${decision.reason ? ` (${decision.reason})` : ''}`,
-      );
-      shouldSubmit = decision.submit;
-    } catch (error) {
-      this.log.error(`Error evaluating partial proof for epoch ${epoch}: ${error}`);
-      await this.options.onError?.(error);
+    if (checkpoints.length === 0) {
+      return;
     }
 
-    if (!shouldSubmit || !this.isCurrent(generation)) {
+    const lastCheckpoint = checkpoints[checkpoints.length - 1].number;
+    if (this.evaluated?.epoch === epoch && lastCheckpoint <= this.evaluated.checkpoint) {
+      this.log.debug(`Epoch ${epoch} prefix through checkpoint ${lastCheckpoint} already evaluated, skipping`);
+      return;
+    }
+
+    let prefix = checkpoints;
+    try {
+      // `startProof` proves whatever the prover node has synced, and its sync state is not observable over
+      // RPC. Price the delivered prefix, then keep extending to this node's archiver tip and re-pricing until
+      // the tip is stable, so only the window between the last read and `startProof` remains unpriced. Since
+      // we can't control the prover node's proving range, the best we can do is minimize this window.
+      while (true) {
+        const decision = await this.options.partialProofPolicy.shouldSubmit({ epoch, checkpoints: prefix });
+        this.log.debug(
+          `Epoch ${epoch} prefix of ${prefix.length} checkpoint(s): ` +
+            `${decision.submit ? 'submit' : 'wait'}${decision.reason ? ` (${decision.reason})` : ''}`,
+        );
+        if (!this.isCurrent(generation)) {
+          return;
+        }
+        this.evaluated = { epoch, checkpoint: prefix[prefix.length - 1].number };
+        if (!decision.submit) {
+          return;
+        }
+
+        // Grace period for the prover node's CheckpointStore, which is populated behind the archiver by a
+        // catch-up loop. Without this wait, `startProof` might snapshot a shorter prefix than priced. Sleeping
+        // before the tip read keeps the final read adjacent to `startProof`.
+        await sleep(this.timings.settleDelayMs);
+
+        const tip = (await this.options.node.getChainTips()).checkpointed.checkpoint.number;
+        if (tip <= prefix[prefix.length - 1].number) {
+          break;
+        }
+        const extended = await this.source.getEpochPrefix(epoch, tip);
+        if (extended.length <= prefix.length) {
+          // The advance is past the epoch's end; the whole epoch prefix is already priced.
+          break;
+        }
+        prefix = extended;
+      }
+    } catch (error) {
+      this.log.error(`Error evaluating prefix for epoch ${epoch}: ${error}`);
+      await this.options.onError?.(error);
+      return;
+    }
+
+    if (!this.isCurrent(generation)) {
       return;
     }
 
     try {
-      // The prover node proves what it has synced, so wait for the checkpointed tip to reach the batch's last
-      // checkpoint before starting a proof. The prover node no longer exposes its own tips over RPC; the aztec
-      // node at the same deployment shares the archiver, and the settle delay below absorbs the residual lag.
-      const lastCheckpoint = checkpoints[checkpoints.length - 1].number;
-      const synced = await this.waitUntil(
-        async () => (await this.options.node.getChainTips()).checkpointed.checkpoint.number >= lastCheckpoint,
-        generation,
-        config.PROVER_NODE_SYNC__POLL_INTERVAL_MS,
-        config.PROVER_NODE_SYNC__TIMEOUT_MS,
-        `prover node synced to checkpoint ${lastCheckpoint}`,
-      );
-      if (!synced) {
-        return;
-      }
+      const jobId = await this.options.proverNode.startProof(epoch);
+      this.log.info(`Started partial proof job ${jobId} for epoch ${epoch} (${prefix.length} checkpoint(s))`);
 
-      // `getL2Tips` reads the archiver, which advances before the block-stream poll updates the
-      // CheckpointStore that `startProof` reads. Settle past that lag.
-      await sleep(config.PROVER_NODE_SYNC__SETTLE_DELAY_MS);
-      if (!this.isCurrent(generation)) {
-        return;
-      }
-
-      // Snapshot existing jobs for this epoch (terminal ones from earlier partial proofs).
-      const priorJobs = await this.proverJobUuids(epoch);
-      await this.options.proverNode.startProof(epoch);
-      this.log.info(`Started partial proof for epoch ${epoch} (${checkpoints.length} checkpoint(s))`);
-
-      // Wait for the started job(s) to reach a terminal state.
-      await this.waitUntil(
+      // `getJobs` lists only live sessions: a job reaching a terminal state is pruned on the prover
+      // node's next reconcile, which a successful proof triggers by advancing the proven tip. So the
+      // completion signal is the started job either reporting a terminal status or vanishing — both mean
+      // it is no longer in progress, freeing the worker to re-evaluate newer tipped withdrawals. Since
+      // `startProof` returns only after the session exists, a subsequent absence can only be terminal-
+      // then-pruned, never not-yet-created. `waitUntil` also returns early on reorg/stop.
+      const finished = await this.waitUntil(
         async () => {
-          const jobs = (await this.options.proverNode.getJobs()).filter(
-            job => job.epochNumber === epoch && !priorJobs.has(job.uuid),
-          );
-          return jobs.length > 0 && jobs.every(job => EpochProvingJobTerminalState.includes(job.status));
+          const job = (await this.options.proverNode.getJobs()).find(j => j.uuid === jobId);
+          return job === undefined || EpochProvingJobTerminalState.includes(job.status);
         },
         generation,
-        config.PROOF_COMPLETION__POLL_INTERVAL_MS,
-        config.PROOF_COMPLETION__TIMEOUT_MS,
-        `partial proof for epoch ${epoch} to finish`,
+        this.timings.completionPollIntervalMs,
+        this.timings.completionTimeoutMs,
+        `partial proof job ${jobId} to finish`,
       );
-      this.log.info(`Partial proof for epoch ${epoch} finished`);
+      if (finished) {
+        this.log.info(`Partial proof job ${jobId} for epoch ${epoch} no longer in progress`);
+      } else if (this.isCurrent(generation)) {
+        this.log.warn(`Timed out waiting for partial proof job ${jobId} for epoch ${epoch} to finish`);
+      }
     } catch (error) {
       this.log.error(`Error starting partial proof for epoch ${epoch}: ${error}`);
       await this.options.onError?.(error);
@@ -171,7 +214,8 @@ export class PartialEpochPublisher {
     return !this.stopped && this.generation === generation;
   }
 
-  /** Poll `check` every `intervalMs` until it is true. Stops if the evaluation is not current or timed out. */
+  /** Poll `check` every `intervalMs` until it is true. Returns false if the evaluation stops being current or
+   *  the timeout elapses first. */
   private async waitUntil(
     check: () => Promise<boolean>,
     generation: number,
@@ -179,24 +223,25 @@ export class PartialEpochPublisher {
     timeoutMs: number,
     name: string,
   ): Promise<boolean> {
-    const { ready } = await retryUntil(
-      async () => {
-        if (!this.isCurrent(generation)) {
-          return { ready: false };
-        }
-        return (await check()) ? { ready: true } : undefined;
-      },
-      name,
-      timeoutMs / 1000,
-      intervalMs / 1000,
-    );
-    return ready;
-  }
-
-  /** UUIDs of the prover node's current jobs for `epoch`. */
-  private async proverJobUuids(epoch: EpochNumber): Promise<Set<string>> {
-    const jobs = await this.options.proverNode.getJobs();
-    return new Set(jobs.filter(job => job.epochNumber === epoch).map(job => job.uuid));
+    try {
+      const { ready } = await retryUntil(
+        async () => {
+          if (!this.isCurrent(generation)) {
+            return { ready: false };
+          }
+          return (await check()) ? { ready: true } : undefined;
+        },
+        name,
+        timeoutMs / 1000,
+        intervalMs / 1000,
+      );
+      return ready;
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   /** Handle a reorg immediately - not behind the worker's (possibly long) proof wait. */
@@ -204,8 +249,9 @@ export class PartialEpochPublisher {
     this.log.debug(`Chain pruned to block ${blockNumber}`);
     // Cancels the in-flight evaluation.
     this.generation += 1;
-    // Drops the now-stale pending prefix.
+    // Drops the now-stale pending prefix and evaluation watermark.
     this.pending = undefined;
+    this.evaluated = undefined;
     try {
       await this.options.partialProofPolicy.handleReorg?.();
     } catch (error) {

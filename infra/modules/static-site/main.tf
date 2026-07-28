@@ -62,12 +62,18 @@ resource "aws_cloudfront_distribution" "this" {
   default_cache_behavior {
     target_origin_id       = "s3-${var.bucket_name}"
     viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
+    allowed_methods        = var.cors ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     # AWS-managed "CachingOptimized" policy. CloudFront invalidates after
     # every cd-dev deploy, so longer TTLs are fine.
     cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+    # CORS mode: the AWS-managed "CORS-S3Origin" origin-request policy forwards Origin +
+    # Access-Control-Request-* to S3 (which answers the preflight, see the bucket CORS config below),
+    # and the AWS-managed "CORS-With-Preflight" response-headers policy stamps
+    # `access-control-allow-origin: *` at the edge so cached responses never miss the header.
+    origin_request_policy_id   = var.cors ? "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf" : null
+    response_headers_policy_id = var.cors ? "5cc3b908-e619-4b99-88e5-2cf7f45965bd" : null
   }
 
   # SPA fallback: any 403/404 from S3 (e.g. /some/deep/route in a
@@ -103,6 +109,19 @@ resource "aws_cloudfront_distribution" "this" {
       condition     = length(var.aliases) == 0 || var.acm_certificate_arn != ""
       error_message = "Setting aliases requires an acm_certificate_arn in us-east-1 covering those names."
     }
+  }
+}
+
+# CORS mode: S3 answers the preflight OPTIONS that CloudFront forwards. Read-only, any origin.
+resource "aws_s3_bucket_cors_configuration" "this" {
+  count  = var.cors ? 1 : 0
+  bucket = module.bucket.id
+
+  cors_rule {
+    allowed_methods = ["GET", "HEAD"]
+    allowed_origins = ["*"]
+    allowed_headers = ["*"]
+    max_age_seconds = 86400
   }
 }
 

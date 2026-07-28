@@ -39,6 +39,7 @@ export async function startEarlyProofPublisher(
     subsidyManagerAddresses: [subsidyManager],
     rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
+    earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {
       console.error(`early proof publisher error: ${error}`);
     },

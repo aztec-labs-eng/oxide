@@ -55,17 +55,17 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  const anchorBlockHeader = args.archive.checkpointEndBlockHeader;
-  const anchorBlockHash = await anchorBlockHeader.hash();
+  const frozenTip = args.archive.checkpointEndBlockHeader;
+  const frozenTipHash = await frozenTip.hash();
 
   logger.info(
     `Building frozen-deposit-refund witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
   );
 
-  // 1. L1->L2 message membership witness at the anchor block.
-  const msgWitness = await args.node.getL1ToL2MessageMembershipWitness(anchorBlockHash, args.messageKey);
+  // 1. L1->L2 message membership witness at the frozen tip.
+  const msgWitness = await args.node.getL1ToL2MessageMembershipWitness(frozenTipHash, args.messageKey);
   if (!msgWitness) {
-    throw new Error(`No L1->L2 membership witness for deposit message ${args.messageKey} at ${anchorBlockHash}`);
+    throw new Error(`No L1->L2 membership witness for deposit message ${args.messageKey} at ${frozenTipHash}`);
   }
   const [witnessLeafIndex, msgSiblingPath] = msgWitness;
   if (witnessLeafIndex !== args.messageLeafIndex) {
@@ -101,7 +101,7 @@ export async function buildFrozenDepositRefundProof(
     args.l2RecipientMasterNullifierHidingKey,
   );
   const lowNullifierMembershipWitness = await args.node.getLowNullifierMembershipWitness(
-    anchorBlockHash,
+    frozenTipHash,
     siloedNullifier,
   );
   if (!lowNullifierMembershipWitness) {
@@ -110,13 +110,13 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  // 3. Anchor block must be in the freeze archive.
-  const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  // 3. Frozen tip must be in the freeze archive.
+  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
-    anchorBlockHash,
+    frozenTipHash,
   );
-  if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.archive.root}`);
   }
 
   // 4. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The TEE and the
@@ -144,8 +144,8 @@ export async function buildFrozenDepositRefundProof(
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientTpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
-    anchorBlockHeader,
-    anchorBlockHashMembershipWitness,
+    frozenTip,
+    frozenTipMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
     authSignature,
@@ -162,8 +162,8 @@ export async function buildFrozenDepositRefundProof(
       amount: args.amount,
       processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
-      blockHeader: anchorBlockHeader,
-      blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,

@@ -6,6 +6,8 @@ import {
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  NULLIFIER_TREE_HEIGHT,
+  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
@@ -13,12 +15,17 @@ import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { isHex } from '@aztec/foundation/string';
-import { MembershipWitness } from '@aztec/foundation/trees';
+import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import {
+  NullifierLeafPreimage,
+  NullifierMembershipWitness,
+  PublicDataTreeLeafPreimage,
+  PublicDataWitness,
+} from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
@@ -44,8 +51,6 @@ const buffer32Schema = z
 // `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
 // ---------------------------------------------------------------------------
 
-const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
-
 // Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
 //
 // Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
@@ -62,6 +67,76 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
     opts?.exact ? z.array(element).length(max) : z.array(element),
   );
 }
+
+const LEAF_INDEX_BYTES = 32;
+const VECTOR_COUNT_BYTES = 4;
+
+function base64CharsFor(bytes: number): number {
+  return 4 * Math.ceil(bytes / 3);
+}
+
+// Includes "0x"
+function hexCharsFor(bytes: number): number {
+  return 2 + 2 * bytes;
+}
+
+function boundedBytes(expectedBytes: number, maxChars: number, charUnit: string, field: string) {
+  return (value: unknown) => {
+    if (typeof value === 'string' && value.length > maxChars) {
+      throw new Error(`${field} is ${value.length} ${charUnit} chars, exceeds max ${maxChars}`);
+    }
+    const data = (value as { data?: unknown } | null | undefined)?.data;
+    if (Array.isArray(data) && data.length > expectedBytes) {
+      throw new Error(`${field} has ${data.length} bytes, exceeds max ${expectedBytes}`);
+    }
+    return value;
+  };
+}
+
+function fixedSizeBufferSchema(expectedBytes: number, field: string) {
+  return z
+    .preprocess(boundedBytes(expectedBytes, base64CharsFor(expectedBytes), 'base64', field), schemas.Buffer)
+    .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
+}
+
+const aztecAddressSchema = (field: string): ZodFor<AztecAddress> =>
+  z.preprocess(
+    boundedBytes(AztecAddress.SIZE_IN_BYTES, hexCharsFor(AztecAddress.SIZE_IN_BYTES), 'hex', field),
+    AztecAddress.schema,
+  );
+
+const membershipWitnessSchema = <N extends number>(height: N, field: string) =>
+  fixedSizeBufferSchema(LEAF_INDEX_BYTES + height * Fr.SIZE_IN_BYTES, field).transform(buf =>
+    MembershipWitness.fromBuffer(buf, height),
+  );
+
+const siblingPathSchema = <N extends number>(height: N, field: string) =>
+  fixedSizeBufferSchema(VECTOR_COUNT_BYTES + height * Fr.SIZE_IN_BYTES, field)
+    .refine(
+      buf => buf.length >= VECTOR_COUNT_BYTES && buf.readUInt32BE(0) === height,
+      `${field} must declare exactly ${height} entries`,
+    )
+    .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
+
+export const publicDataWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: PublicDataTreeLeafPreimage.schema,
+    siblingPath: siblingPathSchema(PUBLIC_DATA_TREE_HEIGHT, 'publicDataWitness.siblingPath'),
+  })
+  .transform(({ index, leafPreimage, siblingPath }) => new PublicDataWitness(index, leafPreimage, siblingPath));
+
+export const nullifierMembershipWitnessSchema = z
+  .object({
+    index: schemas.BigInt,
+    leafPreimage: NullifierLeafPreimage.schema,
+    siblingPath: siblingPathSchema(NULLIFIER_TREE_HEIGHT, 'nullifierMembershipWitness.siblingPath'),
+  })
+  .transform(
+    ({ index, leafPreimage, siblingPath }) => new NullifierMembershipWitness(index, leafPreimage, siblingPath),
+  );
+
+export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
@@ -216,7 +291,7 @@ export interface NoteData {
 export const NoteDataSchema = zodFor<NoteData>()(
   z.object({
     amount: schemas.Fr,
-    owner: AztecAddress.schema,
+    owner: aztecAddressSchema('note.owner'),
     randomness: schemas.Fr,
   }),
 );
@@ -244,7 +319,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -260,7 +335,7 @@ export interface DepositClaim {
 
 export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
-    recipient: AztecAddress.schema,
+    recipient: aztecAddressSchema('depositClaim.recipient'),
     recipientAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
     amount: schemas.BigInt,
@@ -312,7 +387,7 @@ export const PortalContextSchema = zodFor<PortalContext>()(
   z.object({
     l1Portal: EthAddress.schema,
     l1ChainId: schemas.BigInt,
-    l2Portal: AztecAddress.schema,
+    l2Portal: aztecAddressSchema('portalContext.l2Portal'),
     rollupVersion: schemas.BigInt,
   }),
 );
@@ -382,7 +457,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     signature: K1NoteSignatureSchema,
     withdrawal: OutboxWithdrawalSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: PublicDataWitness.schema,
+    signerApprovalWitness: publicDataWitnessSchema,
   }),
 );
 
@@ -411,38 +486,27 @@ export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationO
 );
 
 export interface FrozenNotesRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Notes being refunded, with their per-note ancestry + signer-approval witnesses. */
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   notes: SpendValidationData[];
-  /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
-  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
   processorTip: bigint;
-  /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
   tpkMs: PublicKey[];
-  /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
-   *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
-   *  frozen-notes domain separator. */
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
     lowNullifierMembershipWitnesses: boundedArray(
-      NullifierMembershipWitness.schema,
+      nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
       'lowNullifierMembershipWitnesses',
     ),
@@ -472,12 +536,9 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
 );
 
 export interface FrozenDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -494,18 +555,18 @@ export interface FrozenDepositRefundFinalizationInput {
 export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
-    l2Recipient: AztecAddress.schema,
+    l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
-    messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
-    lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
+    messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
+    lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
     authSignature: GrumpkinPoseidonSignatureSchema,
   }),
 );
@@ -531,17 +592,9 @@ export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositR
 );
 
 export interface UnprocessedDepositRefundFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Anchor block whose state the refund checks read. The signer pins it to the tip block of `frozenArchiveRoot`. */
-  // TODO(benesjan): Using the anchor naming here is bad because in the Aztec.nr land any block header that is in
-  // archive is a valid block to anchor against while in this case it must be the right-most block header. So the
-  // naming here is ambiguous. Rename it to archiveTipBlockHeader or coin a completely new term just like was done
-  // for "anchor". Do the rename also in the other refund flows and in Noir. In the circuit this value is called just
-  // `block_header` which is better than `anchorBlockHeader` but not descriptive enough.
-  anchorBlockHeader: BlockHeader;
-  /** Membership proof that `anchorBlockHeader.hash()` is the right-most leaf of `frozenArchiveRoot`. */
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenTip: BlockHeader;
+  frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   amount: bigint;
   processorTip: bigint;
   l1Recipient: EthAddress;
@@ -557,13 +610,13 @@ export interface UnprocessedDepositRefundFinalizationInput {
 export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    frozenTip: BlockHeader.schema,
+    frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     amount: schemas.BigInt,
     processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
-    l2Recipient: AztecAddress.schema,
+    l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
     l2RecipientTpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,

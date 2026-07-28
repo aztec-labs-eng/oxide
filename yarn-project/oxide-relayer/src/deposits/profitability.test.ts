@@ -4,29 +4,43 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
 
-const TOKEN = EthAddress.random();
+const PORTAL_TOKEN = EthAddress.random();
+const SENT_TOKEN = EthAddress.random();
 const PORTAL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
+const TOKENS = { sentToken: SENT_TOKEN, portalToken: PORTAL_TOKEN };
+
 function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
-  return {
-    readContract: jest.fn((args: { functionName: string }) => {
-      if (args.functionName === 'depositFee') {
+  const reads: { functionName: string; args: unknown[] }[] = [];
+  const client = {
+    reads,
+    readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
+      reads.push(call);
+      if (call.functionName === 'depositFee') {
         return Promise.resolve(opts.fee ?? 0n);
       }
-      if (args.functionName === 'depositSubsidy') {
+      if (call.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.subsidy ?? 0n);
       }
-      throw new Error(`unexpected readContract ${args.functionName}`);
+      throw new Error(`unexpected readContract ${call.functionName}`);
     }),
-  } as any;
+  };
+  return client as any;
+}
+
+/** Arguments the client was called with for `functionName`. */
+function callArgs(client: any, functionName: string): unknown[] {
+  const read = (client.reads as { functionName: string; args: unknown[] }[]).find(r => r.functionName === functionName);
+  expect(read).toBeDefined();
+  return read!.args;
 }
 
 describe('estimateDepositReward', () => {
   it('is the store fee alone when no subsidy manager is configured', async () => {
     const client = fakeClient({ fee: 100_000n });
-    const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKEN, FEE_STORE);
+    const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKENS, FEE_STORE);
     expect(reward).toBe(100_000n);
   });
 
@@ -34,10 +48,24 @@ describe('estimateDepositReward', () => {
     const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
     const reward = await estimateDepositReward(
       { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
-      TOKEN,
+      TOKENS,
       FEE_STORE,
     );
     expect(reward).toBe(500_000n);
+  });
+
+  // The Pool charges the fee on the post-swap amount but prices the subsidy on the route the sent token carries, so
+  // quoting both on the same token misprices every swapped deposit.
+  it('quotes the fee on the portal token and the subsidy on the sent token', async () => {
+    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+    await estimateDepositReward(
+      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
+      TOKENS,
+      FEE_STORE,
+    );
+
+    expect(callArgs(client, 'depositFee')).toEqual([PORTAL_TOKEN.toString()]);
+    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), 100_000n]);
   });
 });
 

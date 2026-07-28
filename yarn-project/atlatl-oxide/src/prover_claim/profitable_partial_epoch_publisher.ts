@@ -17,6 +17,7 @@ import {
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
 import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.js';
+import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
@@ -48,6 +49,7 @@ export class ProfitablePartialEpochPublisher {
   private constructor(
     readonly policy: ProfitablePartialEpochPolicy,
     readonly publisher: PartialEpochPublisher,
+    private readonly adaptors: ProverClaimDiscoveryAdaptor[],
   ) {}
 
   /**
@@ -116,16 +118,19 @@ export class ProfitablePartialEpochPublisher {
       onError: config.onError,
     });
 
-    return new ProfitablePartialEpochPublisher(policy, publisher);
+    return new ProfitablePartialEpochPublisher(
+      policy,
+      publisher,
+      portals.map(portal => portal.adaptor),
+    );
   }
 
   async start(): Promise<void> {
-    await this.policy.start();
     await this.publisher.start();
   }
 
   async stop(): Promise<void> {
     await this.publisher.stop();
-    this.policy.stop();
+    this.adaptors.forEach(adaptor => adaptor.stop());
   }
 }

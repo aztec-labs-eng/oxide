@@ -21,8 +21,8 @@ type TransferLog = {
 export interface DepositSyncerDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /** Supported token whose `Transfer` logs are scanned (the Portal underlying for now). */
-  token: EthAddress;
+  /** Tokens a SIPA may be funded with; each is scanned separately and carries its own discovery cursor. */
+  tokens: EthAddress[];
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
   networkName: string;
@@ -35,6 +35,7 @@ export interface DepositSyncerDeps {
  * initialized, ERC20 `Transfer` logs only act as wake-up signals for later deposits or top-ups.
  */
 export class DepositSyncer {
+  /** `token:sipa` pairs already balance-checked. Keyed by pair: a SIPA needs one bootstrap per watched token. */
   private readonly initialized = new Set<string>();
   private readonly log: Logger;
 
@@ -48,7 +49,9 @@ export class DepositSyncer {
 
     const sipas = await this.deps.store.listKnownSIPAs();
     if (sipas.length === 0) {
-      await this.advanceCursor(head);
+      for (const token of this.deps.tokens) {
+        await this.advanceCursor(token, head);
+      }
       return 0;
     }
 
@@ -59,39 +62,44 @@ export class DepositSyncer {
       .map(s => s.sipa.toString())
       .filter(a => !blocked.has(a.toLowerCase()));
 
-    const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
-
-    let observed = await this.bootstrapNewSIPAs(allAddresses);
-    for (const a of allAddresses) {
-      this.initialized.add(a.toLowerCase());
+    let observed = 0;
+    for (const token of this.deps.tokens) {
+      observed += await this.runOnceForToken(token, allAddresses, head);
     }
-
-    if (!cursor) {
-      await this.advanceCursor(head);
-      return observed;
-    }
-
-    // Forward scan token transfers and match watched SIPAs locally.
-    const from = cursor.blockNumber + 1n;
-    if (head >= from) {
-      observed += await this.scanRange(allAddresses, from, head);
-    }
-
-    await this.advanceCursor(head);
     return observed;
   }
 
-  private async bootstrapNewSIPAs(addresses: Address[]): Promise<number> {
+  private async runOnceForToken(token: EthAddress, addresses: Address[], head: bigint): Promise<number> {
+    const cursor = await this.deps.store.getL1Cursor(this.cursorKey(token));
+
+    let observed = await this.bootstrapNewSIPAs(token, addresses);
+    for (const a of addresses) {
+      this.initialized.add(this.initKey(token, a));
+    }
+
+    if (cursor) {
+      // Forward scan token transfers and match watched SIPAs locally.
+      const from = cursor.blockNumber + 1n;
+      if (head >= from) {
+        observed += await this.scanRange(token, addresses, from, head);
+      }
+    }
+
+    await this.advanceCursor(token, head);
+    return observed;
+  }
+
+  private async bootstrapNewSIPAs(token: EthAddress, addresses: Address[]): Promise<number> {
     let observed = 0;
-    for (const address of addresses.filter(a => !this.initialized.has(a.toLowerCase()))) {
-      const balance = await this.readBalance(address);
+    for (const address of addresses.filter(a => !this.initialized.has(this.initKey(token, a)))) {
+      const balance = await this.readBalance(token, address);
       if (balance === 0n) {
         continue;
       }
-      const target = this.pendingTarget(address);
+      const target = this.pendingTarget(token, address);
       await this.deps.store.upsertPendingSIPASweep(target);
       await this.deps.store.recordSIPASweepTrigger({
-        triggerId: this.balanceTriggerId(address),
+        triggerId: this.balanceTriggerId(token, address),
         sipa: target.sipa,
         token: target.token,
         source: 'balance',
@@ -110,35 +118,45 @@ export class DepositSyncer {
     return observed;
   }
 
-  private async readBalance(address: Address): Promise<bigint> {
+  private async readBalance(token: EthAddress, address: Address): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString(),
+      address: token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [address],
     })) as bigint;
   }
 
-  private async scanRange(toAddresses: Address[], fromBlock: bigint, toBlock: bigint): Promise<number> {
+  private async scanRange(
+    token: EthAddress,
+    toAddresses: Address[],
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<number> {
     const window = this.deps.logWindow ?? DEFAULT_LOG_WINDOW;
     // TODO(GK-738): match transfer recipients via an indexed DB lookup instead of holding every SIPA in memory.
     const watched = new Set(toAddresses.map(a => a.toLowerCase()));
     let inserted = 0;
     for (let lo = fromBlock; lo <= toBlock; lo += window) {
       const hi = lo + window - 1n > toBlock ? toBlock : lo + window - 1n;
-      inserted += await this.scanWindow(watched, lo, hi);
+      inserted += await this.scanWindow(token, watched, lo, hi);
     }
     return inserted;
   }
 
-  private async scanWindow(watched: Set<string>, fromBlock: bigint, toBlock: bigint): Promise<number> {
-    const logs = await this.fetchTransferLogs(fromBlock, toBlock);
-    const inserted = await this.recordWatchedTransfers(watched, logs);
-    await this.advanceCursor(toBlock);
+  private async scanWindow(
+    token: EthAddress,
+    watched: Set<string>,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<number> {
+    const logs = await this.fetchTransferLogs(token, fromBlock, toBlock);
+    const inserted = await this.recordWatchedTransfers(token, watched, logs);
+    await this.advanceCursor(token, toBlock);
     return inserted;
   }
 
-  private async recordWatchedTransfers(watched: Set<string>, logs: TransferLog[]): Promise<number> {
+  private async recordWatchedTransfers(token: EthAddress, watched: Set<string>, logs: TransferLog[]): Promise<number> {
     let inserted = 0;
     for (const log of logs) {
       if (log.transactionHash === null || log.blockNumber === null || log.logIndex === null) {
@@ -148,7 +166,7 @@ export class DepositSyncer {
       if (!recipient || !watched.has(recipient.toLowerCase())) {
         continue;
       }
-      const target = this.pendingTarget(recipient);
+      const target = this.pendingTarget(token, recipient);
       await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
       await this.deps.store.recordSIPASweepTrigger({
         triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
@@ -174,9 +192,9 @@ export class DepositSyncer {
     return inserted;
   }
 
-  private async fetchTransferLogs(fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]> {
+  private async fetchTransferLogs(token: EthAddress, fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]> {
     return await this.deps.publicClient.getContractEvents({
-      address: this.deps.token.toString(),
+      address: token.toString(),
       abi: TestERC20Abi,
       eventName: 'Transfer',
       fromBlock,
@@ -184,26 +202,34 @@ export class DepositSyncer {
     });
   }
 
-  private pendingTarget(sipa: Address): PendingSIPASweep {
+  private pendingTarget(token: EthAddress, sipa: Address): PendingSIPASweep {
     return {
       sipa: EthAddress.fromString(sipa),
-      token: this.deps.token,
+      token,
     };
   }
 
-  private balanceTriggerId(sipa: Address): string {
-    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
+  private initKey(token: EthAddress, sipa: Address): string {
+    return `${token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
   }
 
-  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  private balanceTriggerId(token: EthAddress, sipa: Address): string {
+    return `balance:${this.deps.chainId}:${token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
+  }
+
+  private cursorKey(token: EthAddress): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
       networkName: this.deps.networkName,
-      address: this.deps.token,
+      address: token,
     };
   }
 
-  private async advanceCursor(blockNumber: bigint): Promise<void> {
-    await this.deps.store.upsertL1Cursor({ ...this.cursorKey(), blockNumber, lastPolledAt: new Date() });
+  private async advanceCursor(token: EthAddress, blockNumber: bigint): Promise<void> {
+    await this.deps.store.upsertL1Cursor({
+      ...this.cursorKey(token),
+      blockNumber,
+      lastPolledAt: new Date(),
+    });
   }
 }
