@@ -55,35 +55,38 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   });
 }
 
-async function forwardOne(reqBody: Buffer): Promise<Buffer> {
+async function forwardOne(reqBody: Buffer, clientRes: ServerResponse): Promise<Buffer> {
   const sock = await connectToEnclave();
   return await new Promise<Buffer>((resolve, reject) => {
     const reader = new FrameReader();
-    const timer = setTimeout(() => {
+    // Every exit — response, error, timeout, either side closing — must settle the promise, or the
+    // whole handler (body buffers included) leaks for good. Settling twice is a harmless no-op.
+    const settle = (fn: () => void) => {
+      clearTimeout(timer);
+      clientRes.removeListener('close', onClientClose);
       sock.destroy();
-      reject(new Error(`enclave RPC timed out after ${REQUEST_TIMEOUT_MS}ms`));
-    }, REQUEST_TIMEOUT_MS);
+      fn();
+    };
+    const timer = setTimeout(
+      () => settle(() => reject(new Error(`enclave RPC timed out after ${REQUEST_TIMEOUT_MS}ms`))),
+      REQUEST_TIMEOUT_MS,
+    );
+    const onClientClose = () => settle(() => reject(new Error('client disconnected')));
+    clientRes.once('close', onClientClose);
 
     sock.on('data', (chunk: Buffer) => {
       try {
         const frames = reader.push(chunk);
         if (frames.length > 0) {
-          clearTimeout(timer);
-          sock.destroy();
           // Re-frame the inner JSON so the client sees the same wire format.
-          resolve(frame(frames[0]));
+          settle(() => resolve(frame(frames[0])));
         }
       } catch (err) {
-        clearTimeout(timer);
-        sock.destroy();
-        reject(err);
+        settle(() => reject(err as Error));
       }
     });
-    sock.once('error', err => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    sock.once('close', () => clearTimeout(timer));
+    sock.once('error', err => settle(() => reject(err)));
+    sock.once('close', () => settle(() => reject(new Error('enclave connection closed before response'))));
     // The HTTP body already carries a complete frame from the client; pass it through verbatim.
     sock.write(reqBody);
   });
@@ -117,7 +120,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 400, `bad request: ${(err as Error).message}\n`);
   }
   try {
-    const respBytes = await forwardOne(body);
+    const respBytes = await forwardOne(body, res);
     res.setHeader('content-type', 'application/octet-stream');
     return send(res, 200, respBytes);
   } catch (err) {
