@@ -2,6 +2,7 @@ import { createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
+import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 
@@ -37,6 +38,30 @@ export class SIPAWatcher {
   private pollCount = 0;
 
   constructor(private readonly deps: WatcherDeps) {}
+
+  /**
+   * Initialize the scan cursor at the finalized L1 block below the current tip, so the first poll starts from a block
+   * no resolution can predate.
+   */
+  async initScanCursor(): Promise<void> {
+    const { store, publicClient, log } = this.deps;
+    if (await store.getLastScannedBlock()) {
+      return;
+    }
+    const { number: chainTip } = await publicClient.getBlock();
+    const floor = chainTip! > DEFAULT_MAX_REORG_DEPTH ? chainTip! - DEFAULT_MAX_REORG_DEPTH : 0n;
+    // Finalized, so the hash cannot be reorged out from under the first poll's reorg check.
+    const { hash } = await publicClient.getBlock({ blockNumber: floor });
+
+    const stranded = await store.getUnfundedSIPAs();
+    if (stranded.length > 0) {
+      throw new Error(
+        `${stranded.length} unfunded SIPAs exist before scan cursor got initialized. This should never happen.`,
+      );
+    }
+    await store.setLastScannedBlock(floor, hash!);
+    log.info(`scan cursor initialized at ${floor}`);
+  }
 
   /**
    * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.

@@ -84,7 +84,8 @@ describe('e2e_frozen_notes_refund', () => {
     const archive = opts.archive ?? (await portal.getFrozenArchive());
     const resolveSpendMetadata = opts.resolveSpendMetadata ?? portal.resolveSpendMetadata;
     const notes =
-      opts.notes ?? (await getRefundableFrozenNotes(portal.portal, portal.contract, owner, resolveSpendMetadata));
+      opts.notes ??
+      (await getRefundableFrozenNotes(portal.portal, portal.contract, aztecNode, owner, resolveSpendMetadata, archive));
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
@@ -142,7 +143,12 @@ describe('e2e_frozen_notes_refund', () => {
     // Portal C reuses portal A's underlying ERC20 *and* TEE signer — same L1 token + same TEE,
     // distinct L2 contract / portal. No mint or deposit here; we only need C to exist and be
     // freezable for the cross-portal replay test.
-    portalC = await factory.deployPortal({ token: portalA.token, signer: portalA.signer });
+    // Shares portalA's token, so it can't register on the suite's shared pool (one portal per token).
+    portalC = await factory.deployPortal({
+      token: portalA.token,
+      signer: portalA.signer,
+      pool: await rollupSetup.deployPool(),
+    });
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;
 
@@ -182,15 +188,24 @@ describe('e2e_frozen_notes_refund', () => {
       aliceNoteSecretB,
       aliceNoteDepositB.event!.leafIndex,
     );
-    await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
+    const aliceMaterializeReceiptB = await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
-    // Capture Alice's spendable note on portal B *before* the transfer nullifies it, so the test
-    // below can attempt to build a refund proof with the (now-nullified) note.
+    // Capture Alice's original portal-B deposit note against a proven archive that predates the
+    // transfer below: the note is present and unspent there, so discovery returns it. The transfer then
+    // nullifies it, so it is spent-before-freeze relative to portal B's actual freeze archive — exactly
+    // the note the negative test below needs.
+    await rollupSetup.waitForReceiptProven(aliceMaterializeReceiptB);
+    const preTransferArchive = await resolveArchive(
+      aztecNode,
+      await rollupSetup.rollup.archiveAt(await rollupSetup.rollup.getProvenCheckpointNumber()),
+    );
     const aliceNotesBeforeTransfer = await getRefundableFrozenNotes(
       portalB.portal,
       portalB.contract,
+      aztecNode,
       alice,
       portalB.resolveSpendMetadata,
+      preTransferArchive,
     );
     expect(aliceNotesBeforeTransfer).toHaveLength(1);
     aliceOriginalDepositOnPortalB = aliceNotesBeforeTransfer[0];
@@ -229,12 +244,15 @@ describe('e2e_frozen_notes_refund', () => {
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       // Snapshot Alice's refundable notes before any refund drains them on L1; the negative tests
-      // below run after the refund and would otherwise see an empty candidate set.
+      // below run after the refund and would otherwise see an empty candidate set. Portal A isn't
+      // frozen yet, so discovery runs against the archive it will freeze to.
       aliceNotesOnPortalA = await getRefundableFrozenNotes(
         portalA.portal,
         portalA.contract,
+        aztecNode,
         alice,
         portalA.resolveSpendMetadata,
+        frozenArchive,
       );
 
       const { proof, finalization } = await buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
@@ -421,13 +439,12 @@ describe('e2e_frozen_notes_refund', () => {
     it("Alice's original full deposit on portal B is no longer spendable after the transfer", async () => {
       // Alice's original `ALICE_DEPOSIT_AMOUNT_B` note on portal B was nullified by the 600 transfer
       // to Bob in beforeAll; her only remaining portal-B note is the change worth
-      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getRefundableFrozenNotes` is the only path the refund
-      // flow has to pick notes (the contract enforces spendability inside the `withdraw` simulation),
-      // so anything that's been nullified is structurally absent from the result — there's no API
-      // to ask for it.
+      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. The transfer was proven before freeze, so the original
+      // deposit note's nullifier sits in the frozen archive; discovery enumerates it but drops it as spent.
       const frozenNotesRefundCandidates = await getRefundableFrozenNotes(
         portalB.portal,
         portalB.contract,
+        aztecNode,
         alice,
         portalB.resolveSpendMetadata,
       );
@@ -453,6 +470,7 @@ describe('e2e_frozen_notes_refund', () => {
         bobNotesOnPortalB = await getRefundableFrozenNotes(
           portalB.portal,
           portalB.contract,
+          aztecNode,
           bob,
           portalB.resolveSpendMetadata,
         );
@@ -477,9 +495,15 @@ describe('e2e_frozen_notes_refund', () => {
         // The remaining balance after Bob's refund is total deposit - refund amount.
         expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B - amount);
 
-        // Both of Bob's notes are now drained on L1, so they drop out of the live candidate set.
+        // Both of Bob's notes are now marked spent in the L1 refund-nullifier set, so discovery drops them.
         expect(
-          await getRefundableFrozenNotes(portalB.portal, portalB.contract, bob, portalB.resolveSpendMetadata),
+          await getRefundableFrozenNotes(
+            portalB.portal,
+            portalB.contract,
+            aztecNode,
+            bob,
+            portalB.resolveSpendMetadata,
+          ),
         ).toHaveLength(0);
       },
       TIMEOUT,
@@ -626,15 +650,18 @@ describe('e2e_frozen_notes_refund', () => {
       const deposit = await portal.deposit(sender, amount, secret);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
       await portal.storeUnclaimedDeposit(sender, amount, secret, deposit.event!.leafIndex);
-      await portal.transfer(sender, recipient, amount);
+      return await portal.transfer(sender, recipient, amount);
     }
 
     beforeAll(async () => {
       overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
+      let lastReceipt;
       for (const amount of [FIRST_NOTE, SECOND_NOTE]) {
-        await materializeNote(overCapPortal, bob, alice, amount);
+        lastReceipt = await materializeNote(overCapPortal, bob, alice, amount);
       }
       expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
+      // Freeze must capture an archive that includes both notes, or archive-aware discovery drops them.
+      await rollupSetup.waitForReceiptProven(lastReceipt!);
       await overCapPortal.freeze();
     }, TIMEOUT);
 
@@ -644,6 +671,7 @@ describe('e2e_frozen_notes_refund', () => {
         const notes = await getRefundableFrozenNotes(
           overCapPortal.portal,
           overCapPortal.contract,
+          aztecNode,
           alice,
           overCapPortal.resolveSpendMetadata,
         );

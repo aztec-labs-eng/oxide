@@ -42,6 +42,8 @@ const KNOWN_SIPA: KnownSIPA = {
 };
 
 const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
+const SWAP_INPUT_TOKEN = EthAddress.random();
+const SWAP_SWEEP_TARGET = { sipa: SIPA, token: SWAP_INPUT_TOKEN };
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
@@ -71,9 +73,13 @@ interface FakeClientOpts {
 function fakeClient(opts: FakeClientOpts = {}) {
   let balanceReads = 0;
   const balances = [opts.balance ?? 1_000n, opts.balanceAfter ?? opts.balance ?? 1_000n];
+  /** Tokens `balanceOf` was read against, so tests can pin the read to the target's token. */
+  const balanceTokens: string[] = [];
   return {
-    readContract: jest.fn((args: { functionName: string }) => {
+    balanceTokens,
+    readContract: jest.fn((args: { functionName: string; address: string }) => {
       if (args.functionName === 'balanceOf') {
+        balanceTokens.push(args.address.toLowerCase());
         const value = balances[Math.min(balanceReads, balances.length - 1)];
         balanceReads++;
         return Promise.resolve(value);
@@ -229,7 +235,7 @@ function makeSubmitter(
     resolverReader: opts.resolver ?? fakeResolver(),
     registry: REGISTRY,
     portal: PORTAL,
-    token: TOKEN,
+    portalToken: TOKEN,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,
@@ -793,6 +799,35 @@ describe('DepositSweepSubmitter', () => {
       const input = isCompliant.mock.calls[0][0];
       expect(input.sipa.equals(SIPA)).toBe(true);
       expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
+    });
+  });
+
+  // Reading the portal underlying instead sees zero and drops every swap-input target as empty.
+  it('reads the balance of the target token, not the portal underlying', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWAP_SWEEP_TARGET);
+      const client = fakeClient();
+
+      const summary = await makeSubmitter(store, { client, l1: fakeL1TxUtilsAndStore() }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(client.balanceTokens).toContain(SWAP_INPUT_TOKEN.toString().toLowerCase());
+      expect(client.balanceTokens).not.toContain(TOKEN.toString().toLowerCase());
+      await expect(store.getDepositTxLink(SWAP_SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('sweeps with the target token', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWAP_SWEEP_TARGET);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      await makeSubmitter(store, { client: fakeClient({ deployed: true }), l1 }).runOnce();
+
+      const data = l1.sendTransaction.mock.calls[0][0].data as Hex;
+      expect(data.toLowerCase()).toContain(SWAP_INPUT_TOKEN.toString().slice(2).toLowerCase());
     });
   });
 });

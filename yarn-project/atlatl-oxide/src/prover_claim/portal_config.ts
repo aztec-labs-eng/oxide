@@ -30,10 +30,12 @@ async function buildContext(options: CreatePortalConfigOptions): Promise<PortalC
 }
 
 /** Discovery-only config for the early-submit policy. */
-export async function createPortalConfig(options: CreatePortalConfigOptions): Promise<ProverPortalConfig> {
+export async function createPortalConfig(
+  options: CreatePortalConfigOptions,
+): Promise<ProverPortalConfig & { adaptor: ProverClaimDiscoveryAdaptor }> {
   return {
     context: await buildContext(options),
-    adaptor: new ProverClaimDiscoveryAdaptor(),
+    adaptor: await ProverClaimDiscoveryAdaptor.create(options),
     subsidyModel: options.subsidyModel,
     policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...options.policy },
   };

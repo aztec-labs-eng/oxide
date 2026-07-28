@@ -5,6 +5,10 @@
 //   POST /rpc        body = framed enclave RPC bytes (4-byte BE length + JSON), one frame per
 //                    request. Response body = one framed response.
 //   GET  /health     200 OK (liveness; doesn't actually probe the enclave).
+//   OPTIONS *        204, CORS preflight (browser POSTs of application/octet-stream always preflight).
+//
+// Every response carries `access-control-allow-origin: *` — the endpoint is already open to the world
+// and payloads are HPKE-sealed, so any web origin may call it.
 //
 // Topology:
 //   - Local dev: client → HTTP → proxy → TCP loopback → enclave (Node, port 5001).
@@ -21,8 +25,10 @@ import { FrameReader, frame } from './framing.js';
 const HTTP_PORT = parseInt(process.env.OXIDE_PROXY_HTTP_PORT ?? '8080', 10);
 const TCP_HOST = process.env.OXIDE_PROXY_TCP_HOST ?? '127.0.0.1';
 const TCP_PORT = parseInt(process.env.OXIDE_PROXY_TCP_PORT ?? '5001', 10);
-const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '60000', 10);
-const MAX_BODY_BYTES = 16 * 1024 * 1024;
+// A max-size operation costs the enclave tens of seconds of verification; leave queueing headroom on top.
+const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '180000', 10);
+// Matches the framing MAX_MESSAGE_SIZE: one framed request per body.
+const MAX_BODY_BYTES = 160 * 1024 * 1024;
 
 function connectToEnclave(): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -86,11 +92,18 @@ async function forwardOne(reqBody: Buffer): Promise<Buffer> {
 function send(res: ServerResponse, status: number, body: string | Buffer): void {
   const buf = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
   res.statusCode = status;
+  res.setHeader('access-control-allow-origin', '*');
   res.setHeader('content-length', String(buf.length));
   res.end(buf);
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('access-control-allow-methods', 'GET, POST');
+    res.setHeader('access-control-allow-headers', 'content-type');
+    res.setHeader('access-control-max-age', '86400');
+    return send(res, 204, '');
+  }
   if (req.method === 'GET' && req.url === '/health') {
     return send(res, 200, 'OK\n');
   }

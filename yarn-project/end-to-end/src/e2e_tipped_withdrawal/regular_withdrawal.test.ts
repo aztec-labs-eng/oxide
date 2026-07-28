@@ -34,12 +34,10 @@ describe('Regular withdrawal', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
     processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-    // Must precede proving: first-prover capture happens inside the proof-submission tx.
-    await rollupSetup.routeProofsThroughSubmitter(portal.pool.address);
 
     logger.info('Alice deposits');
     const sharedSecretSalt = Fr.random();

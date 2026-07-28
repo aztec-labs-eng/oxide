@@ -65,7 +65,13 @@ describe('proof_validation frozen-notes refund', () => {
     'FrozenNotesRefundVerifier accepts a real proof',
     async () => {
       const archive = await portal.getFrozenArchive();
-      const notes = await getRefundableFrozenNotes(portal.portal, portal.contract, alice, portal.resolveSpendMetadata);
+      const notes = await getRefundableFrozenNotes(
+        portal.portal,
+        portal.contract,
+        rollupSetup.context.aztecNode,
+        alice,
+        portal.resolveSpendMetadata,
+      );
       expect(notes.length).toBeGreaterThan(0);
 
       const { proof, publicInputs } = await buildFrozenNotesRefundProof(portal.portal, {

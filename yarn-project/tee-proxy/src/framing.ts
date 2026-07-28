@@ -1,8 +1,10 @@
 // Length-prefixed framing for the enclave RPC wire. Wire: [4-byte BE length][JSON payload].
-// Standalone copy of yarn-project/tee-enclave/src/framing.ts so this proxy package has zero
+// Standalone copy of yarn-project/oxide-lib/src/framing.ts so this proxy package has zero
 // runtime dependencies and can be scp'd to the operator host as a self-contained tree.
 
-const MAX_MESSAGE_SIZE = 16 * 1024 * 1024;
+// Sized to admit the largest legal signTokenOperation — 64 spends whose creation blocks each fill a full
+// 6-blob checkpoint (~146 MB sealed + base64) — with headroom.
+export const MAX_MESSAGE_SIZE = 160 * 1024 * 1024;
 
 export function frame(payload: Buffer | string): Buffer {
   const body = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
@@ -17,22 +19,35 @@ export function frame(payload: Buffer | string): Buffer {
 
 /** Streaming reader that accumulates chunks and yields complete framed payloads. */
 export class FrameReader {
-  private buffer: Buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private total = 0;
 
   push(chunk: Buffer): Buffer[] {
-    this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
+    this.chunks.push(chunk);
+    this.total += chunk.length;
     const out: Buffer[] = [];
-    while (this.buffer.length >= 4) {
-      const len = this.buffer.readUInt32BE(0);
+    while (this.total >= 4) {
+      const len = this.header().readUInt32BE(0);
       if (len > MAX_MESSAGE_SIZE) {
         throw new Error(`message too large: ${len} > ${MAX_MESSAGE_SIZE}`);
       }
-      if (this.buffer.length < 4 + len) {
+      if (this.total < 4 + len) {
         break;
       }
-      out.push(this.buffer.subarray(4, 4 + len));
-      this.buffer = this.buffer.subarray(4 + len);
+      const all = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks);
+      out.push(all.subarray(4, 4 + len));
+      const rest = all.subarray(4 + len);
+      this.chunks = rest.length > 0 ? [rest] : [];
+      this.total = rest.length;
     }
     return out;
+  }
+
+  /** First 4 buffered bytes; collapses leading chunks only when the prefix spans them. */
+  private header(): Buffer {
+    if (this.chunks[0].length < 4) {
+      this.chunks = [Buffer.concat(this.chunks)];
+    }
+    return this.chunks[0];
   }
 }

@@ -41,6 +41,12 @@ describe('ReorgSafeCursor', () => {
     expect(result).toEqual({ from: 0n, rewound: false });
   });
 
+  it('fails on a missing cursor when requireCursor is set', async () => {
+    const cursor = new ReorgSafeCursor({ store: inMemoryStore(), publicClient: fakeClient(), requireCursor: true });
+
+    await expect(cursor.getScanFrom(1000n)).rejects.toThrow(/scan cursor missing/);
+  });
+
   it('continues from cursor + 1 when there is no reorg', async () => {
     const cursor = new ReorgSafeCursor({
       store: inMemoryStore({ block: 10n, hash: defaultHash(10n) }),

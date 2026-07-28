@@ -38,8 +38,8 @@ export interface DepositSweepSubmitterDeps {
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
   portal: EthAddress;
-  /** Supported token swept from SIPAs (the Portal underlying). */
-  token: EthAddress;
+  /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
+  portalToken: EthAddress;
   priceOracle: PriceOracle;
   chainId: bigint;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
@@ -145,7 +145,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const balance = await this.readBalance(target.sipa);
+    const balance = await this.readBalance(target);
     if (balance === 0n) {
       this.log.info('SIPA balance is zero; dropping sweep target', {
         event: 'deposit_sweep_dropped',
@@ -215,7 +215,7 @@ export class DepositSweepSubmitter {
       gasLimit = await this.estimateGas(call, sender);
     } catch (err) {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
-      if ((await this.readBalance(target.sipa)) === 0n) {
+      if ((await this.readBalance(target)) === 0n) {
         this.log.info('Balance drained after failed gas estimate; dropping sweep target', {
           event: 'deposit_sweep_dropped',
           cause: 'zero_balance',
@@ -254,10 +254,10 @@ export class DepositSweepSubmitter {
             portal: this.deps.portal,
             depositSubsidyManager: this.deps.config.depositSubsidyManager,
           },
-          this.deps.token,
+          { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
         );
-        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
+        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.portalToken, reward);
         const nativeUnitPrice = await this.deps.priceOracle.getNativeTokenPrice(1n);
         gasPrice = {
           ...gasPrice,
@@ -405,7 +405,7 @@ export class DepositSweepSubmitter {
 
     if (isMinedSuccess(state)) {
       summary.confirmed++;
-      const remainingBalance = await this.readBalance(target.sipa);
+      const remainingBalance = await this.readBalance(target);
       this.log.info('Deposit sweep confirmed on L1', {
         event: 'deposit_sweep_confirmed',
         txHash: link.txHash,
@@ -502,12 +502,12 @@ export class DepositSweepSubmitter {
     return BigInt(onchain) === known.rollupVersion;
   }
 
-  private async readBalance(sipa: EthAddress): Promise<bigint> {
+  private async readBalance(target: PendingSIPASweep): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString(),
+      address: target.token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
-      args: [sipa.toString()],
+      args: [target.sipa.toString()],
     })) as bigint;
   }
 

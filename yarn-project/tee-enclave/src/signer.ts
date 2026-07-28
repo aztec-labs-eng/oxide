@@ -12,6 +12,7 @@ import { type PublicKey, computeAddress, derivePublicKeyFromSecretKey, hashPubli
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -29,7 +30,7 @@ import {
   computeWithdrawMessageHash,
 } from '@oxide/oxide-lib/hash.js';
 import {
-  verifyAnchorBlockIsFrozenArchiveTip,
+  assertIsFrozenTip,
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
@@ -191,38 +192,34 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Mirrors validate_anchor_block_hash_in_the_past: the spend's anchor block hash must either
-   * equal the operation's anchor block header hash, or be a leaf in that header's archive
-   * (i.e. a strictly earlier block).
+   * Validates the spend's anchor block hash is either equal the operation's anchor block header hash, or is in that
+   * header's archive.
+   *
+   * Mirrors validate_anchor_block_hash_in_the_past
    */
   private async validateSpendAnchorBlockHash(
     spendAnchorBlockHash: BlockHash,
-    operationAnchorBlockHeader: BlockHeader,
+    operationAnchorBlockHeader: Constrained<BlockHeader>,
     membershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
   ): Promise<void> {
     const operationAnchorHash = await operationAnchorBlockHeader.hash();
     if (operationAnchorHash.equals(spendAnchorBlockHash)) {
       return;
     }
-    await verifyArchiveMembership({
-      blockHash: spendAnchorBlockHash,
-      witness: membershipWitness,
-      expectedRoot: operationAnchorBlockHeader.lastArchive.root,
-      label: `spend anchor block ${spendAnchorBlockHash} in operation archive`,
-    });
+    await verifyArchiveMembership(
+      spendAnchorBlockHash,
+      membershipWitness,
+      derive(operationAnchorBlockHeader, h => h.lastArchive.root),
+    );
   }
 
   /**
-   * Verifies the TEE signer that produced `metadata.pubKey{X,Y}` is registered in the token's
-   * `approved_signers` map at some authenticated public-data tree state. Callers must supply a
-   * `publicDataTreeRoot` that has already been authenticated upstream (e.g. from an authenticated
-   * block header). The map only ever writes `true` (gated by an L1->L2 message in
-   * `consume_signer_registration`), so an inclusion proof of value == 1 is sufficient.
+   * Verifies the TEE signer that produced `metadata.pubKey{X,Y}` is registered in the token's `approved_signers` map.
    */
   private async validateSignerApproval(
     metadata: TEEMetadata,
     witness: PublicDataWitness,
-    publicDataTreeRoot: Fr,
+    publicDataTreeRoot: Constrained<Fr>,
   ): Promise<void> {
     const expectedLeafSlot = await computeSignerApprovalLeafSlot(this.tokenAddress, metadata.publicKey());
 
@@ -240,11 +237,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
 
-    await verifyPublicDataMembership({
-      witness,
-      expectedRoot: publicDataTreeRoot,
-      label: 'signer approval',
-    });
+    await verifyPublicDataMembership(witness, publicDataTreeRoot);
   }
 
   private async validateSiloedVsUniqueNoteHash(siloedNoteHash: Fr, creationEffects: TxEffect): Promise<Fr> {
@@ -304,13 +297,13 @@ export class LocalTeeSigner implements TeeSigner {
    */
   private async validateDeposits(
     deposits: DepositClaim[],
-    anchorBlockHeader: BlockHeader,
+    anchorBlockHeader: Constrained<BlockHeader>,
   ): Promise<{ depositMessageNullifiers: Fr[]; amountDeposited: bigint }> {
     if (deposits.length === 0) {
       return { depositMessageNullifiers: [], amountDeposited: 0n };
     }
     const portal = this.portalContext;
-    const l1ToL2Root = anchorBlockHeader.state.l1ToL2MessageTree.root;
+    const l1ToL2Root = derive(anchorBlockHeader, h => h.state.l1ToL2MessageTree.root);
 
     const depositMessageNullifiers: Fr[] = [];
     let amountDeposited = 0n;
@@ -326,12 +319,7 @@ export class LocalTeeSigner implements TeeSigner {
       const messageHash = await computeDepositMessageHash(portal, preimage);
 
       const witness = new MembershipWitness(L1_TO_L2_MSG_TREE_HEIGHT, deposit.messageLeafIndex, deposit.siblingPath);
-      await verifyL1ToL2MessageMembership({
-        messageHash,
-        witness,
-        expectedRoot: l1ToL2Root,
-        label: 'deposit message',
-      });
+      await verifyL1ToL2MessageMembership(messageHash, witness, l1ToL2Root);
 
       // Then we recompute the nullifier
       // - first we need to constrain that the provided nullifier hiding key matches the recipient
@@ -380,7 +368,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   private async validateSpends(
     spentNotes: SpendValidationData[],
-    anchorBlockHeader: BlockHeader,
+    anchorBlockHeader: Constrained<BlockHeader>,
   ): Promise<{
     requiredNullifiers: Fr[];
     uniqueNoteHashes: Fr[];
@@ -422,7 +410,7 @@ export class LocalTeeSigner implements TeeSigner {
       await this.validateSignerApproval(
         creationMetadata,
         spend.signerApprovalWitness,
-        anchorBlockHeader.state.partial.publicDataTree.root,
+        derive(anchorBlockHeader, h => h.state.partial.publicDataTree.root),
       );
       await this.validateSpendAnchorBlockHash(
         creationMetadata.anchorBlockHash,
@@ -460,13 +448,13 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Assert that none of `nullifiers` are spent at the frozen archive's final state.
+   * Assert that none of `nullifiers` are spent at `frozenTip`.
+   *
+   * TODO(benesjan): The terminology is broken here as generally note is spent and not nullifier.
    */
-  private async validateNullifiersUnspentInFrozenArchive(
+  private async validateNullifiersUnspentAtFrozenTip(
     nullifiers: Fr[],
-    anchorBlockHeader: BlockHeader,
-    archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
-    frozenArchiveRoot: Fr,
+    frozenTip: Constrained<BlockHeader>,
     lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   ): Promise<void> {
     if (lowNullifierMembershipWitnesses.length !== nullifiers.length) {
@@ -474,18 +462,9 @@ export class LocalTeeSigner implements TeeSigner {
         `Expected ${nullifiers.length} low-nullifier witnesses, got ${lowNullifierMembershipWitnesses.length}`,
       );
     }
-    await verifyAnchorBlockIsFrozenArchiveTip({
-      anchorBlockHeader,
-      archiveMembershipWitness,
-      frozenArchiveRoot,
-    });
-    const nullifierRoot = anchorBlockHeader.state.partial.nullifierTree.root;
+    const nullifierRoot = derive(frozenTip, h => h.state.partial.nullifierTree.root);
     for (let i = 0; i < nullifiers.length; i++) {
-      await verifyNullifierNonMembership({
-        nullifier: nullifiers[i]!,
-        lowLeafWitness: lowNullifierMembershipWitnesses[i]!,
-        nullifierRoot,
-      });
+      await verifyNullifierNonMembership(nullifiers[i]!, lowNullifierMembershipWitnesses[i]!, nullifierRoot);
     }
   }
 
@@ -495,7 +474,14 @@ export class LocalTeeSigner implements TeeSigner {
     withdrawalMessageHashes: Fr[];
     requiredNullifiers: Fr[];
   }> {
-    const anchorBlockHeader = operation.anchorBlockHeader;
+    // This anchor block header is verified by:
+    // 1. Future TEE calls when spending a note to be the ancestor of the future anchor,
+    // 2. in the l2 token when verifying a note's TEE signature during note sync,
+    // 3. on L1 when verifying a withdrawal.
+    const anchorBlockHeader = publicInput(
+      operation.anchorBlockHeader,
+      "anchor block header is the operation's root of trust",
+    );
     const anchorBlockHash = await anchorBlockHeader.hash();
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
@@ -618,7 +604,11 @@ export class LocalTeeSigner implements TeeSigner {
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
-    const creationEffects = await verifyAndDecodeArchivedTxEffects(input.hints, input.archiveRoot);
+    const archiveRoot = publicInput(input.archiveRoot, 'archive root is verified on L1 upon withdrawal finalization');
+    const { txEffect: creationEffects, txBlockHeader } = await verifyAndDecodeArchivedTxEffects(
+      input.hints,
+      archiveRoot,
+    );
 
     const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
@@ -632,20 +622,17 @@ export class LocalTeeSigner implements TeeSigner {
 
     const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
 
-    // input.hints.txBlockHeader is already authenticated against archiveRoot by
-    // verifyAndDecodeArchivedTxEffects above, so we can trust its public data tree root.
     await this.validateSignerApproval(
       creationMetadata,
       input.signerApprovalWitness,
-      input.hints.txEffectsHints.txBlockHeader.state.partial.publicDataTree.root,
+      derive(txBlockHeader, h => h.state.partial.publicDataTree.root),
     );
 
-    await verifyArchiveMembership({
-      blockHash: creationMetadata.anchorBlockHash,
-      witness: input.anchorBlockHashMembershipWitness,
-      expectedRoot: input.archiveRoot,
-      label: 'operation anchor block',
-    });
+    await verifyArchiveMembership(
+      creationMetadata.anchorBlockHash,
+      input.anchorBlockHashMembershipWitness,
+      archiveRoot,
+    );
 
     // Verify that the creation of the message was signed by the TEE.
     const digest = await buildWithdrawalOperationDigest({
@@ -683,10 +670,11 @@ export class LocalTeeSigner implements TeeSigner {
     if (input.l1Recipient.isZero()) {
       throw new Error('Refund l1Recipient is the zero address');
     }
-    const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
-      input.notes,
-      input.anchorBlockHeader,
-    );
+
+    // The following root is verified on L1 upon refund's finalization
+    const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
+    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+    const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
@@ -696,11 +684,9 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
 
-    await this.validateNullifiersUnspentInFrozenArchive(
+    await this.validateNullifiersUnspentAtFrozenTip(
       requiredNullifiers,
-      input.anchorBlockHeader,
-      input.anchorBlockHashMembershipWitness,
-      input.archiveRoot,
+      frozenTip,
       input.lowNullifierMembershipWitnesses,
     );
 
@@ -732,7 +718,7 @@ export class LocalTeeSigner implements TeeSigner {
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
       portal: this.portalContext,
-      archiveRoot: input.archiveRoot,
+      frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
@@ -761,28 +747,26 @@ export class LocalTeeSigner implements TeeSigner {
     // 1. Recompute the deposit message hash.
     const messageHash = await computeDepositMessageHash(portal, preimage);
 
-    // 2. Verify the message is in the anchor block.
-    await verifyL1ToL2MessageMembership({
+    // 2. Constrain the frozen tip and verify the message is in it.
+    // The following root is verified on L1 upon refund's finalization
+    const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
+    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+    await verifyL1ToL2MessageMembership(
       messageHash,
-      witness: input.messageMembershipWitness,
-      expectedRoot: input.anchorBlockHeader.state.l1ToL2MessageTree.root,
-      label: 'frozen deposit',
-    });
+      input.messageMembershipWitness,
+      derive(frozenTip, h => h.state.l1ToL2MessageTree.root),
+    );
 
-    // 3. Compute the siloed deposit-message nullifier and verify it is unspent in the frozen archive.
+    // 3. Compute the siloed deposit-message nullifier and verify it is unspent at the frozen tip.
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientAddressPreimage);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
       portal.l2Portal,
       messageHash,
       input.l2RecipientNhkM,
     );
-    await this.validateNullifiersUnspentInFrozenArchive(
-      [siloedNullifier],
-      input.anchorBlockHeader,
-      input.anchorBlockHashMembershipWitness,
-      input.archiveRoot,
-      [input.lowNullifierMembershipWitness],
-    );
+    await this.validateNullifiersUnspentAtFrozenTip([siloedNullifier], frozenTip, [
+      input.lowNullifierMembershipWitness,
+    ]);
 
     // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
@@ -795,7 +779,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
       portal,
-      archiveRoot: input.archiveRoot,
+      frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
@@ -823,19 +807,17 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
-    await verifyAnchorBlockIsFrozenArchiveTip({
-      anchorBlockHeader: input.blockHeader,
-      archiveMembershipWitness: input.blockHeaderArchiveMembershipWitness,
-      frozenArchiveRoot: input.frozenArchiveRoot,
-    });
+    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    // The following root is verified on L1 upon refund's finalization
+    const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
+    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
     // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
     // the tree of the provided block header.
 
-    const nextAvailableLeafIndex = BigInt(input.blockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
+    const nextAvailableLeafIndex = BigInt(frozenTip.state.l1ToL2MessageTree.nextAvailableLeafIndex);
     if (input.messageLeafIndex.toBigInt() < nextAvailableLeafIndex) {
       throw new Error(
         `attempting to claim a processed message via the unprocessed deposit refund: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,

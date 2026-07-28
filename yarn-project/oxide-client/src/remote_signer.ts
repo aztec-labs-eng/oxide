@@ -46,7 +46,8 @@ function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
   return new EthAddress(hash.subarray(12));
 }
 
-const DEFAULT_TIMEOUT_MS = 60_000;
+// Covers a worst-case signTokenOperation (64 max-blob spends is tens of seconds of enclave CPU) plus queueing.
+const DEFAULT_TIMEOUT_MS = 180_000;
 
 /**
  * `TeeSigner` that proxies every signing call to an enclave over HTTP. Keys never leave the

@@ -16,6 +16,8 @@ const SIPA = EthAddress.random();
 const OTHER = EthAddress.random();
 const BLOCKED_SIPA = EthAddress.random();
 const TOKEN = EthAddress.random();
+/** A second watched token, standing in for a swap input the Pool accepts alongside the portal underlying. */
+const TOKEN_B = EthAddress.random();
 
 const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   registry: EthAddress.random(),
@@ -34,13 +36,19 @@ const KNOWN_SIPA = knownSipaFixture(SIPA, '5:0xtx:0');
 
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
-function transfer(to: string, txHash: Hex, logIndex: number, blockNumber: bigint) {
-  return { transactionHash: txHash, blockNumber, logIndex, args: { to, value: 1n } };
+function transfer(token: EthAddress, to: string, txHash: Hex, logIndex: number, blockNumber: bigint) {
+  return { token, transactionHash: txHash, blockNumber, logIndex, args: { to, value: 1n } };
+}
+
+/** Balances are keyed by token as well as SIPA, so a token-blind implementation cannot pass these tests. */
+function balanceKey(token: EthAddress, sipa: EthAddress | string): string {
+  const address = typeof sipa === 'string' ? sipa : sipa.toString();
+  return `${token.toString().toLowerCase()}:${address.toLowerCase()}`;
 }
 
 /**
- * A single-token fake L1 client: `getBlock` serves both the chain-tip read and the reorg cursor's per-block hash
- * check, `getContractEvents` serves the unfiltered `TransferIngester` scan, and `readContract` serves `balanceOf`.
+ * A fake L1 client: `getBlock` serves both the chain-tip read and the reorg cursor's per-block hash check,
+ * `getContractEvents` serves the unfiltered per-token `TransferIngester` scan, and `readContract` serves `balanceOf`.
  */
 function fakeClient(opts: {
   head: bigint;
@@ -55,17 +63,27 @@ function fakeClient(opts: {
       const n = args?.blockNumber ?? opts.head;
       return Promise.resolve({ number: n, hash: hashAt(n) });
     }),
-    readContract: jest.fn(({ args }: { args: [string] }) =>
-      Promise.resolve(opts.balances?.[args[0].toLowerCase()] ?? 0n),
+    readContract: jest.fn(({ address, args }: { address: string; args: [string] }) =>
+      Promise.resolve(opts.balances?.[`${address.toLowerCase()}:${args[0].toLowerCase()}`] ?? 0n),
     ),
-    getContractEvents: jest.fn(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint; args?: unknown }) => {
-      opts.onScan?.({ fromBlock, toBlock });
-      return Promise.resolve((opts.logs ?? []).filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock));
-    }),
+    getContractEvents: jest.fn(
+      ({ address, fromBlock, toBlock }: { address: string; fromBlock: bigint; toBlock: bigint; args?: unknown }) => {
+        opts.onScan?.({ fromBlock, toBlock });
+        return Promise.resolve(
+          (opts.logs ?? []).filter(
+            l =>
+              l.token.toString().toLowerCase() === address.toLowerCase() &&
+              l.blockNumber >= fromBlock &&
+              l.blockNumber <= toBlock,
+          ),
+        );
+      },
+    ),
   };
 }
 
-const cursorKey = { source: LogCursorSources.l1TransferDiscovery, networkName: 'anvil', address: TOKEN };
+/** The discovery cursor spans every watched token, keyed by the zero address. */
+const cursorKey = { source: LogCursorSources.l1TransferDiscovery, networkName: 'anvil', address: EthAddress.ZERO };
 
 describe('DepositSyncer', () => {
   it('advances the discovery cursor to head when no SIPAs are known', async () => {
@@ -73,7 +91,7 @@ describe('DepositSyncer', () => {
       const syncer = new DepositSyncer({
         publicClient: fakeClient({ head: 10_000n }) as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       });
@@ -87,11 +105,11 @@ describe('DepositSyncer', () => {
   it('checks balanceOf for a newly discovered SIPA and schedules a sweep on a nonzero balance', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
+      const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
       const syncer = new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       });
@@ -112,7 +130,7 @@ describe('DepositSyncer', () => {
       const syncer = new DepositSyncer({
         publicClient: fakeClient({ head: 10n }) as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       });
@@ -122,6 +140,47 @@ describe('DepositSyncer', () => {
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
       await expect(store.listSIPASweepTriggers()).resolves.toHaveLength(0);
       await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ lastBalanceCheckedAt: expect.any(Date) });
+    });
+  });
+
+  it('bootstraps a SIPA holding only a non-portal token', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN_B, SIPA)]: 42n } });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        tokens: [TOKEN, TOKEN_B],
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      await expect(store.listPendingSIPASweeps()).resolves.toMatchObject([{ sipa: SIPA, token: TOKEN_B }]);
+    });
+  });
+
+  // One SIPA needs a balance check per watched token; keying the check by SIPA alone must not drop all but the
+  // first token's target.
+  it('bootstraps one target per token when a SIPA holds several', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      const client = fakeClient({
+        head: 10n,
+        balances: { [balanceKey(TOKEN, SIPA)]: 42n, [balanceKey(TOKEN_B, SIPA)]: 7n },
+      });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        tokens: [TOKEN, TOKEN_B],
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      const sweeps = await store.listPendingSIPASweeps();
+      expect(sweeps).toHaveLength(2);
+      expect(sweeps.map(s => s.token.toString()).sort()).toEqual([TOKEN.toString(), TOKEN_B.toString()].sort());
     });
   });
 
@@ -135,7 +194,7 @@ describe('DepositSyncer', () => {
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -149,12 +208,12 @@ describe('DepositSyncer', () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       await store.retireKnownSIPA(SIPA);
-      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
+      const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
 
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -172,8 +231,8 @@ describe('DepositSyncer', () => {
       const client = fakeClient({
         head: 12n,
         logs: [
-          transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n),
-          transfer(OTHER.toString(), `0x${'cd'.repeat(32)}`, 1, 12n),
+          transfer(TOKEN, sipa, `0x${'ab'.repeat(32)}`, 0, 11n),
+          transfer(TOKEN, OTHER.toString(), `0x${'cd'.repeat(32)}`, 1, 12n),
         ],
       });
       const listKnownSIPAs = jest.fn(() => {
@@ -191,7 +250,7 @@ describe('DepositSyncer', () => {
       await new DepositSyncer({
         publicClient: client as any,
         store: spiedStore,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -206,6 +265,34 @@ describe('DepositSyncer', () => {
     });
   });
 
+  it('matches transfers of every watched token from the single shared cursor', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const sipa = SIPA.toString();
+      const client = fakeClient({
+        head: 12n,
+        logs: [
+          transfer(TOKEN, sipa, `0x${'ab'.repeat(32)}`, 0, 11n),
+          transfer(TOKEN_B, sipa, `0x${'cd'.repeat(32)}`, 1, 12n),
+        ],
+      });
+
+      await new DepositSyncer({
+        publicClient: client as any,
+        store,
+        tokens: [TOKEN, TOKEN_B],
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      const sweeps = await store.listPendingSIPASweeps();
+      expect(sweeps).toHaveLength(2);
+      expect(sweeps.map(s => s.token.toString()).sort()).toEqual([TOKEN.toString(), TOKEN_B.toString()].sort());
+      await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 12n });
+    });
+  });
+
   it('excludes a blocked SIPA from transfer matching even though it receives a transfer', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(knownSipaFixture(BLOCKED_SIPA, '5:0xtx:2'));
@@ -213,13 +300,13 @@ describe('DepositSyncer', () => {
       await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
       const client = fakeClient({
         head: 11n,
-        logs: [transfer(BLOCKED_SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
+        logs: [transfer(TOKEN, BLOCKED_SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
       });
 
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -235,13 +322,13 @@ describe('DepositSyncer', () => {
       await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
       const client = fakeClient({
         head: 11n,
-        logs: [transfer(SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
+        logs: [transfer(TOKEN, SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
       });
 
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -262,9 +349,9 @@ describe('DepositSyncer', () => {
 
       const sipa = SIPA.toString();
       await new DepositSyncer({
-        publicClient: fakeClient({ head: 11n, logs: [transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n)] }) as any,
+        publicClient: fakeClient({ head: 11n, logs: [transfer(TOKEN, sipa, `0x${'ab'.repeat(32)}`, 0, 11n)] }) as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -297,7 +384,7 @@ describe('DepositSyncer', () => {
       const syncer = new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
         logWindow: 1n,
@@ -314,11 +401,11 @@ describe('DepositSyncer', () => {
   it('checks a SIPA once and does not recheck it across a restart until the revalidation interval elapses', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      const client1 = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 42n } });
+      const client1 = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
       await new DepositSyncer({
         publicClient: client1 as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -331,7 +418,7 @@ describe('DepositSyncer', () => {
       await new DepositSyncer({
         publicClient: client2 as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
       }).runOnce();
@@ -345,12 +432,12 @@ describe('DepositSyncer', () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       await store.markSIPABalanceChecked(SIPA, new Date(Date.now() - 2 * 60_000));
-      const client = fakeClient({ head: 10n, balances: { [SIPA.toString().toLowerCase()]: 7n } });
+      const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 7n } });
 
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
         fullRevalidationIntervalMs: 60_000,
@@ -371,7 +458,7 @@ describe('DepositSyncer', () => {
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
         maxBalanceChecksPerPoll: 1,
@@ -411,7 +498,7 @@ describe('DepositSyncer', () => {
       await new DepositSyncer({
         publicClient: client as any,
         store,
-        token: TOKEN,
+        tokens: [TOKEN],
         chainId: 1n,
         networkName: 'anvil',
         maxReorgDepth: 5n,

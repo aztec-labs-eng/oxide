@@ -30,7 +30,7 @@ rate-limit bucket to protect against DoS attacks.
 | `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | yes      | L2 broadcasting account secret (32-byte hex)                                                   |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | yes      | L2 broadcasting account salt (32-byte hex)                                                     |
 | `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`                  | yes      | sponsored FPC paying fees for broadcast txs                                                    |
-| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | no       | comma-separated ERC20 addresses of supported tokens that the watcher scans                     |
+| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes      | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup       |
 | `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no       | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)              |
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no       | gateway bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                   |
 | `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no       | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                             |

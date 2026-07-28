@@ -38,6 +38,8 @@ export interface TransferIngesterOptions {
   /** Max blocks per `eth_getLogs` call. */
   window: bigint;
   maxReorgDepth?: bigint;
+  /** Fail on a missing cursor instead of starting near the tip; for cursors seeded explicitly before the first poll. */
+  requireCursor?: boolean;
   log?: Logger;
   /** Called once per non-empty scanned window with every token's events in it, sorted by (block, logIndex). */
   onEvents: (events: TransferEvent[]) => Promise<void>;
@@ -56,6 +58,7 @@ export class TransferIngester {
       store: options.cursorStore,
       publicClient: options.publicClient,
       maxReorgDepth: options.maxReorgDepth,
+      requireCursor: options.requireCursor,
       log: options.log ?? createLogger('watcher-lib:transfer-ingester'),
     });
   }

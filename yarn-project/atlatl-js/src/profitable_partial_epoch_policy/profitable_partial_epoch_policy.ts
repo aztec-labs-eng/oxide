@@ -38,7 +38,6 @@ export interface ProfitablePartialEpochPolicyOptions extends Omit<
 > {
   binding: Binding;
   pool: PoolContract;
-  rollup: RollupContract;
 }
 
 /**
@@ -61,7 +60,6 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
     this.tracker = new EpochProfitTracker({
       discoverer,
       pool: options.pool,
-      rollup: options.rollup,
       portals: options.portals,
       priceOracle,
       defaultClaimPolicy: {
@@ -76,6 +74,8 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
+      provingCostPerCheckpoint:
+        options.earlySubmitPolicy?.provingCostPerCheckpoint ?? config.EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
       rollupSubmitEpochProofGas: options.rollupSubmitEpochProofGas ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
     });
   }
@@ -108,24 +108,11 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
     return new ProfitablePartialEpochPolicy({
       ...options,
       pool,
-      rollup,
       binding,
     });
   }
 
-  async start(): Promise<void> {
-    await this.tracker.start();
-  }
-
-  stop(): void {
-    this.tracker.stop();
-  }
-
   shouldSubmit(input: PartialProofPolicyInput): Promise<PartialProofDecision> {
     return this.tracker.evaluate(input.epoch, input.checkpoints);
-  }
-
-  handleReorg(): void {
-    this.tracker.handleReorg();
   }
 }

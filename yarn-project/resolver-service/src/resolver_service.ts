@@ -43,11 +43,13 @@ export class ResolverService {
       cursorStore,
       tokens: config.depositTokens,
       window: config.logScanWindow,
+      // `initScanCursor` seeds the cursor before the gateway starts; a missing cursor afterwards means lost state, and
+      // starting near the tip could skip deposits into already-issued SIPAs.
+      requireCursor: true,
       onEvents: events => transferStore.insert(events),
       onReorg: block => transferStore.deleteFromBlock(block),
     });
 
-    const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
     const watcher = new SIPAWatcher({
       config,
       store,
@@ -59,7 +61,17 @@ export class ResolverService {
       log: createLogger('oxide:resolver:watcher'),
     });
 
-    return new ResolverService(store, transferStore, gateway, watcher);
+    try {
+      await store.assertDepositTokensUnchanged(config.depositTokens);
+      // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
+      await watcher.initScanCursor();
+      const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
+      return new ResolverService(store, transferStore, gateway, watcher);
+    } catch (err) {
+      await transferStore.close();
+      await store.close();
+      throw err;
+    }
   }
 
   /** Starts the watcher background loop; the gateway already listens after `create()`. */

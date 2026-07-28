@@ -166,7 +166,7 @@ async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, pa
     logEnclaveError('outer', err);
     response = encodeErrorResponse(err);
   }
-  // A response that overflows the 16 MB frame cap (e.g. an amplified error message) must not crash the enclave.
+  // A response that overflows the frame cap (e.g. an amplified error message) must not crash the enclave.
   let framed: Buffer;
   try {
     framed = frame(response);

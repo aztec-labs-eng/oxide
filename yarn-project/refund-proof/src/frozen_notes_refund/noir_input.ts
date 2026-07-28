@@ -17,12 +17,12 @@ export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<strin
     _rollup_version: fieldStr(new Fr(input.rollupVersion)),
     _l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
     l2_token: { inner: fieldStr(input.l2Token.toField()) },
-    frozen_archive_root: fieldStr(input.archiveRoot),
+    frozen_archive_root: fieldStr(input.frozenArchiveRoot),
     amount: input.amount.toString(),
     processor_tip: input.processorTip.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
-    block_header: mapBlockHeader(input.blockHeader),
-    block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
+    frozen_tip: mapBlockHeader(input.frozenTip),
+    frozen_tip_sibling_path: input.frozenTipSiblingPath.map(fieldStr),
     notes: input.notes.map(mapInputNote),
   };
 }

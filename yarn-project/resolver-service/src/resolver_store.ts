@@ -74,6 +74,7 @@ export class ResolverStore {
     private readonly nonces: AztecAsyncMap<string, number>,
     private readonly resolutions: AztecAsyncMap<string, StoredResolutionRecord>,
     private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
+    private readonly depositTokens: AztecAsyncSingleton<string[]>,
   ) {}
 
   static #wrap(store: AztecLMDBStoreV2): ResolverStore {
@@ -82,6 +83,7 @@ export class ResolverStore {
       store.openMap('nonces'),
       store.openMap('resolutions'),
       store.openSingleton('last_scanned_block'),
+      store.openSingleton('deposit_tokens'),
     );
   }
 
@@ -197,6 +199,23 @@ export class ResolverStore {
   async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex } | undefined> {
     const cursor = await this.lastScannedBlock.getAsync();
     return cursor ? { block: BigInt(cursor.block), hash: cursor.hash } : undefined;
+  }
+
+  /**
+   * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only ever
+   * scanned for the initial deposit tokens and we do not yet handle re-scanning so throwing here is a safe initial
+   * solution. If we didn't do this deposits of the newly added tokens could be missed.
+   */
+  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
+    const configured = tokens.map(t => t.toString()).sort();
+    const pinned = await this.depositTokens.getAsync();
+    if (!pinned) {
+      await this.depositTokens.set(configured);
+      return;
+    }
+    if (pinned.join(',') !== configured.join(',')) {
+      throw new Error(`deposit tokens changed from [${pinned.join(', ')}] to [${configured.join(', ')}]`);
+    }
   }
 
   async close(): Promise<void> {

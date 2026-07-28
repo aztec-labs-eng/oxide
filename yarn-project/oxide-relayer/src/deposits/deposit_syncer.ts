@@ -14,14 +14,14 @@ const DEFAULT_LOG_WINDOW = 50n;
 /** How stale a SIPA's last balance check must be before it's due for periodic revalidation. */
 const DEFAULT_FULL_REVALIDATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-/** Cap on `balanceOf` checks per poll so a large known-SIPA set doesn't burst RPC calls on one tick. */
+/** Cap on SIPAs balance-checked per poll so a large known-SIPA set doesn't burst RPC calls on one tick. */
 const DEFAULT_MAX_BALANCE_CHECKS_PER_POLL = 50;
 
 export interface DepositSyncerDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /** Supported token whose `Transfer` logs are scanned (the Portal underlying for now). */
-  token: EthAddress;
+  /** Tokens a SIPA may be funded with; one ingester scans them all under a single discovery cursor. */
+  tokens: EthAddress[];
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
   networkName: string;
@@ -33,9 +33,9 @@ export interface DepositSyncerDeps {
 }
 
 /**
- * Discovers sweepable SIPA/token targets. Performs per-SIPA `balanceOf` checks, once for a newly discovered SIPA
- * and then periodically to catch any missed transfer logs. Ingested `Transfer` logs are matched against known SIPAs
- * with an indexed DB lookup.
+ * Discovers sweepable SIPA/token targets. Performs per-SIPA `balanceOf` checks across every watched token, once for
+ * a newly discovered SIPA and then periodically to catch any missed transfer logs. Ingested `Transfer` logs are
+ * matched against known SIPAs with an indexed DB lookup.
  */
 export class DepositSyncer {
   private readonly log: Logger;
@@ -52,7 +52,7 @@ export class DepositSyncer {
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
       cursorStore: this.cursorStore(),
-      tokens: [this.deps.token],
+      tokens: this.deps.tokens,
       window: this.deps.logWindow ?? DEFAULT_LOG_WINDOW,
       maxReorgDepth: this.deps.maxReorgDepth,
       log: this.log,
@@ -68,8 +68,8 @@ export class DepositSyncer {
   }
 
   /**
-   * Checks `balanceOf` for SIPAs never checked or checked before the revalidation cutoff. A SIPA is only marked
-   * checked once this fully succeeds.
+   * Checks `balanceOf` for every watched token on SIPAs never checked or checked before the revalidation cutoff. A
+   * SIPA is only marked checked once every token's check fully succeeds.
    */
   private async checkDueBalances(): Promise<number> {
     const cutoff = new Date(
@@ -80,12 +80,15 @@ export class DepositSyncer {
 
     let observed = 0;
     for (const address of due) {
-      const balance = await this.readBalance(address);
-      if (balance > 0n) {
-        const target = this.pendingTarget(address);
+      for (const token of this.deps.tokens) {
+        const balance = await this.readBalance(token, address);
+        if (balance === 0n) {
+          continue;
+        }
+        const target = this.pendingTarget(token, address);
         await this.deps.store.upsertPendingSIPASweep(target);
         await this.deps.store.recordSIPASweepTrigger({
-          triggerId: this.balanceTriggerId(address),
+          triggerId: this.balanceTriggerId(token, address),
           sipa: target.sipa,
           token: target.token,
           source: 'balance',
@@ -122,7 +125,7 @@ export class DepositSyncer {
       if (!matchedKeys.has(event.recipient.toString().toLowerCase())) {
         continue;
       }
-      const target = this.pendingTarget(event.recipient);
+      const target = this.pendingTarget(event.token, event.recipient);
       await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
       await this.deps.store.recordSIPASweepTrigger({
         triggerId: `transfer:${this.deps.chainId}:${event.txHash}:${event.logIndex}`,
@@ -174,31 +177,29 @@ export class DepositSyncer {
     };
   }
 
-  private async readBalance(address: EthAddress): Promise<bigint> {
+  private async readBalance(token: EthAddress, address: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString(),
+      address: token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [address.toString()],
     })) as bigint;
   }
 
-  private pendingTarget(sipa: EthAddress): PendingSIPASweep {
-    return {
-      sipa,
-      token: this.deps.token,
-    };
+  private pendingTarget(token: EthAddress, sipa: EthAddress): PendingSIPASweep {
+    return { sipa, token };
   }
 
-  private balanceTriggerId(sipa: EthAddress): string {
-    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${sipa.toString().toLowerCase()}`;
+  private balanceTriggerId(token: EthAddress, sipa: EthAddress): string {
+    return `balance:${this.deps.chainId}:${token.toString().toLowerCase()}:${sipa.toString().toLowerCase()}`;
   }
 
   private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
       networkName: this.deps.networkName,
-      address: this.deps.token,
+      // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
+      address: EthAddress.ZERO,
     };
   }
 }

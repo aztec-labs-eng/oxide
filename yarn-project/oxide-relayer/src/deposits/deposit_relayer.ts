@@ -7,7 +7,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { OxidePortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -75,7 +75,9 @@ export class DepositRelayer {
     const l2Net = l2NetworkName(config.rollupVersion);
 
     const portal = new OxidePortalContract(config.publicClient, config.portal);
-    const token = await portal.getUnderlying();
+    const portalToken = await portal.getUnderlying();
+    const tokens = depositTokensFor(config.chainId, portalToken);
+    log.info(`Watching deposit tokens ${tokens.join(', ')} (portal underlying ${portalToken})`);
 
     let resolverReader: ResolverRegistryReader;
     if (config.resolverScope === 'allowlist') {
@@ -108,7 +110,7 @@ export class DepositRelayer {
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
-      token,
+      tokens,
       chainId: config.chainId,
       networkName: l1Net,
       logger: log.createChild('deposit-syncer'),
@@ -128,7 +130,7 @@ export class DepositRelayer {
         resolverReader,
         registry: config.registry,
         portal: config.portal,
-        token,
+        portalToken,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,

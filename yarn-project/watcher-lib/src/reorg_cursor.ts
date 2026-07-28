@@ -22,6 +22,11 @@ export interface ReorgSafeCursorOptions {
    * to 64 (2 Ethereum epochs), the shallowest depth Ethereum finalizes at.
    */
   maxReorgDepth?: bigint;
+  /**
+   * Fail on a missing cursor instead of starting near the tip. For watchers whose cursor is seeded explicitly before
+   * the first poll because starting near the tip could silently skip watched history.
+   */
+  requireCursor?: boolean;
   log?: Logger;
 }
 
@@ -32,7 +37,7 @@ export interface ScanFrom {
   rewound: boolean;
 }
 
-const DEFAULT_MAX_REORG_DEPTH = 64n;
+export const DEFAULT_MAX_REORG_DEPTH = 64n;
 
 /**
  * A reorg-safe L1 scan cursor: on every poll it compares the stored block hash against the chain, and on a mismatch
@@ -52,6 +57,9 @@ export class ReorgSafeCursor {
     const { store, publicClient } = this.options;
     const cursor = await store.get();
     if (!cursor) {
+      if (this.options.requireCursor) {
+        throw new Error('scan cursor missing; seed it before the first poll');
+      }
       // Fresh cursor: nothing watched predates it, so start near the tip rather than at genesis.
       return { from: chainTip > this.maxReorgDepth ? chainTip - this.maxReorgDepth : 0n, rewound: false };
     }

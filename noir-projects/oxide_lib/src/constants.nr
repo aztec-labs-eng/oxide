@@ -37,8 +37,11 @@ pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
-// Per-tx deposit/transfer/withdraw cap in token base units.
-pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
+// Per-tx deposit/transfer/withdraw cap in token base units. The client-facing deposit limit is 2500 USD; this enforced
+// cap sits above it because mainnet USDC/USDT deposits are swapped into BOLD by the Pool and capped on the swap OUTPUT,
+// which exceeds the sent USD amount whenever BOLD trades below 1 USDC. The value is deliberately non-round: it is an
+// internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
+pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
 // slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
@@ -46,7 +49,7 @@ pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
 // a 6% band above this value. Update this value accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 155_100;
+pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 161_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;

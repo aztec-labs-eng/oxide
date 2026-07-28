@@ -11,6 +11,7 @@ import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { load as loadAccount } from '../lib/account_store.js';
+import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 import { recipientKeysFor } from './recipient_keys.js';
@@ -28,6 +29,9 @@ import { recipientKeysFor } from './recipient_keys.js';
  * `--assume-unclaimed` skips the claimed-filter: the simulate runs against the pending chain, so a claim the
  * freeze erased (a claim tx in a block past the freeze checkpoint) makes it reject a deposit that is unclaimed
  * in frozen history — the state the TEE and portal actually judge.
+ *
+ * Deposits are independent: one that is already refunded on L1 is skipped, and one whose refund fails is reported
+ * and stepped over, so a single bad deposit never strands the rest. A run with any failure exits non-zero.
  *
  * Usage: ops:refund-swept-deposit <recipient-alias> <l1-recipient> [--assume-unclaimed]
  */
@@ -86,7 +90,11 @@ async function main() {
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
+  const portalContext = await portalContextOf(portal);
+
   let refunded = 0n;
+  let alreadyRefunded = 0;
+  const failures: string[] = [];
   for (const note of notes) {
     const sharedSecretSalt = note.sharedSecretSalt;
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
@@ -122,32 +130,64 @@ async function main() {
         }
       }
 
+      const nullifier = await computeDepositRefundNullifier(portalContext, {
+        sharedSecretSalt,
+        recipient,
+        amount,
+        messageLeafIndex: leafIndex,
+        masterNullifierHidingKey,
+      });
+      if (await portal.isRefundNullifierSpent(nullifier)) {
+        console.log(`  deposit (inbox leaf ${leafIndex}) is already refunded on L1; skipping.`);
+        alreadyRefunded++;
+        continue;
+      }
+
       console.log(
         `Refunding swept deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
-      const { txHash } = await l1Ops.refundFrozenDeposit(
-        { portal, node, signer: teeSigner, l2Token: l2Token.address },
-        {
-          l1Recipient,
-          amount,
-          sharedSecretSalt,
-          l2Recipient: recipient,
-          l2RecipientAddressPreimage: addressPreimage,
-          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
-          l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
-          messageKey: Fr.fromHexString(log.args.key!),
-          messageLeafIndex: leafIndex,
-        },
-        { waitForReceipt: true },
-      );
-      console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
-      refunded += amount;
+      try {
+        const { txHash } = await l1Ops.refundFrozenDeposit(
+          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          {
+            l1Recipient,
+            amount,
+            sharedSecretSalt,
+            l2Recipient: recipient,
+            l2RecipientAddressPreimage: addressPreimage,
+            l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+            l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+            messageKey: Fr.fromHexString(log.args.key!),
+            messageLeafIndex: leafIndex,
+          },
+          { waitForReceipt: true },
+        );
+        console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+        refunded += amount;
+      } catch (err) {
+        const reason = (err instanceof Error ? err.message : String(err)).split('\n')[0];
+        // A receipt-level revert carries no reason string, so re-read the marker: set means a refund landed in the
+        // window between the check above and this submission, which is a skip rather than a failure.
+        if (await portal.isRefundNullifierSpent(nullifier)) {
+          console.log(`  deposit (inbox leaf ${leafIndex}) was refunded concurrently; skipping. (${reason})`);
+          alreadyRefunded++;
+          continue;
+        }
+        console.error(`  refund failed for deposit (inbox leaf ${leafIndex}): ${reason}`);
+        failures.push(`inbox leaf ${leafIndex}: ${reason}`);
+      }
     }
   }
-  if (refunded === 0n) {
+  console.log(`REFUNDED_TOTAL=${refunded}`);
+  if (alreadyRefunded > 0) {
+    console.log(`ALREADY_REFUNDED=${alreadyRefunded}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`${failures.length} deposit(s) failed to refund for ${alias}:\n  ${failures.join('\n  ')}`);
+  }
+  if (refunded === 0n && alreadyRefunded === 0) {
     throw new Error(`no unclaimed swept deposit refunded for ${alias}.`);
   }
-  console.log(`REFUNDED_TOTAL=${refunded}`);
 }
 
 main().catch(err => {

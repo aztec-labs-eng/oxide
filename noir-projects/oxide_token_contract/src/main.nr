@@ -29,7 +29,7 @@ pub contract OxideToken {
         delivery::deliver_note,
         deposit_claim::consume_deposit_message,
         effects::{emit_claim_effect, emit_nullification_effect},
-        randomness::{next_randomness, store_randomness_index},
+        randomness::next_randomness,
         unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
@@ -43,7 +43,7 @@ pub contract OxideToken {
         messages::delivery::MessageDelivery,
         note::{
             lifecycle::destroy_note,
-            note_getter_options::{NoteGetterOptions, SortOrder},
+            note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
             note_interface::NoteProperties,
         },
         protocol::{
@@ -186,10 +186,23 @@ pub contract OxideToken {
         );
     }
 
-    // Enumerates `owner`'s notes for the frozen-notes refund.
+    /// Emits nullification effects for one page of `owner`'s notes from `offset`.
+    /// Used for the frozen-notes refund.
+    /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
     #[external("private")]
-    fn enumerate_spendable_notes(owner: AztecAddress) {
-        self.internal._emit_note_effects(owner, 0);
+    fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
+        let options =
+            NoteGetterOptions::new().set_status(NoteStatus.ACTIVE_OR_NULLIFIED).set_offset(offset);
+        let notes = self.storage.balances.at(owner).get_notes(options);
+
+        for i in 0..options.limit {
+            if i < notes.len() {
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
+                };
+            }
+        }
     }
 
     // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
@@ -285,34 +298,6 @@ pub contract OxideToken {
             RECURSIVE_TRANSFER_CALL_MAX_NOTES,
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
         )
-    }
-
-    #[external("private")]
-    #[only_self]
-    fn recurse_emit_note_effects_internal(owner: AztecAddress, offset: u32) {
-        self.internal._emit_note_effects(owner, offset);
-    }
-
-    /// Emits a nullification effect for one page of `owner`'s notes.
-    /// Needed for frozen notes refund.
-    #[internal("private")]
-    fn _emit_note_effects(owner: AztecAddress, offset: u32) {
-        let options = NoteGetterOptions::new().set_offset(offset);
-        let notes = self.storage.balances.at(owner).get_notes(options);
-
-        for i in 0..options.limit {
-            if i < notes.len() {
-                // Safety: Offchain effects are by definition unconstrained.
-                unsafe {
-                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
-                };
-            }
-        }
-
-        // A full page may not be the last; walk the next window.
-        if notes.len() == options.limit {
-            self.call_self.recurse_emit_note_effects_internal(owner, offset + options.limit);
-        }
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
@@ -421,19 +406,6 @@ pub contract OxideToken {
         // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
-    }
-
-    /// Resets the persistent randomness-index capsule to 0.
-    ///
-    /// Intended to be the first call in any BatchCall that creates notes, so that both simulation and execution land
-    /// on the same randomness sequence. This is also why it's private rather than utility: the reset must re-run on
-    /// each execution pass of the tx and only private/public functions can be batched.
-    ///
-    /// Note: Writable transient storage in the simulator would make this function unnecessary.
-    #[external("private")]
-    fn reset_randomness_index() {
-        // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
     #[external("public")]

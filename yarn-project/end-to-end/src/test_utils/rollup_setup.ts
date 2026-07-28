@@ -3,13 +3,19 @@
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
 import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
+import type { AztecNodeService } from '@aztec/aztec-node';
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX, PIPELINING_SETUP_OPTS } from '@aztec/end-to-end/fixtures/fixtures.js';
+import {
+  AUTOMINE_E2E_OPTS,
+  L1_DIRECT_WRITE_ACCOUNT_INDEX,
+  PIPELINING_SETUP_OPTS,
+} from '@aztec/end-to-end/fixtures/fixtures.js';
 import {
   type EndToEndContext,
   type SetupOptions,
+  createAndSyncProverNode,
   getPrivateKeyFromIndex,
   setup,
 } from '@aztec/end-to-end/fixtures/utils.js';
@@ -22,26 +28,54 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
-import { PoolContract, deployFirstProverProofSubmitter } from '@oxide/l1-contracts';
+import { PoolContract, deployFirstProverProofSubmitter, deployPool } from '@oxide/l1-contracts';
 
+import path from 'node:path';
 import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+
+/** How the suite mines L2 blocks and settles epochs. */
+export type SequencerMode =
+  /**
+   * Deterministic AutomineSequencer: one L2 block per submitted tx, synchronous L1 publish, no wall-clock waits.
+   * Epochs are settled synthetically via cheat codes; no prover node.
+   */
+  | 'automine'
+  /**
+   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 12s aztec / 4s
+   * L1 slots so suites using this setting fit CI timeouts.
+   */
+  | 'pipelined'
+  /**
+   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
+   * Pool so every proof records first-prover status.
+   */
+  | 'prover';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
   numberOfAccounts?: number;
-  /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to `{ startProverNode: true }`. */
+  /**
+   * Merged over the mode's preset and forwarded to upstream `setup(numberOfAccounts, opts)`. May not set
+   * `startProverNode` — pick a `mode` instead.
+   */
   setupOptions?: SetupOptions;
+  /** Defaults to `'automine'`. */
+  mode?: SequencerMode;
 }
 
 export class RollupSetup {
   /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
 
+  private proverNode?: AztecNodeService;
+
   private constructor(
     public readonly context: EndToEndContext,
     /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
     public readonly fundedAccounts: InitialAccountData[],
+    /** The suite's Pool; `PortalFactory` registers every portal on it. */
+    public readonly pool: PoolContract,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -57,15 +91,17 @@ export class RollupSetup {
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
     const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
-    // The pipelining preset runs the production sequencer at CI-budget timing (12s aztec / 4s L1
-    // slots, inboxLag 2, empty checkpoints allowed) — without it the v5 checkpoint pipeline misses
-    // its slots on CI runners and nothing mines. The wide proof-submission window keeps a
-    // slow-proving epoch (a suite's whole setup can land in one epoch, taking many minutes of wasm
-    // proving) from expiring its window and pruning the chain. Caller options override both.
+    const mode = opts.mode ?? 'automine';
+    const pipelined = mode !== 'automine';
+    if (opts.setupOptions?.startProverNode !== undefined) {
+      throw new Error("Do not set startProverNode; use `mode: 'prover'` to run with a prover node");
+    }
+    // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
+    // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
+    // preset.
     const setupOptions: SetupOptions = {
-      ...PIPELINING_SETUP_OPTS,
-      aztecProofSubmissionEpochs: 16,
-      ...(opts.setupOptions ?? { startProverNode: true }),
+      ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
+      ...opts.setupOptions,
     };
     const ctx = await setup(0, {
       ...setupOptions,
@@ -74,20 +110,27 @@ export class RollupSetup {
     await createFundedInitializerlessAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));
-    // setup() hands back the sequencer publisher's L1 account (anvil #0). Under interval mining the
-    // tests' L1 writes then race the publisher's pending txs on nonces ("replacement transaction
-    // underpriced"), so re-point the test-side client at the dedicated direct-write account.
+    // setup() hands back the sequencer publisher's L1 account (anvil #0). The tests' L1 writes race
+    // the publisher's pending txs on nonces ("replacement transaction underpriced"), so re-point
+    // the test-side client at the dedicated direct-write account.
     const directWriteKey = getPrivateKeyFromIndex(L1_DIRECT_WRITE_ACCOUNT_INDEX)!;
     ctx.deployL1ContractsValues.l1Client = createExtendedL1Client(
       ctx.aztecNodeConfig.l1RpcUrls,
       privateKeyToAccount(`0x${directWriteKey.toString('hex')}`),
       ctx.deployL1ContractsValues.l1Client.chain,
     );
-    // Establish a clean baseline: advance past the current epoch and mark everything built so far
-    // (account deployment etc.) as proven via cheat code. This prevents the real prover from trying to
-    // re-prove pre-test blocks whose txs may have been evicted from the main node's mempool.
-    await ctx.cheatCodes.rollup.advanceToNextEpoch();
-    await ctx.cheatCodes.rollup.markAsProven();
+    if (pipelined) {
+      // Establish a clean baseline: advance past the current epoch and mark everything built so far
+      // (account deployment etc.) as proven via cheat code. This prevents the real prover from
+      // trying to re-prove pre-test blocks whose txs may have been evicted from the main node's
+      // mempool.
+      await ctx.cheatCodes.rollup.advanceToNextEpoch();
+      await ctx.cheatCodes.rollup.markAsProven();
+    } else {
+      // No prover to shield from pre-test blocks; just mark them proven so a later warp across the
+      // proof-submission window can't prune them.
+      await ctx.cheatCodes.rollup.markAsProven();
+    }
     // Right after the epoch cheats the node briefly rejects or drops txs ("Block header not
     // found" while world state catches up, "Tx dropped by P2P node" from the epoch-boundary
     // mempool eviction); a retried no-op tx absorbs those races so tests don't hit them on their
@@ -105,7 +148,29 @@ export class RollupSetup {
       180,
       5,
     );
-    return new RollupSetup(ctx, fundedAccounts);
+    const pool = await RollupSetup.deployPoolFor(ctx);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool);
+    if (mode === 'prover') {
+      await rollupSetup.startProverWithSubmitter();
+    }
+    return rollupSetup;
+  }
+
+  private static async deployPoolFor(ctx: EndToEndContext): Promise<PoolContract> {
+    const l1Client = ctx.deployL1ContractsValues.l1Client;
+    const address = await deployPool(
+      l1Client,
+      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
+      EthAddress.fromString(l1Client.account.address),
+    );
+    return new PoolContract(l1Client, address);
+  }
+
+  /**
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
+   */
+  deployPool(): Promise<PoolContract> {
+    return RollupSetup.deployPoolFor(this.context);
   }
 
   /**
@@ -150,17 +215,16 @@ export class RollupSetup {
   }
 
   /**
-   * End epochs until the prover has published an L1 proof covering `receipt`'s block. Idempotent:
-   * returns immediately if the block is already proven.
+   * Advance the rollup's proven tip past `receipt`'s block. Idempotent: returns immediately if the block is already
+   * proven.
    *
-   * Epochs are ended one at a time: the receipt's checkpoint may live in an epoch L1 has not seen
-   * yet (so its epoch can't be read off the rollup), and warping several epochs in one jump can
-   * expire an earlier epoch's proof-submission window and prune the very chain segment the receipt
-   * is on.
+   * An epoch is open while L1 time is inside it, and the prover only proves closed epochs. So with a prover node
+   * running, this warps L1 time forward one epoch at a time, waiting after each warp for the prover's proof to land
+   * on L1, until the receipt's block is proven. Warping several epochs in one jump could expire an unproven epoch's
+   * proof-submission window, pruning the unproven chain — possibly including the receipt's block.
    *
-   * Used before `portal.freeze()` so the freeze captures a proven archive that includes the
-   * receipt's block — without this, an operation's anchor block won't be in the freeze archive
-   * and `signWithdrawFinalization` rejects.
+   * Under the AutomineSequencer there is no prover: cheat codes settle the epochs synthetically, writing the epoch
+   * out hashes to the L1 Outbox (so the receipt's L2-to-L1 messages become consumable) and advancing the proven tip.
    */
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode, cheatCodes } = this.context;
@@ -173,15 +237,25 @@ export class RollupSetup {
       120,
       2,
     );
+    if (!this.context.proverNode) {
+      const automine = this.context.aztecNodeService.getAutomineSequencer();
+      if (!automine) {
+        throw new Error(
+          'waitForReceiptProven needs a prover node or the AutomineSequencer; create the RollupSetup with ' +
+            "`mode: 'prover'` or leave the automine default in place.",
+        );
+      }
+      await automine.prove();
+      await waitForProven(aztecNode, receipt, { provenTimeout: 60 });
+      return;
+    }
     for (let attempt = 0; attempt < 4; attempt++) {
       if ((await aztecNode.getBlockNumber('proven')) >= target) {
         return;
       }
-      // Ending an epoch while an older epoch's proof is still in flight can expire that proof's
-      // submission window and prune the chain. Every checkpoint that exists at warp time belongs
-      // to an epoch the warp ends, so requiring the proven tip to cover all of them before the
-      // next warp guarantees no proof is in flight then. Generous budget — a large epoch takes
-      // many minutes to prove on a slow runner.
+      // Before warping again, wait until everything checkpointed so far is proven: those checkpoints all sit in
+      // epochs this warp closed, so once they're proven no proof is left in flight for the next warp to expire.
+      // Generous budget — a large epoch takes many minutes to prove on a slow runner.
       const checkpointedAtWarp = await aztecNode.getCheckpointNumber('checkpointed');
       await cheatCodes.rollup.advanceToNextEpoch();
       await retryUntil(
@@ -233,6 +307,11 @@ export class RollupSetup {
    * in the closed epoch containing `receipt`'s block.
    */
   async findProverSubmissionForReceipt(receipt: TxReceipt): Promise<{ prover: EthAddress; proofLength: bigint }> {
+    if (!this.context.proverNode) {
+      throw new Error(
+        "findProverSubmissionForReceipt reads real proof submissions; create the RollupSetup with `mode: 'prover'`.",
+      );
+    }
     const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
     if (!block) {
       throw new Error(`Could not fetch block ${receipt.blockNumber}`);
@@ -295,58 +374,39 @@ export class RollupSetup {
   }
 
   /**
-   * Point the bundled prover node's `submitEpochRootProof` txs at `target` (e.g. a deployed
-   * `FirstProverProofSubmitter`) instead of the rollup. Back-port of the prover node's
-   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config, which is on aztec-packages `next` but not in
-   * the pinned release: the publisher factory's rollup handle is swapped for a proxy that reports
-   * `target` as its address (the tx destination) while every read still hits the real rollup.
-   * Publishers are created per proof job, so all submissions after this call go through `target`.
-   *
-   * TODO: remove this once the pinned release is updated to allow setting the
-   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` config.
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup and the pool, then start the prover node
+   * with `proofSubmissionTargetAddress` pointed at it.
    */
-  setProofSubmissionTarget(target: EthAddress): void {
-    const proverNode = this.context.proverNode?.getProverNode();
-    if (!proverNode) {
-      throw new Error('Prover node is required (startProverNode must be enabled)');
+  private async startProverWithSubmitter(): Promise<void> {
+    if (this.context.proverNode) {
+      throw new Error('Prover node already running');
     }
-    const factory = (proverNode as unknown as { publisherFactory?: { deps?: { rollupContract?: RollupContract } } })
-      .publisherFactory;
-    const deps = factory?.deps;
-    const rollupContract = deps?.rollupContract;
-    if (!deps || !rollupContract) {
-      throw new Error(
-        'Prover node publisher internals changed; set proofSubmissionTargetAddress in the prover node config instead',
-      );
-    }
-    deps.rollupContract = new Proxy(rollupContract, {
-      get: (contract, prop) => {
-        if (prop === 'address') {
-          return target.toString();
-        }
-        const value = Reflect.get(contract, prop);
-        return typeof value === 'function' ? value.bind(contract) : value;
-      },
-    });
-  }
-
-  /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and `pool` and route the prover node's
-   * proof submissions through it, so every proof captures first-prover status in the Pool. Returns
-   * the submitter address.
-   */
-  async routeProofsThroughSubmitter(pool: EthAddress): Promise<EthAddress> {
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      pool,
+      this.pool.address,
     );
-    this.setProofSubmissionTarget(submitter);
-    return submitter;
+    const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
+    // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since
+    // upstream never starts a prover node.
+    const proverNodePrivateKey = getPrivateKeyFromIndex(2)!;
+    const configOverrides = {
+      dataDirectory: path.join(directoryToCleanup, 'prover-node'),
+      proofSubmissionTargetAddress: submitter,
+    };
+    ({ proverNode: this.proverNode } = await createAndSyncProverNode(
+      `0x${proverNodePrivateKey.toString('hex')}`,
+      config,
+      configOverrides,
+      { dateProvider, p2pClientDeps: { rpcTxProviders: [aztecNodeService] }, telemetry: telemetryClient },
+      { genesis },
+    ));
+    this.context.proverNode = this.proverNode;
   }
 
-  /** Tears down the upstream Aztec environment. */
+  /** Tears down the prover node started under `mode: 'prover'` (if any) and the upstream Aztec environment. */
   async teardown(): Promise<void> {
+    await this.proverNode?.stop();
     await this.context.teardown();
   }
 }

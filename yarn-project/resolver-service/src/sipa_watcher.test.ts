@@ -2,8 +2,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
-import type { TransferIngester } from '@oxide/watcher-lib/ingester';
+import type { CursorStore } from '@oxide/watcher-lib/cursor';
+import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
+import { TransferIngester } from '@oxide/watcher-lib/ingester';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';
@@ -17,15 +18,34 @@ import { record, seed } from './test_helpers.js';
 
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 
-/** A client that only reports the chain tip; the watcher's L1 log scanning lives in the mocked transfer ingester. */
-function fakeClient(opts: { tip: () => bigint; day?: number }): PublicClient {
+/** Deterministic canonical hash of a height. */
+const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+
+/**
+ * A client that reports the chain tip and canonical per-height block hashes; the watcher's L1 log scanning lives in
+ * the (usually mocked) transfer ingester. `logs` feeds `getContractEvents` for tests that wire a real ingester.
+ */
+function fakeClient(opts: {
+  tip: () => bigint;
+  day?: number;
+  logs?: () => { to: string; blockNumber: bigint }[];
+}): PublicClient {
   return {
-    getBlock: () =>
-      Promise.resolve({
-        number: opts.tip(),
-        hash: `0x${opts.tip().toString(16).padStart(64, '0')}` as Hex,
-        timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY,
-      }),
+    getBlock: (args?: { blockNumber?: bigint }) => {
+      const n = args?.blockNumber ?? opts.tip();
+      return Promise.resolve({ number: n, hash: defaultHash(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
+    },
+    getContractEvents: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+      Promise.resolve(
+        (opts.logs?.() ?? [])
+          .filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock)
+          .map((l, i) => ({
+            args: { to: l.to, value: 1n },
+            blockNumber: l.blockNumber,
+            transactionHash: `0x${'ab'.repeat(32)}` as Hex,
+            logIndex: i,
+          })),
+      ),
   } as unknown as PublicClient;
 }
 
@@ -109,6 +129,23 @@ describe('SIPAWatcher', () => {
       log: createLogger('test'),
     });
 
+  /** A real ingester wired like `ResolverService.create`: cursor in the resolver store, events in `transferStore`. */
+  const realIngester = (publicClient: PublicClient, transferStore: TransferEventStore) => {
+    const cursorStore: CursorStore = {
+      get: () => store.getLastScannedBlock(),
+      set: ref => store.setLastScannedBlock(ref.block, ref.hash),
+    };
+    return new TransferIngester({
+      publicClient,
+      cursorStore,
+      tokens: config.depositTokens,
+      window: config.logScanWindow,
+      requireCursor: true,
+      onEvents: events => transferStore.insert(events),
+      onReorg: block => transferStore.deleteFromBlock(block),
+    });
+  };
+
   it('ingests up to the chain tip, flips a matched transfer to funded, and broadcasts it', async () => {
     await seed(store, record(SIPA_A));
     const { store: transferStore, findRecipientsCalls } = fakeTransferStore();
@@ -138,6 +175,111 @@ describe('SIPAWatcher', () => {
 
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+  });
+
+  it('seeds a fresh cursor at the finalized boundary below the tip', async () => {
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 1000n }),
+      transferStore,
+      transferIngester: ingester,
+    }).initScanCursor();
+
+    expect(await store.getLastScannedBlock()).toEqual({ block: 936n, hash: defaultHash(936n) });
+  });
+
+  it('clamps the seeded cursor to genesis on a chain shorter than the reorg depth', async () => {
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 10n }),
+      transferStore,
+      transferIngester: ingester,
+    }).initScanCursor();
+
+    expect((await store.getLastScannedBlock())!.block).toBe(0n);
+  });
+
+  it('leaves an existing cursor untouched', async () => {
+    await store.setLastScannedBlock(10n, defaultHash(10n));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 1000n }),
+      transferStore,
+      transferIngester: ingester,
+    }).initScanCursor();
+
+    expect((await store.getLastScannedBlock())!.block).toBe(10n);
+  });
+
+  it('leaves the cursor unset when L1 is unreachable', async () => {
+    const down = { getBlock: () => Promise.reject(new Error('rpc down')) } as unknown as PublicClient;
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await expect(
+      watcher({ publicClient: down, transferStore, transferIngester: ingester }).initScanCursor(),
+    ).rejects.toThrow('rpc down');
+
+    expect(await store.getLastScannedBlock()).toBeUndefined();
+  });
+
+  it('refuses to seed a cursor over existing resolutions', async () => {
+    await seed(store, record(SIPA_A));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await expect(
+      watcher({
+        publicClient: fakeClient({ tip: () => 1000n }),
+        transferStore,
+        transferIngester: ingester,
+      }).initScanCursor(),
+    ).rejects.toThrow(/1 unfunded SIPAs/);
+
+    // Left unset, so a restart re-raises instead of papering over the stranded records.
+    expect(await store.getLastScannedBlock()).toBeUndefined();
+  });
+
+  it('refuses to poll before the cursor is initialized', async () => {
+    await seed(store, record(SIPA_A));
+    const client = fakeClient({ tip: () => 1000n });
+    const transferStore = await SqliteTransferEventStore.open(':memory:');
+    try {
+      const w = watcher({ publicClient: client, transferStore, transferIngester: realIngester(client, transferStore) });
+
+      await expect(w.pollOnce()).rejects.toThrow(/scan cursor missing/);
+    } finally {
+      await transferStore.close();
+    }
+  });
+
+  // The cursor is pinned before any SIPA is handed out, so a deposit is found however long the watcher takes to run
+  // its first poll.
+  it('finds a deposit made far below the tip of the first poll', async () => {
+    let tip = 1000n;
+    const logs: { to: string; blockNumber: bigint }[] = [];
+    const client = fakeClient({ tip: () => tip, logs: () => logs });
+    const transferStore = await SqliteTransferEventStore.open(':memory:');
+    try {
+      const w = watcher({ publicClient: client, transferStore, transferIngester: realIngester(client, transferStore) });
+
+      await w.initScanCursor();
+      await seed(store, record(SIPA_A)); // the gateway hands SIPA_A out just above the seeded cursor
+      logs.push({ to: SIPA_A.toString(), blockNumber: 1001n });
+      tip = 5000n; // the first poll only runs thousands of blocks later
+
+      await w.pollOnce();
+
+      expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    } finally {
+      await transferStore.close();
+    }
   });
 
   it('still ingests but does not query for recipients when no records are unfunded', async () => {

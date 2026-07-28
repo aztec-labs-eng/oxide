@@ -42,19 +42,19 @@ export async function buildUnprocessedDepositRefundProof(
     );
   }
 
-  const anchorBlockHeader = args.frozenArchive.checkpointEndBlockHeader;
-  const anchorBlockHash = await anchorBlockHeader.hash();
+  const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
+  const frozenTipHash = await frozenTip.hash();
 
   logger.info(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
     args.frozenArchive.witnessReferenceBlockNumber,
-    anchorBlockHash,
+    frozenTipHash,
   );
-  if (!blockHeaderArchiveMembershipWitness) {
-    throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.frozenArchive.root}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.frozenArchive.root}`);
   }
 
   const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
@@ -91,8 +91,8 @@ export async function buildUnprocessedDepositRefundProof(
     l2RecipientTpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    blockHeader: anchorBlockHeader,
-    blockHeaderArchiveMembershipWitness,
+    frozenTip,
+    frozenTipMembershipWitness,
     authSignature,
   });
 
@@ -108,11 +108,8 @@ export async function buildUnprocessedDepositRefundProof(
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
-      blockHeader: anchorBlockHeader,
-      blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
-        Fr,
-        typeof ARCHIVE_HEIGHT
-      >,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,

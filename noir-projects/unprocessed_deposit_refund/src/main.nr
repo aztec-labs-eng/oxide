@@ -20,7 +20,7 @@ use aztec::protocol::{
 use oxide_token_lib::deposit_message_hashing::{
     compute_deposit_message_hash, compute_deposit_message_nullifier,
 };
-use refund_lib::assert_block_header_is_frozen_archive_tip;
+use refund_lib::assert_is_frozen_tip;
 
 // Domain separator for the per-deposit authorization signature under `tpk_m`.
 use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
@@ -42,8 +42,8 @@ fn main(
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`.
-    block_header: BlockHeader,
-    block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
+    frozen_tip: BlockHeader,
+    frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
     shared_secret_salt: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
@@ -58,12 +58,8 @@ fn main(
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
-    assert_block_header_is_frozen_archive_tip(
-        block_header,
-        block_header_archive_sibling_path,
-        frozen_archive_root,
-    );
+    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
@@ -71,7 +67,7 @@ fn main(
     // the tree of the provided block header.
     assert(
         message_leaf_index as u128
-            >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
+            >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
         "attempting to claim a processed message via the unprocessed deposit refund",
     );
 
