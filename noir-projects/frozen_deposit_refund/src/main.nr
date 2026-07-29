@@ -62,7 +62,7 @@ fn main(
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
-    // 1. CONSTRAINING MESSAGE WAS PROCESSED AND NOT YET CLAIMED
+    // 1. CONSTRAINING MESSAGE WAS PROCESSED AND NOT YET SPENT
 
     // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
     assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
@@ -94,7 +94,7 @@ fn main(
         "deposit message not in l1_to_l2_message_tree at archive",
     );
 
-    // 1.3 Prove the deposit has never been claimed by proving the corresponding nullifier does not exist in the
+    // 1.3 Prove the deposit has never been spent by proving the corresponding nullifier does not exist in the
     //     nullifier tree of the frozen archive tip.
 
     // Constrain that the provided nhk_m belongs to the recipient
@@ -111,7 +111,7 @@ fn main(
     let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
 
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply
-    // a real low-leaf for this active claim.
+    // a real low-leaf for this unspent deposit.
     assert(!low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
     let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
         siloed_nullifier,
@@ -122,7 +122,7 @@ fn main(
     );
     assert(
         nullifier_not_in_tree,
-        "deposit has already been claimed (nullifier exists in nullifier tree)",
+        "deposit has already been spent (nullifier exists in nullifier tree)",
     );
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
@@ -146,7 +146,7 @@ fn main(
     );
     assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
 
-    // 3. RETURN THE SILOED CLAIM NULLIFIER
+    // 3. RETURN THE SILOED DEPOSIT NULLIFIER
 
     siloed_nullifier
 }

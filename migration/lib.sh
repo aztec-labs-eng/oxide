@@ -48,9 +48,9 @@ export OXIDE_RESOLVER_POLL_INTERVAL_MS="${OXIDE_RESOLVER_POLL_INTERVAL_MS:-12000
 # Usage-flow amounts (18-dec token units). Kept under 2^63 so bash arithmetic stays exact.
 DEPOSIT_OP="${DEPOSIT_OP:-5000000000000000000}"        # 5 TST SIPA-deposited to op
 TRANSFER_OP_BOB="${TRANSFER_OP_BOB:-2000000000000000000}" # 2 TST transferred op → bob on v4 L2
-DEPOSIT_CAROL="${DEPOSIT_CAROL:-1500000000000000000}"  # 1.5 TST swept for carol, never claimed
-DEPOSIT_DAVE="${DEPOSIT_DAVE:-2000000000000000000}"    # 2 TST swept for dave pre-boundary; his claim is erased
-TRANSFER_DAVE_SELF="${TRANSFER_DAVE_SELF:-500000000000000000}" # 0.5 TST dave self-transfer = the erased claim
+DEPOSIT_CAROL="${DEPOSIT_CAROL:-1500000000000000000}"  # 1.5 TST swept for carol, never spent
+DEPOSIT_DAVE="${DEPOSIT_DAVE:-2000000000000000000}"    # 2 TST swept for dave pre-boundary; his spend is erased
+TRANSFER_DAVE_SELF="${TRANSFER_DAVE_SELF:-500000000000000000}" # 0.5 TST dave self-transfer = the erased spend
 DEPOSIT_ERIN="${DEPOSIT_ERIN:-1000000000000000000}"    # 1 TST swept for erin post-boundary; absorption is erased
 TRANSFER_V5="${TRANSFER_V5:-1000000000000000000}"      # 1 TST transferred op → bob on v5 L2
 
@@ -175,7 +175,7 @@ opsjs() { # opsjs <tree> <dest-relative-script> [args...]
   ( cd "$dir/yarn-project/scripts" && node "dest/$script" "$@" )
 }
 
-# Poll balance-of (notes + swept-but-unclaimed deposits) until it reaches <min>; L1→L2 messages ripen a
+# Poll balance-of (notes + swept-but-unspent deposits) until it reaches <min>; L1→L2 messages ripen a
 # couple of L2 blocks after the sweep, so a deposit is not spendable the moment the Sweep event lands.
 wait_l2_balance() { # wait_l2_balance <tree> <alias> <min> [timeout_s]
   local dir="$1" alias="$2" min="$3" timeout="${4:-2400}"

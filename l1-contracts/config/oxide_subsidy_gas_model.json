@@ -4,8 +4,8 @@
   "proverBatchBaseGas": 88962,
   "proverPerItemGas": 44874,
   "opGas_withdraw": 86266,
-  "opGas_refundFrozenNotes": 2429319,
-  "opGas_refundFrozenDeposit": 2115741,
-  "opGas_refundUnprocessedDeposit": 2130637,
+  "opGas_refundFrozenNotes": 2429523,
+  "opGas_refundFrozenDeposit": 2115789,
+  "opGas_refundUnprocessedDeposit": 2130661,
   "opGas_proverWithdraw": 50202
 }

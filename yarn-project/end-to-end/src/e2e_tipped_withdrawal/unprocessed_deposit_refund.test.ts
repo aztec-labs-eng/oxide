@@ -36,19 +36,19 @@ describe('tipped unprocessed-deposit refund', () => {
     async () => {
       // The TEE proves the freeze anchor is the right-most leaf of a proven archive, so the freeze
       // must capture a non-genesis proven checkpoint. Alice serves as the anchor depositor: she
-      // deposits and claims before Bob deposits, and her proven claim provides that anchor.
+      // deposits and spends before Bob deposits, and her proven spend provides that anchor.
       const ANCHOR_AMOUNT = 100n;
       const portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: DEPOSIT_AMOUNT + ANCHOR_AMOUNT,
       });
 
-      logger.info('Alice deposits and claims so the freeze has a proven anchor block');
+      logger.info('Alice deposits and spends so the freeze has a proven anchor block');
       const aliceSecret = Fr.random();
       const aliceDeposit = await portal.deposit(alice, ANCHOR_AMOUNT, aliceSecret);
       await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, ANCHOR_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
-      const anchorClaimReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
-      await rollupSetup.waitForReceiptProven(anchorClaimReceipt);
+      await portal.storeDeposit(alice, ANCHOR_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
+      const anchorSpendReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
+      await rollupSetup.waitForReceiptProven(anchorSpendReceipt);
 
       logger.info("Bob deposits; the inbox subtree is absorbed but Bob's deposit never lands in the proven L2 tree");
       const depositSecret = Fr.random();

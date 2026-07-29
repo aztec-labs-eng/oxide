@@ -53,8 +53,8 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 The enclave enforces value conservation and prevents double spends in token operations. For each operation, it:
 
-- Validates the inputs: each spent note carries a valid prior enclave signature, and each claimed deposit corresponds to a real L1→L2 message
-- Validates the outputs: the sum of amounts on newly created notes and withdrawals equals the sum of amounts on spent notes and claimed deposits
+- Validates the inputs: each spent note carries a valid prior enclave signature, and each spent deposit corresponds to a real L1→L2 message
+- Validates the outputs: the sum of amounts on newly created notes and withdrawals equals the sum of amounts on spent notes and spent deposits
 
 The enclave is truly stateless. It doesn't communicate with the exterior, other than to receive user requests and answer them. It does not read state from L1 or L2. Due to those limitations, the enclave can't verify the validity by itself of spent notes or created notes. What it does, instead, is to include in the signature _validity conditions_ that downstream enclaves or, in the end, the L1 portal, need to verify.
 
@@ -192,7 +192,7 @@ Then the network makes the message available in the network state and then when 
 - A membership proof for the L1L2 message into the L1L2Message tree root of the anchor block hash
 - The recipient's address preimage and master nullifier hiding key (used to compute the deposit message nullifier)
 
-The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountDeposited` accumulator.
+The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-spend) and the deposited amount to a local `amountDeposited` accumulator.
 Then the sum of created notes and withdrawals must equal the sum of spent notes and consumed deposits.
 See the next section for how the TEE signs over the resulting notes.
 
@@ -376,7 +376,7 @@ With this authorization check a leak of the full message preimage is not enough 
 
 Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 
-The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -452,14 +452,14 @@ The key branches tie the L2 `recipient` opened from the message preimage to both
 This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but which was never spent.
 The message sits in the frozen archive's L1→L2 message tree, and the user can no longer consume it on L2.
 
-This refund flow must ensure that the message is in the frozen archive, that no L2 claim ever consumed it, and that the L2 recipient — the only party who can prove ownership — has authorized this refund.
+This refund flow must ensure that the message is in the frozen archive, that no L2 spend ever consumed it, and that the L2 recipient — the only party who can prove ownership — has authorized this refund.
 
 A Noir circuit and the TEE perform these 3 checks:
 
 1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(sharedSecretSalt, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
 
-2. **Non-claim.** The circuit derives the per-deposit siloed nullifier that an L2 claim would emit and proves it is absent from the frozen tip's nullifier tree.
-   If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
+2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
+   If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
 3. **Recipient authorization.** The circuit and the TEE each verify a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
    A leak of the full deposit message preimage is not enough to steal the funds.
@@ -469,7 +469,7 @@ Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain atta
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 
-The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"

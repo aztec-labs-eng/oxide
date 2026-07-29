@@ -44,7 +44,6 @@ import {
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/refund_auth.js';
 import {
-  type DepositClaim,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -56,6 +55,7 @@ import {
   type SecpPublicKey,
   SignTokenOperationOutput,
   type SpendValidationData,
+  type SpentDeposit,
   type TEEMetadata,
   type TeeSigner,
   TokenOperation,
@@ -296,7 +296,7 @@ export class LocalTeeSigner implements TeeSigner {
    *      sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
    */
   private async validateDeposits(
-    deposits: DepositClaim[],
+    deposits: SpentDeposit[],
     anchorBlockHeader: Constrained<BlockHeader>,
   ): Promise<{ depositMessageNullifiers: Fr[]; amountDeposited: bigint }> {
     if (deposits.length === 0) {
@@ -820,7 +820,7 @@ export class LocalTeeSigner implements TeeSigner {
     const nextAvailableLeafIndex = BigInt(frozenTip.state.l1ToL2MessageTree.nextAvailableLeafIndex);
     if (input.messageLeafIndex.toBigInt() < nextAvailableLeafIndex) {
       throw new Error(
-        `attempting to claim a processed message via the unprocessed deposit refund: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,
+        `attempting to spend a processed message via the unprocessed deposit refund: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,
       );
     }
 

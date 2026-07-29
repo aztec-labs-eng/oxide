@@ -10,7 +10,7 @@ import { RollupSetup } from '../test_utils/rollup_setup.js';
 // The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.
 const TIMEOUT = 1_200_000;
 
-describe('Lazy claiming behavior', () => {
+describe('Deposit spending behavior', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
@@ -34,11 +34,11 @@ describe('Lazy claiming behavior', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  it('stores an unclaimed deposit', async () => {
+  it('stores an unspent deposit', async () => {
     const sharedSecretSalt = Fr.random();
     const { event } = await portal.deposit(alice, FIRST_DEPOSIT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, sharedSecretSalt, event!.leafIndex);
+    await portal.storeDeposit(alice, FIRST_DEPOSIT, sharedSecretSalt, event!.leafIndex);
 
     firstDepositSharedSecretSalt = sharedSecretSalt;
     firstDepositLeafIndex = event!.leafIndex;
@@ -48,11 +48,11 @@ describe('Lazy claiming behavior', () => {
 
   it('rejects storing the same deposit twice', async () => {
     await expect(
-      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
+      portal.storeDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
     ).rejects.toThrow(/deposit already stored/);
   });
 
-  it('a spend claims the stored deposit', async () => {
+  it('a spend consumes the stored deposit', async () => {
     const result = await portal.transferOps(alice, bob, FIRST_TRANSFER).submit(alice);
 
     expect(result.tokenOperation.deposits).toHaveLength(1);
@@ -65,7 +65,7 @@ describe('Lazy claiming behavior', () => {
     // The message is still in the L1 -> L2 message tree (consumption only emits its nullifier),
     // so this fails on the nullifier check rather than on membership.
     await expect(
-      portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
+      portal.storeDeposit(alice, FIRST_DEPOSIT, firstDepositSharedSecretSalt, firstDepositLeafIndex),
     ).rejects.toThrow(/deposit already spent/);
   });
 });

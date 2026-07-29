@@ -152,7 +152,7 @@ describe('e2e_frozen_notes_refund', () => {
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;
 
-    // To get the notes we deposit to one party and then we transfer to another (transfer performs the claim)
+    // To get the notes we deposit to one party and then we transfer to another (the transfer spends the deposit)
     logger.info("Deposits (each routed through the future note owner's counterparty)");
     const aliceNoteSecretA = Fr.random();
     const bobNoteSecretB = Fr.random();
@@ -161,7 +161,7 @@ describe('e2e_frozen_notes_refund', () => {
     const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB);
     const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B, aliceNoteSecretB);
 
-    // Make the inbox messages consumable so the forwarding transfers can lazily claim the deposits.
+    // Make the inbox messages consumable so the forwarding transfers can spend the deposits.
     await rollupSetup.makeInboxMessageConsumable(
       aliceNoteDepositA.event!.messageKey,
       bobNoteDepositB.event!.messageKey,
@@ -169,25 +169,15 @@ describe('e2e_frozen_notes_refund', () => {
     );
 
     logger.info('Materializing the portal A note for Alice');
-    await portalA.storeUnclaimedDeposit(
-      bob,
-      ALICE_DEPOSIT_AMOUNT_A,
-      aliceNoteSecretA,
-      aliceNoteDepositA.event!.leafIndex,
-    );
+    await portalA.storeDeposit(bob, ALICE_DEPOSIT_AMOUNT_A, aliceNoteSecretA, aliceNoteDepositA.event!.leafIndex);
     await portalA.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_A);
 
     logger.info('Materializing the portal B note for Bob');
-    await portalB.storeUnclaimedDeposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB, bobNoteDepositB.event!.leafIndex);
+    await portalB.storeDeposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB, bobNoteDepositB.event!.leafIndex);
     await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
 
     logger.info('Materializing the portal B note for Alice');
-    await portalB.storeUnclaimedDeposit(
-      bob,
-      ALICE_DEPOSIT_AMOUNT_B,
-      aliceNoteSecretB,
-      aliceNoteDepositB.event!.leafIndex,
-    );
+    await portalB.storeDeposit(bob, ALICE_DEPOSIT_AMOUNT_B, aliceNoteSecretB, aliceNoteDepositB.event!.leafIndex);
     const aliceMaterializeReceiptB = await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
     // Capture Alice's original portal-B deposit note against a proven archive that predates the
@@ -321,7 +311,7 @@ describe('e2e_frozen_notes_refund', () => {
         // nullifier in `$isRefundNullifierSpent`, so a second submission with the same
         // `finalization` (whose `nullifiers[]` already match recorded entries) must revert with
         // `RefundNullifierAlreadySpent`. Independent of proof validity — the nullifier check
-        // is what stops a double-claim.
+        // is what stops a double-spend.
         await expect(
           submitFrozenNotesRefund(
             portalA,
@@ -644,12 +634,12 @@ describe('e2e_frozen_notes_refund', () => {
     const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
 
     // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
-    // claims the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
+    // spends the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
     async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
       const secret = Fr.random();
       const deposit = await portal.deposit(sender, amount, secret);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await portal.storeUnclaimedDeposit(sender, amount, secret, deposit.event!.leafIndex);
+      await portal.storeDeposit(sender, amount, secret, deposit.event!.leafIndex);
       return await portal.transfer(sender, recipient, amount);
     }
 

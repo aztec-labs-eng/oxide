@@ -12,7 +12,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import type { DepositClaim, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -26,7 +26,7 @@ import {
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import {
-  type ClaimantMetadataResolver,
+  type DepositSpendMetadataResolver,
   type SpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
@@ -101,10 +101,10 @@ export async function submit(
     signer: TeeSigner;
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
-    resolveClaimantMetadata?: ClaimantMetadataResolver;
+    resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata, resolveClaimantMetadata } = args;
+  const { contract, signer, operations, resolveSpendMetadata, resolveDepositSpendMetadata } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
@@ -146,31 +146,31 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  const deposits: DepositClaim[] = [];
-  if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+  const deposits: SpentDeposit[] = [];
+  if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
     throw new Error(
-      `submit: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+      `submit: produced ${collected.deposits.length} deposit spend(s) but no resolveDepositSpendMetadata was supplied`,
     );
   }
-  for (const claim of collected.claims) {
-    const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash);
+  for (const spent of collected.deposits) {
+    const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, spent.messageHash);
     if (!witness) {
-      throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`);
+      throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`);
     }
     const [witnessLeafIndex, siblingPath] = witness;
-    if (witnessLeafIndex !== claim.inboxIndex) {
+    if (witnessLeafIndex !== spent.inboxIndex) {
       throw new Error(
-        `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+        `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
       );
     }
-    const claimant = await resolveClaimantMetadata!(claim.recipient);
+    const metadata = await resolveDepositSpendMetadata!(spent.recipient);
     deposits.push({
-      recipient: claim.recipient,
-      recipientAddressPreimage: claimant.ownerAddressPreimage,
-      masterNullifierHidingKey: claimant.masterNullifierHidingKey,
-      amount: claim.amount,
-      sharedSecretSalt: claim.sharedSecretSalt,
-      messageLeafIndex: claim.inboxIndex,
+      recipient: spent.recipient,
+      recipientAddressPreimage: metadata.ownerAddressPreimage,
+      masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+      amount: spent.amount,
+      sharedSecretSalt: spent.sharedSecretSalt,
+      messageLeafIndex: spent.inboxIndex,
       siblingPath: siblingPath.toTuple(),
     });
   }

@@ -34,10 +34,10 @@ import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, Tx
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import type {
-  DepositClaim,
   K1NoteSignature,
   OutboxWithdrawal,
   PortalContext,
+  SpentDeposit,
   TxEffectsHints,
 } from '@oxide/oxide-lib/types.js';
 
@@ -95,17 +95,17 @@ export interface SpendHistory extends FrozenTip {
   frozenMetadataAnchorWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
 
-/** Deposit claims against a fabricated L1->L2 message tree, plus the anchor header carrying its root. */
+/** Spendable deposits against a fabricated L1->L2 message tree, plus the anchor header carrying its root. */
 export interface DepositHistory extends FrozenTip {
   portalContext: PortalContext;
   anchorBlockHeader: BlockHeader;
-  claims: DepositClaim[];
-  /** Recipients in claim order — refunds need their tagging secrets to sign the auth message. */
+  deposits: SpentDeposit[];
+  /** Recipients in deposit order — refunds need their tagging secrets to sign the auth message. */
   recipients: SyntheticOwner[];
-  /** First message index the fabricated tree has not filled: an unprocessed-deposit refund must claim at or above it. */
+  /** First message index the fabricated tree has not filled: an unprocessed-deposit refund must sit at or above it. */
   unprocessedLeafIndexBase: number;
-  /** Per-claim inclusion witness for the deposit message, in claim order. */
-  claimMessageWitnesses: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>[];
+  /** Per-deposit inclusion witness for the deposit message, in deposit order. */
+  depositMessageWitnesses: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>[];
 }
 
 const PREV_BLOCK_NUMBER = 1;
@@ -360,14 +360,14 @@ export async function buildDepositHistory(args: {
   const archiveLeaves = [Fr.random(), Fr.random()];
   const archive = await SparseTree.build(ARCHIVE_HEIGHT, archiveLeaves, DomainSeparator.MERKLE_HASH);
 
-  const claims: DepositClaim[] = recipients.map((recipient, i) => ({
+  const deposits: SpentDeposit[] = recipients.map((recipient, i) => ({
     recipient: recipient.completeAddress.address,
     recipientAddressPreimage: recipient.completeAddress,
     masterNullifierHidingKey: recipient.masterNullifierHidingKey,
     amount: args.amount,
     sharedSecretSalt: new Fr(i + 1),
     messageLeafIndex: BigInt(i),
-    siblingPath: tree.siblingPath(i) as DepositClaim['siblingPath'],
+    siblingPath: tree.siblingPath(i) as SpentDeposit['siblingPath'],
   }));
 
   const emptyState = StateReference.empty();
@@ -393,10 +393,10 @@ export async function buildDepositHistory(args: {
   return {
     portalContext,
     anchorBlockHeader,
-    claims,
+    deposits,
     recipients,
     unprocessedLeafIndexBase: args.numDeposits,
-    claimMessageWitnesses: claims.map((_, i) => tree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(i)),
+    depositMessageWitnesses: deposits.map((_, i) => tree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(i)),
     frozenArchiveRoot: frozen.root,
     tipWitness: frozen.tipWitness,
     absentNullifierWitness: nullifiers.witness,

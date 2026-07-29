@@ -11,10 +11,10 @@ import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/tre
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import {
-  DepositClaimSchema,
   K1NoteSignatureSchema,
   OutboxWithdrawalSchema,
   PortalContextSchema,
+  SpentDepositSchema,
   TxEffectsHintsSchema,
 } from '@oxide/oxide-lib/types.js';
 
@@ -103,10 +103,10 @@ const DepositHistoryFileSchema = z.object({
   kind: z.enum(['deposit', 'frozen-deposit-refund', 'unprocessed-deposit-refund']),
   portalContext: PortalContextSchema,
   anchorBlockHeader: BlockHeader.schema,
-  claims: z.array(DepositClaimSchema),
+  deposits: z.array(SpentDepositSchema),
   recipients: z.array(SyntheticOwnerSchema),
   unprocessedLeafIndexBase: z.number().int().nonnegative(),
-  claimMessageWitnesses: z.array(MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT)),
+  depositMessageWitnesses: z.array(MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT)),
   ...frozenTipFields,
 });
 
@@ -129,7 +129,7 @@ export type HistoryFile =
   | { kind: 'noop'; portalContext: z.output<typeof PortalContextSchema>; anchorBlockHeader: BlockHeader };
 
 /**
- * Per-request small data. `indexes` select the inputs (notes or deposit claims) from the history; the two
+ * Per-request small data. `indexes` select the inputs (notes or deposits) from the history; the two
  * randomness arrays set how many created notes and withdrawals absorb the value, one entry each, which also
  * keeps every output's hash distinct.
  */

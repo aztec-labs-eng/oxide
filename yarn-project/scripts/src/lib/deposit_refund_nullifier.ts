@@ -25,7 +25,7 @@ export async function portalContextOf(portal: OxidePortalContract): Promise<Port
 /**
  * The portal's spent-marker for a deposit's refund. The frozen and unprocessed refund paths share one marker per
  * deposit, and both revert once it is set, so a recovery run reads it to skip deposits already refunded on L1 —
- * L2 claim state says nothing about an L1-side refund.
+ * L2 spend state says nothing about an L1-side refund.
  */
 export async function computeDepositRefundNullifier(
   portalContext: PortalContext,

@@ -11,22 +11,22 @@
 #   1  preflight         AWS session, node URLs, shared env handles, v5 worktree, deployer funds
 #   2  deploy-v4         redeploy the `v4` label from scratch (teardown --complete + seed + 01→08);
 #                        its resolver cutover points the env's deposits at v4
-#   3  use-v4            register per-run names; SIPA-deposit → claim → transfer; stage the pre-boundary
-#                        residuals: unspent notes (op + bob), swept-never-claimed deposits (carol, dave)
+#   3  use-v4            register per-run names; SIPA-deposit → store → transfer; stage the pre-boundary
+#                        residuals: unspent notes (op + bob), swept-never-spent deposits (carol, dave)
 #   4  freeze-v4         wait for the proven tip to cover step 3 (the freeze anchors at the last proven
 #                        checkpoint), then stage the erased-history residuals in the fresh unproven
-#                        window — dave's claim, erin's deposit's absorption — and freeze permissionlessly
+#                        window — dave's spend, erin's deposit's absorption — and freeze permissionlessly
 #                        (ownerless portal + non-canonical rollup)
 #   5  deploy-v5         redeploy the `v5` label; its resolver cutover moves the env's deposits to v5 —
 #                        the migration pivot
 #   6  upgrade-accounts  ops:upgrade-account per alias: deploy each account on v5 + repoint its
 #                        AccountRegistry record (updateUserL2Address)
-#   7  drain-v4          recover every residual category — frozen notes (op, bob), swept-unclaimed
-#                        (carol), claim-erased (dave), unprocessed (erin) — each paying to a freshly
+#   7  drain-v4          recover every residual category — frozen notes (op, bob), swept-unspent
+#                        (carol), spend-erased (dave), unprocessed (erin) — each paying to a freshly
 #                        resolved — now v5 — SIPA. The v4 tree only proves and encodes each refund;
 #                        the payload is broadcast as an L1 operation on v5 and the v5 relayer executes
 #                        it blindly. Wait for the v5 sweeps; reconcile the escrow to 0
-#   8  use-v5            recovered balances are spendable on v5: lazy-claim, transfer, summary
+#   8  use-v5            recovered balances are spendable on v5: deposit spend, transfer, summary
 #   9  teardown          (opt-in --teardown) terminate both labels' EC2 hosts
 #
 # Usage:
@@ -134,7 +134,7 @@ do_deploy_v4() {
 }
 
 do_use_v4() {
-  step "3  use v4: register names, SIPA deposits → claim → transfer; stage the pre-boundary residuals"
+  step "3  use v4: register names, SIPA deposits → store → transfer; stage the pre-boundary residuals"
   ensure_aliases
   local domain; domain="$(ens_domain)"
   dump_env "$OXIDE_V4_DIR" v4
@@ -146,7 +146,7 @@ do_use_v4() {
     opsjs "$OXIDE_V4_DIR" ops/register_name.js --env "$ENV_NAME" --alias "$a"
   done
 
-  # Deposit to op and spend from it (the transfer lazy-claims the swept deposit).
+  # Deposit to op and spend from it (the transfer spends the swept deposit).
   local swept
   swept="$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_OP.$domain" "$DEPOSIT_OP")"
   jset '.v4.opSwept' "$swept"
@@ -155,11 +155,11 @@ do_use_v4() {
   jset '.v4.opNotes' "$(int_sub "$swept" "$TRANSFER_OP_BOB")"
   jset '.v4.bobNotes' "$TRANSFER_OP_BOB"
 
-  # carol's residual: swept into the portal but never claimed on L2 (nothing ever spends as carol).
+  # carol's residual: swept into the portal but never spent on L2 (nothing ever spends as carol).
   jset '.v4.carolSwept' "$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_CAROL.$domain" "$DEPOSIT_CAROL")"
-  # dave's deposit must sit inside frozen history; his claim, staged in freeze-v4, gets erased by the freeze.
+  # dave's deposit must sit inside frozen history; his spend, staged in freeze-v4, gets erased by the freeze.
   jset '.v4.daveSwept' "$(sipa_deposit "$OXIDE_V4_DIR" "$ALIAS_DAVE.$domain" "$DEPOSIT_DAVE")"
-  log "v4 usage green. op notes $(jget '.v4.opNotes'), bob notes $(jget '.v4.bobNotes'), carol unclaimed $(jget '.v4.carolSwept'), dave unclaimed $(jget '.v4.daveSwept')"
+  log "v4 usage green. op notes $(jget '.v4.opNotes'), bob notes $(jget '.v4.bobNotes'), carol unspent $(jget '.v4.carolSwept'), dave unspent $(jget '.v4.daveSwept')"
 }
 
 do_freeze_v4() {
@@ -172,8 +172,8 @@ do_freeze_v4() {
   # the drain has nothing to prove against.
   wait_proven_covers_tip "$NODE_URL_V4"
   # The wait just crossed a proof boundary, opening a fresh unproven window (~one epoch). Everything
-  # below lands inside it and is erased by the freeze: dave's claim (in frozen history his deposit is
-  # still unclaimed) and erin's deposit's L2 absorption (in frozen history her inbox leaf is unprocessed).
+  # below lands inside it and is erased by the freeze: dave's spend (in frozen history his deposit is
+  # still unspent) and erin's deposit's L2 absorption (in frozen history her inbox leaf is unprocessed).
   local boundary after
   boundary="$(proven_block_of "$NODE_URL_V4")"
   opsjs "$OXIDE_V4_DIR" ops/transfer.js "$ALIAS_DAVE" "$ALIAS_DAVE" "$TRANSFER_DAVE_SELF"
@@ -182,7 +182,7 @@ do_freeze_v4() {
   if [[ "$after" == "$boundary" ]]; then
     jset '.freeze.race' won
   else
-    # An epoch proof landed mid-staging, so dave's claim and/or erin's absorption may be proven after
+    # An epoch proof landed mid-staging, so dave's spend and/or erin's absorption may be proven after
     # all; the drain falls back to frozen-notes for dave and the swept-deposit refund for erin.
     jset '.freeze.race' lost
     log "WARNING: proven tip moved $boundary → $after during residual staging; drain uses fallback paths"
@@ -261,8 +261,8 @@ do_drain_v4() {
     mark_refunded "$ALIAS_CAROL"
   fi
 
-  # dave: his claim lives in erased history, so in frozen history the deposit is unclaimed. The pending
-  # chain disagrees, so the claimed-filter is bypassed. A lost staging race means the claim got proven
+  # dave: his spend lives in erased history, so in frozen history the deposit is unspent. The pending
+  # chain disagrees, so the spent-filter is bypassed. A lost staging race means the spend got proven
   # after all and dave holds ordinary frozen notes instead.
   local race; race="$(jget '.freeze.race')"
   ensure_drain_sipa "$ALIAS_DAVE" "$ALIAS_DAVE.$domain"
@@ -276,7 +276,7 @@ do_drain_v4() {
   fi
 
   # erin: her deposit's absorption lives in erased history, so in frozen history the inbox leaf was
-  # never absorbed. A lost race means the absorption got proven and she is an ordinary unclaimed deposit.
+  # never absorbed. A lost race means the absorption got proven and she is an ordinary unspent deposit.
   ensure_drain_sipa "$ALIAS_ERIN" "$ALIAS_ERIN.$domain"
   if refund_done "$ALIAS_ERIN"; then log "$ALIAS_ERIN: exit already broadcast; skipping"; else
     if [[ "$race" == "lost" ]]; then

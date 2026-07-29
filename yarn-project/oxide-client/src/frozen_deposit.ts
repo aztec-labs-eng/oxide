@@ -1,4 +1,4 @@
-// Frozen-message refund client helpers: for an L1->L2 deposit whose claim never ran on L2
+// Frozen-message refund client helpers: for an L1->L2 deposit that was never spent on L2
 // before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
 // `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1.
 //
@@ -106,7 +106,7 @@ export async function buildFrozenDepositRefundProof(
   );
   if (!lowNullifierMembershipWitness) {
     throw new Error(
-      `Could not compute low-nullifier witness for deposit-message nullifier ${siloedNullifier} - the deposit may have already been claimed on L2.`,
+      `Could not compute low-nullifier witness for deposit-message nullifier ${siloedNullifier} - the deposit may have already been spent on L2.`,
     );
   }
 

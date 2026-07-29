@@ -65,13 +65,13 @@ describe('deposit_message_hashing TS ↔ Noir parity', () => {
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
     expect(contentHash.toString()).toMatchInlineSnapshot(
-      `"0x00a400e0bc817559c03f80d2817778fb0c7a8b3948c918afa86b20caadb95712"`,
+      `"0x009fd9a30be1e999ee89f99ec76efc2f9f2fb16399e29943592aa4b5749ed86f"`,
     );
     expect(messageHash.toString()).toMatchInlineSnapshot(
-      `"0x004fcc2309536f1ee80ec77dbc0aaa427331ca3306e982191b9e2ee1a826f9f5"`,
+      `"0x004ff64030f3a064714344a22bf5a0bd6acb03c969360639faa227371a5d0d13"`,
     );
     expect(siloedNullifier.toString()).toMatchInlineSnapshot(
-      `"0x102a9ca72591ce181532a8d889e766f624ca4e5e78cd0679f0edde8c39f94323"`,
+      `"0x23a8c6f45f5e5245c1872d348426816fdaa80b72c906daf4db7d97d86bc9be30"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_deposit_message_content_hash', contentHash.toString());

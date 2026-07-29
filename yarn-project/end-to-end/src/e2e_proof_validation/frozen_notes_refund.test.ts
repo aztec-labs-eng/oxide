@@ -50,7 +50,7 @@ describe('proof_validation frozen-notes refund', () => {
     await rollupSetup.makeInboxMessageConsumable(notesDeposit.event!.messageKey);
 
     logger.info('Materializing + transferring the note to Alice');
-    await portal.storeUnclaimedDeposit(bob, NOTES_AMOUNT, notesSecret, notesDeposit.event!.leafIndex);
+    await portal.storeDeposit(bob, NOTES_AMOUNT, notesSecret, notesDeposit.event!.leafIndex);
     const transferReceipt = await portal.transfer(bob, alice, NOTES_AMOUNT);
 
     // The freeze must capture a proven archive that includes the transfer, so Alice's note is in it.

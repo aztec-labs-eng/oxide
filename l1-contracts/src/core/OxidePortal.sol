@@ -260,7 +260,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     require(_amount <= type(uint128).max, Errors.OxidePortal__AmountTooLarge());
     _markUsage(_amount);
 
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(uint256)", _amount));
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _amount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
@@ -421,7 +421,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /**
-   * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
+   * @notice Refund an L1 deposit whose L1->L2 message was never spent on L2 before the portal froze.
    * @dev Public inputs are encoded for the Noir verifier as
    *      `[chain_id, rollup_version, l2_portal, archive, amount, recipient, siloed_nullifier]`.
    *      One deposit per proof (the circuit is bound to a single message). `_siloedNullifier` is the

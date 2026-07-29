@@ -138,7 +138,7 @@ export async function buildFrozenNotesRefundProof(
     args.node,
     args.l2Token,
     args.archive.checkpointEndBlockHeader,
-    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
+    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
   );
   const frozenTipHash = await frozenTip.hash();

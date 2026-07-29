@@ -65,7 +65,7 @@ jobs:
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
               { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
-              { name: 'e2e: e2e_oxide_portal/lazy_claiming' },
+              { name: 'e2e: e2e_oxide_portal/deposit_spending' },
               { name: 'e2e: e2e_oxide_portal/multi_operation' },
               { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
               { name: 'e2e: e2e_oxide_portal/two_signer_withdrawal' },

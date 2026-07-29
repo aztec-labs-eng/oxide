@@ -24,7 +24,7 @@ import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.
 
 /**
  * Fabricates a load-test corpus: K histories (the expensive, shareable part: blob fields, trees, signatures) times
- * M variants each (the cheap per-request part: which notes/claims to use plus fresh randomness). Requests are
+ * M variants each (the cheap per-request part: which notes/deposits to use plus fresh randomness). Requests are
  * assembled and HPKE-sealed at fire time by `tee-loadtest:run`.
  *
  * Portal context comes from PORTAL_ADDRESS / L1_CHAIN_ID / L2_TOKEN_ADDRESS / ROLLUP_VERSION — the same env vars the
@@ -102,7 +102,7 @@ async function main() {
 
   const histories: HistoryFile[] = [];
   const variants: Variant[][] = [];
-  // How many inputs a request references: spends, deposit claims, refunded notes, or a single item to finalize.
+  // How many inputs a request references: spends, deposits, refunded notes, or a single item to finalize.
   const indexesPerRequest =
     opClass === 'spend' || opClass === 'frozen-notes-refund'
       ? spends

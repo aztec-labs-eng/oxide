@@ -27,7 +27,7 @@ export interface DriveBlocksOptions {
  * blocks driven.
  *
  * The local sequencer builds one L2 block per tx, so bridged L1→L2 messages (fee-juice claim, TEE
- * registration consume, deposit claim) never advance while no L2 txs flow. Each throwaway account deploy
+ * registration consume, deposit) never advance while no L2 txs flow. Each throwaway account deploy
  * forces the sequencer to build one block. This is the single low-level primitive `driveUntilL1ToL2Ready`
  * builds on.
  */

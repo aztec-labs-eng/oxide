@@ -39,7 +39,7 @@ describe('published withdrawal finalized by a peer signer', () => {
       const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+      await portal.storeDeposit(bob, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
