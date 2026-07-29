@@ -6,6 +6,8 @@
 //! `recoveryAddress` (the EOA that may refund the SIPA contract if no relayer sweeps),
 //! and proves they were derived correctly.
 
+mod comb_table;
+mod fixed_base;
 mod helpers;
 
 use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field};
@@ -13,6 +15,8 @@ use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
 use bignum::Secp256k1_Fr;
 use oxide_lib::recipient_commitment::compute_recipient_commitment;
 
+use crate::comb_table::COMB_WINDOWS;
+use crate::fixed_base::{fixed_base_mul, incomplete_add, nibbles_be};
 use crate::helpers::{
     field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
     secp256k1_point_to_eth_address,
@@ -30,7 +34,7 @@ struct ResolutionPublicInputs {
 
 fn validate_input(
     user_public_key: Secp256k1,
-    resolver_private_key: Secp256k1Scalar,
+    resolver_private_key_digits: [u8; COMB_WINDOWS],
     resolver_public_key: Secp256k1,
     nonce: u32,
 ) {
@@ -42,7 +46,7 @@ fn validate_input(
     assert(nonce < MAX_NONCE, "nonce out of range");
 
     // Assert that `resolver_private_key` is the discrete log of `resolver_public_key`.
-    let derived_resolver_pk = Secp256k1::one().mul(resolver_private_key);
+    let derived_resolver_pk = fixed_base_mul(resolver_private_key_digits);
     assert(derived_resolver_pk.eq(resolver_public_key), "resolver pk mismatch");
 }
 
@@ -74,29 +78,32 @@ fn resolve(
     resolver_public_key: Secp256k1,
     user_l2_address: AztecAddress,
     resolver_private_key: Secp256k1Scalar,
+    resolver_private_key_digits: [u8; COMB_WINDOWS],
     nonce: u32,
 ) -> (Field, EthAddress) {
     validate_input(
         user_public_key,
-        resolver_private_key,
+        resolver_private_key_digits,
         resolver_public_key,
         nonce,
     );
 
     let shared_secret_as_field =
         compute_shared_secret(day, nonce, user_public_key, resolver_private_key);
-    let shared_secret_as_scalar = field_digest_to_scalar(shared_secret_as_field);
-
     let recipient_commitment =
         compute_recipient_commitment(shared_secret_as_field, user_l2_address);
 
     // Derive recovery address.
     //
     // recovery_address = eth_address(user_public_key + G * shared_secret).
-    let recovery_point = Secp256k1::evaluate_linear_expression(
-        [Secp256k1::one()],
-        [shared_secret_as_scalar],
-        [user_public_key],
+    //
+    // 31 bytes is both sufficient and the reason the decomposition is unique: `sha256_to_field`
+    // drops the digest's top byte, so the secret never reaches 2^248, and no second 31-byte
+    // encoding of it exists below the BN254 modulus.
+    let shared_secret_be: [u8; 31] = shared_secret_as_field.to_be_bytes();
+    let recovery_point = incomplete_add(
+        fixed_base_mul(nibbles_be(shared_secret_be)),
+        user_public_key,
     );
     let recovery_address = secp256k1_point_to_eth_address(recovery_point);
 
@@ -119,6 +126,7 @@ fn main(
         resolver_public_key.to_secp256k1(),
         user_l2_address,
         resolver_private_key.to_scalar(),
+        nibbles_be(resolver_private_key.to_be_bytes()),
         nonce,
     );
 
