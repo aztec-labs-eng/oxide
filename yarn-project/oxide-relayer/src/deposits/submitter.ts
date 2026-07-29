@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
-import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import { type IL1TxStore, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
@@ -11,6 +11,7 @@ import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import { isMinedSuccess, minedTxWasCancellation } from '../l1_tx_state.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import {
@@ -333,6 +334,8 @@ export class DepositSweepSubmitter {
         txHash,
         nonce: state.nonce,
         gasLimit: gasLimit.toString(),
+        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
+        maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas.toString(),
         balance: balance.toString(),
         sweepPath: deployed ? 'direct' : 'multicall',
         l1To: call.to.toLowerCase(),
@@ -402,6 +405,18 @@ export class DepositSweepSubmitter {
 
     // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
+
+    if (state.status === TxUtilsState.MINED && minedTxWasCancellation(state)) {
+      this.log.warn('Deposit sweep timed out and was cancelled; will re-sweep', {
+        event: 'deposit_sweep_cancelled',
+        txHash: link.txHash,
+        cancelTxHash: state.receipt!.transactionHash,
+        nonce: state.nonce,
+        ...sweepLogFields(target),
+      });
+      await this.defer(target, undefined, summary);
+      return true;
+    }
 
     if (isMinedSuccess(state)) {
       summary.confirmed++;
@@ -553,18 +568,6 @@ export class DepositSweepSubmitter {
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
-}
-
-function isMinedSuccess(state: L1TxState): boolean {
-  if (state.status !== TxUtilsState.MINED) {
-    return false;
-  }
-  // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (retry) to be
-  // safe -- a real success leaves the balance at zero and the next poll cleans the target up.
-  // A same-nonce cancellation (a plain self-transfer) also mines successfully without sweeping anything; the
-  // balance check in `reconcile` still sees a nonzero balance for that case and defers to re-sweep instead of
-  // deleting the target.
-  return state.receipt?.status === 'success';
 }
 
 function errMessage(err: unknown): string {

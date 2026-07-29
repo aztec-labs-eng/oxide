@@ -1,5 +1,5 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
-import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import { type IL1TxStore, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
@@ -10,6 +10,7 @@ import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import { isMinedSuccess, minedTxWasCancellation } from '../l1_tx_state.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
@@ -227,6 +228,17 @@ export class L1OperationSubmitter {
 
     await this.deps.store.deleteL1OperationTxLink(operation.operationId);
 
+    if (state.status === TxUtilsState.MINED && minedTxWasCancellation(state)) {
+      this.log.warn('L1 operation tx timed out and was cancelled; will re-evaluate', {
+        event: 'l1_operation_cancelled',
+        txHash: link.txHash,
+        cancelTxHash: state.receipt!.transactionHash,
+        nonce: state.nonce,
+        ...operationLogFields(operation),
+      });
+      return false;
+    }
+
     if (isMinedSuccess(state)) {
       await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
       summary.confirmed++;
@@ -333,15 +345,6 @@ export class L1OperationSubmitter {
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
-}
-
-function isMinedSuccess(state: L1TxState): boolean {
-  if (state.status !== TxUtilsState.MINED) {
-    return false;
-  }
-  // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (re-evaluate) to be safe --
-  // a real success makes the next quote revert and the operation is dropped through the retry budget.
-  return state.receipt?.status === 'success';
 }
 
 function errMessage(err: unknown): string {

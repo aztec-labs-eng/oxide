@@ -31,6 +31,9 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     envRegistryUrl: runConfig.envRegistryUrl,
     version: runConfig.version,
   });
+  if (runConfig.enclaveUrl) {
+    registry.publicConfig.enclaveUrl = runConfig.enclaveUrl;
+  }
   const config = withResolvedSubsidyManagers(runConfig, registry.publicConfig);
 
   const node = createAztecNodeClient(config.aztecNodeUrl);

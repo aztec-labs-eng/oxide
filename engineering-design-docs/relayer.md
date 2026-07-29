@@ -110,7 +110,7 @@ operationExecutor
 
 The L1 `accountRegistry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa. The operator can override `enclaveUrl` locally; any enclave registered on the Portal works.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
@@ -151,7 +151,7 @@ Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). 
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
-A tx still unmined after 5 L1 blocks is cancelled. Deposits and withdrawals share one signer and nonce sequence
+The tx monitor policy is operator-configurable: unmined-tx timeout (default 5 L1 blocks), speed-up attempts before the timeout (default 0, so a tx stays at its quoted price and the profitability evaluation holds), a priority-fee floor, and whether a timed-out tx is cancelled with a same-nonce self-transfer (default yes). A mined cancellation is not a success: submitters recognise it by its tx hash and re-queue the sweep or operation. Deposits and withdrawals share one signer and nonce sequence.
 
 ---
 
