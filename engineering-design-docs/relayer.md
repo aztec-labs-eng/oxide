@@ -151,7 +151,7 @@ Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). 
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
-The tx monitor policy is operator-configurable: unmined-tx timeout (default 5 L1 blocks), speed-up attempts before the timeout (default 0, so a tx stays at its quoted price and the profitability evaluation holds), a priority-fee floor, and whether a timed-out tx is cancelled with a same-nonce self-transfer (default yes). A mined cancellation is not a success: submitters recognise it by its tx hash and re-queue the sweep or operation. Deposits and withdrawals share one signer and nonce sequence.
+The tx monitor never re-prices a live tx: a submission stays at its quoted price so the profitability evaluation holds; a stuck tx is cancelled on timeout and re-quoted through a fresh profitability check on the next cycle. Operator-configurable knobs: unmined-tx timeout (default 5 L1 blocks), a priority-fee floor, and whether a timed-out tx is cancelled with a same-nonce self-transfer (default yes). A mined cancellation is not a success: submitters recognise it by its tx hash and re-queue the sweep or operation. Deposits and withdrawals share one signer and nonce sequence.
 
 ---
 

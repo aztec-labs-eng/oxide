@@ -110,7 +110,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     l1TxTimeoutMs: opts.l1TxTimeoutMs!,
-    l1MaxSpeedUpAttempts: opts.l1MaxSpeedUpAttempts!,
     l1MinPriorityFeePerGasGwei: opts.l1MinPriorityFeeGwei!,
     l1CancelTxOnTimeout: opts.l1CancelTxOnTimeout!,
     allowUnprofitable: opts.allowUnprofitable!,

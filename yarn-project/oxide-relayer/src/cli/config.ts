@@ -83,8 +83,6 @@ export interface RunConfig {
   maxFeePerGas?: bigint;
   /** How long an L1 submission may stay unmined before timeout handling (ms). */
   l1TxTimeoutMs: number;
-  /** Speed-up (re-price) attempts on a stalled L1 submission before timeout handling. */
-  l1MaxSpeedUpAttempts: number;
   /** Floor on the priority fee (gwei) for L1 submissions. */
   l1MinPriorityFeePerGasGwei: number;
   /** Cancel (same-nonce self-transfer) an L1 submission that hits the timeout. */
@@ -173,7 +171,6 @@ export interface CommanderRunOptions {
   gasSafetyMultiplier?: number;
   maxFeePerGas?: string;
   l1TxTimeoutMs?: number;
-  l1MaxSpeedUpAttempts?: number;
   l1MinPriorityFeeGwei?: number;
   l1CancelTxOnTimeout?: boolean;
   allowUnprofitable?: boolean;
