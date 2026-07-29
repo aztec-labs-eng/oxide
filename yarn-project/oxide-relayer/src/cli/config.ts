@@ -89,8 +89,6 @@ export interface RunConfig {
   l1MinPriorityFeePerGasGwei: number;
   /** Cancel (same-nonce self-transfer) an L1 submission that hits the timeout. */
   l1CancelTxOnTimeout: boolean;
-  /** Override for the env registry's enclave URL (e.g. a private enclave for staging or load tests). */
-  enclaveUrl?: string;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
@@ -178,7 +176,6 @@ export interface CommanderRunOptions {
   l1MaxSpeedUpAttempts?: number;
   l1MinPriorityFeeGwei?: number;
   l1CancelTxOnTimeout?: boolean;
-  enclaveUrl?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
   predicateApiKey?: string;

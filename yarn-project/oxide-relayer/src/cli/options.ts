@@ -67,7 +67,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_MAX_SPEED_UP_ATTEMPTS',
   'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT',
-  'OXIDE_RELAYER_ENCLAVE_URL',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -335,11 +334,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT',
     defaultValue: true,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT'),
-  },
-  {
-    flags: '--enclave-url <url>',
-    description: "override the env registry's enclave URL for withdrawal signing",
-    env: 'OXIDE_RELAYER_ENCLAVE_URL',
   },
   {
     flags: '--allow-unprofitable [value]',

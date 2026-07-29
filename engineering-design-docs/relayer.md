@@ -110,7 +110,7 @@ operationExecutor
 
 The L1 `accountRegistry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa. The operator can override `enclaveUrl` locally; any enclave registered on the Portal works.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `accountRegistry` and `l2SipaBroadcaster`, l1-operations needs `l2SipaBroadcaster` and `operationExecutor`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
