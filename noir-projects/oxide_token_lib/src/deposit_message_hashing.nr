@@ -17,7 +17,7 @@ use oxide_lib::constants::DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER;
 /// Must match `OxidePortal.sol::deposit`
 pub fn get_deposit_message_content_hash(amount: u128) -> Field {
     let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("claim(uint256)".as_bytes(), 14);
+        let h: [u8; 32] = keccak256::keccak256("deposit(uint256)".as_bytes(), 16);
         [h[0], h[1], h[2], h[3]]
     };
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
@@ -77,11 +77,11 @@ fn ts_parity() {
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test deposit_message_hashing`.
     let expected_deposit_message_content_hash: Field =
-        0x00a400e0bc817559c03f80d2817778fb0c7a8b3948c918afa86b20caadb95712;
+        0x009fd9a30be1e999ee89f99ec76efc2f9f2fb16399e29943592aa4b5749ed86f;
     let expected_deposit_message_hash: Field =
-        0x004fcc2309536f1ee80ec77dbc0aaa427331ca3306e982191b9e2ee1a826f9f5;
+        0x004ff64030f3a064714344a22bf5a0bd6acb03c969360639faa227371a5d0d13;
     let expected_deposit_message_nullifier: Field =
-        0x102a9ca72591ce181532a8d889e766f624ca4e5e78cd0679f0edde8c39f94323;
+        0x23a8c6f45f5e5245c1872d348426816fdaa80b72c906daf4db7d97d86bc9be30;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_portal = EthAddress::from_field(fixture_l1_portal);

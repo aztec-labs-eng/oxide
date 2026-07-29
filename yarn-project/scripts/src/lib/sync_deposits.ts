@@ -16,21 +16,20 @@ import * as env from './env.js';
 import type { ScriptContext } from './setup.js';
 
 /**
- * Rebuild `alias`'s unclaimed-deposit capsules from chain state. The wallet's PXE is ephemeral, so the
- * lazy-claiming hints the token reads (`balance_of` counts notes + unclaimed deposits) are gone
- * on every boot. This re-derives them:
+ * Rebuild `alias`'s unspent-deposit capsules from chain state. The wallet's PXE is ephemeral, so the deposit hints
+ * the token reads (`balance_of` counts notes + unspent deposits) are gone on every boot. This re-derives them:
  *
  *   1. Read the account's AccountRegistry record (keyed by its L1 account) to learn its resolver.
  *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
  *   3. Page the recipient's SIPA notes off the SIPABroadcaster; each carries the deposit's `shared_secret_salt` and
  *      the SIPA's `resweepable` flag.
  *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
- *   5. Record each swept-but-unclaimed deposit via the token's `store_unclaimed_deposit` utility.
+ *   5. Record each swept-but-unspent deposit via the token's `store_deposit` utility.
  *
  * No-op for an alias with no AccountRegistry record (it can hold no SIPA deposits). Idempotent: the token rejects
- * deposits already claimed or already recorded, which we treat as terminal skips.
+ * deposits already spent or already recorded, which we treat as terminal skips.
  */
-export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): Promise<void> {
+export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<void> {
   const { secret, address: recipient } = accountStore.load(alias);
 
   const l1RpcUrl = env.ethereumHost();
@@ -91,15 +90,15 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
       const inboxIndex = new Fr(sweep.index);
       try {
         await ctx.l2Token.methods
-          .store_unclaimed_deposit(inboxIndex, sweep.amount, recipient, note.sharedSecretSalt)
+          .store_deposit(inboxIndex, sweep.amount, recipient, note.sharedSecretSalt)
           .simulate({ from: recipient });
         recorded++;
       } catch (err) {
-        // Already claimed, already recorded, or not yet mirrored into L2 state.
+        // Already spent, already recorded, or not yet mirrored into L2 state.
         const reason = err instanceof Error ? err.message : String(err);
         console.log(`  [sync] skipped SIPA ${sipa} (inbox ${sweep.index}): ${reason}`);
       }
     }
   }
-  console.log(`  [sync] ${alias}: ${notes.length} SIPA note(s), recorded ${recorded} unclaimed deposit(s).`);
+  console.log(`  [sync] ${alias}: ${notes.length} SIPA note(s), recorded ${recorded} unspent deposit(s).`);
 }

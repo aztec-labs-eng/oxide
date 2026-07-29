@@ -8,10 +8,10 @@ mod validation;
 mod delivery;
 mod da;
 mod balance;
-mod deposit_claim;
+mod consume_deposit_message;
 mod withdrawal;
 mod strict_mode;
-mod unclaimed;
+mod deposits;
 mod utils;
 mod test;
 
@@ -21,16 +21,16 @@ pub contract OxideToken {
     use crate::{
         asserted_note::AssertedNote,
         balance::preprocess_notes_min_sum,
+        consume_deposit_message::consume_deposit_message,
         da::{
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
             prepare_tee_required_nullifiers_da_component_logs,
             prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
-        deposit_claim::consume_deposit_message,
-        effects::{emit_claim_effect, emit_nullification_effect},
+        deposits::next_deposits,
+        effects::{emit_deposit_effect, emit_nullification_effect},
         randomness::next_randomness,
-        unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
     use aztec::{
@@ -338,10 +338,9 @@ pub contract OxideToken {
         } else {
             0
         };
-        // Safety: `UnclaimedDeposit`s serve only as an unconstrained hint.
-        let deposits = unsafe {
-            next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
-        };
+        // Safety: `Deposit`s serve only as an unconstrained hint.
+        let deposits =
+            unsafe { next_deposits(self.context.this_address(), account, missing, max_deposits) };
 
         let nhk_app = self.context.request_nhk_app(get_public_keys(account).npk_m_hash);
         for i in 0..max_deposits {
@@ -358,7 +357,7 @@ pub contract OxideToken {
                 );
                 // Safety: Offchain effects are by definition unconstrained.
                 unsafe {
-                    emit_claim_effect(
+                    emit_deposit_effect(
                         account,
                         deposit.amount,
                         deposit.shared_secret_salt,
@@ -384,14 +383,14 @@ pub contract OxideToken {
 
     /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
     #[external("utility")]
-    unconstrained fn store_unclaimed_deposit(
+    unconstrained fn store_deposit(
         inbox_index: Field,
         amount: u128,
         recipient: AztecAddress,
         shared_secret_salt: Field,
     ) {
         let portal = self.storage.portal_address.read();
-        crate::unclaimed::store_unclaimed_deposit(
+        crate::deposits::store_deposit(
             self.context,
             portal,
             inbox_index,
@@ -403,9 +402,9 @@ pub contract OxideToken {
 
     #[external("utility")]
     unconstrained fn balance_of(owner: AztecAddress) -> u128 {
-        // Balance is sum of both notes and unclaimed deposits
+        // Balance is sum of both notes and unspent deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
-            + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
+            + crate::deposits::balance(self.context.this_address(), owner)
     }
 
     #[external("public")]

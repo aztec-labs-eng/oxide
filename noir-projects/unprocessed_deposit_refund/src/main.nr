@@ -68,7 +68,7 @@ fn main(
     assert(
         message_leaf_index as u128
             >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
-        "attempting to claim a processed message via the unprocessed deposit refund",
+        "attempting to spend a processed message via the unprocessed deposit refund",
     );
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE

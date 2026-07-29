@@ -32,7 +32,7 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
  * `amount` to `<l1-recipient>`.
  *
- * No claimed-filter applies: absorption and claims live in erased or pending history the portal ignores; the
+ * No spent-filter applies: absorption and spends live in erased or pending history the portal ignores; the
  * TEE and circuit judge frozen history and reject anything invalid.
  *
  * Deposits are independent: one that is already refunded on L1 is skipped, and one whose refund fails is reported

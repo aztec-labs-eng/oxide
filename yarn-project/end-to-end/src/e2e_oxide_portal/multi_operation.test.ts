@@ -37,7 +37,7 @@ describe('Multiple operations in a single tx', () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
     });
 
-    it('Alice claims 2 deposits across 2 transfers in one tx', async () => {
+    it('Alice spends 2 deposits across 2 transfers in one tx', async () => {
       const DEPOSIT_AMOUNT_0 = 123n;
       const DEPOSIT_AMOUNT_1 = 45n;
 
@@ -49,8 +49,8 @@ describe('Multiple operations in a single tx', () => {
       const deposit1 = await portal.deposit(alice, DEPOSIT_AMOUNT_1, secret1);
       await rollupSetup.makeInboxMessageConsumable(deposit1.event!.messageKey);
 
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_0, secret0, deposit0.event!.leafIndex);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_1, secret1, deposit1.event!.leafIndex);
+      await portal.storeDeposit(alice, DEPOSIT_AMOUNT_0, secret0, deposit0.event!.leafIndex);
+      await portal.storeDeposit(alice, DEPOSIT_AMOUNT_1, secret1, deposit1.event!.leafIndex);
 
       expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
 
@@ -88,9 +88,9 @@ describe('Multiple operations in a single tx', () => {
         const { event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+        await portal.storeDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
-        // The first transfer claims the deposit and creates Alice's change note; the second
+        // The first transfer spends the deposit and creates Alice's change note; the second
         // transfer spends that change note in the same tx and phase. `collectTokenEffects`
         // squashes the create+nullify pair, so the TEE signs only the surviving notes. A
         // zero-filled signature capsule is supplied for the squashed-out (transient) insertion
@@ -101,7 +101,7 @@ describe('Multiple operations in a single tx', () => {
           .transferOps(alice, bob, SECOND_TRANSFER_AMOUNT)
           .submit(alice);
 
-        // Surviving effects: the deposit claim, Bob's two notes, and Alice's final change note.
+        // Surviving effects: the deposit spend, Bob's two notes, and Alice's final change note.
         expect(result.tokenOperation.deposits).toHaveLength(1);
         expect(result.tokenOperation.spentNotes).toHaveLength(0);
         expect(result.tokenOperation.createdNotes).toHaveLength(3);
@@ -144,7 +144,7 @@ describe('Multiple operations in a single tx', () => {
         const sharedSecretSalt = Fr.random();
         const { event } = await portal.deposit(alice, amount, sharedSecretSalt);
         await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-        await portal.storeUnclaimedDeposit(alice, amount, sharedSecretSalt, event!.leafIndex);
+        await portal.storeDeposit(alice, amount, sharedSecretSalt, event!.leafIndex);
       }
       expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
     }, TIMEOUT);
@@ -152,7 +152,7 @@ describe('Multiple operations in a single tx', () => {
     it(
       'transfers at the cap, leaving a single sub-cap change note',
       async () => {
-        // No single deposit covers the cap, so the transfer claims both: one recipient note exactly at the
+        // No single deposit covers the cap, so the transfer spends both: one recipient note exactly at the
         // cap and one change note of `OVER_CAP - TX_AMOUNT_CAP`, both within the cap.
         const result = await portal.transferOps(alice, bob, TX_AMOUNT_CAP).submit(alice);
 

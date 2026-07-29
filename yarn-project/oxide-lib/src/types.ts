@@ -323,7 +323,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
   }),
 );
 
-export interface DepositClaim {
+export interface SpentDeposit {
   recipient: AztecAddress;
   recipientAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
@@ -333,9 +333,9 @@ export interface DepositClaim {
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
-export const DepositClaimSchema = zodFor<DepositClaim>()(
+export const SpentDepositSchema = zodFor<SpentDeposit>()(
   z.object({
-    recipient: aztecAddressSchema('depositClaim.recipient'),
+    recipient: aztecAddressSchema('spentDeposit.recipient'),
     recipientAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
     amount: schemas.BigInt,
@@ -396,7 +396,7 @@ export interface TokenOperation {
   anchorBlockHeader: BlockHeader;
   spentNotes: SpendValidationData[];
   createdNotes: NoteData[];
-  deposits: DepositClaim[];
+  deposits: SpentDeposit[];
   withdrawals: OutboxWithdrawal[];
 }
 
@@ -405,7 +405,7 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
     anchorBlockHeader: BlockHeader.schema,
     spentNotes: boundedArray(SpendValidationDataSchema, MAX_NULLIFIERS_PER_TX, 'spentNotes'),
     createdNotes: boundedArray(NoteDataSchema, MAX_NOTE_HASHES_PER_TX, 'createdNotes'),
-    deposits: boundedArray(DepositClaimSchema, MAX_NULLIFIERS_PER_TX, 'deposits'),
+    deposits: boundedArray(SpentDepositSchema, MAX_NULLIFIERS_PER_TX, 'deposits'),
     withdrawals: boundedArray(OutboxWithdrawalSchema, MAX_L2_TO_L1_MSGS_PER_TX, 'withdrawals'),
   }),
 );

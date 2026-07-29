@@ -35,7 +35,7 @@ describe('delegated (authwit) operations', () => {
     const messageSecret = Fr.random();
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

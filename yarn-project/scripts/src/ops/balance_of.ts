@@ -1,5 +1,5 @@
 import { setupContext } from '../lib/setup.js';
-import { syncUnclaimedDeposits } from '../lib/sync_unclaimed_deposits.js';
+import { syncDeposits } from '../lib/sync_deposits.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -8,7 +8,7 @@ async function main() {
   }
 
   const ctx = await setupContext({ aliases: [alias], l2Token: true });
-  await syncUnclaimedDeposits(ctx, alias);
+  await syncDeposits(ctx, alias);
   const account = ctx.accounts[alias];
 
   const { result } = await ctx.l2Token.methods.balance_of(account.address).simulate({ from: account.address });

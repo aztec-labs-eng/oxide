@@ -191,7 +191,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('  Storing the deposit hint in the PXE...');
   const balanceBefore = await balanceOf(l2Token, operator.address);
   await l2Token.methods
-    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, sharedSecretSalt)
+    .store_deposit(messageLeafIndex, amount, operator.address, sharedSecretSalt)
     .simulate({ from: operator.address });
 
   const balanceAfterStore = await balanceOf(l2Token, operator.address);
@@ -208,7 +208,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
-    resolveClaimantMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
+    resolveDepositSpendMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
   });
   console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);
 
@@ -222,7 +222,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.log('\nAll checks passed.');
   console.log(
-    `Smoke passed for ${version}: deposit → store → transfer (lazy claim) round-trip against ${tuple.portal}.`,
+    `Smoke passed for ${version}: deposit → store → transfer (deposit spend) round-trip against ${tuple.portal}.`,
   );
 }
 

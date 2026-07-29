@@ -1,13 +1,13 @@
 // Offchain effects reporting what a simulated spend did to the client's effects collector. Spends select notes and
 // deposits inside unconstrained contract code, so without these effects the client would not know which inputs the
 // simulation consumed or which outputs it produced. The collector forwards the collected data to the TEE, which
-// verifies both sides of the balance invariant (spent notes + claimed deposits == created notes + withdrawals) and
+// verifies both sides of the balance invariant (spent notes + spent deposits == created notes + withdrawals) and
 // signs the operation's outputs.
 //
 // One effect type per balance-invariant term:
 // - `NullificationEffect`: a spent note (input). Carries the note's TEE signature so the TEE can verify the value
 //   entering the spend was previously attested.
-// - `ClaimEffect`: a lazily claimed L1 -> L2 deposit (input). Value entering with no TEE-signed note behind it; the
+// - `DepositEffect`: a spent L1 -> L2 deposit (input). Value entering with no TEE-signed note behind it; the
 //   TEE instead verifies the message against the L1 -> L2 message tree and binds its deposit-message nullifier into
 //   the signature so the same deposit cannot fund more than one signed operation.
 // - `InsertionEffect`: a created note (output). What the TEE attests to with its signature.
@@ -20,7 +20,7 @@ use aztec::{
 };
 
 use oxide_lib::constants::{
-    CLAIM_EFFECT_TYPE, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE, WITHDRAWAL_EFFECT_TYPE,
+    DEPOSIT_EFFECT_TYPE, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE, WITHDRAWAL_EFFECT_TYPE,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -140,7 +140,7 @@ pub unconstrained fn emit_withdrawal_effect(
 }
 
 #[derive(Serialize, Deserialize)]
-struct ClaimEffect {
+struct DepositEffect {
     typ: u8,
     recipient: AztecAddress,
     amount: u128,
@@ -149,7 +149,7 @@ struct ClaimEffect {
     message_hash: Field,
 }
 
-impl ClaimEffect {
+impl DepositEffect {
     fn new(
         recipient: AztecAddress,
         amount: u128,
@@ -158,7 +158,7 @@ impl ClaimEffect {
         message_hash: Field,
     ) -> Self {
         Self {
-            typ: CLAIM_EFFECT_TYPE,
+            typ: DEPOSIT_EFFECT_TYPE,
             recipient,
             amount,
             shared_secret_salt,
@@ -168,14 +168,14 @@ impl ClaimEffect {
     }
 }
 
-pub unconstrained fn emit_claim_effect(
+pub unconstrained fn emit_deposit_effect(
     recipient: AztecAddress,
     amount: u128,
     shared_secret_salt: Field,
     inbox_index: Field,
     message_hash: Field,
 ) {
-    emit_offchain_effect(ClaimEffect::new(
+    emit_offchain_effect(DepositEffect::new(
         recipient,
         amount,
         shared_secret_salt,

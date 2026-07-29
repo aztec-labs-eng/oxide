@@ -25,10 +25,10 @@ contract OxidePortalDepositTest is OxidePortalBase {
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
     // it should escrow tokens
-    // it should enqueue a claim message
+    // it should enqueue a deposit message
     bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
     uint256 amount = 100 ether;
-    bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(uint256)", amount));
+    bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", amount));
     bytes32 primedKey = bytes32(uint256(0x1234));
     uint256 primedIndex = 42;
     inbox.primeNext(primedKey, primedIndex);
@@ -63,7 +63,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
   }
 
   function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert - a zero recipientCommitment escrows funds against an unclaimable claim hash
+    // it should revert - a zero recipientCommitment escrows funds against an unspendable deposit hash
     vm.expectRevert(Errors.OxidePortal__ZeroRecipientCommitment.selector);
     vm.prank(USER);
     portal.deposit(bytes32(0), 10 ether);

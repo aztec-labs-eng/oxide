@@ -26,7 +26,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-not-frozen")
+    givenTeeIsRegistered("tee-unspent-not-frozen")
   {
     // The frozen-deposit escape is only available after freeze.
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -40,7 +40,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenValidFrozenDepositWithdrawal_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed")
+    givenTeeIsRegistered("tee-unspent")
     givenPortalIsFrozen
   {
     // it should verify the Noir proof against the frozen archive public inputs
@@ -77,7 +77,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-over-cap")
+    givenTeeIsRegistered("tee-unspent-over-cap")
     givenPortalIsFrozen
   {
     // it should revert before verifying the proof so a refund cannot exceed the per-tx cap
@@ -92,7 +92,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-replaced-rollup")
+    givenTeeIsRegistered("tee-unspent-replaced-rollup")
     givenRollupIsNonCanonical
   {
     // it should allow frozen-deposit withdrawals against the permissionlessly-frozen archive
@@ -118,7 +118,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenZeroNullifier_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-zero")
+    givenTeeIsRegistered("tee-unspent-zero")
     givenPortalIsFrozen
   {
     // The zero nullifier is the padding sentinel; it must never count as a real spend.
@@ -133,7 +133,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-replay")
+    givenTeeIsRegistered("tee-unspent-replay")
     givenPortalIsFrozen
   {
     // it should revert on the second call against the same siloed nullifier
@@ -156,7 +156,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenVerifierRejectsProof_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-invalid-proof")
+    givenTeeIsRegistered("tee-unspent-invalid-proof")
     givenPortalIsFrozen
   {
     // The portal marks the nullifier spent BEFORE the verifier runs (defense-in-depth: even if
@@ -181,7 +181,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenPortalIsFrozen
   {
     // it should revert with UnregisteredTEE
-    (, uint256 unregisteredPk) = makeAddrAndKey("tee-unclaimed-unregistered");
+    (, uint256 unregisteredPk) = makeAddrAndKey("tee-unspent-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
@@ -196,7 +196,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenFrozenNotesRefundDigest_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-wrong-domain")
+    givenTeeIsRegistered("tee-unspent-wrong-domain")
     givenPortalIsFrozen
   {
     // Cross-domain signature replay: a frozen-notes-refund signature must NOT validate for the
@@ -222,7 +222,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenWithdrawalSignature_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-withdraw-domain")
+    givenTeeIsRegistered("tee-unspent-withdraw-domain")
     givenPortalIsFrozen
   {
     // Same idea as the frozen-notes-refund test for the normal withdrawal domain: a sig produced
@@ -241,7 +241,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   function test_GivenAmountOrRecipientMutated_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unclaimed-mutated-inputs")
+    givenTeeIsRegistered("tee-unspent-mutated-inputs")
     givenPortalIsFrozen
   {
     // The TEE signed (recipient, amount, siloedNullifier). If the caller changes amount on the

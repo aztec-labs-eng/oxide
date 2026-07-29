@@ -64,7 +64,7 @@ yarn workspace @oxide/scripts deploy:create-l2-account bob
 ## 4. Mint + deposit (L1 → L2)
 
 Mints TST on Sepolia, approves the portal, calls `portal.deposit`, waits for the L1→L2
-message, and runs `claim` on L2 with TEE-signed notes.
+message, and records it as a spendable deposit hint on L2.
 
 ```bash
 yarn workspace @oxide/scripts ops:mint-and-deposit alice 1000

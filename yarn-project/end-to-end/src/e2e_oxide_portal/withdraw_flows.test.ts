@@ -41,7 +41,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
-    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+    await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -62,7 +62,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   it(
     'a transfer funded by a note',
     async () => {
-      // The deposit is already consumed, so a transfer spends Bob's note and claims nothing.
+      // The deposit is already consumed, so a transfer spends Bob's note and no deposit.
       // Round-tripping it back to Bob leaves his balance intact for the withdrawals below.
       const toAlice = await portal.transferOps(bob, alice, DEPOSIT_AMOUNT).submit(bob);
       expect(toAlice.tokenOperation.spentNotes).toHaveLength(1);

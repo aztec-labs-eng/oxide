@@ -9,13 +9,13 @@ import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
 /**
- * Deposit on L1 WITHOUT claiming on L2 — the residual-creation tool for the two deposit-side refund
+ * Deposit on L1 WITHOUT spending on L2 — the residual-creation tool for the two deposit-side refund
  * categories. It mints, approves, and deposits, then records the deposit details to a JSON file so a
  * later refund (unprocessed-deposit or frozen-deposit) can reconstruct the message and authorize the
  * recovery.
  *
  * Whether the residual is an "unprocessed" deposit (message never pulled into L2) or a "frozen" deposit
- * (message absorbed into L2 state but never claimed) depends only on whether L2 blocks advance past the
+ * (message absorbed into L2 state but never spent) depends only on whether L2 blocks advance past the
  * inbox leaf before the freeze — that is a matter of timing/driving, not of this script.
  *
  * Usage: ops:deposit-only <recipient-alias> <amount> <out-file>
@@ -56,7 +56,7 @@ async function main() {
     }),
   });
 
-  console.log(`Depositing ${amount} on L1 to ${account.address} (no L2 claim)`);
+  console.log(`Depositing ${amount} on L1 to ${account.address} (no L2 spend)`);
   const sharedSecretSalt = Fr.random();
   writeFileSync(`${outFile}.secret`, sharedSecretSalt.toString());
   const {

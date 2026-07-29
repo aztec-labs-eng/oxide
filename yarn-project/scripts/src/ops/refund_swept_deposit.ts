@@ -18,16 +18,16 @@ import { recipientKeysFor } from './recipient_keys.js';
 
 /**
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
- * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never claimed on L2. The
+ * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never spent on L2. The
  * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
  * the deposit facts are re-derived from chain state: the SIPABroadcaster notes carry each deposit's
  * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
- * to) carries the message key + inbox leaf index. Each unclaimed deposit gets the TEE-signed
+ * to) carries the message key + inbox leaf index. Each unspent deposit gets the TEE-signed
  * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
  * `amount` to `<l1-recipient>`.
  *
- * `--assume-unclaimed` skips the claimed-filter: the simulate runs against the pending chain, so a claim the
- * freeze erased (a claim tx in a block past the freeze checkpoint) makes it reject a deposit that is unclaimed
+ * `--assume-unclaimed` skips the spent-filter: the simulate runs against the pending chain, so a spend the
+ * freeze erased (a spend tx in a block past the freeze checkpoint) makes it reject a deposit that is unspent
  * in frozen history — the state the TEE and portal actually judge.
  *
  * Deposits are independent: one that is already refunded on L1 is skipped, and one whose refund fails is reported
@@ -61,7 +61,7 @@ async function main() {
   const stored = loadAccount(alias);
   const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
-  // Same discovery path as the lazy-claiming sync: the AccountRegistry record (keyed by the account's L1 smart
+  // Same discovery path as the deposit sync: the AccountRegistry record (keyed by the account's L1 smart
   // account) names the resolver whose L2 account published the SIPA notes; each note's shared_secret_salt
   // identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
@@ -115,13 +115,13 @@ async function main() {
     for (const log of logs) {
       const amount = log.args.amount!;
       const leafIndex = log.args.index!;
-      // A deposit the token rejects as an unclaimed-deposit hint is already claimed (or recorded); the
-      // simulate is the same claimed-filter the lazy-claiming sync relies on. It sees pending state, so
-      // --assume-unclaimed bypasses it when the claim was erased by the freeze.
+      // A deposit the token rejects as a deposit hint is already spent (or recorded); the simulate is the same
+      // spent-filter the deposit sync relies on. It sees pending state, so --assume-unclaimed bypasses it when the
+      // spend was erased by the freeze.
       if (!assumeUnclaimed) {
         try {
           await l2Token.methods
-            .store_unclaimed_deposit(new Fr(leafIndex), amount, recipient, sharedSecretSalt)
+            .store_deposit(new Fr(leafIndex), amount, recipient, sharedSecretSalt)
             .simulate({ from: recipient });
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
@@ -186,7 +186,7 @@ async function main() {
     throw new Error(`${failures.length} deposit(s) failed to refund for ${alias}:\n  ${failures.join('\n  ')}`);
   }
   if (refunded === 0n && alreadyRefunded === 0) {
-    throw new Error(`no unclaimed swept deposit refunded for ${alias}.`);
+    throw new Error(`no unspent swept deposit refunded for ${alias}.`);
   }
 }
 

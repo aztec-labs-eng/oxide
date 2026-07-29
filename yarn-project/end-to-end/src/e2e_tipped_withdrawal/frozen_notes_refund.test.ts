@@ -43,7 +43,7 @@ describe('tipped frozen-notes refund', () => {
       const depositSecret = Fr.random();
       const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT, depositSecret);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, depositSecret, deposit.event!.leafIndex);
+      await portal.storeDeposit(alice, DEPOSIT_AMOUNT, depositSecret, deposit.event!.leafIndex);
       const materializeReceipt = await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);

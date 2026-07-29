@@ -17,7 +17,7 @@ library OxideConstants {
   uint8 internal constant NULLIFICATION_EFFECT_TYPE = 1;
   uint8 internal constant INSERTION_EFFECT_TYPE = 2;
   uint8 internal constant WITHDRAWAL_EFFECT_TYPE = 3;
-  uint8 internal constant CLAIM_EFFECT_TYPE = 4;
+  uint8 internal constant DEPOSIT_EFFECT_TYPE = 4;
   uint256 internal constant BALANCES_STORAGE_SLOT = 3;
   uint256 internal constant APPROVED_SIGNERS_STORAGE_SLOT = 4;
   uint256 internal constant PORTAL_CONSTANT_SECRET = 0;

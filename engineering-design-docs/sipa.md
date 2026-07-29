@@ -262,7 +262,6 @@ interface IDepositFeeStore {
 The portal escrows a single token (mainnet: BOLD) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
 This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
 
-
 ### SIPA contract
 
 It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
@@ -271,7 +270,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
-SIPAs can be `resweepable` or not, a resweepable SIPA allows sweeping funds more than once, but some use cases, such as some L2 contracts don't allow claiming more than one deposit. Funds received on non resweepable sipas that have already been swept must be recovered through the recovery flow.
+SIPAs can be `resweepable` or not, a resweepable SIPA allows sweeping funds more than once, but some use cases, such as some L2 contracts don't allow spending more than one deposit. Funds received on non resweepable sipas that have already been swept must be recovered through the recovery flow.
 
 ```solidity
 contract SIPA {
@@ -290,7 +289,7 @@ contract SIPA {
     bool swept;
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
-    // alone — see "Lazy claiming" under Recipient.
+    // alone — see "Deposit spending" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
     // The relayer picks the subsidy manager the pool draws the tip subsidy from.
@@ -366,9 +365,9 @@ The recipient recomputes the SIPA contract's create2 address by reconstructing i
 
 These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
-#### Lazy claiming
+#### Deposit spending
 
-For a given L2 token, the wallet discovers claimable deposits as follows:
+For a given L2 token, the wallet discovers spendable deposits as follows:
 
 1. Fetch all SIPA notes through the SIPABroadcaster's `get_sipa_notes(recipient, offset)` utility, and compute the corresponding SIPA addresses.
 2. Fetch all `Sweep` events emitted by those SIPA contracts. Each event carries the inbox index and the bridged amount, which together with the SIPA note is enough to recreate the L1-to-L2 message hash.
@@ -377,11 +376,11 @@ For a given L2 token, the wallet discovers claimable deposits as follows:
 ```rust
 contract Token {
     #[utility]
-    fn store_unclaimed_deposit(
+    fn store_deposit(
         inbox_index: u32,
         amount: u128,
         recipient: AztecAddress, // owner of the SIPANote
-        shared_secret_salt: Field, // from the SIPANote; all the claim needs
+        shared_secret_salt: Field, // from the SIPANote; all a spend needs
     ) {
         let message_hash = compute_deposit_message_hash(
             self.storage.portal_address.read(),
@@ -405,11 +404,11 @@ contract Token {
         let nhk_app = get_nhk_app(get_public_keys(recipient).npk_m_hash);
         let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
         // `check_nullifier_exists` (aztec::oracle::nullifiers) silos the inner nullifier with the current
-        // contract address — the same siloing the kernel applies to the nullifier `claim` emits.
-        assert(!check_nullifier_exists(inner_nullifier), "deposit already claimed");
+        // contract address — the same siloing the kernel applies to the nullifier a spend emits.
+        assert(!check_nullifier_exists(inner_nullifier), "deposit already spent");
 
         // Persistent storage
-        CapsuleArray::at(UNCLAIMED_DEPOSITS_SLOT).push(UnclaimedDeposit {
+        CapsuleArray::at(DEPOSITS_SLOT).push(Deposit {
             inbox_index,
             amount,
             shared_secret_salt,
@@ -418,18 +417,18 @@ contract Token {
 }
 ```
 
-4. `balance_of` returns the sum of actual notes and unclaimed deposits.
-5. `transfer` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
+4. `balance_of` returns the sum of actual notes and unspent deposits.
+5. `transfer` preferentially spends real notes, and starts spending deposits when the note balance is insufficient.
 
 #### Recovery kit
 
-The recovery kit lets the recipient find and claim SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
+The recovery kit lets the recipient find and spend SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
 
 Recovery starts from whatever the recipient knows:
 
 - **Sender-assisted**: the sender knows the SIPA address it paid. Given that address (or its `recipientCommitment`), the recipient brute-forces `(day, nonce)` until the derived address matches — cheap when the deposit day is roughly known.
 - **Self-discovery**: with no sender input, the recipient enumerates `(day, nonce)` over the plausible date range, derives each candidate SIPA address, and checks L1 for balances or `Sweep` events. `MAX_NONCE` (~1M) keeps a full day scannable in well under a minute (see the side note below).
 
-Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_unclaimed_deposit` exactly as in lazy claiming.
+Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_deposit` exactly as in deposit spending.
 
 > **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver's per-`(IP, name)` rate limiting).

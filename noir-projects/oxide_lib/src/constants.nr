@@ -26,7 +26,7 @@ pub global TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND: u8 = 5;
 pub global NULLIFICATION_EFFECT_TYPE: u8 = 1;
 pub global INSERTION_EFFECT_TYPE: u8 = 2;
 pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
-pub global CLAIM_EFFECT_TYPE: u8 = 4;
+pub global DEPOSIT_EFFECT_TYPE: u8 = 4;
 
 // Storage slots in `oxide_token_contract::Storage`; must match the `#[storage]` macro layout.
 pub global BALANCES_STORAGE_SLOT: Field = 3;

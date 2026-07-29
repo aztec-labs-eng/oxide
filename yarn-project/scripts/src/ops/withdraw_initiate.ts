@@ -5,7 +5,7 @@ import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-import { syncUnclaimedDeposits } from '../lib/sync_unclaimed_deposits.js';
+import { syncDeposits } from '../lib/sync_deposits.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -29,7 +29,7 @@ async function main() {
     tee: true,
     l2Token: true,
   });
-  await syncUnclaimedDeposits(ctx, fromAlias);
+  await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
 
@@ -43,7 +43,7 @@ async function main() {
     signer: teeSigner,
     operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip, proverTip }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
-    resolveClaimantMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
+    resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
   // Machine-parseable sentinel so orchestrators capture the burn tx hash unambiguously, rather than

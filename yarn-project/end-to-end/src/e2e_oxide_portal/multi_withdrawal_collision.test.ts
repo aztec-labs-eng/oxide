@@ -42,7 +42,7 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
       const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt, messageLeafIndex);
+      await portal.storeDeposit(bob, DEPOSIT_AMOUNT_MULTI, sharedSecretSalt, messageLeafIndex);
 
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 

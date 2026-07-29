@@ -101,9 +101,9 @@ export function buildSpendOperation(history: SpendHistory, variant: Variant): To
   };
 }
 
-/** Claims one fabricated deposit per index; the variant decides how many notes/withdrawals absorb the value. */
+/** Spends one fabricated deposit per index; the variant decides how many notes/withdrawals absorb the value. */
 export function buildDepositOperation(history: DepositHistory, variant: Variant): TokenOperation {
-  const deposits = pickDistinct(variant.indexes, history.claims.length).map(i => history.claims[i]);
+  const deposits = pickDistinct(variant.indexes, history.deposits.length).map(i => history.deposits[i]);
   const total = deposits.reduce((acc, d) => acc + d.amount, 0n);
   return {
     anchorBlockHeader: history.anchorBlockHeader,
@@ -151,19 +151,19 @@ export async function buildFrozenNotesRefund(
   };
 }
 
-/** A deposit absorbed into L2 state but never claimed, recovered against the frozen archive tip. */
+/** A deposit absorbed into L2 state but never spent, recovered against the frozen archive tip. */
 export async function buildFrozenDepositRefund(
   history: DepositHistory,
   variant: Variant,
 ): Promise<FrozenDepositRefundFinalizationInput> {
-  const index = variant.indexes[0] % history.claims.length;
-  const claim = history.claims[index];
+  const index = variant.indexes[0] % history.deposits.length;
+  const deposit = history.deposits[index];
   const recipient = history.recipients[index];
   const messageHash = await computeDepositMessageHash(history.portalContext, {
-    sharedSecretSalt: claim.sharedSecretSalt,
-    recipient: claim.recipient,
-    amount: claim.amount,
-    messageLeafIndex: new Fr(claim.messageLeafIndex),
+    sharedSecretSalt: deposit.sharedSecretSalt,
+    recipient: deposit.recipient,
+    amount: deposit.amount,
+    messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
 
@@ -171,15 +171,15 @@ export async function buildFrozenDepositRefund(
     frozenArchiveRoot: history.frozenArchiveRoot,
     frozenTip: history.anchorBlockHeader,
     frozenTipMembershipWitness: history.tipWitness,
-    amount: claim.amount,
+    amount: deposit.amount,
     processorTip: PROCESSOR_TIP,
     l1Recipient: variant.l1Recipient,
-    sharedSecretSalt: claim.sharedSecretSalt,
-    l2Recipient: claim.recipient,
-    l2RecipientAddressPreimage: claim.recipientAddressPreimage,
+    sharedSecretSalt: deposit.sharedSecretSalt,
+    l2Recipient: deposit.recipient,
+    l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
     l2RecipientTpkM: recipient.tpkM,
-    l2RecipientNhkM: claim.masterNullifierHidingKey,
-    messageMembershipWitness: history.claimMessageWitnesses[index],
+    l2RecipientNhkM: deposit.masterNullifierHidingKey,
+    messageMembershipWitness: history.depositMessageWitnesses[index],
     lowNullifierMembershipWitness: history.absentNullifierWitness,
     authSignature: await signGrumpkinPoseidon(recipient.taggingSecretKey, authMessage),
   };
@@ -190,14 +190,14 @@ export async function buildUnprocessedDepositRefund(
   history: DepositHistory,
   variant: Variant,
 ): Promise<UnprocessedDepositRefundFinalizationInput> {
-  const index = variant.indexes[0] % history.claims.length;
-  const claim = history.claims[index];
+  const index = variant.indexes[0] % history.deposits.length;
+  const deposit = history.deposits[index];
   const recipient = history.recipients[index];
   const messageLeafIndex = new Fr(history.unprocessedLeafIndexBase + index);
   const messageHash = await computeDepositMessageHash(history.portalContext, {
-    sharedSecretSalt: claim.sharedSecretSalt,
-    recipient: claim.recipient,
-    amount: claim.amount,
+    sharedSecretSalt: deposit.sharedSecretSalt,
+    recipient: deposit.recipient,
+    amount: deposit.amount,
     messageLeafIndex,
   });
   const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
@@ -206,14 +206,14 @@ export async function buildUnprocessedDepositRefund(
     frozenArchiveRoot: history.frozenArchiveRoot,
     frozenTip: history.anchorBlockHeader,
     frozenTipMembershipWitness: history.tipWitness,
-    amount: claim.amount,
+    amount: deposit.amount,
     processorTip: PROCESSOR_TIP,
     l1Recipient: variant.l1Recipient,
-    sharedSecretSalt: claim.sharedSecretSalt,
-    l2Recipient: claim.recipient,
-    l2RecipientAddressPreimage: claim.recipientAddressPreimage,
+    sharedSecretSalt: deposit.sharedSecretSalt,
+    l2Recipient: deposit.recipient,
+    l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
     l2RecipientTpkM: recipient.tpkM,
-    l2RecipientNhkM: claim.masterNullifierHidingKey,
+    l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageLeafIndex,
     authSignature: await signGrumpkinPoseidon(recipient.taggingSecretKey, authMessage),
   };

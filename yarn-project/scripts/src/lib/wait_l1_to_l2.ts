@@ -12,7 +12,7 @@ import { driveBlocks } from './drive_l2.js';
  * envs whose profile allows it.
  *
  * A local/idle sequencer builds one L2 block per tx, and a bridged L1→L2 message (TEE registration
- * consume, deposit claim, fee-juice claim) only becomes consumable after the subtree min-delay — a
+ * consume, deposit, fee-juice claim) only becomes consumable after the subtree min-delay — a
  * couple of blocks past the block that ingests it. With no other L2 txs flowing the message never
  * ripens and a plain `waitForL1ToL2MessageReady` spins until timeout.
  *

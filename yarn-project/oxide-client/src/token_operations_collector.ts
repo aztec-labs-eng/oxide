@@ -11,17 +11,17 @@ import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxH
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  CLAIM_EFFECT_TYPE,
+  DEPOSIT_EFFECT_TYPE,
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  DepositClaim,
   K1NoteSignature,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
+  SpentDeposit,
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
 
@@ -64,10 +64,10 @@ const INSERTION_EFFECT_LEN = 5;
 //   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6;
 
-// ClaimEffect serialization layout (from effects.nr):
+// DepositEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
 //   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
-const CLAIM_EFFECT_LEN = 6;
+const DEPOSIT_EFFECT_LEN = 6;
 
 export interface NullificationEffectData {
   amount: Fr;
@@ -94,7 +94,7 @@ export interface InsertionEffectData {
   storageSlot: Fr;
 }
 
-export interface ClaimEffectData {
+export interface DepositEffectData {
   recipient: AztecAddress;
   amount: bigint;
   sharedSecretSalt: Fr;
@@ -106,7 +106,7 @@ export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
   withdrawals: OutboxWithdrawal[];
-  claims: ClaimEffectData[];
+  deposits: DepositEffectData[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -137,12 +137,12 @@ export interface SpendMetadata {
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
 
-/** Key material the TEE needs per deposit claim: the claimant's address preimage and the master nullifier hiding
+/** Key material the TEE needs per spent deposit: the recipient's address preimage and the master nullifier hiding
  *  key that derives the nhk_app keying the deposit-message nullifier. */
-export type ClaimantMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
+export type DepositSpendMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
 
-/** Callback that maps a deposit claim's recipient to the claimant metadata the TEE needs to sign it. */
-export type ClaimantMetadataResolver = (recipient: AztecAddress) => Promise<ClaimantMetadata>;
+/** Callback that maps a spent deposit's recipient to the metadata the TEE needs to sign it. */
+export type DepositSpendMetadataResolver = (recipient: AztecAddress) => Promise<DepositSpendMetadata>;
 
 /**
  * Parses offchain effects for the given token contract, then squashes transient create+nullify pairs so downstream we
@@ -168,7 +168,7 @@ export async function collectTokenEffects(
   const nullifiedNotes: NullificationEffectData[] = [];
   const createdNotes: NoteData[] = [];
   const withdrawals: OutboxWithdrawal[] = [];
-  const claims: ClaimEffectData[] = [];
+  const deposits: DepositEffectData[] = [];
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -192,8 +192,8 @@ export async function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data));
         break;
-      case CLAIM_EFFECT_TYPE:
-        claims.push(parseClaimEffect(effect.data));
+      case DEPOSIT_EFFECT_TYPE:
+        deposits.push(parseDepositEffect(effect.data));
         break;
       default:
         throw new PermanentError(`Unknown effect type ${typ}`);
@@ -210,7 +210,7 @@ export async function collectTokenEffects(
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
-    claims,
+    deposits,
     squashedTransientNotes,
   };
 }
@@ -226,7 +226,7 @@ export async function collectTokenEffects(
  * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
  */
 export interface PortalAssertions {
-  deposits: DepositClaim[];
+  deposits: SpentDeposit[];
 }
 
 export async function buildTokenOperation(
@@ -350,9 +350,9 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   };
 }
 
-function parseClaimEffect(data: Fr[]): ClaimEffectData {
-  if (data.length !== CLAIM_EFFECT_LEN) {
-    throw new PermanentError(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
+function parseDepositEffect(data: Fr[]): DepositEffectData {
+  if (data.length !== DEPOSIT_EFFECT_LEN) {
+    throw new PermanentError(`Expected ${DEPOSIT_EFFECT_LEN} fields for DepositEffect, got ${data.length}`);
   }
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]),

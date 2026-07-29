@@ -34,25 +34,25 @@ describe('tipped frozen-deposit refund', () => {
   it(
     'frozen-deposit refund with processor tip: recipient nets amount minus tip, processor receives the tip',
     async () => {
-      // Bob's deposit must be in the proven L2 message tree at freeze time but unclaimed. Alice
-      // serves as a separate anchor depositor: she deposits and claims, and waiting for her claim
+      // Bob's deposit must be in the proven L2 message tree at freeze time but unspent. Alice
+      // serves as a separate anchor depositor: she deposits and spends, and waiting for her spend
       // to prove also proves the earlier block that absorbed Bob's deposit message.
       const ANCHOR_AMOUNT = 100n;
       const portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: DEPOSIT_AMOUNT + ANCHOR_AMOUNT,
       });
 
-      logger.info('Alice deposits and Bob deposits (Bob never claims)');
+      logger.info('Alice deposits and Bob deposits (Bob never spends)');
       const aliceSecret = Fr.random();
       const bobSecret = Fr.random();
       const aliceDeposit = await portal.deposit(alice, ANCHOR_AMOUNT, aliceSecret);
       const bobDeposit = await portal.deposit(bob, DEPOSIT_AMOUNT, bobSecret);
       await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey, bobDeposit.event!.messageKey);
 
-      logger.info("Alice claims so her claim's block provides the proven anchor for the freeze archive");
-      await portal.storeUnclaimedDeposit(alice, ANCHOR_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
-      const anchorClaimReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
-      await rollupSetup.waitForReceiptProven(anchorClaimReceipt);
+      logger.info("Alice spends so her spend's block provides the proven anchor for the freeze archive");
+      await portal.storeDeposit(alice, ANCHOR_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
+      const anchorSpendReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
+      await rollupSetup.waitForReceiptProven(anchorSpendReceipt);
 
       logger.info('Freezing the portal');
       await portal.freeze();

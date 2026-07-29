@@ -46,7 +46,7 @@ describe('proof_validation frozen-deposit refund', () => {
     [, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    // An unclaimed deposit for Bob (no store/transfer). The circuit needs its message in the proven
+    // An unspent deposit for Bob (no store/transfer). The circuit needs its message in the proven
     // message tree with Bob's deposit-message nullifier absent, so prove past the message before freezing.
     depositSecret = Fr.random();
     depositHandle = await portal.deposit(bob, DEPOSIT_AMOUNT, depositSecret);

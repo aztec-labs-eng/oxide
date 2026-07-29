@@ -128,7 +128,7 @@ jobs:
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals
-          - e2e_oxide_portal/lazy_claiming
+          - e2e_oxide_portal/deposit_spending
           - e2e_oxide_portal/multi_operation
           - e2e_oxide_portal/multi_withdrawal_collision
           - e2e_oxide_portal/two_signer_withdrawal

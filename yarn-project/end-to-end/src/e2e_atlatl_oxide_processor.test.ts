@@ -152,7 +152,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const { event } = await p.deposit(alice, amount, sharedSecretSalt);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await p.storeUnclaimedDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
+      await p.storeDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
     }
   }, TIMEOUT);
 

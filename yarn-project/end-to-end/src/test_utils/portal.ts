@@ -115,14 +115,9 @@ export class Portal {
     return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecretSalt }, { waitForReceipt: true });
   }
 
-  async storeUnclaimedDeposit(
-    recipient: AztecAddress,
-    amount: bigint,
-    sharedSecretSalt: Fr,
-    inboxIndex: bigint,
-  ): Promise<void> {
+  async storeDeposit(recipient: AztecAddress, amount: bigint, sharedSecretSalt: Fr, inboxIndex: bigint): Promise<void> {
     await this.contract.methods
-      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, sharedSecretSalt)
+      .store_deposit(new Fr(inboxIndex), amount, recipient, sharedSecretSalt)
       .simulate({ from: recipient });
   }
 
@@ -183,7 +178,7 @@ export class Portal {
       signer: this.signer,
       operations,
       resolveSpendMetadata: this.resolveSpendMetadata,
-      resolveClaimantMetadata: async recipient => {
+      resolveDepositSpendMetadata: async recipient => {
         const { addressPreimage, masterNullifierHidingKey } =
           await this.getFundedAccountsCompleteAddressAndTsk(recipient);
         return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
@@ -252,7 +247,7 @@ export class Portal {
   }
 
   /**
-   * Freeze the L1 portal: subsequent deposits/claims revert and an refund withdrawal becomes the
+   * Freeze the L1 portal: subsequent deposits/spends revert and an refund withdrawal becomes the
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {

@@ -1,5 +1,5 @@
 // TS mirror of the deposit message derivation in `oxide_token_lib/src/deposit_message_hashing.nr`, shared by the
-// enclave signer and the oxide-client claim/refund flows. Drift from the Noir side is a signature-verification or
+// enclave signer and the oxide-client deposit/refund flows. Drift from the Noir side is a signature-verification or
 // nullifier-replay bug, so there is exactly one source of truth per language.
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
@@ -27,14 +27,14 @@ export interface DepositMessagePreimage {
 /** L1 -> L2 deposit message content hash. Must match `OxidePortal.sol::deposit` byte-for-byte. The recipient
  *  commitment is not part of the content; it sits in the message's secretHash slot. */
 export function getDepositMessageContentHash(amount: bigint): Fr {
-  const selector = keccak256(Buffer.from('claim(uint256)')).subarray(0, 4);
+  const selector = keccak256(Buffer.from('deposit(uint256)')).subarray(0, 4);
   const bytes = Buffer.concat([selector, new Fr(amount).toBuffer()]);
   return sha256ToField([bytes]);
 }
 
 /**
  * Recompute the L1->L2 deposit message hash this portal would have inserted into the inbox when the depositor
- * called `OxidePortal.deposit(recipientCommitment, amount)`. Used by the deposit-claim and deposit-refund flows to
+ * called `OxidePortal.deposit(recipientCommitment, amount)`. Used by the deposit-spend and deposit-refund flows to
  * pin a proof / signature to the exact deposit they refer to.
  */
 export async function computeDepositMessageHash(portal: PortalContext, preimage: DepositMessagePreimage): Promise<Fr> {
@@ -52,7 +52,7 @@ export async function computeDepositMessageHash(portal: PortalContext, preimage:
 /**
  * Recompute the siloed nullifier the token contract would emit if it ever consumed the deposit's L1->L2 message.
  * The L2 nullifier-tree value the frozen-deposit-refund circuit's non-membership check is taken against, and the
- * value the deposit-claim flow folds into `requiredNullifiers` so the operation's signature is bound to the exact
+ * value the deposit-spend flow folds into `requiredNullifiers` so the operation's signature is bound to the exact
  * deposit consumed. Keyed on the recipient's app-siloed nullifier hiding key; the caller must have validated that
  * `masterNullifierHidingKey` belongs to the recipient committed in the message.
  */
