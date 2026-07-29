@@ -3,7 +3,7 @@ import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.j
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
-import { type EnclaveDispatcher, startRpcServer } from './rpc.js';
+import { type EnclaveDispatcher, processFrame, startRpcServer } from './rpc.js';
 
 // Round-trips one request frame through a real loopback server and returns the parsed response.
 function roundTrip(port: number, request: Buffer): Promise<unknown> {
@@ -30,7 +30,7 @@ describe('startRpcServer framing robustness', () => {
   });
 
   async function listen(dispatcher: EnclaveDispatcher): Promise<number> {
-    server = startRpcServer(dispatcher, { port: 0, host: '127.0.0.1' });
+    server = startRpcServer(payload => processFrame(dispatcher, payload), { port: 0, host: '127.0.0.1' });
     await new Promise<void>(resolve => server!.once('listening', resolve));
     return (server!.address() as net.AddressInfo).port;
   }

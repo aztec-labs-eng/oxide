@@ -62,11 +62,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Cache-busting hash over enclave-relevant source. Pass as:
-#   --build-arg SOURCE_HASH=$(find yarn-project/oxide-lib/src yarn-project/tee-enclave/src enclave -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
-ARG SOURCE_HASH=dev
-RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
-
 # Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
@@ -100,6 +95,9 @@ COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 # Order matters: full install first (TS toolchain needed for `yarn build`), then `focus
 # --production` removes devDependencies of the focused workspaces AND deps of every other
 # workspace. Resolved against the same yarn.lock so versions stay pinned identically.
+# node-gyp postinstalls run python; its implicit .pyc caches embed source mtimes, so keep them out
+# of node_modules entirely.
+ENV PYTHONDONTWRITEBYTECODE=1
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/oxide-lib build && \
@@ -116,10 +114,15 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
+# apt/dpkg logs embed wall-clock timestamps; disable them up front so every apt layer below is
+# reproducible.
+RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
+    printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* && rm -f /var/cache/ldconfig/aux-cache
 # iproute2: provides `ip`, used by start.sh to bring loopback up. Without it the enclave's
 # internal socat can't connect to 127.0.0.1:5001 (the Node app), so the operator's request
 # vanishes silently — "Network is unreachable".
@@ -139,7 +142,7 @@ RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
     curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" && \
-    apt-get purge -y curl && apt-get autoremove -y
+    apt-get purge -y curl && apt-get autoremove -y && rm -f /var/cache/ldconfig/aux-cache
 ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the

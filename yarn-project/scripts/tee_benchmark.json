@@ -61,25 +61,25 @@
         },
         "spend": {
           "generate": { "spends": 2, "blob-fields": 2048, "out-notes": 2, "out-withdrawals": 0 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "deposit": {
           "generate": { "deposits": 4, "out-notes": 0, "out-withdrawals": 1 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "frozen-notes-refund": {
           "generate": { "spends": 5, "blob-fields": 2048 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "frozen-deposit-refund": {
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "unprocessed-deposit-refund": {
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "withdrawal-finalization": {
           "generate": { "blob-fields": 2048 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         }
       }
     },
@@ -89,33 +89,43 @@
       "classes": {
         "spend": {
           "generate": { "spends": 8, "blob-fields": 2048, "out-notes": 4, "out-withdrawals": 0 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "deposit": {
           "generate": { "deposits": 64, "out-notes": 0, "out-withdrawals": 1 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         },
         "frozen-notes-refund": {
           "generate": { "spends": 10, "blob-fields": 2048 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
         }
       }
     },
     {
       "name": "bigblock",
-      "description": "Requests affected by big blocks (two blobs each) in history",
+      "description": "Heavy requests affected by big blocks (two blobs each) in history",
       "classes": {
         "spend": {
-          "generate": { "spends": 2, "blob-fields": 8192, "out-notes": 2, "out-withdrawals": 0 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "generate": { "spends": 8, "blob-fields": 8192, "out-notes": 4, "out-withdrawals": 0 },
+          "run": { "steps": "4x30,8x30,16x30" }
         },
         "frozen-notes-refund": {
-          "generate": { "spends": 5, "blob-fields": 8192 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "generate": { "spends": 10, "blob-fields": 8192 },
+          "run": { "steps": "4x30,8x30,16x30" }
         },
         "withdrawal-finalization": {
           "generate": { "blob-fields": 8192 },
-          "run": { "steps": "2x30,4x30,8x30" }
+          "run": { "steps": "8x30,16x30,24x30" }
+        }
+      }
+    },
+    {
+      "name": "worst",
+      "description": "Worst case, 64 notes all referring to txs whose blocks use all the blobs",
+      "classes": {
+        "spend": {
+          "generate": { "spends": 64, "blob-fields": 24576, "out-notes": 1, "out-withdrawals": 0 },
+          "run": { "steps": "1x1" }
         }
       }
     }

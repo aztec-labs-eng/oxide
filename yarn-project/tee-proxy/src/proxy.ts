@@ -11,24 +11,24 @@
 // and payloads are HPKE-sealed, so any web origin may call it.
 //
 // Topology:
-//   - Local dev: client → HTTP → proxy → TCP loopback → enclave (Node, port 5001).
-//   - Production: client → HTTP → proxy → TCP loopback → socat (oxide-tee-vsock-bridge.service)
+//   client → HTTP → proxy → TCP loopback → socat (oxide-tee-vsock-bridge.service)
 //                 → VSOCK → enclave. Node lacks native AF_VSOCK, so socat does the VSOCK leg.
 //
 // One TCP socket per HTTP request — same lifecycle the enclave's RPC server already expects.
-// Runtime deps: zero. Just Node 24's built-in `http` and `net`.
+// Runtime deps: zero. Just Node 24's built-ins.
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import * as net from 'node:net';
+import { pipeline } from 'node:stream/promises';
 
-import { FrameReader, frame } from './framing.js';
+import { FrameReader, MAX_MESSAGE_SIZE, frame } from './framing.js';
 
 const HTTP_PORT = parseInt(process.env.OXIDE_PROXY_HTTP_PORT ?? '8080', 10);
 const TCP_HOST = process.env.OXIDE_PROXY_TCP_HOST ?? '127.0.0.1';
 const TCP_PORT = parseInt(process.env.OXIDE_PROXY_TCP_PORT ?? '5001', 10);
 // A max-size operation costs the enclave tens of seconds of verification; leave queueing headroom on top.
 const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '180000', 10);
-// Matches the framing MAX_MESSAGE_SIZE: one framed request per body.
-const MAX_BODY_BYTES = 160 * 1024 * 1024;
+// One frame per body: 4-byte length header + payload.
+const MAX_BODY_BYTES = MAX_MESSAGE_SIZE + 4;
 
 function connectToEnclave(): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -37,56 +37,61 @@ function connectToEnclave(): Promise<net.Socket> {
   });
 }
 
-async function readBody(req: IncomingMessage): Promise<Buffer> {
-  return await new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error(`request body too large: ${total} > ${MAX_BODY_BYTES}`));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
+/** Forwards chunks unchanged, failing the stream if the body outgrows what the enclave can frame. */
+async function* capped(body: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
+  let total = 0;
+  for await (const chunk of body) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error(`request body too large: ${total} > ${MAX_BODY_BYTES}`);
+    }
+    yield chunk;
+  }
 }
 
-async function forwardOne(reqBody: Buffer): Promise<Buffer> {
-  const sock = await connectToEnclave();
-  return await new Promise<Buffer>((resolve, reject) => {
+/** Reads the enclave's reply, resolving the framed bytes to hand back verbatim. */
+async function readReply(enclave: net.Socket, signal: AbortSignal): Promise<Buffer> {
+  const abort = () => enclave.destroy();
+  signal.addEventListener('abort', abort, { once: true });
+  try {
     const reader = new FrameReader();
-    const timer = setTimeout(() => {
-      sock.destroy();
-      reject(new Error(`enclave RPC timed out after ${REQUEST_TIMEOUT_MS}ms`));
-    }, REQUEST_TIMEOUT_MS);
-
-    sock.on('data', (chunk: Buffer) => {
-      try {
-        const frames = reader.push(chunk);
-        if (frames.length > 0) {
-          clearTimeout(timer);
-          sock.destroy();
-          // Re-frame the inner JSON so the client sees the same wire format.
-          resolve(frame(frames[0]));
-        }
-      } catch (err) {
-        clearTimeout(timer);
-        sock.destroy();
-        reject(err);
+    for await (const chunk of enclave) {
+      const [payload] = reader.push(chunk as Buffer);
+      if (payload) {
+        return frame(payload);
       }
-    });
-    sock.once('error', err => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    sock.once('close', () => clearTimeout(timer));
-    // The HTTP body already carries a complete frame from the client; pass it through verbatim.
-    sock.write(reqBody);
-  });
+    }
+    throw new Error('enclave connection closed before response');
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+/** Streams one HTTP request to the enclave and returns the enclave's reply. */
+async function proxyRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const clientGone = new AbortController();
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = AbortSignal.any([clientGone.signal, timeout]);
+  res.once('close', () => clientGone.abort());
+
+  const enclave = await connectToEnclave();
+  try {
+    // `end: false` — the enclave answers on the same socket, so its write side must stay open.
+    await pipeline(req, capped, enclave, { end: false, signal });
+    const reply = await readReply(enclave, signal);
+    res.setHeader('content-type', 'application/octet-stream');
+    send(res, 200, reply);
+  } catch (err) {
+    if (timeout.aborted) {
+      throw new Error(`enclave RPC timed out after ${REQUEST_TIMEOUT_MS}ms`);
+    }
+    if (clientGone.signal.aborted) {
+      throw new Error('client disconnected');
+    }
+    throw err;
+  } finally {
+    enclave.destroy();
+  }
 }
 
 function send(res: ServerResponse, status: number, body: string | Buffer): void {
@@ -110,18 +115,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (req.method !== 'POST' || req.url !== '/rpc') {
     return send(res, 404, 'not found\n');
   }
-  let body: Buffer;
   try {
-    body = await readBody(req);
+    await proxyRpc(req, res);
   } catch (err) {
-    return send(res, 400, `bad request: ${(err as Error).message}\n`);
-  }
-  try {
-    const respBytes = await forwardOne(body);
-    res.setHeader('content-type', 'application/octet-stream');
-    return send(res, 200, respBytes);
-  } catch (err) {
-    return send(res, 502, `proxy error: ${(err as Error).message}\n`);
+    // A client that hung up mid-request leaves nothing to reply to.
+    if (res.headersSent || res.destroyed) {
+      res.destroy();
+      return;
+    }
+    send(res, 502, `proxy error: ${(err as Error).message}\n`);
   }
 }
 

@@ -8,9 +8,9 @@ yarn ops:*  ──HTTP/HPKE──▶  proxy (Node) ──VSOCK──▶  enclave
             ◀──HTTP/HPKE───┘                ◀────────┘
 ```
 
-The EC2 carries only `nitro-cli`, Docker, Node, and a tiny stdlib-only HTTP→VSOCK proxy. **No `@aztec` deps land on the EC2.** The operator can read every file on the box and still learn nothing about the *contents* of clients' requests because they're HPKE-sealed by the time they hit the proxy.
+The EC2 carries only `nitro-cli`, Docker, Node, and a tiny stdlib-only HTTP→VSOCK proxy. **No `@aztec` deps land on the EC2.** The operator can read every file on the box and still learn nothing about the _contents_ of clients' requests because they're HPKE-sealed by the time they hit the proxy.
 
-HPKE hides content, not length, so the operator can read each request/response *byte size* off the plain-HTTP wire. Response size scales with array counts (created notes, withdrawals, spent+deposit nullifiers), so the operator can fingerprint the operation type and recover those counts. This is acceptable: the same counts are public in the eventual L2 tx effects, so the size oracle reveals nothing the chain doesn't already publish. No application-layer padding is applied.
+HPKE hides content, not length, so the operator can read each request/response _byte size_ off the plain-HTTP wire. Response size scales with array counts (created notes, withdrawals, spent+deposit nullifiers), so the operator can fingerprint the operation type and recover those counts. This is acceptable: the same counts are public in the eventual L2 tx effects, so the size oracle reveals nothing the chain doesn't already publish. No application-layer padding is applied.
 
 This directory is the host-side staging toolkit the deploy drives over SSM: `lib.sh` (SSM orchestration helpers), `host_stage.sh` (turns a pushed image into a running enclave on the host), and the three systemd units.
 
@@ -72,4 +72,4 @@ sudo journalctl -u oxide-tee-enclave -f
 
 ## Sizing
 
-`c5.xlarge` = 4 vCPU / 8 GB — the Nitro Enclaves vCPU minimum. With the enclave pulling 2 vCPU / 4 GB, the host keeps 2 vCPU / ~4 GB free at runtime, enough for the proxy + idle Docker. `host_stage.sh` frees the allocator's hugepages before building, so `linuxkit` gets the full 8 GB temporarily for in-memory image decompression. If you outgrow this, `m5.xlarge` / `m6i.xlarge` (4 vCPU / 16 GB) keeps the same 2 host vCPUs with more RAM; `c5.2xlarge` (8 vCPU / 16 GB) adds host vCPUs. The instance type is set on the launch template in infra (modules/tee-host-template).
+`host_stage.sh` sizes the enclave from the host: 2 vCPUs and 3 GiB stay with the host (proxy + idle Docker), everything else goes to the enclave; hosts with less than 7 GiB of RAM are rejected. It writes the allocator config and the enclave unit's env file from the same numbers, and frees the allocator's hugepages before building so `linuxkit` has RAM headroom for in-memory image decompression. `c5.xlarge` (4 vCPU / 8 GB, the Nitro Enclaves vCPU minimum) gives the enclave 2 vCPU / ~4.7 GB. The instance type is set on the launch template in infra (modules/tee-host-template).
