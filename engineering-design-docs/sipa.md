@@ -140,6 +140,8 @@ The resolver runs as a long-running service sharing one persistent store (per-`(
 
 Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof of the stealth-derived parts of the SIPA's create2 preimage (`recipientCommitment`, `recoveryAddress`) and the rest of SIPA is verified onchain during resolution.
 
+Nor is it trusted with funds. The create2 address commits to the SIPA's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing. A resolver changing its registry entry affects only future resolutions, never funds already sent.
+
 It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
 
 Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
@@ -222,11 +224,7 @@ A pool is a contract that coordinates tipped withdrawals and prover claims (see 
 
 The pool is pinned to a single rollup version.
 
-The deposit fee lives in a standalone `DepositFeeStore` contract.
-The fee in the contract is immutable and each SIPA has the contract's address pinned.
-A resolver replacing its store address affects only future resolutions and future SIPAs, never funds already sent.
-With this model the sender approves of the fee by sending funds to the SIPA.
-Hence resolver is considered to not have any power over the funds.
+The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
 The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
