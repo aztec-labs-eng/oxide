@@ -94,15 +94,15 @@ Anything a user or developer can interact with, directly or indirectly.
 1. Safety factor (headroom) measured
    1. **Value:** 2026-07-28
    2. **Status:** RED
-   3. **Justification:** TEE doesn't scale to serve basic demand
+   3. **Justification:** TEE doesn't scale to serve expected demand in bad cases
 2. Presumed bottleneck is named and monitored
    1. **Value:** tee-enclave/README.md
-   2. **Status:** RED
-   3. **Justification:** Heavy bottlenecks present
+   2. **Status:** YELLOW
+   3. **Justification:** Performance bottlenecks identified and tracked, load tests run manually.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** no scaling implemented
+   3. **Justification:** Requires manually increasing machine size
 
 ## Resilience
 
