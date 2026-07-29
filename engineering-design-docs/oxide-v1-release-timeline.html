@@ -28,6 +28,7 @@
     --open-q: #8a7fa8;
     --focus: #5b4bcf;
     --drop: #5b4bcf;
+    --risk: #e11d2e;
   }
   :root[data-theme="dark"] {
     --bg: #08040c;
@@ -53,6 +54,7 @@
     --open-q: #8a7fa8;
     --focus: #8d7dff;
     --drop: #8d7dff;
+    --risk: #ff3b3b;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -79,6 +81,7 @@
       --open-q: #8a7fa8;
       --focus: #8d7dff;
       --drop: #8d7dff;
+      --risk: #ff3b3b;
     }
   }
 
@@ -584,6 +587,16 @@
       transparent 12px
     );
   }
+  /* Flags a task as at-risk — a bold bright-red outline on top of (not instead
+     of) the normal category coloring, so it reads as an alert regardless of
+     kind/theme. Not a theme token swap like the rest of the palette: risk red
+     should stay alarming in both light and dark. */
+  .bar.risk {
+    outline: 3px solid var(--risk);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 1px var(--risk) inset;
+  }
+  .bar.risk .bar-label { font-weight: 800; }
   .bar::before, .bar::after {
     content: "";
     position: absolute;
@@ -668,6 +681,96 @@
   .role-toggle.support { border-style: dashed; }
   .role-toggle:hover { background: var(--focus); border-color: var(--focus); color: var(--bg); }
   .bar-wrap.renaming .role-toggle { display: none; }
+
+  /* Mirrors .bar-delete/.role-toggle but bottom-left: opens a floating menu to
+     reassign this task's category (which also drives its color/kind). */
+  .category-toggle {
+    position: absolute;
+    bottom: -9px;
+    left: -9px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--bg);
+    border: 1.5px solid var(--ink-dim);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9;
+    touch-action: none;
+    user-select: none;
+  }
+  .category-toggle-dot {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+  }
+  .bar-wrap:hover .category-toggle { opacity: 1; pointer-events: auto; }
+  .category-toggle:hover { border-color: var(--focus); }
+  .category-toggle.open { opacity: 1; pointer-events: auto; border-color: var(--focus); }
+  .bar-wrap.renaming .category-toggle { display: none; }
+
+  .category-menu {
+    position: fixed;
+    z-index: 50;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    padding: 4px;
+    min-width: 190px;
+    max-height: 260px;
+    overflow-y: auto;
+    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+  .category-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 12.5px;
+    color: var(--ink);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .category-menu-item:hover { background: var(--line-soft); }
+  .category-menu-item.current { font-weight: 700; }
+  .category-menu-item .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .category-menu-divider { border-top: 1px solid var(--line-soft); margin: 4px 2px; }
+  .category-menu-item.new-cat { color: var(--ink-dim); font-style: italic; }
+
+  /* Mirrors .bar-delete but bottom-right: toggles this task as at-risk (bold
+     bright-red outline on the bar, see .bar.risk). Same invisible-until-hover
+     discipline as the other three corner controls. */
+  .risk-toggle {
+    position: absolute;
+    bottom: -9px;
+    right: -9px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--bg);
+    border: 1.5px solid var(--ink-dim);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+    color: var(--ink-dim);
+    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 15px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9;
+    touch-action: none;
+    user-select: none;
+  }
+  .bar-wrap:hover .risk-toggle { opacity: 1; pointer-events: auto; }
+  .risk-toggle:hover { background: var(--risk); border-color: var(--risk); color: #fff; }
+  .risk-toggle.flagged { background: var(--risk); border-color: var(--risk); color: #fff; opacity: 1; pointer-events: auto; }
+  .bar-wrap.renaming .risk-toggle { display: none; }
 
   .diamond {
     position: absolute;
@@ -931,7 +1034,7 @@
       owners: [{ name: "Randy", role: "lead" }] },
     { task: "Recovery kit — Phase 1", tag: "also Resilience", start: "2026-07-28", end: "2026-08-07", kind: "legal", category: "Legal & Baseline Resilience",
       owners: [{ name: "Leila", role: "lead" }] },
-    { task: "Recovery kit — Phase 2", tag: "also Resilience", start: "2026-08-10", end: "2026-08-21", kind: "legal", category: "Legal & Baseline Resilience",
+    { task: "Recovery kit — Phase 2", tag: "also Resilience", start: "2026-08-10", end: "2026-08-21", kind: "legal", category: "Legal & Baseline Resilience", risk: true,
       owners: [{ name: "Leila", role: "lead" }] },
     { task: "TEE scaling", start: "2026-07-28", end: "2026-08-07", kind: "scaling", category: "Scaling",
       owners: [{ name: "Alvaro", role: "lead" }] },
@@ -967,6 +1070,7 @@
   var PERSON_ORDER = PERSON_ORDER_DEFAULT.slice();
   var CATEGORY_ORDER = CATEGORY_ORDER_DEFAULT.slice();
   var CATEGORY_TO_KIND = { "Legal & Baseline Resilience": "legal", "Scaling": "scaling", "Platform & Infra": "platform", "Observability & Monitoring": "infra", "Code security": "codesec", "Misc": "custom" };
+  var KIND_COLOR_VAR = { legal: "--legal", scaling: "--scaling", platform: "--copper", infra: "--teal", codesec: "--codesec", open: "--open-q", custom: "--ink-dim" };
 
   var CHART_START = "2026-07-28"; // fixed — never shifts with the real date
   var CHART_END_BASE = "2026-08-23";
@@ -1155,6 +1259,14 @@
       });
     });
   })();
+  // One-time default: flag Recovery kit — Phase 2 as at-risk for anyone whose
+  // already-saved tasks predate the risk field. Checked against undefined (not
+  // falsy) so a user who's since explicitly cleared the flag (risk: false)
+  // isn't silently re-flagged on every load.
+  (function flagRecoveryKitPhase2AsRisk() {
+    var task = TASKS.find(function (t) { return normalizeTaskName(t.task) === normalizeTaskName("Recovery kit — Phase 2"); });
+    if (task && task.risk === undefined) task.risk = true;
+  })();
   // No two bars should ever be linked. Every owner gets their own start/end the
   // moment they exist — seeded from the task's dates once, then never read from
   // there again — so nothing ever falls back to (and therefore silently tracks)
@@ -1169,11 +1281,105 @@
   seedOwnerDates(TASKS);
 
   var root = document.getElementById("gantt");
+  var ganttWrapEl = document.querySelector(".gantt-wrap");
   root.style.setProperty("--daywidth", DAY_W + "px");
   var currentRender = null;
   var dayNumEls = {};
   var guideStart = null, guideEnd = null;
   var isDragging = false;
+
+  // The category picker is a small floating menu appended to <body> (so it's
+  // never clipped by an ancestor's overflow), and only one can be open at a
+  // time. Any render pass (which wipes the bars it was anchored to) must close
+  // it first, or it's left dangling with stale click handlers.
+  var openCategoryMenu = null;
+  var openCategoryAnchor = null;
+  function closeCategoryMenu() {
+    if (openCategoryMenu) {
+      openCategoryMenu.remove();
+      openCategoryMenu = null;
+    }
+    if (openCategoryAnchor) {
+      openCategoryAnchor.classList.remove("open");
+      openCategoryAnchor = null;
+    }
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    if (openCategoryMenu && !openCategoryMenu.contains(ev.target)) closeCategoryMenu();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") closeCategoryMenu();
+  });
+
+  // Opens the floating category picker anchored below/left of anchorEl (a
+  // .category-toggle button), listing every category currently in use plus
+  // an option to type a brand new one. Reassigning updates t.category and
+  // t.kind together so the bar's color always matches its category.
+  function openCategoryPicker(anchorEl, t) {
+    closeCategoryMenu();
+    anchorEl.classList.add("open");
+    var menu = document.createElement("div");
+    menu.className = "category-menu";
+
+    CATEGORY_ORDER.forEach(function (cat) {
+      var item = document.createElement("div");
+      item.className = "category-menu-item" + (cat === t.category ? " current" : "");
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = "var(" + (KIND_COLOR_VAR[CATEGORY_TO_KIND[cat]] || KIND_COLOR_VAR.custom) + ")";
+      var label = document.createElement("span");
+      label.textContent = cat;
+      item.appendChild(dot);
+      item.appendChild(label);
+      item.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        closeCategoryMenu();
+        if (cat === t.category) return;
+        pushUndo();
+        t.category = cat;
+        t.kind = CATEGORY_TO_KIND[cat] || "custom";
+        saveOverrides();
+        if (currentRender) currentRender();
+      });
+      menu.appendChild(item);
+    });
+
+    var divider = document.createElement("div");
+    divider.className = "category-menu-divider";
+    menu.appendChild(divider);
+
+    var newItem = document.createElement("div");
+    newItem.className = "category-menu-item new-cat";
+    newItem.textContent = "+ New category…";
+    newItem.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      closeCategoryMenu();
+      var name = window.prompt("New category name:");
+      name = name && name.replace(/\s+/g, " ").trim();
+      if (!name) return;
+      if (CATEGORY_ORDER.indexOf(name) === -1) CATEGORY_ORDER.push(name);
+      if (name === t.category) return;
+      pushUndo();
+      t.category = name;
+      t.kind = CATEGORY_TO_KIND[name] || "custom";
+      saveOverrides();
+      if (currentRender) currentRender();
+    });
+    menu.appendChild(newItem);
+
+    document.body.appendChild(menu);
+    var rect = anchorEl.getBoundingClientRect();
+    var menuRect = menu.getBoundingClientRect();
+    var left = rect.left;
+    if (left + menuRect.width > window.innerWidth - 8) left = window.innerWidth - menuRect.width - 8;
+    var top = rect.bottom + 4;
+    if (top + menuRect.height > window.innerHeight - 8) top = rect.top - menuRect.height - 4;
+    menu.style.left = Math.max(8, left) + "px";
+    menu.style.top = Math.max(8, top) + "px";
+
+    openCategoryMenu = menu;
+    openCategoryAnchor = anchorEl;
+  }
 
   // Guides are appended directly to #gantt, outside the 240px label column that
   // every row's own grid establishes — so their "left" must add that column back
@@ -1194,7 +1400,10 @@
     Object.keys(dayNumEls).forEach(function (k) { dayNumEls[k].classList.remove("hl"); });
   }
 
-  function renderHeader(labelText) {
+  // Builds (but doesn't attach) the month/day header rows — split out from
+  // renderHeader so the live chart-extension path (see ensureSlotCapacity) can
+  // rebuild just these two rows in place, without touching any bar element.
+  function buildHeaderRows(labelText) {
     dayNumEls = {};
     var monthRow = document.createElement("div");
     monthRow.className = "month-row";
@@ -1223,7 +1432,6 @@
       monthTrack.appendChild(el);
     });
     monthRow.appendChild(monthTrack);
-    root.appendChild(monthRow);
 
     var dayRow = document.createElement("div");
     dayRow.className = "day-row";
@@ -1250,7 +1458,13 @@
       dayLabels.appendChild(el);
     });
     dayRow.appendChild(dayLabels);
-    root.appendChild(dayRow);
+
+    return { monthRow: monthRow, dayRow: dayRow };
+  }
+  function renderHeader(labelText) {
+    var built = buildHeaderRows(labelText);
+    root.appendChild(built.monthRow);
+    root.appendChild(built.dayRow);
   }
 
   function renderTrackBg() {
@@ -1296,6 +1510,42 @@
       bg.appendChild(ml);
     });
     return bg;
+  }
+
+  // Extends CHART_END (the right edge only — CHART_START stays fixed, see the
+  // comment above TODAY_STR) in fixed-size chunks until the given slot index
+  // actually exists, then rebuilds just the chrome: the header rows and every
+  // .track's width + .track-bg content. Deliberately does NOT touch any
+  // .bar-wrap/.diamond — those may include the element currently mid-drag
+  // under pointer capture, and a full re-render would tear it out from under
+  // the drag and silently break it.
+  var CHART_EXTEND_CHUNK_DAYS = 14;
+  function ensureSlotCapacity(neededSlot) {
+    var extended = false;
+    while (neededSlot > totalSlots - 1) {
+      CHART_END = dateFromIndex(totalDays + CHART_EXTEND_CHUNK_DAYS - 1);
+      totalDays = dayIndex(CHART_END) + 1;
+      buildDayMap();
+      extended = true;
+    }
+    if (extended) refreshChromeForExtent();
+    return extended;
+  }
+  function refreshChromeForExtent() {
+    root.style.width = (totalSlots * DAY_W + LABEL_W) + "px";
+    var oldMonthRow = root.querySelector(".month-row");
+    var oldDayRow = root.querySelector(".day-row");
+    if (oldMonthRow && oldDayRow) {
+      var labelEl = oldMonthRow.querySelector(".label-owner");
+      var built = buildHeaderRows(labelEl ? labelEl.textContent : "");
+      oldMonthRow.replaceWith(built.monthRow);
+      oldDayRow.replaceWith(built.dayRow);
+    }
+    Array.prototype.forEach.call(root.querySelectorAll(".track"), function (track) {
+      track.style.width = (totalSlots * DAY_W) + "px";
+      var oldBg = track.querySelector(":scope > .track-bg");
+      if (oldBg) oldBg.replaceWith(renderTrackBg());
+    });
   }
 
   function renderGroupHeader(title) {
@@ -1361,7 +1611,7 @@
     wrap.style.width = Math.max(slotRight(e) - slotLeft(s) - 4, DAY_W - 4) + "px";
 
     var bar = document.createElement("div");
-    bar.className = "bar " + t.kind + (t.kind === "open" ? " open-q" : "") + (role === "support" ? " support" : "") + (extraClass ? " " + extraClass : "");
+    bar.className = "bar " + t.kind + (t.kind === "open" ? " open-q" : "") + (role === "support" ? " support" : "") + (t.risk ? " risk" : "") + (extraClass ? " " + extraClass : "");
     bar.title = t.task + (role === "support" ? " (supporting)" : "");
     var label = document.createElement("span");
     label.className = "bar-label";
@@ -1504,6 +1754,47 @@
       wrap.appendChild(roleBtn);
     }
 
+    // Category toggle: bottom-left, opens a floating menu (positioned off the
+    // button's own rect so it works the same in either swimlane view) listing
+    // every known category plus "+ New category…". Picking one updates both
+    // t.category and t.kind (kind drives the bar's color) together, same
+    // pairing the "add task" modal already keeps in sync.
+    var catBtn = document.createElement("div");
+    catBtn.className = "category-toggle";
+    catBtn.title = "Change category (" + t.category + ")";
+    var catDot = document.createElement("div");
+    catDot.className = "category-toggle-dot";
+    catDot.style.background = "var(" + (KIND_COLOR_VAR[t.kind] || KIND_COLOR_VAR.custom) + ")";
+    catBtn.appendChild(catDot);
+    catBtn.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+    catBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (openCategoryMenu && catBtn.classList.contains("open")) { closeCategoryMenu(); return; }
+      openCategoryPicker(catBtn, t);
+    });
+    wrap.appendChild(catBtn);
+
+    // Risk toggle: bottom-right, mirroring delete at top-right. Flips t.risk,
+    // which drives the bold bright-red outline (.bar.risk) — a task-level
+    // flag, same as category, since it's shared across every owner's bar.
+    var riskBtn = document.createElement("div");
+    function refreshRiskBtn() {
+      var flagged = !!t.risk;
+      riskBtn.className = "risk-toggle" + (flagged ? " flagged" : "");
+      riskBtn.textContent = "!";
+      riskBtn.title = flagged ? "At risk — click to clear" : "Flag " + t.task + " as at risk";
+    }
+    refreshRiskBtn();
+    riskBtn.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+    riskBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      pushUndo();
+      t.risk = !t.risk;
+      saveOverrides();
+      if (currentRender) currentRender();
+    });
+    wrap.appendChild(riskBtn);
+
     bar.addEventListener("pointerdown", function (ev) {
       if (bar.isContentEditable) return;
       ev.preventDefault();
@@ -1536,10 +1827,23 @@
         else if (mode === "resize-left") { newSlotS = Math.min(origSlotS + slotDelta, origSlotE - 1); }
         else { newSlotE = Math.max(origSlotE + slotDelta, origSlotS + 1); }
         newSlotS = Math.max(0, newSlotS);
-        newSlotE = Math.min(totalSlots - 1, newSlotE);
+        // Dragging/resizing past the current right edge grows the chart instead
+        // of clamping — the left edge (CHART_START) stays fixed by design, so
+        // there's nothing to extend on that side.
+        ensureSlotCapacity(newSlotE);
         wrap.style.left = (newSlotS * DAY_W + 2) + "px";
         wrap.style.width = Math.max((newSlotE - newSlotS + 1) * DAY_W - 4, DAY_W - 4) + "px";
         showGuides(VISIBLE_DAYS[newSlotS], VISIBLE_DAYS[newSlotE]);
+
+        // Auto-scroll the viewport horizontally when dragging near either edge
+        // of the scrollable chart — otherwise extending the range past the
+        // right edge is invisible (the newly-added days render off-screen).
+        if (ganttWrapEl) {
+          var wrapRect = ganttWrapEl.getBoundingClientRect();
+          var EDGE_ZONE = 50, SCROLL_SPEED = 18;
+          if (mv.clientX > wrapRect.right - EDGE_ZONE) ganttWrapEl.scrollLeft += SCROLL_SPEED;
+          else if (mv.clientX < wrapRect.left + EDGE_ZONE + LABEL_W) ganttWrapEl.scrollLeft -= SCROLL_SPEED;
+        }
 
         if (view === "person" && mode === "move" && ownerObj) {
           var el = document.elementFromPoint(mv.clientX, mv.clientY);
@@ -1605,8 +1909,15 @@
 
       function onMove(mv) {
         var slotDelta = Math.round((mv.clientX - startX) / DAY_W);
-        newSlot = Math.max(0, Math.min(totalSlots - 1, origSlot + slotDelta));
+        newSlot = Math.max(0, origSlot + slotDelta);
+        ensureSlotCapacity(newSlot);
         diamond.style.left = ((newSlot + 1) * DAY_W) + "px";
+        if (ganttWrapEl) {
+          var wrapRect = ganttWrapEl.getBoundingClientRect();
+          var EDGE_ZONE = 50, SCROLL_SPEED = 18;
+          if (mv.clientX > wrapRect.right - EDGE_ZONE) ganttWrapEl.scrollLeft += SCROLL_SPEED;
+          else if (mv.clientX < wrapRect.left + EDGE_ZONE + LABEL_W) ganttWrapEl.scrollLeft -= SCROLL_SPEED;
+        }
       }
       function onUp(up) {
         diamond.releasePointerCapture(up.pointerId);
@@ -1650,7 +1961,9 @@
 
   // --- view: by person (swimlane per person, all their tasks stacked to avoid overlap) ---
   function renderByPerson() {
+    closeCategoryMenu();
     root.innerHTML = "";
+    root.style.width = (totalSlots * DAY_W + LABEL_W) + "px";
     renderHeader("Person");
     PERSON_ORDER.forEach(function (person) {
       var items = [];
@@ -1711,7 +2024,9 @@
   // name (so like-named tasks land next to each other), then lead/co before support
   // within the same task name, then owner name for a stable order.
   function renderByCategory() {
+    closeCategoryMenu();
     root.innerHTML = "";
+    root.style.width = (totalSlots * DAY_W + LABEL_W) + "px";
     renderHeader("Task");
     CATEGORY_ORDER.forEach(function (cat) {
       var items = [];
