@@ -7,6 +7,10 @@
     "editor.defaultFormatter": "JuanBlanco.solidity"
   },
   "solidity.formatter": "forge",
+  // TypeScript lives in yarn-project/node_modules, so an editor opened at the repo root finds no
+  // workspace tsdk and silently falls back to its bundled server. Point it at ours.
+  "typescript.tsdk": "yarn-project/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
   // Each @oxide/* yarn-project workspace ships its own eslint.config.js (re-exporting the
   // shared root config). "mode": "auto" tells the eslint extension to walk up from each
   // file to find the nearest workspace, so per-package configs and node_modules resolution
