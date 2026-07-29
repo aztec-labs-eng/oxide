@@ -1,16 +1,10 @@
 //! Multiplication of secp256k1's generator by a witness scalar.
 //!
-//! `BigCurve::mul` spends most of its constraints on the 256 doublings of a double-and-add ladder,
-//! which exist only because the base point is a witness. Multiplying a compile-time base needs
-//! none of them: writing the scalar in base 16 gives
-//!
 //! $$ G \cdot s = \sum_{i} (d_i \cdot 16^i) \cdot G, \qquad d_i \in [0, 16) $$
 //!
-//! and every term is a table entry, so a window costs one lookup and one addition.
-//!
-//! Each row carries a distinct offset so that no entry is the point at infinity and the accumulator
-//! keeps landing on a point unrelated to its next addend, which is what lets the additions use the
-//! incomplete formulae. The offsets cancel, so the accumulated windows need no correction.
+//! Every term is a table entry, so a window costs one lookup and one addition — no doublings. Row
+//! offsets are distinct and cancel: no entry is infinity, no addition doubles, and the accumulated
+//! windows need no correction.
 
 use bigcurve::curves::secp256k1::Secp256k1;
 use bigcurve::internal::evaluate_quadratic_expression;
@@ -29,9 +23,8 @@ unconstrained fn add_hint(
     (lambda, x3, lambda * (x1 - x3) - y1)
 }
 
-/// Affine addition via the incomplete chord formulae, the same three constraints noir_bigcurve's
-/// MSM inner loop uses. `p.x != q.x` is asserted rather than handled: a collision makes the circuit
-/// unsatisfiable, never unsound, and the offset generators put it out of reach.
+/// Incomplete chord addition. An `x` collision is unsatisfiable, not unsound; row offsets put it out
+/// of reach.
 pub fn incomplete_add(p: Secp256k1, q: Secp256k1) -> Secp256k1 {
     let (x1, y1, x2, y2) = (p.x, p.y, q.x, q.y);
     // Safety: the three constraints below pin (lambda, x3, y3) to the chord-addition result.
@@ -72,10 +65,8 @@ pub fn incomplete_add(p: Secp256k1, q: Secp256k1) -> Secp256k1 {
     Secp256k1 { x: x3, y: y3, is_infinity: false }
 }
 
-/// Little-endian base-16 digits of a big-endian value, zero-padded to a full set of windows.
-///
-/// The caller supplies bytes from a constrained decomposition, which is what binds the digits to
-/// the scalar being multiplied.
+/// Little-endian base-16 digits of a big-endian value, zero-padded to a full set of windows. The
+/// bytes must come from a constrained decomposition; that is what binds the digits to the scalar.
 pub fn nibbles_be<let N: u32>(bytes: [u8; N]) -> [u8; COMB_WINDOWS] {
     let mut digits: [u8; COMB_WINDOWS] = [0; COMB_WINDOWS];
     for i in 0..N {
@@ -86,10 +77,7 @@ pub fn nibbles_be<let N: u32>(bytes: [u8; N]) -> [u8; COMB_WINDOWS] {
     digits
 }
 
-/// `G * sum_i(digits[i] * 16^i)`.
-///
-/// Digits come from `nibbles_be`, so they are already four bits wide and already bound to the
-/// scalar. A zero scalar has no affine representation and makes the circuit unsatisfiable.
+/// `G * sum_i(digits[i] * 16^i)`. A zero scalar has no affine representation and is unsatisfiable.
 pub fn fixed_base_mul(digits: [u8; COMB_WINDOWS]) -> Secp256k1 {
     let mut acc = Secp256k1 {
         x: COMB_X[0][digits[0] as u32],
@@ -145,10 +133,8 @@ mod test {
         assert_matches_generic_mul(be);
     }
 
-    /// Exercises the digit decomposition and the accumulation against the curve library. The k-th
-    /// scalar puts digit `(i + k) % 16` in window `i`, so a scalar sweeps digit values across
-    /// windows; `comb_table_matches_curve_library` is what checks the entries themselves. The top
-    /// window is pinned to zero to keep every scalar well under the group order.
+    /// Sweeps digit values across windows: scalar `k` puts digit `(i + k) % 16` in window `i`. The top
+    /// window stays zero to keep every scalar under the group order.
     #[test]
     fn matches_generic_mul_across_digit_rotations() {
         for k in 0..4 {
@@ -166,8 +152,8 @@ mod test {
         }
     }
 
-    /// `SIGMA_i = 2^i * W` for a nonzero window and `-sum(SIGMA_i)` for window zero, where `W` is
-    /// noir_bigcurve's offset generator.
+    /// `SIGMA_i = 2^i * W` for `i > 0` and `-sum(SIGMA_i)` for window zero, `W` the offset generator
+    /// the table was built from.
     fn expected_offsets() -> [Secp256k1; COMB_WINDOWS] {
         let mut sigma: [Secp256k1; COMB_WINDOWS] = [Secp256k1::one(); COMB_WINDOWS];
         let mut doubling = Secp256k1::offset_generator();
@@ -181,8 +167,7 @@ mod test {
         sigma
     }
 
-    /// The committed constants must stay a pure function of noir_bigcurve's own generator and
-    /// offset generator; this is the check that survives a curve-library bump.
+    /// `COMB[i][j] == j * 2^(4i) * G + SIGMA_i`, re-derived from curve arithmetic.
     #[test]
     fn comb_table_matches_curve_library() {
         let sigma = expected_offsets();
