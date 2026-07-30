@@ -2,6 +2,19 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 
 import { SIPAAbi } from './artifacts.js';
 
+/**
+ * Proof that a specific ERC-20 `Transfer` funded the SIPA on the canonical chain: an RLP block header whose hash the
+ * EVM can still look up, a Merkle-Patricia inclusion proof of one receipt under that header's receiptsRoot, and the
+ * position of the `Transfer` log inside that receipt. Mirrors `FundingProofLib.FundingProof`.
+ */
+export interface FundingProofArg {
+  blockNumber: bigint;
+  header: Hex;
+  txIndex: bigint;
+  receiptProof: Hex[];
+  logIndex: bigint;
+}
+
 /** Inputs for `SIPA.sweep(token, relayer, subsidyManager)`. */
 export interface SweepArgs {
   token: Address;

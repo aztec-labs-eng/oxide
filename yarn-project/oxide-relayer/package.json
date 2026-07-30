@@ -21,6 +21,8 @@
     "@aztec/ethereum": "5.1.0",
     "@aztec/foundation": "5.1.0",
     "@aztec/stdlib": "5.1.0",
+    "@ethereumjs/mpt": "^10.1.2",
+    "@ethereumjs/rlp": "^10.1.2",
     "@oxide/atlatl-oxide": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",

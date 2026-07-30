@@ -191,7 +191,7 @@ export {
   packPaymasterAndData,
 } from './paymaster.js';
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
-export type { SweepArgs, SweepEvent } from './sipa.js';
+export type { FundingProofArg, SweepArgs, SweepEvent } from './sipa.js';
 export {
   MAINNET_BOLD,
   MAINNET_CHAIN_ID,
