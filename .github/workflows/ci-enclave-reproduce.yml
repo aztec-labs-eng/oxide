@@ -1,0 +1,61 @@
+name: ci-enclave-reproduce
+
+# Asserts the enclave image builds deterministically, by running enclave/test/reproduce.sh (two builds
+# from the same source, diffed).
+#
+# Why this gates merges: the portal's approved-PCR0 set is frozen once 04-register renounces ownership,
+# so re-registering an enclave — host replacement, env re-homing, DR — is only possible by rebuilding
+# the *same* measurement. A build that isn't reproducible makes that unrecoverable. The deploy already
+# assumes determinism in two places (content-derived image tags are reused rather than rebuilt, and a
+# half-pushed pair is recovered by rebuilding); until now nothing checked it.
+#
+# ubuntu-latest has no nitro-cli, so reproduce.sh skips the EIF + PCR0 diff and the Docker image ID
+# diff stands in — see the script header for why that is sufficient signal. Producing a PCR0 needs a
+# Nitro-capable host, so this job proves determinism but cannot predict the measurement.
+#
+# Scope: two builds in one run, on one runner. That catches ordering, locale/TZ, and build-arg
+# nondeterminism. It does not prove two *machines* agree, which is the property re-homing actually
+# needs; that wants a recorded digest to compare against across runs.
+
+on:
+  pull_request:
+    paths:
+      - "enclave/**"
+      - "yarn-project/oxide-lib/**"
+      - "yarn-project/tee-enclave/**"
+      - "yarn-project/package.json"
+      - "yarn-project/yarn.lock"
+      - ".github/workflows/ci-enclave-reproduce.yml"
+  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main]
+    paths:
+      - "enclave/**"
+      - "yarn-project/oxide-lib/**"
+      - "yarn-project/tee-enclave/**"
+      - "yarn-project/package.json"
+      - "yarn-project/yarn.lock"
+      - ".github/workflows/ci-enclave-reproduce.yml"
+  # Base-image and toolchain rotations are the other thing this catches; the Dockerfile's rotation
+  # note points at reproduce.sh, so allow running it without a source change.
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: ci-enclave-reproduce-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: enclave build is reproducible
+    runs-on: ubuntu-latest
+    # Two full workspace builds (yarn install + tsc, plus a Rust musl stage) with no shared cache.
+    timeout-minutes: 45
+    steps:
+      # No submodules: .dockerignore drops l1-contracts (the only one) from the build context.
+      - uses: actions/checkout@v5
+
+      - name: Two builds, byte-identical
+        working-directory: enclave
+        run: ./test/reproduce.sh

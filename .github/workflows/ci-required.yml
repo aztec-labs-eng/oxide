@@ -91,6 +91,8 @@ jobs:
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
+              // Path-filtered: only runs when the enclave image's inputs change.
+              { name: 'enclave build is reproducible', skipOk: true },
               // Path-filtered: only runs when `.github/workflows/**` changes.
               { name: 'actionlint', skipOk: true },
               { name: 'top-level permissions declared', skipOk: true },
