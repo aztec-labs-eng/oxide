@@ -91,6 +91,13 @@ library Errors {
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
 
+  // ── FundingProofLib ──
+  error FundingProofLib__UnknownBlockHash(uint256 blockNumber);
+  error FundingProofLib__HeaderMismatch(bytes32 expected, bytes32 actual);
+  error FundingProofLib__NotAnERC20Transfer();
+  error FundingProofLib__WrongToken(address expected, address actual);
+  error FundingProofLib__WrongRecipient(address expected, address actual);
+
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();
   error DepositSubsidyManager__WrongPortal();
