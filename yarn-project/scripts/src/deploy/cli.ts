@@ -113,7 +113,7 @@ function toolsFor(steps: readonly Step[]): string[] {
   const has = (s: Step): boolean => steps.includes(s);
   const shellsOut = has('build') || has('03-enclave') || has('06-relayer') || has('07-resolver-cutover');
   if (shellsOut) {
-    tools.add('bash'); // build.sh / enclave-stage.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
+    tools.add('bash'); // build.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
   }
   if (shellsOut || has('01-l1') || has('05-registry')) {
     tools.add('git');
@@ -123,9 +123,12 @@ function toolsFor(steps: readonly Step[]): string[] {
     tools.add('cast');
   }
   if (has('03-enclave') || has('06-relayer') || has('07-resolver-cutover')) {
-    for (const t of ['aws', 'docker', 'jq']) {
+    for (const t of ['aws', 'docker']) {
       tools.add(t);
     }
+  }
+  if (has('06-relayer') || has('07-resolver-cutover')) {
+    tools.add('jq'); // the two remaining stage scripts assemble their SSM payloads with it
   }
   return [...tools];
 }

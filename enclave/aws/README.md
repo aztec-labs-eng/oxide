@@ -12,17 +12,17 @@ The EC2 carries only `nitro-cli`, Docker, Node, and a tiny stdlib-only HTTP→VS
 
 HPKE hides content, not length, so the operator can read each request/response *byte size* off the plain-HTTP wire. Response size scales with array counts (created notes, withdrawals, spent+deposit nullifiers), so the operator can fingerprint the operation type and recover those counts. This is acceptable: the same counts are public in the eventual L2 tx effects, so the size oracle reveals nothing the chain doesn't already publish. No application-layer padding is applied.
 
-This directory is the host-side staging toolkit the deploy drives over SSM: `lib.sh` (SSM orchestration helpers), `host_stage.sh` (turns a pushed image into a running enclave on the host), and the three systemd units.
+This directory is the host-side staging toolkit the deploy ships over SSM: `host_stage.sh` (turns a pushed image into a running enclave on the host) and the three systemd units.
 
 ## How a host is deployed
 
 There is no standing host. The infra account bootstrap provisions only a **launch template** (+ security group, host IAM role, instance profile); no instance runs until a deploy needs one.
 
-The 03-enclave step of `deploy/deploy` (`steps/enclave.ts`, whose host orchestration lives in `deploy/enclave-stage.sh`) owns the per-version host lifecycle:
+The 03-enclave step of `deploy/deploy` (`steps/enclave.ts`) owns the per-version host lifecycle:
 
 1. Build the `oxide-tee` + `oxide-tee-proxy` images with this version's portal context baked into PCR0 (portal, L1 chain id, L2 token, rollup version), push to ECR.
 2. Launch-or-reuse a host from the shared launch template, tagged `Name=oxide-tee-<env>-<version>-host` + `oxide:tier=tee-host`, and wait for SSM registration + cloud-init.
-3. Stage the EIF over SSM (`oxide::ssm_run_host_stage` in `lib.sh` → `host_stage.sh`): build the EIF on the host (where the real PCR0 emerges), install the units, start services, return `pcr0` + `eifSha256`.
+3. Stage the EIF over SSM (`host_stage.sh` plus the units, shipped by `lib/ssm_run.ts`): build the EIF on the host (where the real PCR0 emerges), install the units, start services, return `pcr0` + `eifSha256`.
 4. Gate on external `/health`, then publish `pcr0` + `enclave-url` to version SSM.
 
 The EIF is **always** built on the Nitro host, never a laptop, so no dev box needs `nitro-cli`; local Docker only builds/pushes the wrapper images. Downstream discovers the host by its `Name` tag, so a host replacement (e.g. `deploy/deploy teardown --version <v>` then redeploy) is transparent.
