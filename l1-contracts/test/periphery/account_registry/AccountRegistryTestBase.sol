@@ -8,6 +8,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {MockSanctionsList} from "@test/fixtures/MockSanctionsList.sol";
 
 /// Shared fixture for AccountRegistry tests.
 ///
@@ -58,6 +59,7 @@ abstract contract AccountRegistryTestBase is Test {
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
+  MockSanctionsList internal sanctionsList;
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
@@ -83,7 +85,8 @@ abstract contract AccountRegistryTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
-    registry = new AccountRegistry(verifier, domainOwner);
+    sanctionsList = new MockSanctionsList();
+    registry = new AccountRegistry(verifier, domainOwner, sanctionsList);
   }
 
   // ---------------------------------------------------------------------------

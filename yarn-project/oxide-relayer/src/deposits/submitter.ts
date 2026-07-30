@@ -6,12 +6,20 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+import { SIPAAbi, TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type Hex, parseAbiItem } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
+import {
+  type BuiltFundingProof,
+  type FundingLogRef,
+  PROVABLE_WINDOW_BLOCKS,
+  type RpcTransport,
+  buildFundingProof,
+} from './funding_proof.js';
 import { isContractDeployed } from './multicall.js';
 import {
   type ProfitEvaluation,
@@ -29,6 +37,11 @@ const DepositPoolAbi = [
 
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
+
+const TRANSFER_EVENT = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
+
+/** Page size for the fallback funding-transfer scan; stays under typical RPC `eth_getLogs` range caps. */
+const FUNDING_SCAN_CHUNK_BLOCKS = 2000n;
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
@@ -207,7 +220,19 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const call = this.buildCall(known, target, deployed);
+    const funding = await this.selectFunding(target, balance, deployed);
+    if (!funding) {
+      this.log.warn('No provable funding transfer for balance; deferring sweep', {
+        event: 'deposit_sweep_deferred',
+        cause: 'no_provable_funding',
+        balance: balance.toString(),
+        ...sweepLogFields(target),
+      });
+      await this.defer(target, undefined, summary);
+      return;
+    }
+
+    const call = this.buildCall(known, target, deployed, funding);
     const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
@@ -301,7 +326,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, call, gasLimit, gasPrice, summary, balance, deployed);
+    await this.broadcast(target, call, gasLimit, gasPrice, summary, balance, deployed, funding);
   }
 
   private async broadcast(
@@ -312,6 +337,7 @@ export class DepositSweepSubmitter {
     summary: SweepRunSummary,
     balance: bigint,
     deployed: boolean,
+    funding: BuiltFundingProof,
   ): Promise<void> {
     const l1TxUtils = this.deps.l1TxUtils;
     try {
@@ -334,6 +360,8 @@ export class DepositSweepSubmitter {
         nonce: state.nonce,
         gasLimit: gasLimit.toString(),
         balance: balance.toString(),
+        funder: funding.funder.toLowerCase(),
+        fundingAmount: funding.amount.toString(),
         sweepPath: deployed ? 'direct' : 'multicall',
         l1To: call.to.toLowerCase(),
         ...sweepLogFields(target),
@@ -461,7 +489,12 @@ export class DepositSweepSubmitter {
     return latest <= nonce && pending > nonce;
   }
 
-  private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+  private buildCall(
+    known: KnownSIPA,
+    target: PendingSIPASweep,
+    deployed: boolean,
+    funding: BuiltFundingProof,
+  ): SweepCall {
     return buildSweepCall({
       deployed,
       registry: this.deps.registry,
@@ -479,8 +512,92 @@ export class DepositSweepSubmitter {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
         subsidyManager: this.depositSubsidyManagerAddress().toString(),
+        fundingProof: funding.proof,
       },
     });
+  }
+
+  /**
+   * Picks the funding transfer the sweep will prove and relay: the newest still-provable `Transfer` to the SIPA
+   * whose amount fits the current balance and whose funding id the SIPA has not consumed. Candidates come from the
+   * transfer triggers recorded at discovery; a balance-discovered SIPA with no recorded transfer falls back to
+   * scanning the provable window's logs. Returns undefined when no candidate qualifies — e.g. every funding is
+   * older than the EIP-2935 history window, leaving the balance recoverable only via the recovery flow.
+   */
+  private async selectFunding(
+    target: PendingSIPASweep,
+    balance: bigint,
+    deployed: boolean,
+  ): Promise<BuiltFundingProof | undefined> {
+    for (const ref of await this.fundingCandidates(target)) {
+      let built: BuiltFundingProof;
+      try {
+        built = await buildFundingProof(this.deps.publicClient as unknown as RpcTransport, ref);
+      } catch (err) {
+        this.log.warn('Failed to build funding proof for candidate; skipping', {
+          event: 'deposit_funding_proof_failed',
+          txHash: ref.txHash,
+          logIndex: ref.logIndex,
+          error: errMessage(err),
+          ...sweepLogFields(target),
+        });
+        continue;
+      }
+      if (built.amount === 0n || built.amount > balance) {
+        continue;
+      }
+      if (deployed && (await this.fundingUsed(target.sipa, built.fundingId))) {
+        continue;
+      }
+      return built;
+    }
+    return undefined;
+  }
+
+  /** Provable funding transfers to the SIPA, newest first. */
+  private async fundingCandidates(target: PendingSIPASweep): Promise<FundingLogRef[]> {
+    const head = await this.deps.publicClient.getBlockNumber();
+    const minBlock = head > PROVABLE_WINDOW_BLOCKS ? head - PROVABLE_WINDOW_BLOCKS : 0n;
+
+    const triggers = await this.deps.store.listSIPASweepTriggers({ sipa: target.sipa, token: target.token });
+    const fromTriggers = triggers
+      .filter(t => t.source === 'transfer' && t.txHash && t.block !== undefined && t.block >= minBlock)
+      .sort((a, b) => (a.block! < b.block! ? 1 : -1))
+      .map(t => ({ txHash: t.txHash!, logIndex: t.logIndex ?? 0 }));
+    if (fromTriggers.length > 0) {
+      return fromTriggers;
+    }
+
+    // No usable trigger (balance-discovered SIPA, or every trigger aged out): scan the provable window newest-first.
+    for (let to = head; to >= minBlock; to = to - FUNDING_SCAN_CHUNK_BLOCKS - 1n) {
+      const from = to > minBlock + FUNDING_SCAN_CHUNK_BLOCKS ? to - FUNDING_SCAN_CHUNK_BLOCKS : minBlock;
+      const logs = await this.deps.publicClient.getLogs({
+        address: target.token.toString(),
+        event: TRANSFER_EVENT,
+        args: { to: target.sipa.toString() },
+        fromBlock: from,
+        toBlock: to,
+      });
+      if (logs.length > 0) {
+        return logs
+          .sort((a, b) => (a.blockNumber! < b.blockNumber! ? 1 : -1))
+          .map(l => ({ txHash: l.transactionHash!, logIndex: Number(l.logIndex!) }));
+      }
+      if (from === minBlock) {
+        break;
+      }
+    }
+    return [];
+  }
+
+  /** Whether the SIPA already swept this funding log (`usedFundings[fundingId]`). */
+  private async fundingUsed(sipa: EthAddress, fundingId: Hex): Promise<boolean> {
+    return (await this.deps.publicClient.readContract({
+      address: sipa.toString(),
+      abi: SIPAAbi,
+      functionName: 'usedFundings',
+      args: [fundingId],
+    })) as boolean;
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {

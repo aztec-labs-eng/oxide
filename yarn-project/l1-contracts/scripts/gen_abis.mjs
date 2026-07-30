@@ -95,6 +95,8 @@ const TARGETS = {
   ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
   MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
+  // Sanctions oracle stand-in with the Chainalysis interface — deployed wherever no real oracle exists.
+  MockSanctionsList: { root: FOUNDRY_OUT, rel: 'MockSanctionsList.sol/MockSanctionsList.json' },
   // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
 };

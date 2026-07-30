@@ -291,7 +291,7 @@ L1OperationTxLink {
 }
 ```
 
-`KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(sipa, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(sipa, token)` sweep target. `SIPASweepTrigger` stores metadata about why that target was considered; transfer coordinates are not work-item identity, but transfer-sourced triggers double as funding-proof candidates at sweep time. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 `L1TxState` keeps record of every L1 transaction the relayer submits. On restart we reload rows that are still in flight and resume watching them until they settle. `DepositTxLink` pairs a sweep target with its in-flight `L1TxState`, so each poll can check the target against the row's status.
 
@@ -340,16 +340,19 @@ For each due `(sipa, token)` target, the submitter:
 2. If the SIPA is non-resweepable, deployed, and its on-chain `swept` flag is set (someone else swept it), retires the `KnownSIPA` and stops.
 3. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
 4. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
-5. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
-6. Simulates the deploy-and-sweep transaction.
-7. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
+5. Selects the funding transfer the sweep will prove (see below); no provable candidate defers the target.
+6. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+7. Simulates the deploy-and-sweep transaction.
+8. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
 
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
 registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable);
-SIPA(sipa).sweep(token, relayer, subsidyManager);
+SIPA(sipa).sweep(token, relayer, subsidyManager, fundingProof);
 ```
+
+**Funding proof.** `SIPA.sweep` relays exactly one proven funding transfer: it verifies a Merkle-Patricia inclusion proof of the funding receipt under a canonical block header's receiptsRoot, screens the transfer's sender against the SIPA's sanctions oracle, and relays the transfer's amount. The relayer builds that proof at sweep time: it picks the newest provable `Transfer` to the SIPA — from the recorded transfer triggers, falling back to a log scan of the provable window for balance-discovered SIPAs — skipping candidates whose amount exceeds the current balance or whose funding id the SIPA already consumed. It then refetches the funding block's receipts (`eth_getBlockReceipts`), re-encodes them into the consensus receipts trie, proves the funding receipt, and re-encodes the block header; both re-encodings are self-checked against the RPC-reported receiptsRoot and block hash before submission. Provability is bounded by the EIP-2935 history window (8191 blocks): a funding older than that cannot be swept and its balance is reachable only through the recovery flow. A SIPA holding several fundings is swept once per funding — a confirmed sweep that leaves a balance reschedules the target.
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration.
 

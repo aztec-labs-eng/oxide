@@ -22,6 +22,7 @@ import {
   deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
+  deployMockSanctionsList,
   deployOxidePortal,
   deployPool,
 } from '@oxide/l1-contracts';
@@ -436,11 +437,13 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
+  const sanctionsList = await deployMockSanctionsList(l1Client, publicClient);
   const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
     l1Client,
     publicClient,
     verifier,
     l1Client.account.address,
+    sanctionsList,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);

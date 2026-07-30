@@ -73,6 +73,8 @@ export {
   MockDepositPoolBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
+  MockSanctionsListAbi,
+  MockSanctionsListBytecode,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountAbi,
@@ -96,10 +98,12 @@ export {
   ZKTranscriptLibBytecode,
 } from './artifacts.js';
 export {
+  CHAINALYSIS_SANCTIONS_LIST,
   deployContract,
   deployEntryPoint,
   deployOxidePaymaster,
   deployMockDepositPool,
+  deployMockSanctionsList,
   deployOxideAccountFactory,
   deployAccountRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,

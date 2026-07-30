@@ -13,6 +13,7 @@ export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePort
 export { deployContract } from './deploy_contract.js';
 export { deployEntryPoint } from './deploy_entry_point.js';
 export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';
+export { CHAINALYSIS_SANCTIONS_LIST, deployMockSanctionsList } from './deploy_mock_sanctions_list.js';
 export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployAccountRegistryAndSIPAFactory } from './deploy_account_registry.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';

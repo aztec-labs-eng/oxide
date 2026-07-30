@@ -81,6 +81,7 @@ library Errors {
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__EmptySanctionsList();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -90,6 +91,9 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
+  error SIPA__FundingAlreadyUsed();
+  error SIPA__SanctionedFunder(address funder);
+  error SIPA__InsufficientBalance(uint256 balance, uint256 amount);
 
   // ── FundingProofLib ──
   error FundingProofLib__UnknownBlockHash(uint256 blockNumber);

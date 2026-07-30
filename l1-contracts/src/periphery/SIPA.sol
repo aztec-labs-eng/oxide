@@ -2,11 +2,13 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {ISanctionsList} from "./interfaces/ISanctionsList.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {FundingProof, FundingProofLib} from "@periphery/FundingProofLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A SIPA (Segregated Incoming Payment Address) is the counterfactual L1 address a sender pays into; the
@@ -14,18 +16,19 @@ import {Errors} from "@periphery/Errors.sol";
 /// it is swept into the Aztec L2 by a relayer.
 ///
 /// Each SIPA is an ERC-1167 clone of a single implementation with `Args` embedded in the clone's bytecode as immutable
-/// args (deployed by SIPAFactory), so the CREATE2 address commits to all six values while deployment pays only for
+/// args (deployed by SIPAFactory), so the CREATE2 address commits to all seven values while deployment pays only for
 /// the small proxy.
 contract SIPA {
   using SafeERC20 for IERC20;
 
-  /// @notice The six per-SIPA values baked into each clone's bytecode.
+  /// @notice The seven per-SIPA values baked into each clone's bytecode.
   struct Args {
     bytes32 recipientCommitment;
     address recoveryAddress;
     uint256 rollupVersion;
     IDepositPool depositPool;
     address depositFeeStore;
+    ISanctionsList sanctionsList;
     bool resweepable;
   }
 
@@ -34,6 +37,9 @@ contract SIPA {
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
+
+  /// @notice Funding logs already swept, so one proven transfer cannot attribute two sweeps.
+  mapping(bytes32 fundingId => bool used) public usedFundings;
 
   /// @notice Set on the first successful sweep of a non-resweepable SIPA; blocks further sweeps.
   bool public swept;
@@ -62,14 +68,20 @@ contract SIPA {
     return _args().depositFeeStore;
   }
 
+  function sanctionsList() external view returns (ISanctionsList) {
+    return _args().sanctionsList;
+  }
+
   function resweepable() external view returns (bool) {
     return _args().resweepable;
   }
 
-  /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the
-  ///         per-token fee from the sweep amount (fee amount defined in SIPA's `depositFeeStore`) plus
-  ///         whatever subsidy the `subsidyManager` grants.
-  function sweep(address token, address relayer, address subsidyManager) public {
+  /// @notice Deposit a proven funding into the portal via the deposit pool. `fundingProof` shows an ERC-20 transfer
+  ///         of `token` to this SIPA; exactly that amount is relayed, so every relayed deposit is attributable to
+  ///         its funder, who must not be flagged by the SIPA's sanctions list. The relayer is paid the per-token fee
+  ///         from the sweep amount (fee amount defined in SIPA's `depositFeeStore`) plus whatever subsidy the
+  ///         `subsidyManager` grants.
+  function sweep(address token, address relayer, address subsidyManager, FundingProof calldata fundingProof) public {
     Args memory args = _args();
     require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     if (!args.resweepable) {
@@ -77,12 +89,18 @@ contract SIPA {
       swept = true;
     }
 
-    uint256 balance = IERC20(token).balanceOf(address(this));
-    require(balance > 0, Errors.SIPA__EmptyBalance());
+    (address funder, uint256 amount, bytes32 fundingId) = FundingProofLib.verify(fundingProof, token, address(this));
+    require(amount > 0, Errors.SIPA__EmptyBalance());
+    require(!usedFundings[fundingId], Errors.SIPA__FundingAlreadyUsed());
+    usedFundings[fundingId] = true;
+    require(!args.sanctionsList.isSanctioned(funder), Errors.SIPA__SanctionedFunder(funder));
 
-    IERC20(token).forceApprove(address(args.depositPool), balance);
+    uint256 balance = IERC20(token).balanceOf(address(this));
+    require(balance >= amount, Errors.SIPA__InsufficientBalance(balance, amount));
+
+    IERC20(token).forceApprove(address(args.depositPool), amount);
     (, uint256 index, uint256 forwardedAmount) = args.depositPool
-      .relayedDeposit(token, relayer, balance, args.recipientCommitment, subsidyManager, args.depositFeeStore);
+      .relayedDeposit(token, relayer, amount, args.recipientCommitment, subsidyManager, args.depositFeeStore);
 
     emit Sweep(index, forwardedAmount);
   }

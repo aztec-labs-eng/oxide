@@ -12,7 +12,9 @@ import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Pool, BOLD, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPA} from "@periphery/SIPA.sol";
+import {ISanctionsList} from "@periphery/interfaces/ISanctionsList.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {FundingProofFixture} from "@test/fixtures/FundingProofFixture.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -39,9 +41,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   AggregatorV3Interface internal constant ETH_USD_FEED =
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
+  /// @dev Mainnet Chainalysis sanctions oracle, so each measured sweep carries the production screening call.
+  ISanctionsList internal constant SANCTIONS_LIST = ISanctionsList(0x40C57923924B5c5c5455c48D93317139ADDaC8fb);
+
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 205_000;
-  uint256 internal constant SWEEP_GAS_USDT = 253_000;
+  uint256 internal constant SWEEP_GAS_USDC = 310_000;
+  uint256 internal constant SWEEP_GAS_USDT = 358_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
@@ -53,9 +58,14 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   DepositFeeStore internal feeStore;
   SIPA internal sipa;
 
+  /// @dev Block number claimed by the next synthetic funding proof; counts down from just below the fork head so
+  ///      every proof stays inside the BLOCKHASH window.
+  uint256 internal nextProofBlock;
+
   function setUp() public override {
     _selectMainnetFork();
     super.setUp();
+    nextProofBlock = block.number - 1;
 
     boldPortal = new OxidePortal(
       OWNER,
@@ -99,6 +109,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
             rollupVersion: ROLLUP_VERSION,
             depositPool: IDepositPool(address(pool)),
             depositFeeStore: address(feeStore),
+            sanctionsList: SANCTIONS_LIST,
             resweepable: true
           })
         )
@@ -150,7 +161,13 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
 
   function _sweepNet(IERC20 _token, uint256 _amount) internal returns (uint256) {
     deal(address(_token), address(sipa), _amount);
-    sipa.sweep(address(_token), relayer, address(sm));
+    // Fresh block number per sweep so every synthetic funding proof carries an unused funding id.
+    sipa.sweep(
+      address(_token),
+      relayer,
+      address(sm),
+      FundingProofFixture.register(nextProofBlock--, address(_token), makeAddr("funder"), address(sipa), _amount)
+    );
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }

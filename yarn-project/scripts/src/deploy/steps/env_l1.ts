@@ -4,10 +4,12 @@ import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, EnvState } from '@oxide/deploy-lib/env_state.js';
 import {
+  CHAINALYSIS_SANCTIONS_LIST,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
   deployAccountRegistryAndSIPAFactory,
   deployContract,
+  deployMockSanctionsList,
   deployOxideAccountFactory,
   deployOxidePaymaster,
   deployResolverVerifierAndZkTranscriptLib,
@@ -81,11 +83,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     wallet,
     publicClient,
   );
+  // Sanctions oracle baked into every SIPA the registry predicts: the Chainalysis deployment on mainnet, a
+  // deploy-owned mock everywhere else.
+  const sanctionsList =
+    chainId === '1' ? CHAINALYSIS_SANCTIONS_LIST : await deployMockSanctionsList(wallet, publicClient);
   const { accountRegistry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
     wallet,
     publicClient,
     resolverProofVerifier,
     domainOwner,
+    sanctionsList,
   );
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
@@ -124,12 +131,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     entryPoint,
     sipaFactory,
     zkTranscriptLib,
+    sanctionsList,
   });
 
   console.error(
     `\nEnv contracts deployed: registry=${accountRegistry} paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
-      `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib}`,
+      `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib} sanctionsList=${sanctionsList}`,
   );
 
   if (verify) {
@@ -164,8 +172,6 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
   }
 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const twoAddr = (a: Address, b: Address): Hex =>
-    encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
@@ -194,10 +200,10 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
   // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
-  if (contracts.sipaFactory) {
+  if (contracts.sipaFactory && contracts.sanctionsList) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
     forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-      ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
+      ctorArgs: threeAddr(contracts.resolverProofVerifier as Address, domainOwner, contracts.sanctionsList as Address),
       library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
     });
   }
@@ -207,10 +213,11 @@ async function verifyEnvContracts(state: EnvState, profile: EnvProfile): Promise
       library: `${ZK_TRANSCRIPT_LIB}:${contracts.zkTranscriptLib}`,
     });
   }
-  if (!contracts.sipaFactory || !contracts.zkTranscriptLib) {
+  if (!contracts.sipaFactory || !contracts.zkTranscriptLib || !contracts.sanctionsList) {
     console.error(
-      '  NOTE: linked-library addresses not recorded for this env — re-deploy 01-contracts (or backfill ' +
-        'shared/sipa-factory + shared/zk-transcript-lib) to verify the AccountRegistry + resolver verifier.',
+      '  NOTE: linked-library or sanctions-list addresses not recorded for this env — re-deploy 01-contracts (or ' +
+        'backfill shared/sipa-factory + shared/zk-transcript-lib + shared/sanctions-list) to verify the ' +
+        'AccountRegistry + resolver verifier.',
     );
   }
 }

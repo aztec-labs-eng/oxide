@@ -10,6 +10,7 @@ import {
   deployAccountRegistryAndSIPAFactory,
   deployContract,
   deployMockDepositPool,
+  deployMockSanctionsList,
   deployResolverVerifierAndZkTranscriptLib,
   resolverSignup,
   userSignup,
@@ -83,11 +84,13 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [],
   );
+  const sanctionsListAddress = await deployMockSanctionsList(deployerWallet, publicClient);
   const { accountRegistry: registryAddress } = await deployAccountRegistryAndSIPAFactory(
     deployerWallet,
     publicClient,
     verifierAddress,
     domainOwner.address,
+    sanctionsListAddress,
   );
   return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }

@@ -6,16 +6,19 @@ import { ManualDateProvider } from '@aztec/foundation/timer';
 import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { createMPT } from '@ethereumjs/mpt';
+import { RLP } from '@ethereumjs/rlp';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Hex } from 'viem';
+import { type Hex, keccak256 } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
+import { type RawRpcBlock, type RawRpcReceipt, encodeBlockHeader, encodeReceipt } from './funding_proof.js';
 import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitter.js';
 
 const TOKEN = EthAddress.random();
@@ -68,6 +71,64 @@ interface FakeClientOpts {
   /** Account nonces for the NOT_MINED mempool check; defaults model a genuinely dropped tx (nonce free). */
   latestNonce?: number;
   pendingNonce?: number;
+  /** Whether the SIPA already consumed the synthetic funding log. */
+  fundingUsed?: boolean;
+  /** No funding transfer discoverable on-chain at all. */
+  noFunding?: boolean;
+}
+
+const FUNDER = EthAddress.random();
+const FUNDING_TX = `0x${'aa'.repeat(32)}` as Hex;
+const FUNDING_BLOCK = 90n;
+const HEAD_BLOCK = 100n;
+const TRANSFER_TOPIC = keccak256(Buffer.from('Transfer(address,address,uint256)'));
+
+/**
+ * A self-consistent one-receipt block funding the SIPA with `amount` of `token`: the header hashes to the block's
+ * `hash` and the receipt trie roots to its `receiptsRoot`, so `buildFundingProof`'s self-checks pass against it.
+ */
+async function fundingFixture(token: string, amount: bigint) {
+  const pad = (addr: string) => `0x${'00'.repeat(12)}${addr.slice(2)}` as Hex;
+  const receipt: RawRpcReceipt & { blockHash?: Hex; blockNumber: Hex } = {
+    type: '0x2',
+    status: '0x1',
+    cumulativeGasUsed: '0x5208',
+    logsBloom: `0x${'00'.repeat(256)}`,
+    logs: [
+      {
+        address: token as Hex,
+        topics: [TRANSFER_TOPIC, pad(FUNDER.toString()), pad(SIPA.toString())],
+        data: `0x${amount.toString(16).padStart(64, '0')}`,
+        logIndex: '0x0',
+      },
+    ],
+    transactionIndex: '0x0',
+    transactionHash: FUNDING_TX,
+    blockNumber: `0x${FUNDING_BLOCK.toString(16)}`,
+  };
+  const trie = await createMPT();
+  await trie.put(RLP.encode(0n), encodeReceipt(receipt));
+  const block: RawRpcBlock = {
+    hash: '0x',
+    parentHash: `0x${'00'.repeat(32)}`,
+    sha3Uncles: `0x${'00'.repeat(32)}`,
+    miner: `0x${'00'.repeat(20)}`,
+    stateRoot: `0x${'00'.repeat(32)}`,
+    transactionsRoot: `0x${'00'.repeat(32)}`,
+    receiptsRoot: `0x${Buffer.from(trie.root()).toString('hex')}`,
+    logsBloom: `0x${'00'.repeat(256)}`,
+    difficulty: '0x0',
+    number: `0x${FUNDING_BLOCK.toString(16)}`,
+    gasLimit: '0x1c9c380',
+    gasUsed: '0x5208',
+    timestamp: '0x64',
+    extraData: '0x',
+    mixHash: `0x${'00'.repeat(32)}`,
+    nonce: '0x0000000000000000',
+  };
+  block.hash = keccak256(encodeBlockHeader(block));
+  receipt.blockHash = block.hash;
+  return { block, receipts: [receipt] };
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -75,6 +136,9 @@ function fakeClient(opts: FakeClientOpts = {}) {
   const balances = [opts.balance ?? 1_000n, opts.balanceAfter ?? opts.balance ?? 1_000n];
   /** Tokens `balanceOf` was read against, so tests can pin the read to the target's token. */
   const balanceTokens: string[] = [];
+  // The funding transfer carries the first-read balance, so the proven amount always fits what the submitter sees.
+  let fixture: ReturnType<typeof fundingFixture> | undefined;
+  const fixtureFor = (token: string) => (fixture ??= fundingFixture(token, balances[0]));
   return {
     balanceTokens,
     readContract: jest.fn((args: { functionName: string; address: string }) => {
@@ -96,9 +160,33 @@ function fakeClient(opts: FakeClientOpts = {}) {
       if (args.functionName === 'swept') {
         return Promise.resolve(opts.swept ?? false);
       }
+      if (args.functionName === 'usedFundings') {
+        return Promise.resolve(opts.fundingUsed ?? false);
+      }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
+    getBlockNumber: jest.fn(() => Promise.resolve(HEAD_BLOCK)),
+    getLogs: jest.fn(async (args: { address: string }) => {
+      if (opts.noFunding) {
+        return [];
+      }
+      await fixtureFor(args.address);
+      return [{ transactionHash: FUNDING_TX, logIndex: 0, blockNumber: FUNDING_BLOCK }];
+    }),
+    request: jest.fn(async (args: { method: string; params?: unknown[] }) => {
+      const { block, receipts } = await fixtureFor(TOKEN.toString());
+      switch (args.method) {
+        case 'eth_getTransactionReceipt':
+          return args.params?.[0] === FUNDING_TX ? receipts[0] : null;
+        case 'eth_getBlockByHash':
+          return args.params?.[0] === block.hash ? block : null;
+        case 'eth_getBlockReceipts':
+          return args.params?.[0] === block.hash ? receipts : null;
+        default:
+          throw new Error(`unexpected rpc method ${args.method}`);
+      }
+    }),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
     getTransactionCount: jest.fn((args: { blockTag: string }) =>
@@ -828,6 +916,37 @@ describe('DepositSweepSubmitter', () => {
 
       const data = l1.sendTransaction.mock.calls[0][0].data as Hex;
       expect(data.toLowerCase()).toContain(SWAP_INPUT_TOKEN.toString().slice(2).toLowerCase());
+    });
+  });
+
+  it('defers when no funding transfer is provable', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { client: fakeClient({ noFunding: true }), l1 }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.submitted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const pending = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(pending?.nextCheckAt).toBeDefined();
+    });
+  });
+
+  it('defers when the only provable funding was already swept', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, {
+        client: fakeClient({ deployed: true, fundingUsed: true }),
+        l1,
+      }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.submitted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
     });
   });
 });

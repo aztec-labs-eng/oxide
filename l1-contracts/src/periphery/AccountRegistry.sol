@@ -9,6 +9,7 @@ import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {ISanctionsList} from "./interfaces/ISanctionsList.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
@@ -140,10 +141,17 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   address public domainOwner;
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
+  /// @notice Sanctions screen baked into every SIPA this registry predicts or deploys; a SIPA's sweep refuses
+  ///         fundings from addresses this list flags.
+  ISanctionsList public immutable sanctionsList;
 
-  constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide AccountRegistry", "1") {
+  constructor(IVerifier _verifier, address _domainOwner, ISanctionsList _sanctionsList)
+    EIP712("Oxide AccountRegistry", "1")
+  {
+    if (address(_sanctionsList) == address(0)) revert Errors.AccountRegistry__EmptySanctionsList();
     verifier = _verifier;
     domainOwner = _domainOwner;
+    sanctionsList = _sanctionsList;
     sipaImplementation = address(new SIPA());
   }
 
@@ -241,6 +249,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       user.rollupVersion,
       address(resolver.depositPool),
       address(resolver.depositFeeStore),
+      address(sanctionsList),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
       true
@@ -316,6 +325,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // SIPA Factory
   // ---------------------------------------------------------------------------
 
+  // The registry's own sanctions list is baked into every prediction and deployment, matching the address
+  // `resolveWithProof` derives.
+
   function predictSIPA(
     bytes32 recipientCommitment,
     address recoveryAddress,
@@ -325,7 +337,14 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bool resweepable
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      sipaImplementation,
+      recipientCommitment,
+      recoveryAddress,
+      rollupVersion,
+      depositPool,
+      depositFeeStore,
+      address(sanctionsList),
+      resweepable
     );
   }
 
@@ -338,7 +357,14 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bool resweepable
   ) external returns (address) {
     return SIPAFactory.deploy(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      sipaImplementation,
+      recipientCommitment,
+      recoveryAddress,
+      rollupVersion,
+      depositPool,
+      depositFeeStore,
+      address(sanctionsList),
+      resweepable
     );
   }
 

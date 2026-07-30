@@ -64,8 +64,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
   /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the swap-route marginal measured
   ///      in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
-  uint256 internal constant SWEEP_GAS_USDC = 205_000;
-  uint256 internal constant SWEEP_GAS_USDT = 253_000;
+  uint256 internal constant SWEEP_GAS_USDC = 310_000;
+  uint256 internal constant SWEEP_GAS_USDT = 358_000;
 
   Config public $depositConfig;
 

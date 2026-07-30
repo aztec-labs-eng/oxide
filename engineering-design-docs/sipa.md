@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecretSalt * G);
 ```
 
 The SIPA contract can be constructed with knowledge of this `recipientCommitment` and `recoveryAddress`.
-A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer, subsidyManager)`, picking the subsidy manager that funds the tip subsidy for this sweep.
+A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer, subsidyManager, fundingProof)`, picking the subsidy manager that funds the tip subsidy for this sweep and proving which transfer funded the SIPA (see the SIPA contract section).
 
 ## Entities
 
@@ -120,13 +120,15 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userL2Address == user.l2Address);
     address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
 
-    // Predict the create2 address
+    // Predict the create2 address. `sanctionsList` is a registry immutable set at deployment: the on-chain
+    // sanctions oracle every SIPA screens its funders against at sweep time.
     address derived = deriveDepositAddress(
         recipientCommitment,
         recoveryAddress,
         user.rollupVersion,
         resolver.depositPool,
         resolver.depositFeeStore,
+        sanctionsList,
         true // resweepable
     );
 
@@ -149,7 +151,7 @@ Sender being aware of this linkage is not a problem as he already knows who he i
 The L1 node being aware of this link is not ideal but it's not a big deal anyway as the core purpose of this system is to break the public link between sent money and the recipient's ENS domain.
 
 The resolver is also not trusted with funds.
-The create2 address (referred to as SIPA) commits to the SIPA contract's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing.
+The create2 address (referred to as SIPA) commits to the SIPA contract's full configuration, so the sender sees every parameter — deposit pool, fee store, sanctions list, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing.
 A resolver changing its registry entry affects only future resolutions, never funds already sent.
 
 It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
@@ -275,11 +277,15 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the seven creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.
 Non-resweepable SIPA are currently only used by zk.money for self-broadcast payment links.
+
+**Funder screening.** Every sweep proves who funded the SIPA, so the funder can be screened on-chain before their deposit is relayed. The caller passes a `FundingProof`: an RLP block header, a Merkle-Patricia inclusion proof of one receipt under that header's receiptsRoot, and the position of an ERC-20 `Transfer` log inside that receipt. The contract checks the header hashes to the canonical block hash (BLOCKHASH for the last 256 blocks, the EIP-2935 history contract for the last 8191), walks the proof to the receipt, and requires the log to be a three-topic `Transfer` emitted by the swept `token` with the SIPA as recipient. The `Transfer`'s sender is the funder; the sweep reverts if the SIPA's `sanctionsList` oracle (a registry-wide immutable, the Chainalysis sanctions oracle on mainnet) flags them.
+
+Exactly the proven transfer amount is relayed — never the raw balance — so every relayed deposit is attributable to a screened funder, and unattributed dust sent to grief the SIPA is simply left behind. Each proven log is consumed once (keyed by block hash, transaction index, and log index), so one funding cannot attribute two sweeps; a SIPA holding several fundings is swept once per funding. A funding older than the EIP-2935 window (~27h) can no longer be proven and its balance is reachable only through the recovery flow.
 
 ```solidity
 contract SIPA {
@@ -290,10 +296,13 @@ contract SIPA {
         uint256 rollupVersion;
         IDepositPool depositPool;
         address depositFeeStore;
+        ISanctionsList sanctionsList; // isSanctioned(address) view returns (bool)
         bool resweepable;
     }
 
     mapping(bytes32 => bool) usedNonces;
+    // Funding logs already swept, so one proven transfer cannot attribute two sweeps.
+    mapping(bytes32 => bool) usedFundings;
     // Set on the first sweep of a non-resweepable SIPA; blocks further sweeps.
     bool swept;
 
@@ -301,8 +310,9 @@ contract SIPA {
     // alone — see "Deposit spending" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    // The relayer picks the subsidy manager the pool draws the tip subsidy from.
-    function sweep(address token, address relayer, address subsidyManager) {
+    // The relayer picks the subsidy manager the pool draws the tip subsidy from, and proves the funding
+    // transfer whose amount this sweep relays.
+    function sweep(address token, address relayer, address subsidyManager, FundingProof fundingProof) {
         Args memory args = fetch_clone_args();
 
         // The pool must still target the rollup version the recipient registered for.
@@ -314,15 +324,19 @@ contract SIPA {
             swept = true;
         }
 
-        // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
-        uint256 balance = ERC20(token).balanceOf(this);
-        assert(balance > 0);
+        // Prove Transfer(funder, this, amount) by `token` landed on the canonical chain, and screen the funder.
+        (address funder, uint256 amount, bytes32 fundingId) = verify_funding_proof(fundingProof, token, this);
+        assert(amount > 0 && !usedFundings[fundingId]);
+        usedFundings[fundingId] = true;
+        assert(!args.sanctionsList.isSanctioned(funder));
+        assert(ERC20(token).balanceOf(this) >= amount);
 
-        ERC20(token).approve(address(args.depositPool), balance);
+        // Deposit the proven amount of the token; the pool rejects tokens it has no portal for.
+        ERC20(token).approve(address(args.depositPool), amount);
         (, uint256 index, uint256 forwardedAmount) = args.depositPool.relayedDeposit(
             token,
             relayer,
-            balance,
+            amount,
             args.recipientCommitment,
             subsidyManager,
             args.depositFeeStore
@@ -349,7 +363,7 @@ contract SIPA {
 
 The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (BOLD, USDC or USDT).
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit), the subsidy manager it chooses to fund the tip subsidy, and a funding proof for the transfer that funded the SIPA (rebuilt from the funding block's receipts), receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
@@ -363,16 +377,17 @@ struct SIPANote {
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its seven creation args:
 
 - `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `sanctions_list` — read from the registry, like the SIPA implementation address: a registry-wide immutable, identical for every SIPA the registry derives.
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
-These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These seven values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
 #### Deposit spending
 

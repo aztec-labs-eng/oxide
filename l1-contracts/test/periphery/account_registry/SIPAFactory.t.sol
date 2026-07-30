@@ -28,6 +28,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertEq(deposit.rollupVersion(), rollupVersion);
     assertEq(address(deposit.depositPool()), pool);
     assertEq(address(deposit.depositFeeStore()), feeStore);
+    assertEq(address(deposit.sanctionsList()), address(sanctionsList));
     assertEq(deposit.resweepable(), resweepable);
   }
 

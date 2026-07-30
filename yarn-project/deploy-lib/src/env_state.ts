@@ -41,6 +41,9 @@ export interface EnvContracts {
    *  won't have them until re-deployed (or backfilled). */
   sipaFactory?: string;
   zkTranscriptLib?: string;
+  /** Sanctions oracle the AccountRegistry bakes into every SIPA (Chainalysis on mainnet, a mock elsewhere).
+   *  Optional: envs deployed before this was captured won't have it until re-deployed. */
+  sanctionsList?: string;
 }
 
 export class EnvState {
@@ -303,6 +306,7 @@ export class EnvState {
       entryPoint,
       sipaFactory,
       zkTranscriptLib,
+      sanctionsList,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('account-registry')),
       this.getOptional(this.sharedParam('paymaster')),
@@ -312,6 +316,7 @@ export class EnvState {
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
+      this.getOptional(this.sharedParam('sanctions-list')),
     ]);
     if (
       !accountRegistry ||
@@ -332,6 +337,7 @@ export class EnvState {
       entryPoint,
       sipaFactory,
       zkTranscriptLib,
+      sanctionsList,
     };
   }
 
@@ -347,6 +353,9 @@ export class EnvState {
     }
     if (c.zkTranscriptLib) {
       await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
+    }
+    if (c.sanctionsList) {
+      await this.put(this.sharedParam('sanctions-list'), c.sanctionsList);
     }
   }
 

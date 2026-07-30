@@ -12,7 +12,7 @@ import type { Hex } from 'viem';
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
-/** Debug-only sources that can make a SIPA/token target worth rechecking. */
+/** Sources that can make a SIPA/token target worth rechecking. */
 export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
 export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
 
@@ -91,8 +91,8 @@ export interface KnownSIPA {
 }
 
 /**
- * One pending sweep target. The operational work item is keyed by `(sipa, token)` because a SIPA sweep drains
- * the whole token balance, regardless of which transfer or balance check made the target visible.
+ * One pending sweep target, keyed by `(sipa, token)` regardless of which transfer or balance check made the target
+ * visible; the funding transfer a sweep proves and relays is chosen at evaluation time.
  *
  * The row holds no balance/reward/profitability data; those values are loaded from chain each time the relayer evaluates
  * the sweep.
@@ -134,8 +134,8 @@ export interface PendingSIPASweepFilter {
 }
 
 /**
- * Debug metadata for why a SIPA/token target was considered. Trigger records are not operational work items and do not
- * affect sweep eligibility.
+ * Why a SIPA/token target was considered. Trigger records are not operational work items and do not affect sweep
+ * eligibility, but transfer-sourced triggers carry the funding coordinates the submitter proves at sweep time.
  */
 export interface SIPASweepTrigger {
   triggerId: string;

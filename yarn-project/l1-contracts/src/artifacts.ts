@@ -42,6 +42,7 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 // Periphery: name registry + stealth-deposit resolver.
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
+export { MockSanctionsListAbi, MockSanctionsListBytecode } from './abis/MockSanctionsList.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
 export { AccountRegistryAbi, AccountRegistryBytecode, AccountRegistryLinkReferences } from './abis/AccountRegistry.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';

@@ -10,6 +10,7 @@ export async function deployAccountRegistryAndSIPAFactory(
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
+  sanctionsList: Address,
 ): Promise<{ accountRegistry: Address; sipaFactory: Address }> {
   const sipaFactory = await deploySIPAFactory(walletClient, publicClient);
   const accountRegistryBytecode = linkBytecode(AccountRegistryBytecode, AccountRegistryLinkReferences, {
@@ -20,7 +21,7 @@ export async function deployAccountRegistryAndSIPAFactory(
     publicClient,
     AccountRegistryAbi,
     accountRegistryBytecode,
-    [verifier, domainOwner],
+    [verifier, domainOwner, sanctionsList],
   );
   return { accountRegistry, sipaFactory };
 }
