@@ -64,7 +64,7 @@ run_build() {
   local label="$1"
   echo "── build $label ──"
   # Wipe artifacts that would otherwise be reused by accident.
-  rm -f "${EIF_PATH}" "${MEASUREMENTS_PATH}" "${IMAGE_ID_PATH}"
+  rm -f "${EIF_PATH}" "${MEASUREMENTS_PATH}" "${IMAGE_ID_PATH}" "${ENCLAVE_DIR}/build-provenance.json"
   (cd "${ENCLAVE_DIR}" && ./build.sh)
   cp "${IMAGE_ID_PATH}" "${ENCLAVE_DIR}/image.id.${label}"
   if [ -f "${EIF_PATH}" ]; then

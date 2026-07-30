@@ -59,6 +59,7 @@ enclave/oxide-tee.eif
 enclave/measurements.json
 enclave/measurements.json.*
 enclave/eif.sha256.*
+enclave/build-provenance.json
 
 # Per-issue scratch directories (logs, captured artifacts, ad-hoc setup scripts)
 # used during manual ops + dry-runs. Convention: `.gk-<linear-id>/` at repo root.

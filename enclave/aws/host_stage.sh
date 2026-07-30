@@ -17,7 +17,7 @@
 #   HEALTH_RETRIES=60      HEALTH_INTERVAL=5
 #
 # On success prints one machine-readable line the caller parses:
-#   ::oxide-host-deploy::{"pcr0":"…","eifSha256":"…"}
+#   ::oxide-host-deploy::{"pcr0":"…","eifSha256":"…","nitroCliVersion":"…"}
 set -euxo pipefail
 
 # Reserve stdout for the sentinel only. SSM's StandardOutputContent is truncated
@@ -70,6 +70,11 @@ sudo nitro-cli build-enclave \
 PCR0="$(sudo jq -r '.Measurements.PCR0' /var/lib/oxide-tee/measurements.json)"
 EIF_SHA="$(sudo sha256sum /var/lib/oxide-tee/oxide-tee.eif | awk '{print $1}')"
 
+# nitro-cli ships the kernel/init blobs build-enclave packages into the EIF, so its version is as much
+# a PCR0 input as the image is. Reported as the RPM version-release, which is also what the launch
+# template pins on.
+NITRO_CLI_VERSION="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' aws-nitro-enclaves-cli)"
+
 # Extract the proxy bundle from its image. `docker create` allocates the layered
 # filesystem without running the entrypoint so `docker cp` can read it out.
 sudo rm -rf /opt/oxide-tee-proxy
@@ -112,4 +117,4 @@ for _ in $(seq 1 "$HEALTH_RETRIES"); do
 done
 test -n "$ok" || { echo "proxy /health never came up" >&2; exit 1; }
 
-echo "::oxide-host-deploy::{\"pcr0\":\"${PCR0}\",\"eifSha256\":\"${EIF_SHA}\"}" >&3
+echo "::oxide-host-deploy::{\"pcr0\":\"${PCR0}\",\"eifSha256\":\"${EIF_SHA}\",\"nitroCliVersion\":\"${NITRO_CLI_VERSION}\"}" >&3

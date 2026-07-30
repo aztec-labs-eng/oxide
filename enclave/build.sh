@@ -74,6 +74,18 @@ IMAGE_DIGEST=$(docker image inspect "${IMAGE_TAG}" --format '{{.Id}}')
 echo "Image ID: ${IMAGE_DIGEST}"
 echo "${IMAGE_DIGEST}" > "${SCRIPT_DIR}/image.id"
 
+# The inputs that determine this image, hence PCR0. The deploy publishes these so a later rebuild —
+# host replacement, env re-homing, DR — can be checked against the measurement the portal already
+# approved, rather than discovered by building and hoping. Hand-rolled JSON: this script must run on a
+# bare Nitro host, where jq is not guaranteed.
+cat > "${SCRIPT_DIR}/build-provenance.json" <<EOF
+{
+  "sourceHash": "${SOURCE_HASH}",
+  "sourceDateEpoch": "${SOURCE_DATE_EPOCH}",
+  "imageId": "${IMAGE_DIGEST}"
+}
+EOF
+
 if ! command -v nitro-cli >/dev/null 2>&1; then
     echo "nitro-cli not found — skipping EIF build. Run on a Nitro-capable host to produce ${EIF_PATH}."
     exit 0

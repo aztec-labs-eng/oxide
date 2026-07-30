@@ -30,6 +30,29 @@ export interface VersionOutputs {
   enclaveUrl?: string;
 }
 
+/**
+ * What determined the enclave image, and therefore PCR0. The portal's approved-PCR0 set is frozen when
+ * 04-register renounces ownership, so re-registering an enclave under an existing version means
+ * reproducing this exact input set — these are the values a rebuild is checked against.
+ */
+export interface EnclaveBuildProvenance {
+  /** enclave/build.sh's hash over enclave-relevant source plus the baked portal context. */
+  sourceHash: string;
+  /** Unix seconds stamped into the image's mtimes; a byte-identical rebuild needs the same value. */
+  sourceDateEpoch: string;
+  /** L1 chain id baked into the image. */
+  l1ChainId: string;
+  /** Local Docker image ID the build produced — the identity reproduce.sh diffs. */
+  imageId: string;
+  /** ECR manifest digest of the pushed enclave image. */
+  enclaveImageDigest: string;
+  /** ECR manifest digest of the pushed proxy image. */
+  proxyImageDigest: string;
+  /** RPM version-release of the host's `aws-nitro-enclaves-cli`, whose bundled kernel/init blobs
+   *  build-enclave packages into the EIF. Unpinned, this drifts and PCR0 drifts with it. */
+  nitroCliVersion: string;
+}
+
 /** The three refund Solidity verifier addresses (all compile to `HonkVerifier`). */
 export interface RefundVerifiers {
   frozenNotes: string;
@@ -66,6 +89,9 @@ export const L1_L2_OUTPUT_KEYS = [
   'aztec-deployment',
   'l2-token',
   'l2-sipa-broadcaster',
+  // Not host-derived despite coming from the enclave step: it describes the image built for this
+  // (version, portal context) pair, which a restage reuses. Only a `--complete` teardown invalidates it.
+  'build-provenance',
 ] as const;
 
 /**
@@ -518,6 +544,14 @@ export class VersionState {
   }
   setAztecDeployment(d: AztecDeployment): Promise<void> {
     return this.put(this.versionParam('aztec-deployment'), JSON.stringify(d));
+  }
+
+  async getBuildProvenance(): Promise<EnclaveBuildProvenance | undefined> {
+    const raw = await this.getOptional(this.versionParam('build-provenance'));
+    return raw ? (JSON.parse(raw) as EnclaveBuildProvenance) : undefined;
+  }
+  setBuildProvenance(p: EnclaveBuildProvenance): Promise<void> {
+    return this.put(this.versionParam('build-provenance'), JSON.stringify(p));
   }
 
   /**

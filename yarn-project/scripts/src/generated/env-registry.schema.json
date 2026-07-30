@@ -247,6 +247,71 @@
           "description": "SHA-256 of the unprocessed-deposit refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "provenance": {
+          "description": "How the deployed artifacts were produced. gitSha names the source; this names the build, which is what the portal's frozen PCR0 allow-list is committed to. Not required, so entries published before the deploy recorded it stay valid.",
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enclaveBuild": {
+              "description": "The inputs that determine the enclave image, hence PCR0. A rebuild for an existing version must match all of them.",
+              "type": "object",
+              "additionalProperties": true,
+              "required": [
+                "sourceHash",
+                "sourceDateEpoch",
+                "l1ChainId",
+                "imageId",
+                "enclaveImageDigest",
+                "proxyImageDigest",
+                "nitroCliVersion"
+              ],
+              "properties": {
+                "sourceHash": {
+                  "description": "enclave/build.sh's hash over enclave-relevant source plus the baked portal context.",
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "sourceDateEpoch": {
+                  "description": "Unix seconds stamped into the image's mtimes; a byte-identical rebuild needs the same value.",
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "l1ChainId": {
+                  "description": "L1 chain id baked into the image.",
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "imageId": {
+                  "description": "Local Docker image ID the build produced — the identity enclave/test/reproduce.sh diffs.",
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "enclaveImageDigest": {
+                  "description": "ECR manifest digest of the pushed enclave image.",
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "proxyImageDigest": {
+                  "description": "ECR manifest digest of the pushed proxy image.",
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "nitroCliVersion": {
+                  "description": "RPM version-release of the host's aws-nitro-enclaves-cli, whose bundled kernel/init blobs build-enclave packages into the EIF. The second half of what determines PCR0, alongside the image.",
+                  "type": "string",
+                  "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9A-Za-z._]+$"
+                }
+              }
+            },
+            "toolchain": {
+              "description": "Tool versions on the machine that produced the contracts, circuits, and images, keyed by tool name.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

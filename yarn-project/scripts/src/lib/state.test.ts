@@ -136,6 +136,26 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getAztecDeployment()).toEqual(aztecDeployment);
   });
 
+  it('round-trips the enclave build provenance JSON', async () => {
+    const { st } = newState();
+    const provenance = {
+      sourceHash: 'a'.repeat(64),
+      sourceDateEpoch: '1750000000',
+      l1ChainId: '11155111',
+      imageId: `sha256:${'b'.repeat(64)}`,
+      enclaveImageDigest: `sha256:${'c'.repeat(64)}`,
+      proxyImageDigest: `sha256:${'d'.repeat(64)}`,
+      nitroCliVersion: '1.3.4-1.amzn2023',
+    };
+    await st.setBuildProvenance(provenance);
+    expect(await st.getBuildProvenance()).toEqual(provenance);
+  });
+
+  it('leaves the build provenance undefined until a deploy records it', async () => {
+    const { st } = newState();
+    expect(await st.getBuildProvenance()).toBeUndefined();
+  });
+
   it('round-trips l2-token / pcr0 / enclave-url and their predicates', async () => {
     const { st } = newState();
     expect(await st.hasL2Token()).toBe(false);

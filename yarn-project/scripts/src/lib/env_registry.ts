@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { cliCredentialProvider } from './credentials.js';
-import type { VersionDeployment } from './state.js';
+import type { EnclaveBuildProvenance, VersionDeployment } from './state.js';
 
 /**
  * The `<env>.json` env-registry document and the read-modify-write publisher both the per-version
@@ -50,6 +50,17 @@ export interface SharedConfig {
   accountServiceUrl: string;
 }
 
+/**
+ * How the deployed artifacts were produced. `gitSha` names the source; this names the build, which is
+ * what the chain is actually committed to — the portal approves a PCR0, not a commit. Optional so
+ * versions published before the deploy recorded it stay valid.
+ */
+export interface BuildProvenance {
+  enclaveBuild?: EnclaveBuildProvenance;
+  /** Tool versions on the machine that produced the contracts, circuits, and images, as each reported. */
+  toolchain?: Record<string, string>;
+}
+
 /** The published per-version entry: on-chain tuple + the provenance the deploy can't read from chain. */
 export type DeploymentEntry = VersionDeployment & {
   version: string;
@@ -58,6 +69,7 @@ export type DeploymentEntry = VersionDeployment & {
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
+  provenance?: BuildProvenance;
 };
 
 export interface VersionRecord {

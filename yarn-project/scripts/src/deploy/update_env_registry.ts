@@ -8,6 +8,7 @@ import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { profileFor } from '../lib/env_profile.js';
 import {
+  type BuildProvenance,
   type DeploymentEntry,
   loadValidator,
   publishEnvRegistry,
@@ -22,9 +23,10 @@ import type { StepOpts } from './cli_args.js';
  * shared read-modify-write + validation + upload + CloudFront invalidation live in
  * {@link publishEnvRegistry}; this module only assembles the entry.
  *
- * The addresses come from version SSM (written by the earlier deploy steps). The provenance fields
- * the deploy can't read back from chain are derived here (git sha, the two refund VK sha256s); the
- * bucket + CloudFront distribution come from shared SSM. Each is overridable by the matching flag:
+ * The addresses come from version SSM (written by the earlier deploy steps). The provenance fields the
+ * deploy can't read back from chain are derived here (git sha, the refund VK sha256s, the toolchain
+ * versions) or read from version SSM (the enclave build's inputs, written by 03-enclave); the bucket +
+ * CloudFront distribution come from shared SSM. Each is overridable by the matching flag:
  *
  *   --env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
  *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
@@ -52,6 +54,37 @@ function gitHead(): string {
   return execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).toString().trim();
 }
 
+/** Tools whose version shapes the deployed artifacts. `bb` and `nargo` build the circuits and the
+ *  generated verifiers; `forge` builds the L1 tuple; `aztec` pins the L2 stack. */
+const TOOLCHAIN: readonly (readonly [string, readonly string[]])[] = [
+  ['aztec', ['--version']],
+  ['forge', ['--version']],
+  ['nargo', ['--version']],
+  ['bb', ['--version']],
+  ['node', ['--version']],
+];
+
+/**
+ * Version strings as each tool reports them, collapsed to one line. A tool that isn't on PATH is
+ * omitted rather than fatal — a deploy that got this far already built with whatever it had, and a
+ * partial record beats none.
+ */
+function toolchainVersions(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [tool, args] of TOOLCHAIN) {
+    try {
+      const raw = execFileSync(tool, [...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const first = raw.trim().split('\n')[0]?.trim();
+      if (first) {
+        out[tool] = first;
+      }
+    } catch {
+      // not installed, or refused to report a version
+    }
+  }
+  return out;
+}
+
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
@@ -75,6 +108,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
   // Envs without a first-party relayer publish no relayerAddress (third-party relayers bring their own).
   const tuple = await state.readDeployment({ requireRelayer: profileFor(env).requiresRelayer });
+
+  // The enclave build's inputs come from 03-enclave via SSM; the toolchain is read off this machine,
+  // which is also the one that built the contracts and circuits. Absent on versions deployed before
+  // either was recorded, so publish `provenance` only when there is something in it.
+  const enclaveBuild = await state.getBuildProvenance();
+  const toolchain = toolchainVersions();
+  const provenance: BuildProvenance = {
+    ...(enclaveBuild ? { enclaveBuild } : {}),
+    ...(Object.keys(toolchain).length > 0 ? { toolchain } : {}),
+  };
+
   const entry: DeploymentEntry = {
     version,
     gitSha,
@@ -83,6 +127,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256,
+    ...(Object.keys(provenance).length > 0 ? { provenance } : {}),
   };
 
   validateDeploymentEntry(loadValidator(), entry);

@@ -12,13 +12,14 @@ import { cliCredentialProvider } from '../../lib/credentials.js';
 import { findRunningHost, launchHost, publicIpOf } from '../../lib/ec2_hosts.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { isSsmOnline, readSentinel, runHostScript } from '../../lib/ssm_run.js';
-import { VersionState } from '../../lib/state.js';
+import { type EnclaveBuildProvenance, VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
  * The per-version enclave step. Builds the oxide-tee + proxy images with this version's portal context
  * baked in, pushes them to ECR, launches-or-reuses the version's Nitro host, builds the EIF on that host
- * over SSM, gates on the proxy's external /health, and records pcr0 + enclave-url in version SSM.
+ * over SSM, gates on the proxy's external /health, and records pcr0, enclave-url, and the inputs PCR0
+ * came from in version SSM.
  *
  * The work spans two machines because neither can do both halves: only this one has the source, and only
  * the host has nitro-cli and the contiguous memory `build-enclave` needs. ECR carries the images across.
@@ -49,12 +50,19 @@ export interface PortalContext {
 export interface HostDeploy {
   pcr0: string;
   eifSha256: string;
+  /** The host's nitro-cli, reported on every stage — the EIF is rebuilt even when the images are not. */
+  nitroCliVersion: string;
 }
+
+/** Everything that determined the image, which is one of PCR0's two inputs. */
+export type ImageProvenance = Omit<EnclaveBuildProvenance, 'nitroCliVersion'>;
 
 interface StagedImages {
   tag: string;
   enclaveImageUri: string;
   proxyImageUri: string;
+  /** Null when both images were reused: the prior deploy already recorded these same inputs. */
+  provenance: ImageProvenance | null;
 }
 
 /**
@@ -76,10 +84,29 @@ export function parseHostDeploy(stdout: string): HostDeploy {
   } catch {
     throw new Error(`host stage payload is not JSON: ${payload}`);
   }
-  if (!parsed.pcr0 || !parsed.eifSha256) {
-    throw new Error(`host stage payload is missing pcr0 or eifSha256: ${payload}`);
+  if (!parsed.pcr0 || !parsed.eifSha256 || !parsed.nitroCliVersion) {
+    throw new Error(`host stage payload is missing pcr0, eifSha256 or nitroCliVersion: ${payload}`);
   }
-  return { pcr0: parsed.pcr0, eifSha256: parsed.eifSha256 };
+  return { pcr0: parsed.pcr0, eifSha256: parsed.eifSha256, nitroCliVersion: parsed.nitroCliVersion };
+}
+
+/**
+ * The two halves of a PCR0 explanation. A run that built reports the image half outright; a run that
+ * reused images carries the stored record forward with the freshly-observed nitro-cli version, because
+ * that half can drift between host launches while the image identity cannot. Undefined when there is no
+ * image half from either source — a nitro-cli version on its own explains nothing.
+ */
+export function joinProvenance(
+  built: ImageProvenance | null,
+  nitroCliVersion: string,
+  stored: EnclaveBuildProvenance | undefined,
+): EnclaveBuildProvenance | undefined {
+  const image = built ?? stored;
+  if (!image || !nitroCliVersion) {
+    return undefined;
+  }
+  const { nitroCliVersion: _prior, ...rest } = image as EnclaveBuildProvenance;
+  return { ...rest, nitroCliVersion };
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -154,6 +181,10 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   await state.setPcr0(host.pcr0);
   await state.setEnclaveUrl(enclaveUrl);
+  const provenance = joinProvenance(images.provenance, host.nitroCliVersion, await state.getBuildProvenance());
+  if (provenance) {
+    await state.setBuildProvenance(provenance);
+  }
 
   console.log(
     `\nEnclave staged for '${version}': pcr0=${host.pcr0} url=${enclaveUrl} ` +
@@ -195,6 +226,7 @@ async function ensureImages(o: {
     tag,
     enclaveImageUri: `${o.teeUri}:${tag}`,
     proxyImageUri: `${o.proxyUri}:${tag}`,
+    provenance: null,
   };
   console.log(
     [
@@ -239,7 +271,30 @@ async function ensureImages(o: {
     runOrThrow('docker', ['tag', local, remote]);
     await withRetry(`docker push ${remote}`, () => runOrThrow('docker', ['push', remote]));
   }
-  return images;
+
+  const enclaveImageDigest = ecrDigest(teeRepo, tag);
+  const proxyImageDigest = ecrDigest(proxyRepo, tag);
+  if (!enclaveImageDigest || !proxyImageDigest) {
+    throw new Error(`pushed both images under ${tag} but ECR reports no manifest digest for them.`);
+  }
+  return { ...images, provenance: readImageProvenance(o.ctx, enclaveImageDigest, proxyImageDigest) };
+}
+
+/**
+ * build.sh's record of what went into the image, completed with the identities only the push knows. The
+ * digests are the one image identity a `--force` timestamped tag can't blur.
+ */
+function readImageProvenance(
+  ctx: PortalContext,
+  enclaveImageDigest: string,
+  proxyImageDigest: string,
+): ImageProvenance {
+  const file = path.join(ENCLAVE_DIR, 'build-provenance.json');
+  const built = JSON.parse(readFileSync(file, 'utf8')) as Pick<
+    ImageProvenance,
+    'sourceHash' | 'sourceDateEpoch' | 'imageId'
+  >;
+  return { ...built, l1ChainId: ctx.l1ChainId, enclaveImageDigest, proxyImageDigest };
 }
 
 async function ensureHost(
