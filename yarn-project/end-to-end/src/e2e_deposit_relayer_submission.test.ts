@@ -149,6 +149,9 @@ describe('e2e_deposit_relayer_submission', () => {
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
+          l1TxTimeoutMs: 60_000,
+          l1MinPriorityFeePerGasGwei: 0,
+          l1CancelTxOnTimeout: true,
           allowUnprofitable: true,
           depositSubmission: {
             depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),

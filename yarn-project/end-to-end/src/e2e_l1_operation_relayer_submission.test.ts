@@ -105,6 +105,9 @@ describe('e2e_l1_operation_relayer_submission', () => {
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
+          l1TxTimeoutMs: 60_000,
+          l1MinPriorityFeePerGasGwei: 0,
+          l1CancelTxOnTimeout: true,
           // Profit-gating needs a real price oracle (only the identity placeholder exists); run with the
           // profit check off, matching the deploy default, so the guard in main.ts admits startup.
           allowUnprofitable: true,
