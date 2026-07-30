@@ -126,6 +126,13 @@ resource "aws_vpc_security_group_egress_rule" "all" {
 # ---------- Launch template ----------
 
 locals {
+  # A pinned nitro-cli is held back from the blanket update and installed at its exact
+  # version-release; an unavailable version fails the install, which fails cloud-init, which the
+  # deploy reports as a provisioning timeout rather than booting a host that would measure differently.
+  nitro_cli_pinned   = var.nitro_cli_version != ""
+  nitro_cli_packages = local.nitro_cli_pinned ? "aws-nitro-enclaves-cli-${var.nitro_cli_version} aws-nitro-enclaves-cli-devel-${var.nitro_cli_version}" : "aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel"
+  dnf_update_flags   = local.nitro_cli_pinned ? " --exclude=aws-nitro-enclaves-cli*" : ""
+
   user_data = <<-USERDATA
     #!/bin/bash
     set -euxo pipefail
@@ -133,9 +140,12 @@ locals {
     # Bootstrap-only: nitro-cli, Docker, Node ${var.node_major_version} (for the
     # proxy), socat (host-side VSOCK->TCP bridge). No @aztec deps, no build
     # tooling — operator scripts run elsewhere, not here.
-    dnf -y update
+    #
+    # nitro-cli's version is a PCR0 input (its kernel/init blobs go into the EIF), so it is pinned
+    # separately from the rest: ${local.nitro_cli_pinned ? "pinned to ${var.nitro_cli_version}" : "UNPINNED — tracks the repo, so PCR0 can drift between host launches"}.
+    dnf -y update${local.dnf_update_flags}
     dnf -y install \
-      aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel \
+      ${local.nitro_cli_packages} \
       docker jq socat
 
     # Node ${var.node_major_version} from NodeSource for the HTTP->VSOCK proxy.

@@ -119,6 +119,24 @@ variable "node_major_version" {
   }
 }
 
+variable "nitro_cli_version" {
+  description = <<-DESC
+    RPM version-release of `aws-nitro-enclaves-cli` to install, e.g. `1.3.4-1.amzn2023`. Its bundled
+    kernel/init blobs are packaged into every EIF, so this is a PCR0 input: a package release changes
+    PCR0 for a byte-identical image. Empty tracks whatever the repo serves at launch, which is only
+    safe for a version whose PCR0 is not yet approved on-chain — once the portal renounces ownership
+    the approved set is final and a drifted PCR0 can never be registered. Pin it to the
+    `nitroCliVersion` the deploy records, or read it off a live host with
+    `rpm -q --queryformat '%%{VERSION}-%%{RELEASE}' aws-nitro-enclaves-cli`.
+  DESC
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.nitro_cli_version == "" || can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9A-Za-z._]+$", var.nitro_cli_version))
+    error_message = "nitro_cli_version must be empty or an RPM version-release like 1.3.4-1.amzn2023."
+  }
+}
+
 variable "tags" {
   description = "Tags to apply to every resource. Merged with provider-level default_tags."
   type        = map(string)
