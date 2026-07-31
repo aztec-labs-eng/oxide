@@ -1,13 +1,20 @@
+import {
+  type DeployEnv,
+  hydrateProcessEnvFor,
+  isAwsEnv,
+  parseEnvFlag,
+  parseStringFlag,
+} from '@oxide/deploy-lib/aws_env.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
+
 import 'dotenv/config';
 import { execFileSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { getAddress } from 'viem';
 
-import { type DeployEnv, hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { EnvState } from '../lib/env_state.js';
 import { type LoadSummary, type RequestResult, resolveOnce, runClosedLoop, summarize } from '../lib/resolver_load.js';
-import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { registerName } from './register_name.js';
 
 /**
