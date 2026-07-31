@@ -13,9 +13,12 @@ name: ci-enclave-reproduce
 # diff stands in — see the script header for why that is sufficient signal. Producing a PCR0 needs a
 # Nitro-capable host, so this job proves determinism but cannot predict the measurement.
 #
-# Scope: two builds in one run, on one runner. That catches ordering, locale/TZ, and build-arg
-# nondeterminism. It does not prove two *machines* agree, which is the property re-homing actually
-# needs; that wants a recorded digest to compare against across runs.
+# Scope: two builds in one run, on one runner, in one environment. That catches nondeterminism within
+# a build — ordering, in-build timestamps, generated identifiers, and (because both builds are
+# --no-cache) an `apt-get install` that resolves different package versions between them. It does not
+# catch build-environment dependence (locale, timezone, path, hostname), which wants the two builds run
+# under varied conditions, nor that two *machines* agree — the property re-homing actually needs, which
+# wants a recorded digest to compare against across runs.
 
 on:
   pull_request:
@@ -50,8 +53,9 @@ jobs:
   reproduce:
     name: enclave build is reproducible
     runs-on: ubuntu-latest
-    # Two full workspace builds (yarn install + tsc, plus a Rust musl stage) with no shared cache.
-    timeout-minutes: 45
+    # Two full workspace builds (yarn install + tsc, plus a Rust musl stage), both --no-cache, so
+    # neither reuses the other's layers. Cold twice is the cost of the comparison meaning anything.
+    timeout-minutes: 75
     steps:
       # No submodules: .dockerignore drops l1-contracts (the only one) from the build context.
       - uses: actions/checkout@v5
