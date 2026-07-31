@@ -242,7 +242,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       user.rollupVersion,
       address(resolver.depositPool),
       address(resolver.depositFeeStore),
-      true // CCIP resolutions always produce resweepable SIPAs
+      // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
+      // links, whose contract consumes exactly one.
+      true
     );
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the

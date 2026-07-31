@@ -276,7 +276,9 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
-SIPAs can be `resweepable` or not, a resweepable SIPA allows sweeping funds more than once, but some use cases, such as some L2 contracts don't allow spending more than one deposit. Funds received on non resweepable sipas that have already been swept must be recovered through the recovery flow.
+SIPAs can be `resweepable` or not.
+A resweepable SIPA can be swept any number of times, while non-resweepable only once.
+Non-resweepable SIPA are currently only used by zk.money for self-broadcast payment links.
 
 ```solidity
 contract SIPA {
