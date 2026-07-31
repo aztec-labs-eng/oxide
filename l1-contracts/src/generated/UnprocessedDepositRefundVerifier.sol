@@ -5,7 +5,7 @@ pragma solidity >=0.8.21;
 uint256 constant N = 65536;
 uint256 constant LOG_N = 16;
 uint256 constant NUMBER_OF_PUBLIC_INPUTS = 18;
-uint256 constant VK_HASH = 0x06ed36bb122acb7cc72bf2a7926db5ab42dfd94917f0804a2d646aaacef19292;
+uint256 constant VK_HASH = 0x103dc21832e2fdb8d6c78c673ff894d4d0fcaedc24525029b9102b9832dff4bf;
 library HonkVerificationKey {
     function loadVerificationKey() internal pure returns (Honk.VerificationKey memory) {
         Honk.VerificationKey memory vk = Honk.VerificationKey({
@@ -33,8 +33,8 @@ library HonkVerificationKey {
                y: uint256(0x2f4daa6d3600f032944fa323a808e21544d89f24481b78e070e47460d944fe8b)
             }),
             qc: Honk.G1Point({ 
-               x: uint256(0x1343e04bf74c8ec975b443b32e816ffa017ae029f82d317a3adddf254071b603),
-               y: uint256(0x25ec75a32608d8092f71526db22d8a76170482015e1125f5375b93944bd40042)
+               x: uint256(0x19855d6db868478b29a7b69f2f2c43b7df138ac9515779eeda3e5f50b0797e72),
+               y: uint256(0x13131ed8ab272786129fbcaab104219ab8b6268e908336d4abca16f24ddaca11)
             }),
             qLookup: Honk.G1Point({ 
                x: uint256(0x0e05dc24f255e791f9a260e0014da07ec38f5c28b5c42257a2986a4a2fa9c12d),
