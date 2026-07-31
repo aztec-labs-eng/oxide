@@ -33,8 +33,8 @@ const FIXTURE_PROVER_TIP = 75317531n;
 const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
 
 describe('content_hash TS ↔ Noir parity', () => {
-  it('pins expected hashes for the Noir #[test]', async () => {
-    const recipientCommitment = await computeRecipientCommitment(FIXTURE_SHARED_SECRET_SALT, FIXTURE_L2_RECIPIENT);
+  it('pins expected hashes for the Noir #[test]', () => {
+    const recipientCommitment = computeRecipientCommitment(FIXTURE_SHARED_SECRET_SALT, FIXTURE_L2_RECIPIENT);
     const withdraw = getWithdrawContentHash(
       FIXTURE_L1_RECIPIENT,
       FIXTURE_AMOUNT,
@@ -46,7 +46,7 @@ describe('content_hash TS ↔ Noir parity', () => {
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
     expect(recipientCommitment.toString()).toMatchInlineSnapshot(
-      `"0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8"`,
+      `"0x000f016e1d27cf11da378a59631e54b689718c826cc348067b54dfdc94a5b479"`,
     );
     expect(withdraw.toString()).toMatchInlineSnapshot(
       `"0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1"`,

@@ -6,7 +6,7 @@ import {
   updateResolverDepositPool,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { describe, expect, it } from '@jest/globals';
@@ -97,25 +97,22 @@ describe('name resolution', () => {
     const block = await publicClient.getBlock();
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
-    const sharedSecret = computeSharedSecret(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientCommitment = bytesToHex(
-      (await computeRecipientCommitment(sharedSecret, USER_L2_ADDRESS)).toBuffer(),
-    );
-    const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecret).toString() as Address;
+    const sharedSecretSalt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
+    const recipientCommitment = bytesToHex(computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS).toBuffer());
+    const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecretSalt).toString() as Address;
     const generated = await generateResolutionProof({
       day,
       nonce,
       userPublicKey: USER_PUBLIC_KEY,
       resolverPublicKey: RESOLVER_PUBLIC_KEY,
-      userL2Address: USER_L2_ADDRESS,
       resolverPrivateKey: CIRCUIT_RESOLVER_PRIVATE_KEY,
     });
 
-    expect(generated.publicInputs).toHaveLength(12);
-    expect(generated.publicInputs[0]).toBe(recipientCommitment);
-    expect(generated.publicInputs[1]).toBe(bytes32(BigInt(recoveryAddress)));
-    expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
-    expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
+    // The registry re-derives the commitment and recovery address from the proven salt, so this asserts only the
+    // circuit's own outputs; the derivations are checked by the resolution below matching `predictedSipa`.
+    expect(generated.publicInputs).toHaveLength(10);
+    expect(generated.publicInputs[0]).toBe(bytesToHex(sharedSecretSalt.toBuffer()));
+    expect(generated.publicInputs[9]).toBe(bytes32(BigInt(day)));
 
     const predictedSipa = await predictSIPA(
       publicClient,

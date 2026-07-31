@@ -124,7 +124,7 @@ async function main() {
   const failures: string[] = [];
   for (const note of notes) {
     const sharedSecretSalt = note.sharedSecretSalt;
-    const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
+    const recipientCommitment = computeRecipientCommitment(sharedSecretSalt, recipient);
     const logs = await publicClient.getContractEvents({
       address: portal.address.toString() as Address,
       abi: OxidePortalEventsAbi,

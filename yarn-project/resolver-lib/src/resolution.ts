@@ -12,7 +12,7 @@ import { Secp256k1Point } from './secp256k1_point.js';
 
 /**
  * Computes the scalar `k = H(DOM_SEP_STEALTH_K, day, nonce)` used to tweak the private key
- * (via `privateKeyTweakMul`) before the ECDH step in {@link computeSharedSecret}. "Tweak" is
+ * (via `privateKeyTweakMul`) before the ECDH step in {@link computeSharedSecretSalt}. "Tweak" is
  * libsecp256k1's term for a public, deterministic scalar that modifies an existing key — this
  * value is not itself a key or a secret.
  *
@@ -32,7 +32,7 @@ function computeStealthTweak(day: number, nonce: number): Buffer {
   return digest.toBuffer();
 }
 
-export function computeSharedSecret(
+export function computeSharedSecretSalt(
   userPublicKey: Secp256k1Point,
   resolverPrivateKey: Uint8Array,
   day: number,
@@ -49,14 +49,12 @@ export function computeSharedSecret(
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
 }
 
-// Derives a recovery address whose private key that is defined as `userPrivateKey + sharedSecret mod n`, is computable
-// only by the user.
-export function deriveRecoveryAddress(userPublicKey: Secp256k1Point, sharedSecret: Fr): EthAddress {
+export function deriveRecoveryAddress(userPublicKey: Secp256k1Point, sharedSecretSalt: Fr): EthAddress {
   userPublicKey.assertOnCurve();
   // A BN254 field element always fits the secp256k1 scalar field, so no reduction is needed.
-  const tweak = sharedSecret.toBuffer();
+  const tweak = sharedSecretSalt.toBuffer();
   const recoveryPoint =
-    sharedSecret.toBigInt() === 0n
+    sharedSecretSalt.toBigInt() === 0n
       ? userPublicKey
       : Secp256k1Point.fromSec1(secp256k1.publicKeyTweakAdd(userPublicKey.toSec1(), tweak, false));
   return recoveryPoint.toEthAddress();

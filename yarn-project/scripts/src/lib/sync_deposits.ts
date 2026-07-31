@@ -72,7 +72,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
 
   let recorded = 0;
   for (const note of notes) {
-    const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
+    const recipientCommitment = computeRecipientCommitment(note.sharedSecretSalt, recipient);
     const recoveryAddress = deriveRecoveryAddress(stealthPublicKey, note.sharedSecretSalt);
     const sipa = await predictSIPA(
       publicClient,

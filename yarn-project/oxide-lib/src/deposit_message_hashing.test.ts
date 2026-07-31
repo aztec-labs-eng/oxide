@@ -53,7 +53,7 @@ describe('deposit_message_hashing TS ↔ Noir parity', () => {
       l2Portal: FIXTURE_L2_TOKEN,
       rollupVersion: FIXTURE_ROLLUP_VERSION,
     };
-    const messageHash = await computeDepositMessageHash(portal, {
+    const messageHash = computeDepositMessageHash(portal, {
       sharedSecretSalt: FIXTURE_SHARED_SECRET_SALT,
       recipient: FIXTURE_L2_RECIPIENT,
       amount: FIXTURE_AMOUNT,
@@ -68,10 +68,10 @@ describe('deposit_message_hashing TS ↔ Noir parity', () => {
       `"0x009fd9a30be1e999ee89f99ec76efc2f9f2fb16399e29943592aa4b5749ed86f"`,
     );
     expect(messageHash.toString()).toMatchInlineSnapshot(
-      `"0x004ff64030f3a064714344a22bf5a0bd6acb03c969360639faa227371a5d0d13"`,
+      `"0x00a270acc696842d0eab06a69d02d8b998bb850aea9bfef64c583db78d5daa22"`,
     );
     expect(siloedNullifier.toString()).toMatchInlineSnapshot(
-      `"0x23a8c6f45f5e5245c1872d348426816fdaa80b72c906daf4db7d97d86bc9be30"`,
+      `"0x223ad107ea0d3611828e727d68707c4d300abd66d3f8ad82a2055672b414913b"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_deposit_message_content_hash', contentHash.toString());

@@ -81,7 +81,7 @@ export async function buildFrozenDepositRefundProof(
   );
 
   const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const messageHash = await computeDepositMessageHash(
+  const messageHash = computeDepositMessageHash(
     {
       l1Portal: portal.address,
       l1ChainId: portal.getChainId(),

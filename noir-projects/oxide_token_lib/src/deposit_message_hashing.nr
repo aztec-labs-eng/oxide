@@ -79,9 +79,9 @@ fn ts_parity() {
     let expected_deposit_message_content_hash: Field =
         0x009fd9a30be1e999ee89f99ec76efc2f9f2fb16399e29943592aa4b5749ed86f;
     let expected_deposit_message_hash: Field =
-        0x004ff64030f3a064714344a22bf5a0bd6acb03c969360639faa227371a5d0d13;
+        0x00a270acc696842d0eab06a69d02d8b998bb850aea9bfef64c583db78d5daa22;
     let expected_deposit_message_nullifier: Field =
-        0x23a8c6f45f5e5245c1872d348426816fdaa80b72c906daf4db7d97d86bc9be30;
+        0x223ad107ea0d3611828e727d68707c4d300abd66d3f8ad82a2055672b414913b;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_portal = EthAddress::from_field(fixture_l1_portal);

@@ -122,8 +122,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateStealthPublicKey_updatesStateAndEmits() public {
     AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
-    AccountRegistry.K1Point memory newKey =
-      AccountRegistry.K1Point(uint256(keccak256("new-x")), uint256(keccak256("new-y")));
+    AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserStealthPublicKeyChange(userAddr, oldKey, newKey);
@@ -137,7 +136,44 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   function test_updateStealthPublicKey_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.updateUserStealthPublicKey(AccountRegistry.K1Point(1, 2));
+    registry.updateUserStealthPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stealth-key validation
+  //
+  // `_deriveRecoveryAddress` hands `x` to `ecrecover` as both `r` and `s` and lets the precompile lift it back to
+  // the point, so a registered key must be on the curve with `x` in [1, n). Rejecting it here keeps that derivation
+  // total; a stored key that failed any of these would brick its owner's resolutions.
+  // ---------------------------------------------------------------------------
+
+  function _expectInvalidKey(uint256 x, uint256 y) internal {
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
+    registry.updateUserStealthPublicKey(AccountRegistry.K1Point(x, y));
+  }
+
+  function test_updateStealthPublicKey_revertsOnZeroX() public {
+    _expectInvalidKey(0, G_Y);
+  }
+
+  function test_updateStealthPublicKey_revertsOnXAtGroupOrder() public {
+    _expectInvalidKey(SECP256K1_N, G_Y);
+  }
+
+  // x = 5 is in range but no curve point has it: 5^3 + 7 is not a quadratic residue mod p.
+  function test_updateStealthPublicKey_revertsOnOffCurveX() public {
+    _expectInvalidKey(5, G_Y);
+  }
+
+  function test_updateStealthPublicKey_revertsOnYAtFieldOrder() public {
+    _expectInvalidKey(G_X, SECP256K1_P);
+  }
+
+  // The right x with the wrong y: y is stored and its parity picks which of the two lifts `ecrecover` returns, so a
+  // y that does not solve the curve equation for x would silently resolve to a different address.
+  function test_updateStealthPublicKey_revertsOnMismatchedY() public {
+    _expectInvalidKey(G_X, USER_STEALTH_Y);
   }
 
   function test_updateResolver_updatesStateAndEmits() public {

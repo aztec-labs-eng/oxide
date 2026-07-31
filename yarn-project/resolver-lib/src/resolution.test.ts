@@ -7,7 +7,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { describe, expect, test } from '@jest/globals';
 
 import { secp256k1 } from './libsecp256k1.js';
-import { computeSharedSecret, deriveRecoveryAddress } from './resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryAddress } from './resolution.js';
 import { SECP256K1_ORDER, Secp256k1Point } from './secp256k1_point.js';
 
 // Copy of the `valid()` fixture in resolver_circuit/src/main.nr, pinning this implementation
@@ -25,7 +25,8 @@ const fixture = {
   ),
   userL2Address: 0x0ead00000000000000000000000000000000000000000000000000000000bee0n,
   resolverPrivateKey: toBufferBE(0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn, 32),
-  expectedRecipientCommitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n,
+  expectedSharedSecretSalt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fbn,
+  expectedRecipientCommitment: 0x008510a33d9a405cd28d7c8d818033d65a02694711470b8b643042128a55e94bn,
   expectedRecoveryAddress: '0xfd9df8ea9d7350063da52e60e7e1b6d78449786a',
 };
 
@@ -38,68 +39,84 @@ describe('circuit fixture', () => {
     expect(basePointMul(toBigIntBE(fixture.resolverPrivateKey))).toEqual(fixture.resolverPublicKey);
   });
 
-  test('derives the recipient commitment of the circuit fixture', async () => {
-    const sharedSecret = computeSharedSecret(
+  // The salt is the circuit's only derived public input, so this is what pins this implementation to it.
+  test('derives the shared secret salt of the circuit fixture', () => {
+    const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     );
-    const recipientCommitment = await computeRecipientCommitment(
-      sharedSecret,
+    expect(sharedSecretSalt.toBigInt()).toBe(fixture.expectedSharedSecretSalt);
+  });
+
+  test('derives the recipient commitment of the circuit fixture', () => {
+    const sharedSecretSalt = computeSharedSecretSalt(
+      fixture.userPublicKey,
+      fixture.resolverPrivateKey,
+      fixture.day,
+      fixture.nonce,
+    );
+    const recipientCommitment = computeRecipientCommitment(
+      sharedSecretSalt,
       AztecAddress.fromBigIntUnsafe(fixture.userL2Address),
     );
     expect(recipientCommitment.toBigInt()).toBe(fixture.expectedRecipientCommitment);
   });
 
   test('derives the recovery address of the circuit fixture', () => {
-    const sharedSecret = computeSharedSecret(
+    const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     );
-    const recoveryAddress = deriveRecoveryAddress(fixture.userPublicKey, sharedSecret);
+    const recoveryAddress = deriveRecoveryAddress(fixture.userPublicKey, sharedSecretSalt);
     expect(recoveryAddress.toString()).toBe(fixture.expectedRecoveryAddress);
   });
 });
 
-describe('computeSharedSecret', () => {
+describe('computeSharedSecretSalt', () => {
   test('is symmetric between resolver and user', () => {
     const userPrivateKey = 0xa11cen;
     const resolverPrivateKey = 0xb0bn;
-    const asResolver = computeSharedSecret(basePointMul(userPrivateKey), toBufferBE(resolverPrivateKey, 32), 123, 4);
-    const asUser = computeSharedSecret(basePointMul(resolverPrivateKey), toBufferBE(userPrivateKey, 32), 123, 4);
+    const asResolver = computeSharedSecretSalt(
+      basePointMul(userPrivateKey),
+      toBufferBE(resolverPrivateKey, 32),
+      123,
+      4,
+    );
+    const asUser = computeSharedSecretSalt(basePointMul(resolverPrivateKey), toBufferBE(userPrivateKey, 32), 123, 4);
     expect(asResolver.toBigInt()).toBe(asUser.toBigInt());
   });
 
   test('differs across days and nonces', () => {
-    const base = computeSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 4);
-    const otherDay = computeSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 124, 4);
-    const otherNonce = computeSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 5);
+    const base = computeSharedSecretSalt(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 4);
+    const otherDay = computeSharedSecretSalt(fixture.userPublicKey, fixture.resolverPrivateKey, 124, 4);
+    const otherNonce = computeSharedSecretSalt(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 5);
     expect(base.toBigInt()).not.toBe(otherDay.toBigInt());
     expect(base.toBigInt()).not.toBe(otherNonce.toBigInt());
   });
 
   test('rejects a nonce at MAX_NONCE, like the circuit', () => {
     expect(() =>
-      computeSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, fixture.day, MAX_NONCE),
+      computeSharedSecretSalt(fixture.userPublicKey, fixture.resolverPrivateKey, fixture.day, MAX_NONCE),
     ).toThrow('nonce out of range');
   });
 
   test('rejects an off-curve public key', () => {
     const offCurve = new Secp256k1Point(fixture.userPublicKey.x, fixture.userPublicKey.y + 1n);
-    expect(() => computeSharedSecret(offCurve, fixture.resolverPrivateKey, fixture.day, fixture.nonce)).toThrow(
+    expect(() => computeSharedSecretSalt(offCurve, fixture.resolverPrivateKey, fixture.day, fixture.nonce)).toThrow(
       'point not on curve',
     );
   });
 
   test('rejects a private key outside the scalar field', () => {
-    expect(() => computeSharedSecret(fixture.userPublicKey, toBufferBE(0n, 32), fixture.day, fixture.nonce)).toThrow(
-      'private key not in field',
-    );
     expect(() =>
-      computeSharedSecret(fixture.userPublicKey, toBufferBE(SECP256K1_ORDER, 32), fixture.day, fixture.nonce),
+      computeSharedSecretSalt(fixture.userPublicKey, toBufferBE(0n, 32), fixture.day, fixture.nonce),
+    ).toThrow('private key not in field');
+    expect(() =>
+      computeSharedSecretSalt(fixture.userPublicKey, toBufferBE(SECP256K1_ORDER, 32), fixture.day, fixture.nonce),
     ).toThrow('private key not in field');
   });
 });

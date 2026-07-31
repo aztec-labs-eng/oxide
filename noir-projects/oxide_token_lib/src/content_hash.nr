@@ -77,7 +77,7 @@ fn ts_parity() {
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_recipient_commitment: Field =
-        0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
+        0x000f016e1d27cf11da378a59631e54b689718c826cc348067b54dfdc94a5b479;
     let expected_withdraw_content_hash: Field =
         0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
 

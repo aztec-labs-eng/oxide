@@ -30,7 +30,7 @@ export type DepositResult = {
   event: DepositEvent | undefined;
 } & ContractWriteResult;
 
-export async function deposit(
+export function deposit(
   portal: OxidePortalContract,
   args: {
     recipient: AztecAddress;
@@ -39,7 +39,7 @@ export async function deposit(
   },
   options: WriteOptions = {},
 ): Promise<DepositResult> {
-  const recipientCommitment = await computeRecipientCommitment(args.sharedSecretSalt, args.recipient);
+  const recipientCommitment = computeRecipientCommitment(args.sharedSecretSalt, args.recipient);
   return portal.deposit(recipientCommitment, args.amount, options);
 }
 

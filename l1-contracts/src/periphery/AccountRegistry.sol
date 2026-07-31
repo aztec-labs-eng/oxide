@@ -3,6 +3,8 @@ pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
@@ -40,6 +42,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint256 oldRollupVersion,
     uint256 newRollupVersion
   );
+
+  /// TODO(benesjan): Drop the "stealth" from the names in this contract. Everywhere else it's just user public key
+  /// and resolver public key.
   event UserStealthPublicKeyChange(
     address indexed userAddress, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
   );
@@ -71,9 +76,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   ///      `block.timestamp` is accepted, so a proof minted just before a day boundary survives submission
   ///      just after it (and vice versa).
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
-  /// @dev Number of public inputs the resolver circuit exposes (see resolver_circuit `ResolutionPublicInputs`).
-  ///      recipient_commitment(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
-  uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
+  /// @dev Number of public inputs the resolver circuit exposes.
+  uint256 private constant PUBLIC_INPUTS_LENGTH = 10;
+
+  uint256 private constant SECP256K1_N = (uint256(OxideConstants.N_HI) << 128) | uint256(OxideConstants.N_LO);
+  uint256 private constant SECP256K1_P = (uint256(OxideConstants.P_HI) << 128) | uint256(OxideConstants.P_LO);
+
   /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
@@ -101,10 +109,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
   struct ResolutionPublicInputs {
-    bytes32 recipientCommitment;
-    address recoveryAddress;
+    bytes32 sharedSecretSalt;
     K1Point userPublicKey;
-    bytes32 userL2Address;
     K1Point resolverPublicKey;
     uint32 day;
   }
@@ -219,28 +225,26 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.AccountRegistry__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
-    // Bind the proven keys / L2 address to the stored records.
-    if (
-      resolution.userPublicKey.x != user.stealthPublicKey.x || resolution.userPublicKey.y != user.stealthPublicKey.y
-        || resolution.userL2Address != user.l2Address
-    ) revert Errors.AccountRegistry__UserRecordMismatch();
-
-    if (
-      resolution.resolverPublicKey.x != resolver.stealthPublicKey.x
-        || resolution.resolverPublicKey.y != resolver.stealthPublicKey.y
-    ) {
+    // Keys used as public inputs must match the ones stored in registry.
+    if (!_samePoint(resolution.userPublicKey, user.stealthPublicKey)) {
+      revert Errors.AccountRegistry__UserRecordMismatch();
+    }
+    if (!_samePoint(resolution.resolverPublicKey, resolver.stealthPublicKey)) {
       revert Errors.AccountRegistry__ResolverRecordMismatch();
     }
 
     address sipa = SIPAFactory.computeSIPA(
       sipaImplementation,
-      resolution.recipientCommitment,
-      resolution.recoveryAddress,
+      Hash.sha256ToField(
+        abi.encodePacked(OxideConstants.DOM_SEP__RECIPIENT_COMMITMENT, resolution.sharedSecretSalt, user.l2Address)
+      ),
+      _deriveRecoveryAddress(user.stealthPublicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
       address(resolver.depositFeeStore),
       true // CCIP resolutions always produce resweepable SIPAs
     );
+
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
     // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
     // AccountRegistry between the resolver's response and this resolution.
@@ -256,16 +260,32 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   {
     assert(publicInputs.length == PUBLIC_INPUTS_LENGTH);
 
-    resolution.recipientCommitment = publicInputs[0];
-    // casting to 'address' is safe because the circuit derives `recovery_address` as a 160-bit
-    // Ethereum address, so the high bits are zero.
-    // forge-lint: disable-next-line(unsafe-typecast)
-    resolution.recoveryAddress = address(uint160(uint256(publicInputs[1])));
-    resolution.userPublicKey = _deserializeK1Point(publicInputs, 2);
-    resolution.userL2Address = publicInputs[6];
-    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 7);
+    resolution.sharedSecretSalt = publicInputs[0];
+    resolution.userPublicKey = _deserializeK1Point(publicInputs, 1);
+    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 5);
     // casting to 'uint32' is safe because the circuit constrains `day` to a u32.
-    resolution.day = uint32(uint256(publicInputs[11]));
+    resolution.day = uint32(uint256(publicInputs[9]));
+  }
+
+  function _samePoint(K1Point memory a, K1Point memory b) internal pure returns (bool) {
+    return a.x == b.x && a.y == b.y;
+  }
+
+  function _isValidPublicKey(K1Point calldata pk) internal pure {
+    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
+      revert Errors.AccountRegistry__InvalidPublicKey();
+    }
+
+    // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
+    uint256 xCubedPlus7 = addmod(mulmod(mulmod(pk.x, pk.x, SECP256K1_P), pk.x, SECP256K1_P), 7, SECP256K1_P);
+    if (mulmod(pk.y, pk.y, SECP256K1_P) != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
+  }
+
+  /// @notice Derives SIPA recovery address `address(pk + salt * G)` leveraging the `ecrecover` precompile.
+  function _deriveRecoveryAddress(K1Point memory pk, uint256 salt) internal pure returns (address) {
+    uint8 v = uint8(27 + (pk.y & 1));
+    bytes32 r = bytes32(pk.x);
+    return ecrecover(bytes32(SECP256K1_N - mulmod(salt, pk.x, SECP256K1_N)), v, r, r);
   }
 
   /// @dev Reassembles a K1Point from four consecutive 128-bit limbs in `publicInputs`, laid out as
@@ -336,6 +356,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
     if (users[msg.sender].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
     if (userByNameHash[user.nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
+    _isValidPublicKey(user.stealthPublicKey);
 
     _consumeDomainAuth(user.nameHash, msg.sender, domainAuth);
 
@@ -384,6 +405,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
+    _isValidPublicKey(stealthPublicKey);
     emit UserStealthPublicKeyChange(msg.sender, user.stealthPublicKey, stealthPublicKey);
     user.stealthPublicKey = stealthPublicKey;
   }
@@ -420,6 +442,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     if (resolver.l2Address == bytes32(0)) {
       revert Errors.AccountRegistry__EmptyResolverL2Address();
     }
+
+    _isValidPublicKey(resolver.stealthPublicKey);
 
     resolvers[msg.sender] = resolver;
     resolverAddresses.push(msg.sender);
@@ -495,6 +519,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @notice Updates the calling resolver's stealth-derivation public key.
   function updateResolverStealthPublicKey(K1Point calldata stealthPublicKey) external onlyRegisteredResolver {
+    _isValidPublicKey(stealthPublicKey);
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverStealthPublicKeyChange(msg.sender, resolver.stealthPublicKey, stealthPublicKey);
     resolver.stealthPublicKey = stealthPublicKey;

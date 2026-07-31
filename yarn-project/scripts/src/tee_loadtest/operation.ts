@@ -159,7 +159,7 @@ export async function buildFrozenDepositRefund(
   const index = variant.indexes[0] % history.deposits.length;
   const deposit = history.deposits[index];
   const recipient = history.recipients[index];
-  const messageHash = await computeDepositMessageHash(history.portalContext, {
+  const messageHash = computeDepositMessageHash(history.portalContext, {
     sharedSecretSalt: deposit.sharedSecretSalt,
     recipient: deposit.recipient,
     amount: deposit.amount,
@@ -194,7 +194,7 @@ export async function buildUnprocessedDepositRefund(
   const deposit = history.deposits[index];
   const recipient = history.recipients[index];
   const messageLeafIndex = new Fr(history.unprocessedLeafIndexBase + index);
-  const messageHash = await computeDepositMessageHash(history.portalContext, {
+  const messageHash = computeDepositMessageHash(history.portalContext, {
     sharedSecretSalt: deposit.sharedSecretSalt,
     recipient: deposit.recipient,
     amount: deposit.amount,

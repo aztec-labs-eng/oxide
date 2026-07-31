@@ -68,6 +68,8 @@ pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublish
 pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
+pub global DOM_SEP__RECIPIENT_COMMITMENT: Field =
+    sha256_to_field("OXIDE_RECIPIENT_COMMITMENT".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 

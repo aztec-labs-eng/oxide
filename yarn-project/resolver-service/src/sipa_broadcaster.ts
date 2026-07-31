@@ -85,7 +85,7 @@ export class SipaBroadcaster {
     const { receipt } = await broadcaster.methods
       .broadcast_sipa(
         AztecAddress.fromStringUnsafe(record.recipientL2Address),
-        Fr.fromString(record.sharedSecret),
+        Fr.fromString(record.sharedSecretSalt),
         record.recoveryAddress,
         record.depositPool,
         record.depositFeeStore,
