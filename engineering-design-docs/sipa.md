@@ -22,7 +22,7 @@ In order to achieve the hiding property, the resolver and the recipient perform 
 
 ```rust
 let sharedSecretSalt = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
-let recipientCommitment = sha256_to_field(DOM_SEP__RECIPIENT_COMMITMENT, sharedSecretSalt, recipientL2Address);
+let recipientCommitment = poseidon2(DOM_SEP__SECRET_HASH, sharedSecretSalt, recipientL2Address);
 ```
 
 Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
@@ -106,9 +106,9 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
-    (bytes32 sharedSecretSalt, K1Point userPublicKey, K1Point resolverPublicKey, uint32 day) = decodePublicInputs(publicInputs);
+    (bytes32 recipientCommitment, bytes32 sharedSecretSalt, K1Point userPublicKey, L2Address userL2Address, K1Point resolverPublicKey, uint32 day) = decodePublicInputs(publicInputs);
 
-    // Validate the salt was derived by ECDH between the two registered keys
+    // Validate the salt was derived by ECDH between the two registered keys, and the commitment from that salt
     verify(proof, publicInputs);
     // `day` must match some instant within DAY_BOUNDARY_GRACE (30 min) of now
     assert(
@@ -117,7 +117,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     );
     assert(userPublicKey == user.publicKey);
     assert(resolverPublicKey == resolver.publicKey);
-    bytes32 recipientCommitment = sha256ToField(DOM_SEP__RECIPIENT_COMMITMENT, sharedSecretSalt, user.l2Address);
+    assert(userL2Address == user.l2Address);
     address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
 
     // Predict the create2 address
@@ -158,7 +158,7 @@ Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an ad
 
 #### Resolution
 
-The resolver will receive a request with the registry parameters, and its job is to derive `sharedSecretSalt`, prove that derivation, and predict the SIPA the sender should pay:
+The resolver will receive a request with the registry parameters, and its job is to derive `sharedSecretSalt` and `recipientCommitment`, prove those derivations, and predict the SIPA the sender should pay:
 
 ```rust
 
@@ -170,14 +170,15 @@ fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     let nonce = self.db.next_nonce_for(user_address);
     assert(nonce < MAX_NONCE);
     let shared_secret_salt = self.derive_shared_secret_salt(user_public_key, self.private_key, current_day(), nonce);
+    let recipient_commitment = compute_recipient_commitment(shared_secret_salt, user_l2_address);
 
-    let proof = generate_resolution_honk_proof(day, user_public_key, self.public_key, self.private_key, nonce);
+    let proof = generate_resolution_honk_proof(day, user_public_key, self.public_key, user_l2_address, self.private_key, nonce);
 
 
     encode_response(
         proof,
         // Public inputs
-        [shared_secret_salt, user_public_key, self.public_key, day],
+        [recipient_commitment, shared_secret_salt, user_public_key, user_l2_address, self.public_key, day],
     )
 }
 
@@ -189,8 +190,8 @@ fn derive_shared_secret_salt(user_public_key: K1Point, private_key: Vec<u8>, day
 
 ```
 
-The proof covers only the salt.
-The registry rebuilds `recipientCommitment` and `recoveryAddress` from it during the CCIP callback.
+The proof covers the salt and the commitment over it.
+The registry derives `recoveryAddress` from the proven salt during the CCIP callback.
 
 #### Broadcasting
 
@@ -364,7 +365,7 @@ struct SIPANote {
 
 The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
 
-- `recipient_commitment = sha256_to_field(DOM_SEP || shared_secret_salt || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.

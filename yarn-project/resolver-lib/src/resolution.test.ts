@@ -26,7 +26,7 @@ const fixture = {
   userL2Address: 0x0ead00000000000000000000000000000000000000000000000000000000bee0n,
   resolverPrivateKey: toBufferBE(0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn, 32),
   expectedSharedSecretSalt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fbn,
-  expectedRecipientCommitment: 0x008510a33d9a405cd28d7c8d818033d65a02694711470b8b643042128a55e94bn,
+  expectedRecipientCommitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n,
   expectedRecoveryAddress: '0xfd9df8ea9d7350063da52e60e7e1b6d78449786a',
 };
 
@@ -39,7 +39,6 @@ describe('circuit fixture', () => {
     expect(basePointMul(toBigIntBE(fixture.resolverPrivateKey))).toEqual(fixture.resolverPublicKey);
   });
 
-  // The salt is the circuit's only derived public input, so this is what pins this implementation to it.
   test('derives the shared secret salt of the circuit fixture', () => {
     const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
@@ -50,14 +49,14 @@ describe('circuit fixture', () => {
     expect(sharedSecretSalt.toBigInt()).toBe(fixture.expectedSharedSecretSalt);
   });
 
-  test('derives the recipient commitment of the circuit fixture', () => {
+  test('derives the recipient commitment of the circuit fixture', async () => {
     const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     );
-    const recipientCommitment = computeRecipientCommitment(
+    const recipientCommitment = await computeRecipientCommitment(
       sharedSecretSalt,
       AztecAddress.fromBigIntUnsafe(fixture.userL2Address),
     );

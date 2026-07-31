@@ -1,14 +1,11 @@
 // TS mirror of `oxide_lib/src/recipient_commitment.nr`.
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
+import { DomainSeparator } from '@aztec/constants';
+import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { DOM_SEP__RECIPIENT_COMMITMENT } from './oxide_constants.gen.js';
-
-export function computeRecipientCommitment(sharedSecretSalt: Fr, recipient: AztecAddress): Fr {
-  return sha256ToField([
-    new Fr(DOM_SEP__RECIPIENT_COMMITMENT).toBuffer(),
-    sharedSecretSalt.toBuffer(),
-    recipient.toBuffer(),
-  ]);
+/** The deposit message's secretHash slot: blinds the recipient behind `sharedSecretSalt`, a high-entropy salt known
+ *  to the depositing application and the recipient. */
+export function computeRecipientCommitment(sharedSecretSalt: Fr, recipient: AztecAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([sharedSecretSalt, recipient.toField()], DomainSeparator.SECRET_HASH);
 }

@@ -2,18 +2,22 @@ mod comb_table;
 mod fixed_base;
 mod helpers;
 
-use aztec::protocol::hash::sha256_to_field;
+use aztec::protocol::{address::AztecAddress, hash::sha256_to_field};
 use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
 use bignum::Secp256k1_Fr;
-use oxide_lib::serialization::fields_to_be_bytes;
 
 use crate::fixed_base::{fixed_base_mul, nibbles_be};
-use crate::helpers::{field_digest_to_scalar, K1Point, K1Scalar, point_to_be_bytes};
+use crate::helpers::{
+    field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
+};
 use oxide_lib::constants::{DOM_SEP__STEALTH_K, MAX_NONCE};
+use oxide_lib::recipient_commitment::compute_recipient_commitment;
 
 struct ResolutionPublicInputs {
+    recipient_commitment: Field,
     shared_secret_salt: Field,
     user_public_key: K1Point,
+    user_l2_address: AztecAddress,
     resolver_public_key: K1Point,
     day: u32,
 }
@@ -41,11 +45,13 @@ fn compute_shared_secret_salt(
     sha256_to_field(point_to_be_bytes(shared_point))
 }
 
-/// Proves the resolver derived the SIPA's shared secret salt from the two registered keys and the day.
+/// Proves the resolver derived the SIPA's shared secret salt from the two registered keys and the day, and committed
+/// to the recipient with it.
 fn main(
     day: u32,
     user_public_key: K1Point,
     resolver_public_key: K1Point,
+    user_l2_address: AztecAddress,
     resolver_private_key: K1Scalar,
     nonce: u32,
 ) -> pub ResolutionPublicInputs {
@@ -63,21 +69,33 @@ fn main(
     assert(derived_resolver_pk.eq(resolver_pk), "resolver pk mismatch");
 
     let shared_secret_salt = compute_shared_secret_salt(day, nonce, user_pk, resolver_priv);
+    let recipient_commitment = compute_recipient_commitment(shared_secret_salt, user_l2_address);
 
-    ResolutionPublicInputs { shared_secret_salt, user_public_key, resolver_public_key, day }
+    ResolutionPublicInputs {
+        recipient_commitment,
+        shared_secret_salt,
+        user_public_key,
+        user_l2_address,
+        resolver_public_key,
+        day,
+    }
 }
 
 mod test {
     use crate::{helpers::{K1Point, K1Scalar}, main, MAX_NONCE, ResolutionPublicInputs};
+    use aztec::protocol::address::AztecAddress;
+    use aztec::protocol::traits::FromField;
 
-    // A complete, self-consistent set of circuit inputs together with the salt it should produce.
+    // A complete, self-consistent set of circuit inputs together with the values it should produce.
     // `valid()` returns the canonical vector; each negative test starts from it and corrupts
     // exactly one field. Mirrored by the fixture in yarn-project/resolver-lib/src/resolution.test.ts.
     struct Fixture {
         shared_secret_salt: Field,
+        recipient_commitment: Field,
         day: u32,
         user_public_key: K1Point,
         resolver_public_key: K1Point,
+        user_l2_address: AztecAddress,
         resolver_private_key: K1Scalar,
         nonce: u32,
     }
@@ -88,6 +106,7 @@ mod test {
                 self.day,
                 self.user_public_key,
                 self.resolver_public_key,
+                self.user_l2_address,
                 self.resolver_private_key,
                 self.nonce,
             )
@@ -98,6 +117,7 @@ mod test {
     fn valid() -> Fixture {
         Fixture {
             shared_secret_salt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb,
+            recipient_commitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171,
             day: 20000,
             user_public_key: K1Point {
                 xhi: 0x88e2ddeb04657dbd0edadf9c1f98da3b,
@@ -111,6 +131,9 @@ mod test {
                 yhi: 0xecddbf6e00192011648d13b1c00af770,
                 ylo: 0xc0c1bb609d4d3a5c98a43772e0e18ef4,
             },
+            user_l2_address: AztecAddress::from_field(
+                0x0ead00000000000000000000000000000000000000000000000000000000bee0,
+            ),
             resolver_private_key: K1Scalar {
                 scalar_hi: 0x1234567890abcdef1234567890abcdef,
                 scalar_lo: 0x1234567890abcdef1234567890abcdef,
@@ -122,7 +145,9 @@ mod test {
     #[test]
     fn generated_valid_resolution() {
         let f = valid();
-        assert_eq(f.run().shared_secret_salt, f.shared_secret_salt);
+        let resolution = f.run();
+        assert_eq(resolution.shared_secret_salt, f.shared_secret_salt);
+        assert_eq(resolution.recipient_commitment, f.recipient_commitment);
     }
 
     #[test(should_fail_with = "nonce out of range")]

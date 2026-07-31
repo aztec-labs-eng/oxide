@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {SIPA} from "./SIPA.sol";
@@ -77,7 +76,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   ///      just after it (and vice versa).
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   /// @dev Number of public inputs the resolver circuit exposes.
-  uint256 private constant PUBLIC_INPUTS_LENGTH = 10;
+  uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
 
   uint256 private constant SECP256K1_N = (uint256(OxideConstants.N_HI) << 128) | uint256(OxideConstants.N_LO);
   uint256 private constant SECP256K1_P = (uint256(OxideConstants.P_HI) << 128) | uint256(OxideConstants.P_LO);
@@ -109,8 +108,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
   struct ResolutionPublicInputs {
+    bytes32 recipientCommitment;
     bytes32 sharedSecretSalt;
     K1Point userPublicKey;
+    bytes32 userL2Address;
     K1Point resolverPublicKey;
     uint32 day;
   }
@@ -225,8 +226,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.AccountRegistry__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
-    // Keys used as public inputs must match the ones stored in registry.
-    if (!_samePoint(resolution.userPublicKey, user.stealthPublicKey)) {
+    // Values used as public inputs must match the ones stored in registry.
+    if (!_samePoint(resolution.userPublicKey, user.stealthPublicKey) || resolution.userL2Address != user.l2Address) {
       revert Errors.AccountRegistry__UserRecordMismatch();
     }
     if (!_samePoint(resolution.resolverPublicKey, resolver.stealthPublicKey)) {
@@ -235,9 +236,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
     address sipa = SIPAFactory.computeSIPA(
       sipaImplementation,
-      Hash.sha256ToField(
-        abi.encodePacked(OxideConstants.DOM_SEP__RECIPIENT_COMMITMENT, resolution.sharedSecretSalt, user.l2Address)
-      ),
+      resolution.recipientCommitment,
       _deriveRecoveryAddress(user.stealthPublicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
@@ -262,11 +261,13 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   {
     assert(publicInputs.length == PUBLIC_INPUTS_LENGTH);
 
-    resolution.sharedSecretSalt = publicInputs[0];
-    resolution.userPublicKey = _deserializeK1Point(publicInputs, 1);
-    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 5);
+    resolution.recipientCommitment = publicInputs[0];
+    resolution.sharedSecretSalt = publicInputs[1];
+    resolution.userPublicKey = _deserializeK1Point(publicInputs, 2);
+    resolution.userL2Address = publicInputs[6];
+    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 7);
     // casting to 'uint32' is safe because the circuit constrains `day` to a u32.
-    resolution.day = uint32(uint256(publicInputs[9]));
+    resolution.day = uint32(uint256(publicInputs[11]));
   }
 
   function _samePoint(K1Point memory a, K1Point memory b) internal pure returns (bool) {

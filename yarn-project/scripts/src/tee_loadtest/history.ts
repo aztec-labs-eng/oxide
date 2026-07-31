@@ -344,13 +344,15 @@ export async function buildDepositHistory(args: {
 }): Promise<DepositHistory> {
   const { portalContext } = args;
   const recipients = await Promise.all(Array.from({ length: args.numDeposits }, makeSyntheticOwner));
-  const messageHashes = recipients.map((recipient, i) =>
-    computeDepositMessageHash(portalContext, {
-      sharedSecretSalt: new Fr(i + 1),
-      recipient: recipient.completeAddress.address,
-      amount: args.amount,
-      messageLeafIndex: new Fr(i),
-    }),
+  const messageHashes = await Promise.all(
+    recipients.map((recipient, i) =>
+      computeDepositMessageHash(portalContext, {
+        sharedSecretSalt: new Fr(i + 1),
+        recipient: recipient.completeAddress.address,
+        amount: args.amount,
+        messageLeafIndex: new Fr(i),
+      }),
+    ),
   );
   const tree = await SparseTree.build(L1_TO_L2_MSG_TREE_HEIGHT, messageHashes, DomainSeparator.MERKLE_HASH);
   const nullifiers = await buildAbsentNullifierTree();

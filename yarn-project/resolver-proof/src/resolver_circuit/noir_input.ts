@@ -16,6 +16,7 @@ export function buildResolutionNoirInput(input: ResolutionProofInput): Record<st
     day: input.day.toString(),
     user_public_key: mapK1Point(input.userPublicKey),
     resolver_public_key: mapK1Point(input.resolverPublicKey),
+    user_l2_address: { inner: hex(input.userL2Address.toBigInt()) },
     resolver_private_key: {
       scalar_lo: hex(resolverPrivateKey & LIMB_MASK),
       scalar_hi: hex(resolverPrivateKey >> 128n),

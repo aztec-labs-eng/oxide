@@ -2,8 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
@@ -18,13 +16,13 @@ contract ResolutionTest is AccountRegistryTestBase {
   // Opaque proof bytes: the verifier is mocked, the AccountRegistry must pass them through untouched.
   bytes internal constant PROOF = hex"50524f4f46";
 
-  // The resolver circuit's `valid()` vector: the salt it derives for the fixture keys, and the commitment and
-  // recovery address the circuit's Noir and TypeScript mirrors derive from that salt. Pinning them here makes the
-  // registry's on-chain derivations a differential test against the other two implementations.
+  // The resolver circuit's `valid()` vector: the salt and commitment it derives for the fixture keys, and the
+  // recovery address its TypeScript mirror derives from that salt. Pinning them here makes the registry's on-chain
+  // recovery-address derivation a differential test against the other two implementations.
   bytes32 internal constant FIXTURE_SHARED_SECRET_SALT =
     bytes32(0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb);
   bytes32 internal constant FIXTURE_RECIPIENT_COMMITMENT =
-    bytes32(0x008510a33d9a405cd28d7c8d818033d65a02694711470b8b643042128a55e94b);
+    bytes32(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171);
   address internal constant FIXTURE_RECOVERY_ADDRESS = 0xFD9DF8EA9D7350063dA52e60e7E1B6d78449786a;
 
   // DNS-encoded "alice.oxide.eth"; opaque to the AccountRegistry (only `data` is interpreted).
@@ -54,27 +52,26 @@ contract ResolutionTest is AccountRegistryTestBase {
     pure
     returns (bytes32[] memory)
   {
-    bytes32[] memory inputs = new bytes32[](10);
-    inputs[0] = resolution.sharedSecretSalt;
-    _writeK1(inputs, 1, resolution.userPublicKey);
-    _writeK1(inputs, 5, resolution.resolverPublicKey);
-    inputs[9] = bytes32(uint256(resolution.day));
+    bytes32[] memory inputs = new bytes32[](12);
+    inputs[0] = resolution.recipientCommitment;
+    inputs[1] = resolution.sharedSecretSalt;
+    _writeK1(inputs, 2, resolution.userPublicKey);
+    inputs[6] = resolution.userL2Address;
+    _writeK1(inputs, 7, resolution.resolverPublicKey);
+    inputs[11] = bytes32(uint256(resolution.day));
     return inputs;
   }
 
   /// @dev Public inputs matching the canonical user + resolver records, dated today.
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
+    resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
     resolution.userPublicKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
+    resolution.userL2Address = USER_L2_ADDRESS;
     resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
     // The warped test timestamp keeps the day count well inside uint32.
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
-  }
-
-  /// @dev The commitment the registry derives for a given salt and recipient.
-  function _commitmentFor(bytes32 salt, bytes32 l2Address) internal pure returns (bytes32) {
-    return Hash.sha256ToField(abi.encodePacked(OxideConstants.DOM_SEP__RECIPIENT_COMMITMENT, salt, l2Address));
   }
 
   /// @dev SIPA for the canonical fixture's derived preimage under an explicit derivation state.
@@ -176,7 +173,6 @@ contract ResolutionTest is AccountRegistryTestBase {
     bytes memory result = registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
     address sipa = abi.decode(result, (address));
 
-    // Against the circuit's own commitment and recovery address, not against a recomputation of them.
     assertEq(
       sipa,
       registry.predictSIPA(
@@ -201,11 +197,6 @@ contract ResolutionTest is AccountRegistryTestBase {
       ),
       sipa
     );
-  }
-
-  // The registry's sha256 commitment must equal the one the Noir and TypeScript mirrors derive for the same inputs.
-  function test_commitmentMatchesCircuitFixture() public pure {
-    assertEq(_commitmentFor(FIXTURE_SHARED_SECRET_SALT, USER_L2_ADDRESS), FIXTURE_RECIPIENT_COMMITMENT);
   }
 
   function test_resolveWithProof_revertsOnUnknownName() public {
@@ -293,6 +284,15 @@ contract ResolutionTest is AccountRegistryTestBase {
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
+  function test_resolveWithProof_revertsOnL2AddressMismatch() public {
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.userL2Address = keccak256("someone-elses-l2");
+    bytes memory response = _response(resolution);
+
+    vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
+    registry.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
   function test_resolveWithProof_revertsOnResolverKeyMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.resolverPublicKey.y ^= 1;
@@ -305,18 +305,18 @@ contract ResolutionTest is AccountRegistryTestBase {
   // Corrupting a single 128-bit limb must surface as a record mismatch
   function test_resolveWithProof_revertsOnTamperedKeyLimb() public {
     bytes32[] memory inputs = _serialize(_validResolution());
-    inputs[2] = bytes32(uint256(inputs[2]) ^ 1); // user pk x, high limb
+    inputs[3] = bytes32(uint256(inputs[3]) ^ 1); // user pk x, high limb
 
     vm.expectRevert(Errors.AccountRegistry__UserRecordMismatch.selector);
     registry.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH));
   }
 
   // ---------------------------------------------------------------------------
-  // Derivations from the proven salt
+  // Recovery-address derivation from the proven salt
   // ---------------------------------------------------------------------------
 
-  // The salt is a scalar tweak on the user's key: `address(pk + salt * G)`. With pk = G the derivation collapses to
-  // the well-known address of 2G.
+  // The salt is a scalar tweak on the user's key: `address(pk + salt * G)`. With pk = G and salt = 1 the derivation
+  // collapses to the well-known address of 2G.
   function test_recoveryAddressMatchesGeneratorMultiples() public {
     AccountRegistry.User memory user2 = _userFixture2();
     user2.stealthPublicKey = AccountRegistry.K1Point(G_X, G_Y);
@@ -324,43 +324,16 @@ contract ResolutionTest is AccountRegistryTestBase {
 
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userPublicKey = AccountRegistry.K1Point(G_X, G_Y);
+    resolution.userL2Address = user2.l2Address;
     resolution.sharedSecretSalt = bytes32(uint256(1));
 
     address twoG = 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF;
     address expected = registry.predictSIPA(
-      _commitmentFor(resolution.sharedSecretSalt, user2.l2Address),
-      twoG,
-      ROLLUP_VERSION,
-      address(depositPool),
-      address(depositFeeStore),
-      true
+      resolution.recipientCommitment, twoG, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
     );
     bytes memory result =
       registry.resolveWithProof(abi.encode(PROOF, _serialize(resolution), expected), abi.encode(NAME_HASH_2));
     assertEq(abi.decode(result, (address)), expected);
-  }
-
-  // The commitment binds the recipient read from storage, so an L2-address rotation between the gateway's
-  // prediction and the callback moves the SIPA instead of silently paying the old recipient.
-  function test_resolveWithProof_revertsWhenL2AddressRotatedAfterPrediction() public {
-    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-
-    bytes32 newL2Address = keccak256("alice-moved-l2");
-    vm.prank(userAddr);
-    registry.updateUserL2Address(newL2Address, ROLLUP_VERSION);
-
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = registry.predictSIPA(
-      _commitmentFor(FIXTURE_SHARED_SECRET_SALT, newL2Address),
-      FIXTURE_RECOVERY_ADDRESS,
-      ROLLUP_VERSION,
-      address(depositPool),
-      address(depositFeeStore),
-      true
-    );
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
-    registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
   // ---------------------------------------------------------------------------

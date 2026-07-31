@@ -98,21 +98,24 @@ describe('name resolution', () => {
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
     const sharedSecretSalt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientCommitment = bytesToHex(computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS).toBuffer());
+    const recipientCommitment = bytesToHex(
+      (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
+    );
     const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecretSalt).toString() as Address;
     const generated = await generateResolutionProof({
       day,
       nonce,
       userPublicKey: USER_PUBLIC_KEY,
       resolverPublicKey: RESOLVER_PUBLIC_KEY,
+      userL2Address: USER_L2_ADDRESS,
       resolverPrivateKey: CIRCUIT_RESOLVER_PRIVATE_KEY,
     });
 
-    // The registry re-derives the commitment and recovery address from the proven salt, so this asserts only the
-    // circuit's own outputs; the derivations are checked by the resolution below matching `predictedSipa`.
-    expect(generated.publicInputs).toHaveLength(10);
-    expect(generated.publicInputs[0]).toBe(bytesToHex(sharedSecretSalt.toBuffer()));
-    expect(generated.publicInputs[9]).toBe(bytes32(BigInt(day)));
+    expect(generated.publicInputs).toHaveLength(12);
+    expect(generated.publicInputs[0]).toBe(recipientCommitment);
+    expect(generated.publicInputs[1]).toBe(bytesToHex(sharedSecretSalt.toBuffer()));
+    expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
+    expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
     const predictedSipa = await predictSIPA(
       publicClient,

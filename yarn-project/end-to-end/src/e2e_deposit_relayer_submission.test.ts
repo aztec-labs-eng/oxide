@@ -170,7 +170,7 @@ describe('e2e_deposit_relayer_submission', () => {
         const recipient = accounts[1];
         const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
-        const expectedRecipientCommitment = computeRecipientCommitment(sharedSecretSalt, recipient);
+        const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
 
         await broadcaster.methods
           .broadcast_sipa(

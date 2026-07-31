@@ -316,7 +316,7 @@ export class LocalTeeSigner implements TeeSigner {
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
       };
-      const messageHash = computeDepositMessageHash(portal, preimage);
+      const messageHash = await computeDepositMessageHash(portal, preimage);
 
       const witness = new MembershipWitness(L1_TO_L2_MSG_TREE_HEIGHT, deposit.messageLeafIndex, deposit.siblingPath);
       await verifyL1ToL2MessageMembership(messageHash, witness, l1ToL2Root);
@@ -745,7 +745,7 @@ export class LocalTeeSigner implements TeeSigner {
     };
 
     // 1. Recompute the deposit message hash.
-    const messageHash = computeDepositMessageHash(portal, preimage);
+    const messageHash = await computeDepositMessageHash(portal, preimage);
 
     // 2. Constrain the frozen tip and verify the message is in it.
     // The following root is verified on L1 upon refund's finalization
@@ -828,7 +828,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.1 Recompute the deposit's L1->L2 message hash using the bound portal context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
-    const messageHash = computeDepositMessageHash(portal, {
+    const messageHash = await computeDepositMessageHash(portal, {
       sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,
       amount: input.amount,

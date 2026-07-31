@@ -49,6 +49,8 @@ export function computeSharedSecretSalt(
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
 }
 
+// Derives a recovery address whose private key, defined as `userPrivateKey + sharedSecretSalt mod n`, is computable
+// only by the user.
 export function deriveRecoveryAddress(userPublicKey: Secp256k1Point, sharedSecretSalt: Fr): EthAddress {
   userPublicKey.assertOnCurve();
   // A BN254 field element always fits the secp256k1 scalar field, so no reduction is needed.

@@ -35,7 +35,6 @@ library OxideConstants {
   bytes32 internal constant WITHDRAWAL_PUBLISHING_TAG = bytes32(0x0085e74767b01d55b2716ec36164e11a5bda3d9085c63c7058bd61057040517f);
   bytes32 internal constant SIPA_BROADCAST_TAG = bytes32(0x0007a8d140a8f0d00558b1c437d3bbca03eae9d3aab7f55bde1e5e6c18e369e7);
   bytes32 internal constant DOM_SEP__STEALTH_K = bytes32(0x008b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3);
-  bytes32 internal constant DOM_SEP__RECIPIENT_COMMITMENT = bytes32(0x00cf8f99c7e2a14628aa4399e1dee13f4ac7b0e62a303847ea99e5f781801635);
   uint32 internal constant MAX_NONCE = 1000000;
   uint128 internal constant N_HI = 0xfffffffffffffffffffffffffffffffe;
   uint128 internal constant N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;

@@ -64,7 +64,7 @@ export async function buildUnprocessedDepositRefundProof(
     l2Portal,
     rollupVersion,
   };
-  const messageHash = computeDepositMessageHash(portalContext, {
+  const messageHash = await computeDepositMessageHash(portalContext, {
     sharedSecretSalt: args.sharedSecretSalt,
     recipient: args.l2Recipient,
     amount: args.amount,

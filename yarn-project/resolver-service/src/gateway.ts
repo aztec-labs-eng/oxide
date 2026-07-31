@@ -80,7 +80,9 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientCommitment = bytesToHex(computeRecipientCommitment(sharedSecretSalt, userL2Address).toBuffer());
+  const recipientCommitment = bytesToHex(
+    (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
+  );
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
@@ -91,6 +93,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       nonce,
       userPublicKey,
       resolverPublicKey: config.resolverPublicKey,
+      userL2Address,
       resolverPrivateKey: config.resolverPrivateKey,
     }),
     predictSIPA(
