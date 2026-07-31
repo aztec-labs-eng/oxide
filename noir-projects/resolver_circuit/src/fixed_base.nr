@@ -6,7 +6,7 @@
 //! offsets are distinct and cancel: no entry is infinity, no addition doubles, and the accumulated
 //! windows need no correction.
 //!
-//! Uses running sum idea from 
+//! Uses running sum idea from
 //! https://github.com/AztecProtocol/aztec-packages/blob/86f69c8751f63ca604a1dab5967f208b211a1611/barretenberg/cpp/src/barretenberg/stdlib/primitives/biggroup/biggroup.hpp#L309
 
 use bigcurve::curves::secp256k1::Secp256k1;
