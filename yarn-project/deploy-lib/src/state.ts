@@ -43,12 +43,48 @@ export interface AztecDeployment {
   rollupVersion: string;
 }
 
+/** Shared tee-fleet substrate handles, written once by the account bootstrap. */
+export interface FleetShared {
+  eifBucket: string;
+  ecsCluster: string;
+  namespaceId: string;
+  namespaceName: string;
+  albSecurityGroupId: string;
+  routerSecurityGroupId: string;
+  routerTaskRoleArn: string;
+  routerExecutionRoleArn: string;
+  registrarRoleArn: string;
+  registrarSecurityGroupId: string;
+  /** Fleet hosts' security group: ingress only from the router and the registrar. */
+  hostSecurityGroupId: string;
+  /** Public subnets: the ALB and the router tasks. */
+  subnetIds: string[];
+  /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
+  privateSubnetIds: string[];
+}
+
+/** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
+export interface FleetOutputs {
+  asgName: string;
+  launchTemplateId: string;
+  albArn: string;
+  albDns: string;
+  targetGroupArn: string;
+  cloudMapServiceId: string;
+  routerServiceName: string;
+  registrarLambdaName: string;
+  eventRuleName: string;
+  eifS3Key: string;
+  eifSha256: string;
+  tag: string;
+}
+
 /**
- * Version output keys grouped by what a teardown clears. Host-derived outputs + the L2 accounts are
- * cleared on a standard teardown (so the next deploy re-launches the host and provisions fresh
+ * Version output keys grouped by what a teardown clears. Fleet-derived outputs + the L2 accounts are
+ * cleared on a standard teardown (so the next deploy re-creates the fleet and provisions fresh
  * accounts); the L1/L2 outputs are host-independent and only cleared by a `--complete` teardown.
  */
-export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
+export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0', 'fleet'] as const;
 export const L2_ACCOUNT_KEYS = [
   'l2-operator-account',
   'l2-operator-account-secret',
@@ -344,6 +380,63 @@ export class VersionState {
   envRegistryCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
   }
+  ecrRouterUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-router-uri'));
+  }
+  ecrRegistrarUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-registrar-uri'));
+  }
+  hostInstanceProfileArn(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('host/instance-profile-arn'));
+  }
+
+  /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
+  async fleetShared(): Promise<FleetShared> {
+    const [
+      eifBucket,
+      ecsCluster,
+      namespaceId,
+      namespaceName,
+      albSecurityGroupId,
+      routerSecurityGroupId,
+      routerTaskRoleArn,
+      routerExecutionRoleArn,
+      registrarRoleArn,
+      registrarSecurityGroupId,
+      hostSecurityGroupId,
+      subnetIds,
+      privateSubnetIds,
+    ] = await Promise.all([
+      this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
+      this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
+      this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-id')),
+      this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name')),
+      this.getRequiredShared(this.sharedParam('fleet/alb-security-group-id')),
+      this.getRequiredShared(this.sharedParam('fleet/router-security-group-id')),
+      this.getRequiredShared(this.sharedParam('fleet/router-task-role-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/router-execution-role-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/registrar-role-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/registrar-security-group-id')),
+      this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
+      this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
+      this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
+    ]);
+    return {
+      eifBucket,
+      ecsCluster,
+      namespaceId,
+      namespaceName,
+      albSecurityGroupId,
+      routerSecurityGroupId,
+      routerTaskRoleArn,
+      routerExecutionRoleArn,
+      registrarRoleArn,
+      registrarSecurityGroupId,
+      hostSecurityGroupId,
+      subnetIds: subnetIds.split(','),
+      privateSubnetIds: privateSubnetIds.split(','),
+    };
+  }
 
   // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
 
@@ -476,6 +569,19 @@ export class VersionState {
     return value;
   }
 
+  /** The dedicated fleet-registrar EOA key. Gas-only authority: registration is permissionless. */
+  async registrarKey(): Promise<string> {
+    const id = this.secretId('tee-registrar-key');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      throw new Error(`Secret ${id} has no SecretString. Seed via infra/scripts/seed-secrets.sh.`);
+    }
+    if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 32-byte 0x-prefixed hex private key.`);
+    }
+    return value;
+  }
+
   async etherscanApiKey(): Promise<string | undefined> {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }
@@ -596,6 +702,14 @@ export class VersionState {
   }
   setEnclaveUrl(url: string): Promise<void> {
     return this.put(this.versionParam('enclave-url'), url);
+  }
+
+  async getFleet(): Promise<FleetOutputs | undefined> {
+    const value = await this.getOptional(this.versionParam('fleet'));
+    return value ? (JSON.parse(value) as FleetOutputs) : undefined;
+  }
+  setFleet(fleet: FleetOutputs): Promise<void> {
+    return this.put(this.versionParam('fleet'), JSON.stringify(fleet));
   }
 
   // ── L2 accounts (address + secret pair per role) ─────────────────────────────

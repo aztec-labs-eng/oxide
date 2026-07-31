@@ -4,9 +4,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-
-import * as accountStore from '../lib/account_store.js';
+import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
   type CachedL2Account,
   type DeployEnv,
@@ -19,11 +17,13 @@ import {
   readDevL2AccountAddress,
   readDevL2AccountSecret,
   writeDevL2Account,
-} from '../lib/aws_env.js';
+} from '@oxide/deploy-lib/aws_env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { type ScriptContext, ensureAccountDeployed, setupContext } from '@oxide/deploy-lib/setup.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+
 import { runAsScript } from '../lib/entrypoint.js';
-import { profileFor } from '../lib/env_profile.js';
-import { type ScriptContext, ensureAccountDeployed, setupContext } from '../lib/setup.js';
-import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 import { DEFAULT_FEE_JUICE_MIN_BALANCE, ensureFeeJuice, feeJuiceBridgeAmount } from './fee_juice.js';
 

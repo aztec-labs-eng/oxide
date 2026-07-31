@@ -8,7 +8,7 @@ import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { createLogger } from '@aztec/foundation/log';
 
-import type { L2AccountRole, VersionState } from '../lib/state.js';
+import type { L2AccountRole, VersionState } from '@oxide/deploy-lib/state.js';
 
 /**
  * Fee-juice provisioning for envs whose L2 txs pay with fee juice bridged from L1 (no sponsored

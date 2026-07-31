@@ -1,12 +1,13 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { EnvState } from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**

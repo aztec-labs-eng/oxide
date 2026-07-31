@@ -1,5 +1,6 @@
-import { parseEnvFlag, requireDeployEnv } from '../lib/aws_env.js';
-import { SEED_INPUT_KEYS, VersionState } from '../lib/state.js';
+import { parseEnvFlag, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
+import { SEED_INPUT_KEYS, VersionState } from '@oxide/deploy-lib/state.js';
+
 import { parseImportArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
@@ -15,7 +16,7 @@ import { withVersionState } from './guards.js';
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
  * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
- * 03-enclave / 04-register steps — and the relayer key: the target seeds its own (`seed
+ * 03-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
  * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
  * mismatch means the envs are on different L1s.
@@ -173,5 +174,5 @@ export async function importEnv(args: readonly string[]): Promise<void> {
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
   console.log(`\nImported ${written} parameter(s) into '${env}' (${items.length - written} already equal).`);
-  console.log(`Next: deploy/deploy --env ${env} --version ${a.version} --from 03-enclave`);
+  console.log(`Next: deploy/deploy --env ${env} --version ${a.version} --from 03-enclave-fleet`);
 }

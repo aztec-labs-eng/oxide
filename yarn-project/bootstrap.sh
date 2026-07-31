@@ -90,15 +90,21 @@ function format {
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
 # `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
 # workspace so a single failure doesn't block fixing the rest.
+#
+# eslint builds a type program over the whole workspace, so its peak is set by the type graph rather
+# than by the files linted. @oxide/scripts' AWS SDK types need ~2.8GB, past node's default heap on a
+# small CI runner.
+LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
+
 function lint {
   for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p'); do
     echo "==> lint $pkg"
-    yarn workspace "$pkg" run lint
+    NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint
   done
 }
 
 function lint_fix {
-  yarn workspaces foreach -A --include '@*/*' run lint:fix
+  NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspaces foreach -A --include '@*/*' run lint:fix
 }
 
 # Runs the `test` script of every scoped workspace that defines one, skipping @oxide/end-to-end

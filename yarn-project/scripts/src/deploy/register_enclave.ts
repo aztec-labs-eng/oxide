@@ -1,80 +1,49 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Contract } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { deriveStorageSlotInMap } from '@aztec/stdlib/hash';
 
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
-import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
-import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
+import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { healthyInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
+import { registerTeeInstance } from '@oxide/deploy-lib/register_instance.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
+import { enclaveUrlFromEnv } from '@oxide/deploy-lib/tee.js';
+import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
+import { getPcr0Hash, hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { privateKeyToAccount } from 'viem/accounts';
 
-import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import {
+  drainFleetToZero,
+  fleetClients,
+  fleetNames,
+  setFleetCapacity,
+  waitForInService,
+} from '../fleet/fleet_infra.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { profileFor } from '../lib/env_profile.js';
-import { expectL1Success } from '../lib/l1_tx.js';
-import { getOrCreateAccount, setupContext } from '../lib/setup.js';
-import { VersionState } from '../lib/state.js';
-import { enclaveUrlFromEnv } from '../lib/tee.js';
-import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 import type { StepOpts } from './cli_args.js';
 
-const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
-
-/** Mirror `OxidePortal.sol::registerTee`'s on-chain derivation of the enclave's L1 eth address from
- *  its secp256k1 signing pubkey. The on-chain storage key for the registration binding is exactly
- *  this value, so logs and on-disk attestation artifacts must use the same address. */
-function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
-  const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
-  return new EthAddress(hash.subarray(12));
-}
-
-/** Local-dev L2 sender alias. Distinct from `deployer` would disturb existing `.accounts/` state on
- *  developer boxes, so local keeps using `deployer`. The dev path uses a version-scoped `operator-<version>`
- *  (seeded by ensure_l2_account) so two versions never share L2 key material. */
-const LOCAL_DEPLOYER_ALIAS = 'deployer';
-
-/** A secp256k1 coordinate as the (hi, lo) field pair the L2 contract + its `approved_signers` key use. */
-interface SignerCoords {
-  xHi: Fr;
-  xLo: Fr;
-  yHi: Fr;
-  yLo: Fr;
-}
-
 /**
- * Whether the L2 token already has this signer in its public `approved_signers` map — i.e. the
- * registration's L1->L2 message was already consumed on L2. Lets a resumed run skip a consume that
- * already landed: re-consuming would revert on the nullified message, and `waitForL1ToL2MessageReady`
- * would otherwise spin forever since the consumed message is no longer pending. The map key mirrors
- * the contract: `poseidon2_hash([x_hi, x_lo, y_hi, y_lo])`.
+ * 04-register: the owner half of fleet registration, then bring the fleet up.
+ *
+ *   1. Approve the version's locally-measured PCR0 on the portal (owner-only, from SSM — no live
+ *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
+ *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
+ *   2. Check the registrar EOA is funded — it pays every per-instance registration.
+ *   3. Raise the ASG minimum to the env profile's floor. New instances freeze in Pending:Wait until
+ *      the per-version registrar Lambda registers them and releases the launch hook.
+ *   4. Wait until the floor is InService and Cloud Map-healthy.
+ *
+ * `--env local` keeps the single-enclave flow: approve the live enclave's PCR0, register it at
+ * TEE_ENCLAVE_HTTP_URL, keep ownership (a persistent local portal must stay iterable).
  */
-async function isSignerApprovedOnL2(node: AztecNode, l2Token: Contract, coords: SignerCoords): Promise<boolean> {
-  const mapSlot = l2Token.artifact.storageLayout['approved_signers']?.slot;
-  if (mapSlot === undefined) {
-    return false;
-  }
-  const key = await poseidon2Hash([coords.xHi, coords.xLo, coords.yHi, coords.yLo]);
-  const slot = await deriveStorageSlotInMap(mapSlot, key);
-  const value = await node.getPublicStorageAt('latest', l2Token.address, slot);
-  return !value.isZero();
-}
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
-  const portalAddressOverride = parseStringFlag(process.argv, 'portal');
-  // Optional search floor for the resume path's TEEAdded log scan, when the registration block is
-  // known (handy if the enclave registered well outside the default lookback window).
   const registrationBlockFlag = parseStringFlag(process.argv, 'registration-block');
   const registrationBlock = registrationBlockFlag !== undefined ? BigInt(registrationBlockFlag) : undefined;
+  const portalAddressOverride = parseStringFlag(process.argv, 'portal');
 
   if (isAwsEnv(env)) {
     if (!version) {
@@ -85,327 +54,101 @@ export async function run(opts?: StepOpts): Promise<void> {
   } else if (env !== 'local') {
     throw new Error(`register_enclave: unsupported env ${env}`);
   }
-
-  // `--portal 0x…` takes precedence over the env var, for one-off local debugging. The dev path
-  // resolves PORTAL_ADDRESS from /oxide/<env>/versions/<version>/portal via the hydrate above, so no
-  // address threading is needed.
   if (portalAddressOverride) {
     process.env.PORTAL_ADDRESS = portalAddressOverride;
     console.log(`Using portal address from --portal: ${portalAddressOverride}`);
   }
 
-  // ──────────────────────────────────────────────────────────────────────
-  // Step 1: set up the L1 client + portal handle. This script bootstraps the binding rather
-  // than consuming one, so it can't use `RemoteTeeSigner.connect` (whose binding check would
-  // fail). Subsequent steps fetch the enclave attestation via the static `getAttestation` and
-  // work directly off the returned `AttestationData`.
-  // ──────────────────────────────────────────────────────────────────────
   const profile = profileFor(env);
-  const { l1Client, node, portal, wallet, paymentMethod, l2Token } = await setupContext({
-    l1: true,
-    portal: true,
-    l2Token: true,
-    feePayment: profile.feePayment,
-  });
+  // Local runs unversioned; its state object is only threaded for the (AWS-only) PCR0 cross-check.
+  const versionLabel = version ?? 'local';
+  const state = VersionState.forEnv(env, versionLabel);
+  const ctx = await setupContext({ l1: true, portal: true, l2Token: true, feePayment: profile.feePayment });
+  const { l1Client, portal } = ctx;
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
 
-  const url = enclaveUrlFromEnv();
-  console.log(`Enclave URL: ${url}`);
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Step 2: fetch boot (publicKeys, attestation). The portal context is baked into the enclave
-  // image and therefore committed by PCR0. The Nitro user_data separately binds the exact
-  // gx/gy + eth address + P-256 encryption key tuple we are about to register.
-  // ──────────────────────────────────────────────────────────────────────
-  console.log('Fetching boot attestation from enclave...');
-  const { attestation, userData } = await RemoteTeeSigner.getAttestation(url);
-  const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = userData;
-  // L1 derives the enclave's eth address from `(publicKeyX || publicKeyY)` at registration time,
-  // so we don't pass it in. Mirror the same derivation locally so logs / on-disk artifacts use the
-  // same identifier the portal binding will be keyed by.
-  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
-  const expectedUserData = computeAttestationUserData(userData);
-  console.log(
-    `  enclave keys:     eth=${ethAddress} secp256k1X=0x${publicKeyX.toString()} secp256k1Y=0x${publicKeyY.toString()}`,
-  );
-  console.log(`  encryption pubkey: X=0x${encPubKeyX.toString()} Y=0x${encPubKeyY.toString()}`);
-  console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
-  console.log(`  attestation bytes: ${attestation.length}`);
-
-  // Archive the COSE_Sign1 doc + computed user_data side-by-side. Off-chain audit step:
-  // operator runs an external tool (e.g. AWS nitro-attestation verifier) against the .cose
-  // file to confirm signature, PCR allowlist, and that the embedded user_data equals
-  // expected.bin before relying on these keys.
-  mkdirSync(ATTESTATIONS_DIR, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const tag = ethAddress.toString().toLowerCase();
-  const cosePath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.cose`);
-  const expectedUserDataPath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.expected_user_data.bin`);
-  writeFileSync(cosePath, attestation);
-  writeFileSync(expectedUserDataPath, expectedUserData);
-  console.log(`  archived attestation -> ${cosePath}`);
-  console.log(`  archived expected user_data -> ${expectedUserDataPath}`);
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Step 3: bind the enclave on L1, then recover the inbox message coordinates the L2 consume needs.
-  //
-  // A fresh enclave goes through the full path: allowlist PCR0, stage the cert chain + COSE-Sign1
-  // verify, then `registerTee`. An enclave already bound on L1 — e.g. a prior run that landed
-  // `registerTee` but not the L2 consume — takes the resume path instead: re-issuing `registerTee`
-  // would revert `AlreadyRegistered`, so we read the historical `TEEAdded` event for the leafIndex +
-  // messageKey and go straight to the consume. This makes the whole step idempotent / resumable.
-  // ──────────────────────────────────────────────────────────────────────
-  const pcr0Hash = getPcr0Hash(attestation);
-
-  // Cross-check the attestation's PCR0 against the EIF-time measurement captured during host
-  // staging (03-enclave wrote it to SSM at `/oxide/<env>/versions/<version>/pcr0`).
-  if (isAwsEnv(env) && version) {
-    const expectedPcr0Hex = await VersionState.forEnv(env, version).getPcr0();
-    if (!expectedPcr0Hex) {
-      throw new Error(
-        `register_enclave: no EIF-time pcr0 in SSM for version '${version}'. Run the 03-enclave step first.`,
-      );
-    }
-    const expectedPcr0 = Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex');
-    const actualPcr0 = getPcr0(attestation);
-    if (!expectedPcr0.equals(actualPcr0)) {
-      throw new Error(
-        `register_enclave: attestation PCR0 does not match the EIF-time measurement for '${version}'. ` +
-          `Expected 0x${expectedPcr0.toString('hex')} (from describe-eif at host stage time), ` +
-          `got 0x${actualPcr0.toString('hex')} (from the live attestation). `,
-      );
-    }
-  }
-
-  const existingBinding = await portal.getTeeBinding(ethAddress);
-
-  let messageKey: Fr;
-  let leafIndex: bigint;
-
-  if (!existingBinding.pcr0Hash.isZero()) {
-    console.log(`Enclave ${ethAddress} already bound on L1 (pcr0=${existingBinding.pcr0Hash.toString()}).`);
-
-    // The bound keys must be the ones the live enclave just attested to — otherwise we'd consume a
-    // registration for a different signing key than the enclave actually holds.
-    if (!publicKeyX.equals(existingBinding.keys.pubKeyX) || !publicKeyY.equals(existingBinding.keys.pubKeyY)) {
-      throw new Error(
-        `On-chain binding for ${ethAddress} has different signing keys than the live enclave attestation. ` +
-          'The portal is bound to a stale enclave — rebuild from a clean host (teardown + 03-enclave) rather than resuming.',
-      );
-    }
-
-    // PCR0 was approved at registration; the allow-list is append-only, so a bound enclave's PCR0
-    // is already present and re-approval is a no-op. Re-issue defensively in case registration
-    // landed the binding but not the approval. Owner-only; idempotent.
-    if (!(await portal.isPcr0Approved(pcr0Hash))) {
-      console.log('  PCR0 not in the approved set; approving...');
-      await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
-    }
-
-    const prior = await portal.getTeeAddedEventOnChain(
-      ethAddress,
-      registrationBlock !== undefined ? { fromBlock: registrationBlock } : {},
-    );
-    if (!prior) {
-      throw new Error(
-        `Enclave ${ethAddress} is registered on L1 but no TEEAdded log was found in the scanned range. ` +
-          'Pass --registration-block <n> (the block registerTee landed in) to widen the search.',
-      );
-    }
-    messageKey = prior.messageKey;
-    leafIndex = prior.leafIndex;
-    console.log(
-      `  Skipping cert/COSE staging + registerTee; recovered leafIndex=${leafIndex} messageKey=${messageKey.toString()}`,
-    );
-  } else {
-    // ── Fresh registration. Under EIP-7883 (osaka) the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in
-    // one tx alongside the rest of registerTee, so they split across two staging calls after the
-    // cert-chain staging. With all four caches populated, the final registerTee is just CBOR parsing
-    // + storage writes (~500k gas).
-
-    // `approveTeePcr0` is the portal-owner allowlist call, run inline as the deployer EOA (the owner is
-    // bootstrap-only and renounces at the end of this step). Conditional on the PCR0 not already being approved: a
-    // teardown + fresh host at the same commit yields the same PCR0, so re-registration needs no owner call — which
-    // lets the flow renounce ownership and still rebuild. cert-staging + registerTee below are permissionless.
+  if (env === 'local') {
+    // Single local enclave: measure PCR0 from its live attestation, approve, register, keep owner.
+    const url = enclaveUrlFromEnv();
+    const { attestation } = await fetchUnverifiedAttestation(url);
+    const pcr0Hash = getPcr0Hash(attestation);
     if (!(await portal.isPcr0Approved(pcr0Hash))) {
       console.log('Approving PCR0 on the portal...');
       await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
-    } else {
-      console.log('PCR0 already approved; skipping approveTeePcr0.');
     }
-
-    const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
-    console.log(
-      `Staging Nitro certs (${caStagingEntries.length} CA intermediate${caStagingEntries.length === 1 ? '' : 's'} + 1 leaf)...`,
-    );
-    for (let i = 0; i < caStagingEntries.length; i++) {
-      const { cert, parentCertHash } = caStagingEntries[i];
-      const { txHash } = await expectL1Success(
-        `verifyTeeCACert[${i}]`,
-        portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
-      );
-      console.log(`  intermediate[${i}] staged (parent=${parentCertHash.toString()} tx=${txHash})`);
-    }
-    {
-      const { cert, parentCertHash } = leafStagingEntry;
-      const { txHash } = await expectL1Success(
-        'verifyTeeClientCert',
-        portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
-      );
-      console.log(
-        `  leaf staged (parent=${parentCertHash.toString()} tx=${txHash}, leafHash=${leafCertHash.toString()})`,
-      );
-    }
-
-    // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
-    // map key. Pure-TS port of `NitroValidator.decodeAttestationTbs` — no need to round-trip to L1.
-    const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
-
-    // ────────────────────────────────────────────────────────────────────
-    // Stage the COSE-Sign1 verify in two txs so each fits under the osaka ~16.78M per-tx limit:
-    //   1. `verifyTeeAttestationHash(tbs)` caches SHA-384(tbs).
-    //   2. `verifyTeeAttestationSig(tbsKeccak, sig, leafCertHash)` verifies the ECDSA against the
-    //      cached leaf pubkey + cached SHA-384, and binds tbsKeccak → leafCertHash so
-    //      `validateAttestation` only short-circuits when the staged leaf matches the leaf cert
-    //      embedded in the TBS (the binding prevents a holder of any AWS-chained leaf key from
-    //      forging a bypass with a different enclave's cert embedded in the TBS).
-    // ────────────────────────────────────────────────────────────────────
-    console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
-    {
-      const { txHash } = await expectL1Success(
-        'verifyTeeAttestationHash',
-        portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
-      );
-      console.log(`  attestation SHA-384 staged (tbsKeccak=${attestationTbsKeccak.toString()} tx=${txHash})`);
-    }
-    {
-      const { txHash } = await expectL1Success(
-        'verifyTeeAttestationSig',
-        portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
-      );
-      console.log(`  attestation signature staged (tx=${txHash})`);
-    }
-
-    console.log('Calling portal.registerTee on L1...');
-    const {
-      txHash,
-      receipt,
-      event: teeAddedEvent,
-    } = await expectL1Success(
-      'registerTee',
-      portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
-        waitForReceipt: true,
-      }),
-    );
-    console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
-    if (receipt!.status !== 'success') {
-      // The tx mined but reverted. Re-simulate against the receipt's block (same state we landed in)
-      // so viem can decode the custom error selector into a useful name like `StaleTEEAttestation` or
-      // `AlreadyRegistered`. `simulateContract` throws `ContractFunctionExecutionError` whose `cause`
-      // carries the decoded `errorName` plus `args`.
-      const writeContract = portal.getWriteContract();
-      try {
-        await writeContract.simulate.registerTee(
-          [
-            `0x${attestationTbs.toString('hex')}`,
-            `0x${signature.toString('hex')}`,
-            publicKeyX.toString() as `0x${string}`,
-            publicKeyY.toString() as `0x${string}`,
-            encPubKeyX.toString() as `0x${string}`,
-            encPubKeyY.toString() as `0x${string}`,
-          ],
-          { blockNumber: receipt!.blockNumber },
-        );
-      } catch (e) {
-        // Surface the decoded reason at the top of the message, then re-throw the viem error chain
-        // so the operator can still see the full trace if they want it.
-        throw new Error(`registerTee reverted on-chain: ${(e as Error).message}\n  tx: ${txHash}`);
-      }
-      throw new Error(`registerTee reverted but re-simulation succeeded — possible race / state drift. tx: ${txHash}`);
-    }
-    if (!teeAddedEvent) {
-      throw new Error('Could not locate TEEAdded event in the L1 receipt.');
-    }
-    messageKey = teeAddedEvent.messageKey;
-    leafIndex = teeAddedEvent.leafIndex;
-    console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
+    await registerTeeInstance(url, { env, version: versionLabel, state, registrationBlock, ctx });
+    console.log(`Done. Ops scripts will reach the enclave at ${url}.`);
+    return;
   }
 
-  // The L2 contract takes each secp256k1 coordinate as a (hi, lo) field pair — big-endian halves
-  // of the 32-byte coordinate — to match the on-wire shape used by the L1->L2 mirror message and
-  // the in-circuit `[u128; 2]` layout that `k1_verify::safe_verify_signature` consumes.
-  const coords: SignerCoords = {
-    xHi: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(0, 16)])),
-    xLo: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(16, 32)])),
-    yHi: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(0, 16)])),
-    yLo: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(16, 32)])),
-  };
+  const fleet = await state.getFleet();
+  if (!fleet) {
+    throw new Error(`no fleet for '${version}' — run the 03-enclave-fleet step first.`);
+  }
 
-  // ──────────────────────────────────────────────────────────────────────
-  // Steps 4-5: wait for the L1->L2 registration message, then consume it on L2.
-  //
-  // Skipped when the signer is already in the L2 token's `approved_signers` map — a prior run whose
-  // consume landed but died before renouncing. Re-consuming would revert on the nullified message,
-  // and the wait below would spin (the consumed message is no longer pending), so we fall straight
-  // through to renounce. This makes the whole consume->renounce tail resumable.
-  //
-  // AWS envs use the version-scoped `operator-<version>` alias (seeded by `ensure_l2_account`
-  // earlier in the same deploy) so the L2-side note-tag index stays stable across
-  // re-runs and never collides with another version. Local dev sticks with the existing `deployer`
-  // alias to avoid disturbing existing `.accounts/` state on developer boxes.
-  // ──────────────────────────────────────────────────────────────────────
-  if (await isSignerApprovedOnL2(node, l2Token, coords)) {
-    console.log(
-      'Signer already approved on L2 (registration message already consumed); skipping L1->L2 wait + consume.',
-    );
+  // ── Owner half: approve the locally-measured PCR0, then renounce ────────────
+  const pcr0Hex = await state.getPcr0();
+  if (!pcr0Hex) {
+    throw new Error(`no pcr0 in SSM for '${version}' — run the 03-enclave-fleet step first.`);
+  }
+  const pcr0Hash = hashPcr0(Buffer.from(pcr0Hex.replace(/^0x/, ''), 'hex'));
+  if (await portal.isPcr0Approved(pcr0Hash)) {
+    console.log(`PCR0 ${pcr0Hex} already approved.`);
   } else {
-    console.log('Waiting for L1->L2 message to become consumable...');
-    await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
-      timeoutSeconds: 30 * 60,
-      selfDrive: profile.selfDrivesL2Blocks,
-    });
-    console.log('  ready.');
-
-    const senderAlias = isAwsEnv(env) ? `operator-${version}` : LOCAL_DEPLOYER_ALIAS;
-    const sender = await getOrCreateAccount(senderAlias, wallet, paymentMethod);
-
-    console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (real proof, ~10s)...`);
-    const consumeReceipt = await l2Token.methods
-      .consume_signer_registration(coords.xHi, coords.xLo, coords.yHi, coords.yLo, new Fr(leafIndex))
-      .send({ from: sender.address, fee: { paymentMethod } });
-    console.log(
-      `  consume tx: ${consumeReceipt.receipt.txHash.toString()} (block ${consumeReceipt.receipt.blockNumber})`,
-    );
-  }
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Step 6: renounce portal ownership to finalize the trust model.
-  //
-  // engineering-design-docs/oxide.md models the portal owner as bootstrap-only — it approves PCR0(s) during deployment,
-  // then renounces, locking the acceptable-image set (and giving up the emergency force-freeze).
-  // If the host rebuilds, re-registration at an already-approved PCR0 (Step 3) needs no owner, and
-  // cert-staging + registerTee are permissionless — so a teardown + fresh host at the same commit
-  // still works post-renounce. A code/context change (new PCR0) on a renounced portal correctly
-  // requires a fresh portal (i.e. a new version). Idempotent: skip if already renounced. `--env
-  // local` keeps the owner so iteration against a persistent local portal isn't bricked.
-  // ──────────────────────────────────────────────────────────────────────
-  if (env !== 'local') {
-    const currentOwner = await portal.getOwner();
-    if (currentOwner.equals(EthAddress.fromString(l1Client.account.address))) {
-      console.log('Renouncing portal ownership (finalizes the approved-PCR0 set)...');
-      await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
-      console.log('  portal ownership renounced.');
-    } else {
-      console.log(`Portal ownership already renounced / not held by us (owner=${currentOwner}); skipping.`);
+    const owner = await portal.getOwner();
+    if (!owner.equals(EthAddress.fromString(l1Client.account.address))) {
+      throw new Error(
+        `PCR0 ${pcr0Hex} is not approved and the portal owner is ${owner} (renounced or foreign). ` +
+          'A new PCR0 on a renounced portal requires a fresh portal — deploy a new version.',
+      );
     }
+    console.log(`Approving locally-measured PCR0 ${pcr0Hex}...`);
+    await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
   }
 
-  // ──────────────────────────────────────────────────────────────────────
-  // Output
-  // ──────────────────────────────────────────────────────────────────────
-  console.log('');
-  console.log(`Done. Ops scripts will reach the enclave at ${url} via the same env var.`);
-  console.log(`Attestation lives at ${cosePath}.`);
+  const currentOwner = await portal.getOwner();
+  if (currentOwner.equals(EthAddress.fromString(l1Client.account.address))) {
+    console.log('Renouncing portal ownership (finalizes the approved-PCR0 set)...');
+    await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
+  } else {
+    console.log(`Portal ownership already renounced / not held by us (owner=${currentOwner}); skipping.`);
+  }
+
+  // ── Registrar funding gate ───────────────────────────────────────────────────
+  const registrarAddress = privateKeyToAccount((await state.registrarKey()) as `0x${string}`).address;
+  const balance = await l1Client.getBalance({ address: registrarAddress });
+  console.log(`Registrar EOA ${registrarAddress} balance: ${balance} wei`);
+  if (balance === 0n) {
+    throw new Error(`registrar EOA ${registrarAddress} is unfunded — it pays every instance registration.`);
+  }
+
+  // ── Bring the fleet up ───────────────────────────────────────────────────────
+  //
+  // Retire whatever is running first. Hosts that booted an earlier launch template hold enclaves
+  // bound to an earlier image, and an enclave identity cannot be re-pointed — replacement is the only
+  // way for the fleet to end up on the image this step just approved. On a fresh version there is
+  // nothing to retire and this is a no-op.
+  const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
+  const clients = fleetClients(region);
+  const names = fleetNames(env, version!);
+  const retired = await drainFleetToZero(clients, names.asg, 20 * 60, console.log);
+  if (retired > 0) {
+    console.log(`Retired ${retired} host(s); the fleet will come back on the current launch template.`);
+  }
+
+  const min = profile.teeFleet.minCapacity;
+  console.log(`Raising fleet ${names.asg} minimum to ${min}...`);
+  await setFleetCapacity(clients, names.asg, min);
+
+  await waitForInService(clients, names.asg, min, 45 * 60, console.log);
+
+  const healthy = await healthyInstanceCount(
+    clients.cloudMap,
+    (await state.fleetShared()).namespaceName,
+    names.cloudMapService,
+  );
+  console.log(`Fleet up: ${healthy} enclave(s) healthy in Cloud Map.`);
+  console.log(`Clients reach the fleet at ${await state.getEnclaveUrl()}.`);
 }
 
 runAsScript(import.meta.url, run);

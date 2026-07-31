@@ -2,12 +2,11 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
+import * as env from '@oxide/deploy-lib/env.js';
+import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
 import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
-
-import * as env from '../lib/env.js';
-import { withResilientReads } from '../lib/resilient_node.js';
 
 /**
  * Deposit to a registered name end-to-end (the stealth/SIPA path):

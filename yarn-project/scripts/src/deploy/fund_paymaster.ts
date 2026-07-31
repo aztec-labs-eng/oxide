@@ -1,5 +1,8 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+
 import {
   type Hex,
   createPublicClient,
@@ -12,9 +15,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { EnvState } from '../lib/env_state.js';
 
 /**
  * Standalone (NOT a deploy step): tops up the Paymaster's EntryPoint deposit so it can sponsor

@@ -1,11 +1,15 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { zodFor } from '@aztec/foundation/schemas';
 import { isHex } from '@aztec/foundation/string';
+import { EthAddress } from '@aztec/stdlib/block';
 
 import { z } from 'zod';
+
+import type { SecpPublicKey } from '../types.js';
 
 /// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
@@ -38,6 +42,17 @@ export function serializeUserData(userData: UserData): Buffer {
  */
 export function computeAttestationUserData(userData: UserData): Buffer {
   return sha256(serializeUserData(userData));
+}
+
+/**
+ * Derive an enclave's L1 eth address from its attested secp256k1 pubkey. Mirrors the on-chain
+ * derivation `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in
+ * `OxidePortal.sol` — the registration binding's storage key, and the identity the fleet router
+ * addresses sealed calls by.
+ */
+export function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
+  const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
+  return new EthAddress(hash.subarray(12));
 }
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`

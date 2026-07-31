@@ -19,11 +19,12 @@ describe('profileFor', () => {
         env,
         l1Token: 'deploy-test',
         feePayment: 'sponsored',
-        selfDrivesL2Blocks: true,
+        selfDrivesL2Blocks: env === 'local',
         deploysAccountAbstraction: true,
         stagesServices: true,
         doesEns: true,
         requiresRelayer: true,
+        teeFleet: { minCapacity: 1, maxSize: expect.any(Number), routerCount: 1, drainGraceSeconds: 30 },
       });
     }
   });
@@ -38,7 +39,36 @@ describe('profileFor', () => {
       stagesServices: true,
       doesEns: false,
       requiresRelayer: false,
+      teeFleet: { minCapacity: 2, maxSize: expect.any(Number), routerCount: 2, drainGraceSeconds: 240 },
     });
+  });
+
+  it('keeps the fleet floor inside the ceiling, with a single-host death never a full prod outage', () => {
+    for (const env of ALL_ENVS) {
+      const { teeFleet } = profileFor(env);
+      expect(teeFleet.minCapacity).toBeLessThanOrEqual(teeFleet.maxSize);
+      expect(teeFleet.minCapacity).toBeGreaterThanOrEqual(1);
+    }
+    expect(profileFor('prod').teeFleet.minCapacity).toBeGreaterThanOrEqual(2);
+  });
+
+  // A terminating host stops being advertised but stays resolvable for this long, so on prod it must
+  // outlast the longest legal sealed call or in-flight work gets cut off. Test envs trade that for
+  // fast redeploys: a cut-off client just re-fetches and re-seals.
+  it('gives prod a drain grace that covers the longest legal request', () => {
+    expect(profileFor('prod').teeFleet.drainGraceSeconds).toBeGreaterThanOrEqual(180);
+    for (const env of TEST_ENVS) {
+      expect(profileFor(env).teeFleet.drainGraceSeconds).toBeLessThan(180);
+    }
+  });
+
+  // Only a local sequencer needs help: it builds one block per tx, so a bridged L1->L2 message never
+  // becomes consumable while no L2 txs flow. Every networked env gets block production for free, where
+  // filler txs would be pure cost and junk state.
+  it('self-drives filler blocks only on local', () => {
+    for (const env of ALL_ENVS) {
+      expect(profileFor(env).selfDrivesL2Blocks).toBe(env === 'local');
+    }
   });
 
   // Cross-field invariants that would indicate a mis-edited table rather than a new intended env.

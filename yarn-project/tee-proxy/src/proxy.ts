@@ -105,7 +105,9 @@ function send(res: ServerResponse, status: number, body: string | Buffer): void 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === 'OPTIONS') {
     res.setHeader('access-control-allow-methods', 'GET, POST');
-    res.setHeader('access-control-allow-headers', 'content-type');
+    // x-oxide-tee is the fleet router's identity header; the proxy ignores it but must admit it
+    // through preflight so browser clients built for the fleet also work against a bare host.
+    res.setHeader('access-control-allow-headers', 'content-type, x-oxide-tee');
     res.setHeader('access-control-max-age', '86400');
     return send(res, 204, '');
   }

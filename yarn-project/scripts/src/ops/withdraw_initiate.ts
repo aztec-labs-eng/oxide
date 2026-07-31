@@ -1,9 +1,9 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
-import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 

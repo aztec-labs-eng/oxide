@@ -1,5 +1,5 @@
-import { type DeployEnv, parseStringFlag } from '../lib/aws_env.js';
-import type { EnvProfile } from '../lib/env_profile.js';
+import { type DeployEnv, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import type { EnvProfile } from '@oxide/deploy-lib/env_profile.js';
 
 /**
  * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
@@ -22,7 +22,7 @@ export const STEPS = [
   'build',
   '01-l1',
   '02-l2',
-  '03-enclave',
+  '03-enclave-fleet',
   '04-register',
   '05-registry',
   '06-relayer',

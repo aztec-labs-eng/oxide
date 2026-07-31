@@ -1,11 +1,10 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import * as env from '@oxide/deploy-lib/env.js';
 import { getSipaSweeps } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
 import { type Address, createPublicClient, http } from 'viem';
-
-import * as env from '../lib/env.js';
 
 /**
  * Block until a relayer sweeps a SIPA: poll its `Sweep` events from `<from-block>` (the `L1_BLOCK`

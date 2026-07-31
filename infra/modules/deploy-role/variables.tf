@@ -120,6 +120,36 @@ variable "relayer_launch_template_arn" {
   default     = ""
 }
 
+variable "fleet_enabled" {
+  description = "Whether the env provisions the TEE fleet substrate. Must be a plan-time literal (it gates the fleet inline policy's count); when true, every fleet_* ARN below must be set."
+  type        = bool
+  default     = false
+}
+
+variable "fleet_bucket_arn" {
+  description = "ARN of the TEE fleet EIF artifacts bucket. Required when fleet_enabled."
+  type        = string
+  default     = ""
+}
+
+variable "router_task_role_arn" {
+  description = "ARN of the fleet router ECS task role the deploy role may PassRole to ecs-tasks.amazonaws.com. Required when fleet_bucket_arn is set."
+  type        = string
+  default     = ""
+}
+
+variable "router_execution_role_arn" {
+  description = "ARN of the fleet router ECS execution role the deploy role may PassRole to ecs-tasks.amazonaws.com. Required when fleet_bucket_arn is set."
+  type        = string
+  default     = ""
+}
+
+variable "registrar_role_arn" {
+  description = "ARN of the fleet registrar Lambda role the deploy role may PassRole to lambda.amazonaws.com. Required when fleet_bucket_arn is set."
+  type        = string
+  default     = ""
+}
+
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string

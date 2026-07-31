@@ -4,12 +4,12 @@ import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { readFileSync } from 'node:fs';
 
-import { load as loadAccount } from '../lib/account_store.js';
-import { setupContext } from '../lib/setup.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;

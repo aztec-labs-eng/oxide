@@ -1,8 +1,9 @@
+import { VersionState } from '@oxide/deploy-lib/state.js';
+
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
-import { VersionState } from '../lib/state.js';
 import { L1_IMPORT_KEYS, VERSION_IMPORT_KEYS, applyImport, planImport } from './import_env.js';
 
 /** In-memory SSM stand-in covering the Get/Put commands the import drives. */

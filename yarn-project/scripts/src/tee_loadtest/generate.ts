@@ -4,12 +4,12 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
+import { requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
 import { encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { MAX_MESSAGE_SIZE } from '@oxide/oxide-lib/framing.js';
 
 import { parseArgs } from 'node:util';
 
-import { requireDeployEnv } from '../lib/aws_env.js';
 import {
   HISTORY_KIND_FOR_CLASS,
   type HistoryFile,

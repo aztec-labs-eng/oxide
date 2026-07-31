@@ -23,6 +23,13 @@ export interface EnvProfile {
   doesEns: boolean;
   /** Whether the per-version deploy runs the relayer steps (seeded key, relayer host, resolver cutover). */
   requiresRelayer: boolean;
+  /** TEE fleet sizing. `minCapacity` is applied by 04-register (never before the PCR0 approval);
+   *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
+   *  count. Capacity beyond the minimum is set by hand (`aws autoscaling set-desired-capacity`).
+   *  `drainGraceSeconds` is how long a terminating host stays resolvable for sealed calls already
+   *  addressed to it after it stops being advertised: long enough on prod to cover the longest legal
+   *  request, short on test envs where a client retry costs nothing. */
+  teeFleet: { minCapacity: number; maxSize: number; routerCount: number; drainGraceSeconds: number };
 }
 
 const PROFILES: Record<DeployEnv, EnvProfile> = {
@@ -35,26 +42,29 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
+    teeFleet: { minCapacity: 1, maxSize: 2, routerCount: 1, drainGraceSeconds: 30 },
   },
   dev: {
     env: 'dev',
     l1Token: 'deploy-test',
     feePayment: 'sponsored',
-    selfDrivesL2Blocks: true,
+    selfDrivesL2Blocks: false,
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
+    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30 },
   },
   staging: {
     env: 'staging',
     l1Token: 'deploy-test',
     feePayment: 'sponsored',
-    selfDrivesL2Blocks: true,
+    selfDrivesL2Blocks: false,
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
+    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30 },
   },
   prod: {
     env: 'prod',
@@ -65,6 +75,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
+    teeFleet: { minCapacity: 2, maxSize: 6, routerCount: 2, drainGraceSeconds: 240 },
   },
 };
 

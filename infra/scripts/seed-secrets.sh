@@ -62,6 +62,7 @@ PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
 BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
+TEE_REGISTRAR_SECRET="oxide/${ENV_NAME}/tee-registrar-key"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
 REGISTRY_KEY="${ENV_NAME}.json"
 KMS_ALIAS="alias/oxide-${ENV_NAME}"
@@ -171,7 +172,11 @@ prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
 prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
 
-# ---------- 7. Env-registry seed object (create only; never clobber) ----------
+# ---------- 7. TEE fleet registrar key ----------
+
+prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key (gas-only)"
+
+# ---------- 8. Env-registry seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
@@ -183,5 +188,5 @@ else
 fi
 
 echo
-echo "Done. (Fund the deployer and resolver record owner EOAs. Fund the bundler/paymaster only for self mode.)"
+echo "Done. (Fund the deployer, resolver record owner, and TEE registrar EOAs. Fund the bundler/paymaster only for self mode.)"
 echo "(Relayer L1 keys are version-scoped: seed one per version via deploy/deploy seed --relayer-key.)"

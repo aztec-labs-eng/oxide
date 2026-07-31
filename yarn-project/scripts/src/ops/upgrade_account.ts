@@ -1,6 +1,10 @@
 import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import * as accountStore from '@oxide/deploy-lib/account_store.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { ensureAccountDeployed, setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   dummyR1Signature,
   encodeExecuteBatch,
@@ -15,12 +19,8 @@ import 'dotenv/config';
 import { type Address, type Hex, createPublicClient, getAddress, http, zeroHash } from 'viem';
 
 import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
-import * as accountStore from '../lib/account_store.js';
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { EnvState } from '../lib/env_state.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { ensureAccountDeployed, setupContext } from '../lib/setup.js';
 import { getJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
 import { webAuthnSign } from '../lib/webauthn.js';
 

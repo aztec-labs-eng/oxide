@@ -1,16 +1,16 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { tokenAddress } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
+import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
-import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { tokenAddress } from '../lib/env.js';
-import { profileFor } from '../lib/env_profile.js';
-import { expectL1Success } from '../lib/l1_tx.js';
-import { getOrCreateAccount, setupContext } from '../lib/setup.js';
-import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 /**

@@ -1,11 +1,10 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import * as env from '@oxide/deploy-lib/env.js';
 import { resolveName } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
 import { createPublicClient, http } from 'viem';
-
-import * as env from '../lib/env.js';
 
 /**
  * CCIP-resolve a registered name to a fresh stealth deposit address (SIPA). Every resolution mints a new

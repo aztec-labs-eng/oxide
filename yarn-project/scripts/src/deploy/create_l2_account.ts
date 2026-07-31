@@ -1,7 +1,6 @@
+import { exists as accountExists, load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import { ensureAccountDeployed, getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-
-import { exists as accountExists, load as loadAccount } from '../lib/account_store.js';
-import { ensureAccountDeployed, getOrCreateAccount, setupContext } from '../lib/setup.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -28,7 +27,7 @@ async function main() {
 
   const ctx = await setupContext();
   await getOrCreateAccount(alias, ctx.wallet, ctx.paymentMethod);
-  console.log(`Saved alias '${alias}' to scripts/.accounts/${alias}.json`);
+  console.log(`Saved alias '${alias}' to yarn-project/.accounts/${alias}.json`);
 }
 
 main().catch(err => {

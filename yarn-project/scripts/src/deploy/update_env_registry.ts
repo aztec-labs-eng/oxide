@@ -1,19 +1,20 @@
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
+
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { profileFor } from '../lib/env_profile.js';
 import {
   type DeploymentEntry,
   loadValidator,
   publishEnvRegistry,
   validateDeploymentEntry,
 } from '../lib/env_registry.js';
-import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 /**

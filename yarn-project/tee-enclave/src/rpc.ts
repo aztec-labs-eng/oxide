@@ -97,7 +97,7 @@ export type FrameHandler = (payload: Buffer) => Promise<string>;
 
 /**
  * Bind a framed-RPC server to a socket. Every connection carries one request frame, gets one
- * response frame, then closes — matches the round-trip pattern in `RemoteTeeSigner`.
+ * response frame, then closes — matches the round-trip pattern the client transport expects.
  */
 export function startRpcServer(
   handleRequest: FrameHandler,

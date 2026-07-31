@@ -1,9 +1,8 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-
-import { setupContext } from '../lib/setup.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];

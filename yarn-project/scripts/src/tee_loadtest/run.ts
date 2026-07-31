@@ -1,4 +1,6 @@
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import { requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
+import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
@@ -7,7 +9,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { requireDeployEnv } from '../lib/aws_env.js';
 import { loadCorpus } from './corpus.js';
 import { type PreparedRequest, type StepSpec, runLoadSteps } from './driver.js';
 import { assembleRequest } from './operation.js';
@@ -80,7 +81,7 @@ async function main() {
       `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
   );
 
-  const attestation = await RemoteTeeSigner.getAttestation(url);
+  const attestation = await fetchUnverifiedAttestation(url);
   const encryptionKey = P256PublicKey.fromCoordinates({
     x: attestation.userData.encPubKeyX,
     y: attestation.userData.encPubKeyY,
@@ -111,6 +112,10 @@ async function main() {
     prepareDepth: parseInt(values['prepare-depth'], 10),
     prepare,
     log: msg => console.log(msg),
+    teeAddress: ethAddressFromSecpPublicKey({
+      x: attestation.userData.publicKeyX,
+      y: attestation.userData.publicKeyY,
+    }).toString(),
   });
 
   console.table(

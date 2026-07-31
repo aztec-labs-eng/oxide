@@ -1,14 +1,14 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, formatUnits, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { profileFor } from '../../lib/env_profile.js';
-import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /** Whole tokens each subsidy manager is topped up to (scaled by the token's live decimals). */

@@ -1,7 +1,8 @@
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState, ccipGatewayUrl } from '@oxide/deploy-lib/env_state.js';
+
 import { runAsScript } from '../../lib/entrypoint.js';
 import { type SharedConfig, ZERO_ADDRESS, publishEnvRegistry } from '../../lib/env_registry.js';
-import { EnvState, ccipGatewayUrl } from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**

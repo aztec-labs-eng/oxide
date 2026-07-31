@@ -1,0 +1,58 @@
+# oxide-tee fleet on AWS Nitro
+
+Per-version fleet of Nitro Enclave hosts behind an identity-addressed router. Region `us-east-1`, default VPC.
+
+```
+                        public subnets          │ private subnets (no public IPs, NAT egress)
+[client] ──HTTP/HPKE──▶ ALB ──▶ router (Fargate)│──▶ host proxy ──VSOCK──▶ enclave
+                                   │  x-oxide-tee → host lookup (Cloud Map, private IP)
+                                   └─ no header → least-loaded healthy enclave
+                                                │
+                      registrar Lambda (in-VPC) ┘ getAttestation at boot
+```
+
+Hosts hold no public address and their security group admits exactly two sources — the router and the registrar Lambda — so the ALB is the only route in from the internet. Host egress (EIF from S3, ECR, SSM, package mirrors) and the registrar's (L1 RPC, Aztec node, CRS) leave through one shared NAT gateway; S3 rides a free gateway endpoint instead. The NAT's Elastic IP is published at `/oxide/<env>/shared/fleet/nat-public-ip` — allow-list it on any RPC provider that filters by source.
+
+Each host runs one enclave. The enclave's keys exist only in its memory, so every request sealed for enclave K must reach the host holding K — the router resolves the `x-oxide-tee` header against Cloud Map (`TEE_ADDRESS` attribute). Requests without the header (`getAttestation`) go to the least-loaded healthy enclave; that choice is the fleet's load-balancing decision, because it determines which enclave the client's sealed calls will name. The router, like the host proxy, only ever moves ciphertext.
+
+## Host lifecycle
+
+There is no standing host and no host-side build. The 03-enclave-fleet step builds the EIF **locally** (`nitro-cli build-enclave` in Docker — measuring PCR0 needs the Docker daemon, not Nitro hardware), uploads it plus this directory's boot bundle to the fleet EIF bucket, and creates the version's launch template + ASG (capacity 0).
+
+**Scale-out.** A new instance's user-data pulls the boot bundle and runs `fleet_boot.sh`: download + sha-check the EIF, start the enclave/bridge/proxy units, capture the boot enclave's pubkey to `/var/lib/oxide-tee/boot-identity`. The instance freezes in `Pending:Wait` (launch lifecycle hook) until the version's registrar Lambda registers its enclave on L1, consumes the signer on L2, admits it to Cloud Map, and releases the hook. 04-register approves the locally-measured PCR0 (then renounces), so instance registration is permissionless — the registrar's key pays gas and holds no other authority.
+
+**Health.** `oxide-tee-probe.timer` runs `fleet_probe.sh` every 30s, which sends a real `getAttestation` RPC through the proxy (via `fleet_attestation.mjs`, since the wire format is length-prefixed frames). Three consecutive failures, or an attested pubkey different from the boot capture (the enclave restarted — its registered identity died with the old memory), condemn the instance: Cloud Map health goes UNHEALTHY and `autoscaling set-instance-health` hands it to the ASG for replacement through the same registration path. In-place recovery is never attempted because it is impossible.
+
+**Scale-in.** `fleet_drain.sh` polls the IMDS target-lifecycle-state; on `Terminated` it flips the Cloud Map record to `DRAINING=true` (routers stop handing out this identity but keep resolving sealed calls already addressed to it), waits `DRAIN_GRACE_SECONDS`, deregisters, and releases the termination hook. Clients that race the drain recover by re-fetching an attestation and re-sealing.
+
+Capacity is manual: 04-register sets the env profile's floor; anything above it is `aws autoscaling set-desired-capacity`. The router publishes `Oxide/TeeFleet` `InFlightRequests` + `RoutableTargets` (dimensions Env/Version) to CloudWatch for scaling decisions.
+
+## Ops
+
+```bash
+# Fleet endpoint (also in /oxide/<env>/versions/<v>/enclave-url)
+export TEE_ENCLAVE_HTTP_URL=http://<alb-dns>/rpc
+yarn workspace @oxide/scripts ops:mint-and-deposit alice 1000
+
+# Fleet snapshot as the router sees it
+curl http://<alb-dns>/targets
+
+# One host's proxy, from your laptop — hosts have no public address, so tunnel through SSM:
+aws ssm start-session --target <instance-id> \
+  --document-name AWS-StartPortForwardingSession --parameters 'portNumber=8080,localPortNumber=8080'
+curl http://127.0.0.1:8080/health   # proxy liveness only; does not reach the enclave
+
+# Is the enclave itself alive, and which identity? Run the probe on the host:
+aws ssm start-session --target <instance-id>
+PROXY_HTTP_PORT=8080 /usr/bin/node /opt/oxide-tee-fleet/fleet_attestation.mjs   # prints its pubkey X
+```
+
+Hosts carry `AmazonSSMManagedInstanceCore`, so Session Manager works without SSH:
+
+```bash
+aws ssm start-session --target <instance-id>
+journalctl -u oxide-tee-enclave -u oxide-tee-proxy -u oxide-tee-drain --since -1h
+systemctl list-timers oxide-tee-probe.timer
+```
+
+Registrar Lambda logs: `/aws/lambda/oxide-tee-registrar-<env>-<version>`. Router logs: `/oxide/<env>/tee-router`. A launch that never leaves `Pending:Wait` means the registrar is failing — its hook times out after 1h and the instance is replaced; read the Lambda logs before retrying anything.

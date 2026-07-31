@@ -1,15 +1,16 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
+
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, formatEther, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { EnvState } from '../../lib/env_state.js';
-import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');

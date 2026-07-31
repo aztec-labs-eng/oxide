@@ -1,8 +1,9 @@
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 
+import { requireEnv } from '@oxide/deploy-lib/env.js';
+import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
+
 import { runAsScript } from '../lib/entrypoint.js';
-import { requireEnv } from '../lib/env.js';
-import type { AztecDeployment } from '../lib/state.js';
 
 /**
  * Resolve node's Aztec deployment (registry + rollupVersion)

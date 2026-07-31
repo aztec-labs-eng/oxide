@@ -1,12 +1,11 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import * as env from '@oxide/deploy-lib/env.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 
 import { readFileSync } from 'node:fs';
 import { type Address, type Hex, encodePacked, keccak256 } from 'viem';
-
-import * as env from '../lib/env.js';
-import { setupContext } from '../lib/setup.js';
 
 /**
  * Broadcast an L1-operation payload `{target, payoutToken, calldata}` (as emitted by an old tree's

@@ -1,3 +1,4 @@
+import { TEE_ID_HEADER } from '@oxide/oxide-client/enclave_transport.js';
 import { decodeResponseEnvelope } from '@oxide/oxide-lib/codec.js';
 import { FrameReader } from '@oxide/oxide-lib/framing.js';
 
@@ -160,6 +161,8 @@ export interface RunOptions {
   prepareDepth: number;
   prepare: () => Promise<PreparedRequest>;
   log: (msg: string) => void;
+  /** Enclave eth address the requests were sealed for, so a fleet router pins them to it. */
+  teeAddress?: string;
 }
 
 /**
@@ -207,7 +210,10 @@ export async function runLoadSteps(opts: RunOptions): Promise<StepResult[]> {
             new Uint8Array(body).set(req.body);
             const resp = await fetch(opts.url, {
               method: 'POST',
-              headers: { 'content-type': 'application/octet-stream' },
+              headers: {
+                'content-type': 'application/octet-stream',
+                ...(opts.teeAddress ? { [TEE_ID_HEADER]: opts.teeAddress } : {}),
+              },
               body,
               signal: AbortSignal.timeout(opts.timeoutMs),
             });

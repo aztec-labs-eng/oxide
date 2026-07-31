@@ -1,5 +1,12 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import {
+  EnvState,
+  PLACEHOLDER_DEPOSIT_POOL,
+  PLACEHOLDER_RESOLVER_L2_ADDRESS,
+  ccipGatewayUrl,
+} from '@oxide/deploy-lib/env_state.js';
 import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -7,14 +14,7 @@ import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { type Address, type Hex, createPublicClient, createWalletClient, hexToBytes, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import {
-  EnvState,
-  PLACEHOLDER_DEPOSIT_POOL,
-  PLACEHOLDER_RESOLVER_L2_ADDRESS,
-  ccipGatewayUrl,
-} from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**

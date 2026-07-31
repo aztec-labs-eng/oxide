@@ -1,5 +1,6 @@
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { setupContext } from '../lib/setup.js';
 
 async function main() {
   const { portal } = await setupContext({ portal: true });
