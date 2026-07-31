@@ -22,10 +22,10 @@ if (!env || !version || !repoRoot) {
   );
 }
 
-const dest = (p) =>
-  pathToFileURL(resolve(repoRoot, "yarn-project/scripts/dest", p)).href;
-const { VersionState } = await import(dest("lib/state.js"));
-const { EnvState } = await import(dest("lib/env_state.js"));
+const dest = (pkg, p) =>
+  pathToFileURL(resolve(repoRoot, `yarn-project/${pkg}/dest`, p)).href;
+const { VersionState } = await import(dest("deploy-lib", "state.js"));
+const { EnvState } = await import(dest("deploy-lib", "env_state.js"));
 
 // The version-correct resolver L2 address (the sender that tagged this tree's SIPA notes). The AccountRegistry
 // record's l2Address is rewritten by every resolver cutover, so scripts must not follow it for discovery.
@@ -33,7 +33,7 @@ const { EnvState } = await import(dest("lib/env_state.js"));
 let resolverL2;
 try {
   const { deriveResolverL2Address } = await import(
-    dest("lib/resolver_l2_address.js")
+    dest("scripts", "lib/resolver_l2_address.js")
   );
   resolverL2 = await deriveResolverL2Address(env);
 } catch (err) {
