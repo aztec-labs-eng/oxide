@@ -1,0 +1,6 @@
+{
+  "alias": "resolver-v5",
+  "secret": "0x0b3777e1df39038c96528f8e7424ed3313a0266174669bff8e07aba25178d2fd",
+  "salt": "0x10a8d164e1884c73b9751fb15361dabc223f01bb1c74488a80f3a11d911bc30a",
+  "address": "0x08cf0cc51f5cc1bfbd1e4f1f1dd2a81b37eb9d1ca5a9b351bc617213bd97aab4"
+}
