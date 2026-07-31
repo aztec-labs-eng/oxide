@@ -12,6 +12,12 @@ pub struct K1Scalar {
 }
 
 impl K1Scalar {
+    /// 32 big-endian bytes. Asserts the scalar is in the field.
+    pub fn to_be_bytes(self) -> [u8; 32] {
+        assert(lt_u256(self.scalar_hi, self.scalar_lo, N_HI, N_LO), "scalar not in field");
+        u256_to_be_bytes(self.scalar_hi, self.scalar_lo)
+    }
+
     /// Convert to a noir_bigcurve `Secp256k1Scalar`. Asserts the scalar is in the field.
     pub fn to_scalar(self) -> Secp256k1Scalar {
         assert(lt_u256(self.scalar_hi, self.scalar_lo, N_HI, N_LO), "scalar not in field");
