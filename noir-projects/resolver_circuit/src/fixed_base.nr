@@ -48,6 +48,7 @@ unconstrained fn chain_add_hint(
     slope_hint(acc.x, acc.implicit_y(), x2, y2)
 }
 
+/// Opens a chain with `p + q` (distinct x). The sum's y-coordinate stays implicit in the accumulator.
 fn chain_add_start(p: Secp256k1, q: Secp256k1) -> ChainAcc {
     let (x1, y1, x2, y2) = (p.x, p.y, q.x, q.y);
     // Safety: the two constraints below pin (lambda, x3) to the chord-addition result.
@@ -78,6 +79,8 @@ fn chain_add_start(p: Secp256k1, q: Secp256k1) -> ChainAcc {
     ChainAcc { x: x3, x_prev: x1, y_prev: y1, lambda_prev: lambda }
 }
 
+/// Adds `q` (distinct x) to the chain. The accumulator's implicit y is substituted into the chord constraint, so
+/// each addition costs two quadratic evaluations instead of the three a plain constrained addition needs.
 fn chain_add(acc: ChainAcc, q: Secp256k1) -> ChainAcc {
     let (x2, y2) = (q.x, q.y);
     // Safety: the two constraints below pin (lambda, x3) to the chord-addition result.
@@ -108,6 +111,7 @@ fn chain_add(acc: ChainAcc, q: Secp256k1) -> ChainAcc {
     ChainAcc { x: x3, x_prev: x2, y_prev: y2, lambda_prev: lambda }
 }
 
+/// Closes the chain: materializes and constrains the final point's y-coordinate.
 fn chain_add_end(acc: ChainAcc) -> Secp256k1 {
     // Safety: the constraint below pins y to the accumulator's implicit y-coordinate.
     let y = unsafe { acc.implicit_y() };
@@ -126,6 +130,7 @@ fn chain_add_end(acc: ChainAcc) -> Secp256k1 {
     Secp256k1 { x: acc.x, y, is_infinity: false }
 }
 
+/// Chains all comb windows, leaving the accumulator open for further additions.
 fn fixed_base_mul_acc(digits: [u8; COMB_WINDOWS]) -> ChainAcc {
     let mut acc = chain_add_start(comb_entry(0, digits[0]), comb_entry(1, digits[1]));
     for i in 2..COMB_WINDOWS {
@@ -166,15 +171,17 @@ pub fn fixed_base_mul_add(digits: [u8; COMB_WINDOWS], p: Secp256k1) -> Secp256k1
 
 mod test {
     use crate::comb_table::{COMB_ENTRIES, COMB_WINDOW_BITS, COMB_WINDOWS, COMB_X, COMB_Y};
-    use super::{fixed_base_mul, nibbles_be};
+    use super::{fixed_base_mul, fixed_base_mul_add, nibbles_be};
     use bigcurve::BigCurve;
     use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
     use bignum::{BigNum, Secp256k1_Fr};
 
+    fn generic_mul(be: [u8; 32]) -> Secp256k1 {
+        Secp256k1::one().mul(Secp256k1Scalar::from_bignum(Secp256k1_Fr::from_be_bytes(be)))
+    }
+
     fn assert_matches_generic_mul(be: [u8; 32]) {
-        let expected =
-            Secp256k1::one().mul(Secp256k1Scalar::from_bignum(Secp256k1_Fr::from_be_bytes(be)));
-        assert(fixed_base_mul(nibbles_be(be)).eq(expected));
+        assert(fixed_base_mul(nibbles_be(be)).eq(generic_mul(be)));
     }
 
     fn be_from_u32(value: u32) -> [u8; 32] {
@@ -203,6 +210,13 @@ mod test {
             be[4 * i + 3] = 0x78;
         }
         assert_matches_generic_mul(be);
+    }
+
+    #[test]
+    fn mul_add_matches_generic_mul_then_add() {
+        let be = be_from_u32(0x12345678);
+        let p = generic_mul(be_from_u32(0x9abcdef0));
+        assert(fixed_base_mul_add(nibbles_be(be), p).eq(generic_mul(be) + p));
     }
 
     /// Sweeps digit values across windows: scalar `k` puts digit `(i + k) % 16` in window `i`. The top
