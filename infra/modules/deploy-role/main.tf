@@ -41,6 +41,12 @@ locals {
   image_arn      = "arn:aws:ec2:${var.region}::image/*"
   s3_object_arns = [for arn in local.bucket_arns : "${arn}/*"]
   bucket_arns    = concat([var.registry_bucket_arn], var.static_site_bucket_arns)
+
+  launch_tpl_arn = "arn:aws:ec2:${var.region}:${var.account_id}:launch-template/*"
+  asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
+  lambda_arn     = "arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-tee-*"
+  events_arn     = "arn:aws:events:${var.region}:${var.account_id}:rule/oxide-tee-*"
+  slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
 }
 
 # The role + its GitHub-OIDC trust are built by the shared github-oidc module (see
@@ -70,6 +76,23 @@ data "aws_iam_policy_document" "boundary" {
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
       "iam:GetInstanceProfile",
+      # TEE fleet services (per-version ASG + ALB + router ECS service + registrar Lambda +
+      # lifecycle-hook EventBridge rule + Cloud Map service). iam:CreateServiceLinkedRole is the one
+      # IAM write admitted through the ceiling: AWS auto-creates the ecs/elb/autoscaling
+      # service-linked roles on first use, and the inline grant below pins the exact services.
+      "autoscaling:*",
+      "elasticloadbalancing:*",
+      "ecs:*",
+      "lambda:*",
+      "events:*",
+      "servicediscovery:*",
+      # Cloud Map register/deregister manages Route 53 health checks with the caller's credentials,
+      # even for custom-health services in HTTP namespaces.
+      "route53:CreateHealthCheck",
+      "route53:GetHealthCheck",
+      "route53:UpdateHealthCheck",
+      "route53:DeleteHealthCheck",
+      "iam:CreateServiceLinkedRole",
     ]
     resources = ["*"]
   }
@@ -340,6 +363,220 @@ data "aws_iam_policy_document" "compute" {
   }
 }
 
+# ---------- Inline policy: fleet (ASG, ALB, ECS router, registrar Lambda, Cloud Map) ----------
+
+# Everything the per-version fleet deploy creates and tears down. Writes are name-scoped to
+# oxide-tee-* where the service supports it; the Describe/List families need "*" by AWS design.
+data "aws_iam_policy_document" "fleet" {
+  count = var.fleet_enabled ? 1 : 0
+
+  statement {
+    sid    = "FleetAutoScalingWrite"
+    effect = "Allow"
+    actions = [
+      "autoscaling:CreateAutoScalingGroup",
+      "autoscaling:UpdateAutoScalingGroup",
+      "autoscaling:DeleteAutoScalingGroup",
+      "autoscaling:SetDesiredCapacity",
+      "autoscaling:PutLifecycleHook",
+      "autoscaling:DeleteLifecycleHook",
+      "autoscaling:CompleteLifecycleAction",
+      "autoscaling:RecordLifecycleActionHeartbeat",
+      "autoscaling:CreateOrUpdateTags",
+      "autoscaling:DeleteTags",
+    ]
+    resources = [local.asg_arn]
+  }
+
+  statement {
+    sid    = "FleetAutoScalingRead"
+    effect = "Allow"
+    actions = [
+      "autoscaling:DescribeAutoScalingGroups",
+      "autoscaling:DescribeAutoScalingInstances",
+      "autoscaling:DescribeLifecycleHooks",
+      "autoscaling:DescribeScalingActivities",
+    ]
+    resources = ["*"] # The autoscaling Describe* family does not support resource-level scoping.
+  }
+
+  statement {
+    sid    = "FleetLoadBalancing"
+    effect = "Allow"
+    actions = [
+      "elasticloadbalancing:CreateLoadBalancer",
+      "elasticloadbalancing:DeleteLoadBalancer",
+      "elasticloadbalancing:ModifyLoadBalancerAttributes",
+      "elasticloadbalancing:CreateTargetGroup",
+      "elasticloadbalancing:DeleteTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroupAttributes",
+      "elasticloadbalancing:CreateListener",
+      "elasticloadbalancing:DeleteListener",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:AddTags",
+      "elasticloadbalancing:DescribeLoadBalancers",
+      "elasticloadbalancing:DescribeTargetGroups",
+      "elasticloadbalancing:DescribeListeners",
+      "elasticloadbalancing:DescribeTargetHealth",
+      "elasticloadbalancing:DescribeLoadBalancerAttributes",
+      "elasticloadbalancing:DescribeTargetGroupAttributes",
+    ]
+    resources = ["*"] # ELBv2 write ARNs embed generated ids; the oxide-tee-* names are enforced by the deploy.
+  }
+
+  statement {
+    sid    = "FleetEcs"
+    effect = "Allow"
+    actions = [
+      "ecs:RegisterTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "ecs:CreateService",
+      "ecs:UpdateService",
+      "ecs:DeleteService",
+      "ecs:DescribeServices",
+      "ecs:DescribeClusters",
+      "ecs:ListTasks",
+      "ecs:DescribeTasks",
+      "ecs:TagResource",
+    ]
+    resources = ["*"] # RegisterTaskDefinition and friends are non-resource-scopable.
+  }
+
+  statement {
+    sid    = "FleetLambda"
+    effect = "Allow"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:DeleteFunction",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+      "lambda:AddPermission",
+      "lambda:RemovePermission",
+      "lambda:GetPolicy",
+      "lambda:TagResource",
+    ]
+    resources = [local.lambda_arn]
+  }
+
+  statement {
+    sid    = "FleetEvents"
+    effect = "Allow"
+    actions = [
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:DescribeRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:ListTargetsByRule",
+      "events:TagResource",
+    ]
+    resources = [local.events_arn]
+  }
+
+  statement {
+    sid    = "FleetServiceDiscovery"
+    effect = "Allow"
+    actions = [
+      "servicediscovery:CreateService",
+      "servicediscovery:DeleteService",
+      "servicediscovery:GetService",
+      "servicediscovery:ListServices",
+      "servicediscovery:GetNamespace",
+      "servicediscovery:ListNamespaces",
+      "servicediscovery:RegisterInstance",
+      "servicediscovery:DeregisterInstance",
+      "servicediscovery:UpdateInstanceCustomHealthStatus",
+      "servicediscovery:GetInstance",
+      "servicediscovery:ListInstances",
+      "servicediscovery:DiscoverInstances",
+      "servicediscovery:GetOperation",
+      "servicediscovery:TagResource",
+    ]
+    resources = ["*"] # Cloud Map ARNs embed generated ids; scoping is by the shared namespace.
+  }
+
+  # Cloud Map register/deregister (teardown drains instances) manages Route 53 health checks with
+  # the caller's credentials, even for custom-health services in HTTP namespaces.
+  statement {
+    sid    = "FleetCloudMapRoute53HealthChecks"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHealthCheck",
+      "route53:GetHealthCheck",
+      "route53:UpdateHealthCheck",
+      "route53:DeleteHealthCheck",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "FleetLaunchTemplates"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateLaunchTemplate",
+      "ec2:DeleteLaunchTemplate",
+      "ec2:CreateLaunchTemplateVersion",
+      "ec2:ModifyLaunchTemplate",
+    ]
+    resources = [local.launch_tpl_arn]
+  }
+
+  statement {
+    sid       = "FleetEifObjects"
+    effect    = "Allow"
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+    resources = ["${var.fleet_bucket_arn}/*"]
+  }
+
+  statement {
+    sid       = "FleetEifBucketList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [var.fleet_bucket_arn]
+  }
+
+  statement {
+    sid       = "PassFleetTaskRoles"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [var.router_task_role_arn, var.router_execution_role_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "PassRegistrarRole"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [var.registrar_role_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+
+  # First fleet deploy in a fresh account auto-creates the AWS-managed service-linked roles.
+  statement {
+    sid       = "FleetServiceLinkedRoles"
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = [local.slr_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["ecs.amazonaws.com", "elasticloadbalancing.amazonaws.com", "autoscaling.amazonaws.com"]
+    }
+  }
+}
+
 # ---------- Role + trust + inline policies, via the shared github-oidc module ----------
 
 # The role name (oxide-<name>), the GitHub-OIDC trust (scoped subjects, wildcard-
@@ -357,10 +594,13 @@ module "oidc" {
       subject_patterns     = var.subject_patterns
       max_session_seconds  = var.max_session_seconds
       permissions_boundary = aws_iam_policy.boundary.arn
-      inline_policies = {
-        artifacts = data.aws_iam_policy_document.artifacts.json
-        compute   = data.aws_iam_policy_document.compute.json
-      }
+      inline_policies = merge(
+        {
+          artifacts = data.aws_iam_policy_document.artifacts.json
+          compute   = data.aws_iam_policy_document.compute.json
+        },
+        var.fleet_enabled ? { fleet = data.aws_iam_policy_document.fleet[0].json } : {},
+      )
     }
   }
 }

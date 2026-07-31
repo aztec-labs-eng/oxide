@@ -1,6 +1,7 @@
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { profileFor } from '../lib/env_profile.js';
 import {
   STEPS,
   parseDeployArgs,
@@ -40,8 +41,8 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --from / --plan / --force / --yes', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave', '--force', '--yes'])).toMatchObject({
-      from: '03-enclave',
+    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--force', '--yes'])).toMatchObject({
+      from: '03-enclave-fleet',
       force: true,
       yes: true,
     });
@@ -52,8 +53,8 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --from with --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave', '--to', '05-registry'])).toMatchObject({
-      from: '03-enclave',
+    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--to', '05-registry'])).toMatchObject({
+      from: '03-enclave-fleet',
       to: '05-registry',
     });
   });
@@ -77,7 +78,7 @@ describe('parseDeployArgs', () => {
   });
 
   it('rejects --from after --to in the sequence', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-registry', '--to', '03-enclave'])).toThrow(
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-registry', '--to', '03-enclave-fleet'])).toThrow(
       /comes after --to/,
     );
   });
@@ -94,7 +95,7 @@ describe('stepsFor', () => {
       'build',
       '01-l1',
       '02-l2',
-      '03-enclave',
+      '03-enclave-fleet',
       '04-register',
       '05-registry',
       '07-resolver-cutover',
@@ -124,8 +125,8 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
   });
   it('runs the inclusive range bounded by --from and --to', () => {
-    expect(selectSteps({ ...base, from: '03-enclave', to: '05-registry' }, dev)).toEqual([
-      '03-enclave',
+    expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-registry' }, dev)).toEqual([
+      '03-enclave-fleet',
       '04-register',
       '05-registry',
     ]);

@@ -30,6 +30,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
+COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
@@ -37,6 +38,8 @@ COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-serv
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
+COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the relayer's build graph only.

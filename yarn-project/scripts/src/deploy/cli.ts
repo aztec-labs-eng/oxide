@@ -1,12 +1,13 @@
+import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { DeployEnv } from '@oxide/deploy-lib/state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
+
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseEnvFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { profileFor } from '../lib/env_profile.js';
-import type { DeployEnv } from '../lib/state.js';
-import { VersionState } from '../lib/state.js';
 import { run as smoke } from '../post_deploy/smoke.js';
 import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_args.js';
 import { run as deployL2Token } from './deploy_l2_token.js';
@@ -15,7 +16,7 @@ import { accountGuard, requireTools } from './guards.js';
 import { importEnv } from './import_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
-import { run as enclaveStep } from './steps/enclave.js';
+import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
 import { run as fundSubsidies } from './steps/fund_subsidies.js';
 import { run as l1Step } from './steps/l1.js';
 import { run as relayerStep } from './steps/relayer.js';
@@ -59,7 +60,7 @@ function runShellStep(script: string, args: readonly string[]): void {
 /** Friendly precondition: steps that act on the enclave need it staged first. */
 async function requireEnclave(state: VersionState): Promise<void> {
   if (!(await state.hasEnclave())) {
-    throw new Error(`no enclave for '${state.version}' — run the 03-enclave step first.`);
+    throw new Error(`no enclave for '${state.version}' — run the 03-enclave-fleet step first.`);
   }
 }
 
@@ -80,8 +81,8 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       }
       await deployL2Token(opts);
       break;
-    case '03-enclave':
-      await enclaveStep(opts);
+    case '03-enclave-fleet':
+      await enclaveFleetStep(opts);
       break;
     case '04-register':
       await requireEnclave(state);
@@ -111,9 +112,9 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  const shellsOut = has('build') || has('03-enclave') || has('06-relayer') || has('07-resolver-cutover');
+  const shellsOut = has('build') || has('03-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover');
   if (shellsOut) {
-    tools.add('bash'); // build.sh / enclave-stage.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
+    tools.add('bash'); // build.sh / fleet-stage.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
   }
   if (shellsOut || has('01-l1') || has('05-registry')) {
     tools.add('git');
@@ -122,7 +123,7 @@ function toolsFor(steps: readonly Step[]): string[] {
     tools.add('forge'); // forge broadcast + keystore's `cast`
     tools.add('cast');
   }
-  if (has('03-enclave') || has('06-relayer') || has('07-resolver-cutover')) {
+  if (has('03-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {
       tools.add(t);
     }

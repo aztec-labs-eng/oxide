@@ -2,12 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { TestERC20Abi } from '@oxide/l1-contracts';
-import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
-
-import type { StepOpts } from '../deploy/cli_args.js';
-import * as accountStore from '../lib/account_store.js';
+import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
   type DeployEnv,
   hydrateProcessEnvFor,
@@ -16,14 +11,19 @@ import {
   parseStringFlag,
   readDevL2AccountAddress,
   readDevL2AccountSecret,
-} from '../lib/aws_env.js';
+} from '@oxide/deploy-lib/aws_env.js';
+import { requireEnv } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { driveUntilL1ToL2Ready } from '@oxide/deploy-lib/wait_l1_to_l2.js';
+import { TestERC20Abi } from '@oxide/l1-contracts';
+import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+
+import type { StepOpts } from '../deploy/cli_args.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { requireEnv } from '../lib/env.js';
-import { profileFor } from '../lib/env_profile.js';
 import type { EnvRegistry } from '../lib/env_registry.js';
-import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
 /**
  * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:

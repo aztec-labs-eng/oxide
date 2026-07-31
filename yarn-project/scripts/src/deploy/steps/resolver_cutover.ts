@@ -1,16 +1,16 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { readResolver, updateResolverDepositPool, updateResolverL2Address } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { profileFor } from '../../lib/env_profile.js';
-import { EnvState } from '../../lib/env_state.js';
 import { stageServices } from '../../lib/stage_services.js';
-import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
 

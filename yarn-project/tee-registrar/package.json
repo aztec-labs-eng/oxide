@@ -1,0 +1,23 @@
+{
+  "name": "@oxide/tee-registrar",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dest/registrar_handler.js",
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json",
+    "lint": "../node_modules/.bin/eslint --cache ./src",
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests"
+  },
+  "dependencies": {
+    "@aws-sdk/client-auto-scaling": "^3.1045.0",
+    "@aws-sdk/client-ec2": "^3.1045.0",
+    "@aws-sdk/client-servicediscovery": "^3.1045.0",
+    "@oxide/deploy-lib": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

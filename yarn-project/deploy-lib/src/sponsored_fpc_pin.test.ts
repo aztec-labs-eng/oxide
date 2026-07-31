@@ -4,7 +4,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 
 import { describe, expect, it } from '@jest/globals';
 
-import sponsoredFpcJson from '../../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
+import sponsoredFpcJson from '../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
 import { DEFAULT_TESTNET_SPONSORED_FPC, PINNED_SPONSORED_FPC_SALT } from './env.js';
 
 // If this fails after an @aztec/* bump, re-derive the address, and update the pin.

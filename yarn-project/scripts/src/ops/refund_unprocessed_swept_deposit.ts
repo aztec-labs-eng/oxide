@@ -5,6 +5,9 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import * as env from '@oxide/deploy-lib/env.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -13,10 +16,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
-import { load as loadAccount } from '../lib/account_store.js';
 import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
-import * as env from '../lib/env.js';
-import { setupContext } from '../lib/setup.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;

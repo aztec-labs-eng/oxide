@@ -1,6 +1,7 @@
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { profileFor } from '../lib/env_profile.js';
 import type { SeedArgs } from './cli_args.js';
 import { validateRelayerKey, validateSeedInputs } from './seed.js';
 

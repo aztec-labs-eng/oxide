@@ -1,3 +1,7 @@
+import { isAwsEnv, parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { isSecretNotFound } from '@oxide/deploy-lib/state.js';
+
 import {
   CreateSecretCommand,
   DescribeSecretCommand,
@@ -7,10 +11,7 @@ import {
 } from '@aws-sdk/client-secrets-manager';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { isAwsEnv, parseEnvFlag } from '../lib/aws_env.js';
-import { cliCredentialProvider } from '../lib/credentials.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { isSecretNotFound } from '../lib/state.js';
 
 /**
  * ADMIN script (run with admin creds, like infra/scripts/seed-secrets.sh — NOT the deploy role,

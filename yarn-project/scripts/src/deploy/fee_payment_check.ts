@@ -7,10 +7,10 @@ import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import 'dotenv/config';
+import sponsoredFpcArtifactJson from '@oxide/deploy-lib/artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
+import { DEFAULT_TESTNET_NODE, DEFAULT_TESTNET_SPONSORED_FPC } from '@oxide/deploy-lib/env.js';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
-import { DEFAULT_TESTNET_NODE, DEFAULT_TESTNET_SPONSORED_FPC } from '../lib/env.js';
+import 'dotenv/config';
 
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;

@@ -1,7 +1,8 @@
+import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
+
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { type EnvProfile, profileFor } from '../lib/env_profile.js';
-import { SEED_INPUT_KEYS } from '../lib/state.js';
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 

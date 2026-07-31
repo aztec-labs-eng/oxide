@@ -1,0 +1,867 @@
+import { removeAllInstances } from '@oxide/deploy-lib/cloudmap.js';
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import type { FleetShared } from '@oxide/deploy-lib/state.js';
+
+import {
+  AutoScalingClient,
+  CreateAutoScalingGroupCommand,
+  DeleteAutoScalingGroupCommand,
+  DescribeAutoScalingGroupsCommand,
+  PutLifecycleHookCommand,
+  UpdateAutoScalingGroupCommand,
+} from '@aws-sdk/client-auto-scaling';
+import {
+  CreateLaunchTemplateCommand,
+  CreateLaunchTemplateVersionCommand,
+  DeleteLaunchTemplateCommand,
+  DescribeImagesCommand,
+  DescribeLaunchTemplateVersionsCommand,
+  DescribeLaunchTemplatesCommand,
+  DescribeSubnetsCommand,
+  EC2Client,
+  type RequestLaunchTemplateData,
+} from '@aws-sdk/client-ec2';
+import {
+  CreateServiceCommand,
+  DeleteServiceCommand,
+  DescribeServicesCommand,
+  ECSClient,
+  RegisterTaskDefinitionCommand,
+  UpdateServiceCommand,
+} from '@aws-sdk/client-ecs';
+import {
+  CreateListenerCommand,
+  CreateLoadBalancerCommand,
+  CreateTargetGroupCommand,
+  DeleteLoadBalancerCommand,
+  DeleteTargetGroupCommand,
+  DescribeListenersCommand,
+  DescribeLoadBalancersCommand,
+  DescribeTargetGroupsCommand,
+  ElasticLoadBalancingV2Client,
+  ModifyLoadBalancerAttributesCommand,
+  ModifyTargetGroupAttributesCommand,
+} from '@aws-sdk/client-elastic-load-balancing-v2';
+import {
+  DeleteRuleCommand,
+  EventBridgeClient,
+  PutRuleCommand,
+  PutTargetsCommand,
+  RemoveTargetsCommand,
+} from '@aws-sdk/client-eventbridge';
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+  DeleteFunctionCommand,
+  GetFunctionCommand,
+  LambdaClient,
+  UpdateFunctionCodeCommand,
+  UpdateFunctionConfigurationCommand,
+  waitUntilFunctionActiveV2,
+  waitUntilFunctionUpdatedV2,
+} from '@aws-sdk/client-lambda';
+import {
+  CreateServiceCommand as CreateCloudMapServiceCommand,
+  DeleteServiceCommand as DeleteCloudMapServiceCommand,
+  ListServicesCommand,
+  ServiceDiscoveryClient,
+} from '@aws-sdk/client-servicediscovery';
+
+/**
+ * Per-version fleet resources, created by 03-enclave-fleet and deleted by teardown. Everything is
+ * name-derived from (env, version) so create and delete agree without threading state:
+ *
+ *   ASG + launch template      oxide-tee-<env>-<version>
+ *   ALB + target group         oxide-tee-<env>-<version>   (name cap is 32 chars)
+ *   Cloud Map service          tee-<version>               (inside the shared namespace)
+ *   router ECS service         oxide-tee-router-<env>-<version>
+ *   registrar Lambda + rule    oxide-tee-registrar-<env>-<version>
+ *
+ * Each ensure* is idempotent: create-or-adopt, so a re-run converges instead of failing.
+ */
+
+// Attaching a Lambda to a VPC provisions ENIs, which on a first attachment routinely outlasts the
+// SDK waiter default; the update itself succeeds regardless, so only the waiting needs the headroom.
+const LAMBDA_SETTLE_SECONDS = 900;
+
+/** Order-insensitive comparison, for AWS list fields that come back in arbitrary order. */
+function sameSet(a: string[] | undefined, b: string[]): boolean {
+  return a !== undefined && a.length === b.length && [...a].sort().join() === [...b].sort().join();
+}
+
+export const LAUNCH_HOOK_NAME = 'oxide-registrar';
+export const DRAIN_HOOK_NAME = 'oxide-drain';
+
+export interface FleetNames {
+  asg: string;
+  alb: string;
+  cloudMapService: string;
+  routerService: string;
+  registrar: string;
+  eventRule: string;
+}
+
+export function fleetNames(env: string, version: string): FleetNames {
+  return {
+    asg: `oxide-tee-${env}-${version}`,
+    alb: `oxide-tee-${env}-${version}`,
+    cloudMapService: `tee-${version}`,
+    routerService: `oxide-tee-router-${env}-${version}`,
+    registrar: `oxide-tee-registrar-${env}-${version}`,
+    eventRule: `oxide-tee-${env}-${version}-registrar`,
+  };
+}
+
+export interface FleetClients {
+  ec2: EC2Client;
+  asg: AutoScalingClient;
+  elb: ElasticLoadBalancingV2Client;
+  ecs: ECSClient;
+  lambda: LambdaClient;
+  events: EventBridgeClient;
+  cloudMap: ServiceDiscoveryClient;
+}
+
+export function fleetClients(region = 'us-east-1'): FleetClients {
+  const config = { region, credentials: cliCredentialProvider() };
+  return {
+    ec2: new EC2Client(config),
+    asg: new AutoScalingClient(config),
+    elb: new ElasticLoadBalancingV2Client(config),
+    ecs: new ECSClient(config),
+    lambda: new LambdaClient(config),
+    events: new EventBridgeClient(config),
+    cloudMap: new ServiceDiscoveryClient(config),
+  };
+}
+
+// ── Launch template ───────────────────────────────────────────────────────────
+
+/** Latest AL2023 x86_64 AMI via DescribeImages (the public-SSM alias is outside the deploy role's
+ *  parameter scope). */
+export async function resolveAl2023Ami(c: FleetClients): Promise<string> {
+  const { Images } = await c.ec2.send(
+    new DescribeImagesCommand({
+      Owners: ['amazon'],
+      Filters: [
+        { Name: 'name', Values: ['al2023-ami-2023*-kernel-*-x86_64'] },
+        { Name: 'state', Values: ['available'] },
+      ],
+    }),
+  );
+  const latest = (Images ?? []).sort((a, b) => (b.CreationDate ?? '').localeCompare(a.CreationDate ?? ''))[0];
+  if (!latest?.ImageId) {
+    throw new Error('no AL2023 AMI found');
+  }
+  return latest.ImageId;
+}
+
+export interface HostBootParams {
+  envName: string;
+  version: string;
+  region: string;
+  eifBucket: string;
+  eifS3Key: string;
+  eifSha256: string;
+  bundleS3Key: string;
+  proxyImage: string;
+  cloudMapServiceId: string;
+  asgName: string;
+  drainGraceSeconds: number;
+}
+
+/** User-data: provision the host toolchain, then hand off to the boot bundle staged next to the EIF. */
+export function hostUserData(p: HostBootParams): string {
+  return `#!/bin/bash
+set -euxo pipefail
+dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker jq socat tar gzip
+curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
+dnf install -y nodejs
+usermod -aG ne ec2-user
+usermod -aG docker ec2-user
+systemctl enable --now docker
+cat > /etc/default/oxide-tee-fleet <<EOF
+ENV_NAME=${p.envName}
+VERSION=${p.version}
+AWS_DEFAULT_REGION=${p.region}
+EIF_S3_URI=s3://${p.eifBucket}/${p.eifS3Key}
+EIF_SHA256=${p.eifSha256}
+PROXY_IMAGE_URI=${p.proxyImage}
+CLOUDMAP_SERVICE_ID=${p.cloudMapServiceId}
+ASG_NAME=${p.asgName}
+LAUNCH_HOOK_NAME=${LAUNCH_HOOK_NAME}
+DRAIN_HOOK_NAME=${DRAIN_HOOK_NAME}
+PROXY_HTTP_PORT=8080
+DRAIN_GRACE_SECONDS=${p.drainGraceSeconds}
+EOF
+mkdir -p /tmp/oxide-boot-bundle
+aws s3 cp s3://${p.eifBucket}/${p.bundleS3Key} /tmp/boot-bundle.tar.gz --no-progress
+tar -xzf /tmp/boot-bundle.tar.gz -C /tmp/oxide-boot-bundle
+bash /tmp/oxide-boot-bundle/fleet_boot.sh
+`;
+}
+
+export async function ensureLaunchTemplate(
+  c: FleetClients,
+  name: string,
+  opts: {
+    amiId: string;
+    instanceType: string;
+    securityGroupId: string;
+    instanceProfileArn: string;
+    userData: string;
+    envName: string;
+    version: string;
+  },
+): Promise<string> {
+  const data: RequestLaunchTemplateData = {
+    ImageId: opts.amiId,
+    InstanceType: opts.instanceType as RequestLaunchTemplateData['InstanceType'],
+    IamInstanceProfile: { Arn: opts.instanceProfileArn },
+    EnclaveOptions: { Enabled: true },
+    EbsOptimized: true,
+    Monitoring: { Enabled: true },
+    MetadataOptions: { HttpTokens: 'required', HttpPutResponseHopLimit: 2, InstanceMetadataTags: 'enabled' },
+    // No public address: the host is reachable only from the router and the registrar, both inside
+    // the VPC. Its egress (EIF pull, ECR, SSM, package mirrors) goes through the NAT.
+    NetworkInterfaces: [
+      {
+        DeviceIndex: 0,
+        AssociatePublicIpAddress: false,
+        Groups: [opts.securityGroupId],
+        DeleteOnTermination: true,
+      },
+    ],
+    BlockDeviceMappings: [{ DeviceName: '/dev/xvda', Ebs: { VolumeSize: 50, VolumeType: 'gp3', Encrypted: true } }],
+    UserData: Buffer.from(opts.userData, 'utf8').toString('base64'),
+    TagSpecifications: [
+      {
+        ResourceType: 'instance',
+        Tags: [
+          { Key: 'Name', Value: `${name}-host` },
+          { Key: 'oxide:tier', Value: 'tee-host' },
+          { Key: 'oxide:env', Value: opts.envName },
+          { Key: 'oxide:version', Value: opts.version },
+        ],
+      },
+    ],
+  };
+
+  const existing = await c.ec2
+    .send(new DescribeLaunchTemplatesCommand({ LaunchTemplateNames: [name] }))
+    .catch(() => undefined);
+  const templateId = existing?.LaunchTemplates?.[0]?.LaunchTemplateId;
+  if (!templateId) {
+    const { LaunchTemplate } = await c.ec2.send(
+      new CreateLaunchTemplateCommand({ LaunchTemplateName: name, LaunchTemplateData: data }),
+    );
+    return LaunchTemplate!.LaunchTemplateId!;
+  }
+
+  // A redeploy changes the boot config (new EIF key + sha, proxy image, sometimes AMI or instance
+  // type), and every one of those reaches instances only through the launch template. Adopting the
+  // existing one unchanged would leave the ASG launching the previous enclave — and since the deploy
+  // also rewrites the version's expected PCR0, those replacements would fail registration and churn.
+  // The ASG tracks $Latest, so adding a version when the config differs is enough.
+  const { LaunchTemplateVersions } = await c.ec2.send(
+    new DescribeLaunchTemplateVersionsCommand({ LaunchTemplateId: templateId, Versions: ['$Latest'] }),
+  );
+  const live = LaunchTemplateVersions?.[0]?.LaunchTemplateData;
+  const changed =
+    live?.UserData !== data.UserData || live?.ImageId !== data.ImageId || live?.InstanceType !== data.InstanceType;
+  if (changed) {
+    await c.ec2.send(
+      new CreateLaunchTemplateVersionCommand({ LaunchTemplateId: templateId, LaunchTemplateData: data }),
+    );
+  }
+  return templateId;
+}
+
+// ── Cloud Map service ─────────────────────────────────────────────────────────
+
+export async function ensureCloudMapService(c: FleetClients, namespaceId: string, name: string): Promise<string> {
+  const { Services } = await c.cloudMap.send(
+    new ListServicesCommand({
+      Filters: [{ Name: 'NAMESPACE_ID', Values: [namespaceId], Condition: 'EQ' }],
+    }),
+  );
+  const found = Services?.find(s => s.Name === name);
+  if (found?.Id) {
+    return found.Id;
+  }
+  const { Service } = await c.cloudMap.send(
+    new CreateCloudMapServiceCommand({
+      Name: name,
+      NamespaceId: namespaceId,
+      Description: 'TEE fleet instances for one version. Registered by the registrar after L1+L2 registration.',
+      // Custom (pushed) health: the registrar flips an instance HEALTHY only after L1+L2
+      // registration. FailureThreshold is the API's only accepted value, stated explicitly.
+      HealthCheckCustomConfig: { FailureThreshold: 1 },
+    }),
+  );
+  return Service!.Id!;
+}
+
+// ── ALB + target group + listener ─────────────────────────────────────────────
+
+export interface AlbHandles {
+  albArn: string;
+  albDns: string;
+  targetGroupArn: string;
+}
+
+export async function ensureAlb(
+  c: FleetClients,
+  name: string,
+  opts: { subnetIds: string[]; albSecurityGroupId: string; routerPort: number },
+): Promise<AlbHandles> {
+  const existing = await c.elb.send(new DescribeLoadBalancersCommand({ Names: [name] })).catch(() => undefined);
+  let alb = existing?.LoadBalancers?.[0];
+  if (!alb) {
+    const created = await c.elb.send(
+      new CreateLoadBalancerCommand({
+        Name: name,
+        Type: 'application',
+        Scheme: 'internet-facing',
+        Subnets: opts.subnetIds,
+        SecurityGroups: [opts.albSecurityGroupId],
+      }),
+    );
+    alb = created.LoadBalancers![0];
+  }
+  // Idle timeout must exceed the router's 190s upstream cap, or long sealed calls die at the edge.
+  await c.elb.send(
+    new ModifyLoadBalancerAttributesCommand({
+      LoadBalancerArn: alb.LoadBalancerArn,
+      Attributes: [{ Key: 'idle_timeout.timeout_seconds', Value: '240' }],
+    }),
+  );
+
+  const vpcId = alb.VpcId ?? (await resolveVpcId(c, opts.subnetIds));
+  const existingTg = await c.elb.send(new DescribeTargetGroupsCommand({ Names: [name] })).catch(() => undefined);
+  let tgArn = existingTg?.TargetGroups?.[0]?.TargetGroupArn;
+  if (!tgArn) {
+    const { TargetGroups } = await c.elb.send(
+      new CreateTargetGroupCommand({
+        Name: name,
+        Protocol: 'HTTP',
+        Port: opts.routerPort,
+        VpcId: vpcId,
+        TargetType: 'ip',
+        HealthCheckPath: '/health',
+        HealthCheckIntervalSeconds: 15,
+        HealthyThresholdCount: 2,
+        UnhealthyThresholdCount: 3,
+      }),
+    );
+    tgArn = TargetGroups![0].TargetGroupArn!;
+  }
+  // Draining router tasks must be allowed to finish in-flight sealed calls.
+  await c.elb.send(
+    new ModifyTargetGroupAttributesCommand({
+      TargetGroupArn: tgArn,
+      Attributes: [{ Key: 'deregistration_delay.timeout_seconds', Value: '200' }],
+    }),
+  );
+
+  const { Listeners } = await c.elb
+    .send(new DescribeListenersCommand({ LoadBalancerArn: alb.LoadBalancerArn }))
+    .catch(() => ({ Listeners: undefined }));
+  if (!Listeners?.some(l => l.Port === 80)) {
+    await c.elb.send(
+      new CreateListenerCommand({
+        LoadBalancerArn: alb.LoadBalancerArn,
+        Protocol: 'HTTP',
+        Port: 80,
+        DefaultActions: [{ Type: 'forward', TargetGroupArn: tgArn }],
+      }),
+    );
+  }
+  return { albArn: alb.LoadBalancerArn!, albDns: alb.DNSName!, targetGroupArn: tgArn };
+}
+
+async function resolveVpcId(c: FleetClients, subnetIds: string[]): Promise<string> {
+  const { Subnets } = await c.ec2.send(new DescribeSubnetsCommand({ SubnetIds: [subnetIds[0]] }));
+  return Subnets![0].VpcId!;
+}
+
+// ── Router ECS service ────────────────────────────────────────────────────────
+
+export async function ensureRouterService(
+  c: FleetClients,
+  shared: FleetShared,
+  opts: {
+    envName: string;
+    version: string;
+    region: string;
+    serviceName: string;
+    image: string;
+    desiredCount: number;
+    targetGroupArn: string;
+    routerPort: number;
+  },
+): Promise<void> {
+  const { taskDefinition } = await c.ecs.send(
+    new RegisterTaskDefinitionCommand({
+      family: opts.serviceName,
+      requiresCompatibilities: ['FARGATE'],
+      networkMode: 'awsvpc',
+      cpu: '512',
+      memory: '1024',
+      executionRoleArn: shared.routerExecutionRoleArn,
+      taskRoleArn: shared.routerTaskRoleArn,
+      containerDefinitions: [
+        {
+          name: 'router',
+          image: opts.image,
+          essential: true,
+          portMappings: [{ containerPort: opts.routerPort, protocol: 'tcp' }],
+          environment: [
+            { name: 'OXIDE_ROUTER_CLOUDMAP_NAMESPACE', value: shared.namespaceName },
+            { name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE', value: fleetNames(opts.envName, opts.version).cloudMapService },
+            { name: 'OXIDE_ROUTER_METRIC_ENV', value: opts.envName },
+            { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            { name: 'AWS_REGION', value: opts.region },
+          ],
+          logConfiguration: {
+            logDriver: 'awslogs',
+            options: {
+              'awslogs-group': `/oxide/${opts.envName}/tee-router`,
+              'awslogs-region': opts.region,
+              'awslogs-stream-prefix': opts.version,
+              'awslogs-create-group': 'true',
+            },
+          },
+        },
+      ],
+    }),
+  );
+
+  const existing = await c.ecs.send(
+    new DescribeServicesCommand({ cluster: shared.ecsCluster, services: [opts.serviceName] }),
+  );
+  const active = existing.services?.find(s => s.status === 'ACTIVE');
+  if (active) {
+    await c.ecs.send(
+      new UpdateServiceCommand({
+        cluster: shared.ecsCluster,
+        service: opts.serviceName,
+        taskDefinition: taskDefinition!.taskDefinitionArn,
+        desiredCount: opts.desiredCount,
+      }),
+    );
+    return;
+  }
+  await c.ecs.send(
+    new CreateServiceCommand({
+      cluster: shared.ecsCluster,
+      serviceName: opts.serviceName,
+      taskDefinition: taskDefinition!.taskDefinitionArn,
+      desiredCount: opts.desiredCount,
+      launchType: 'FARGATE',
+      healthCheckGracePeriodSeconds: 60,
+      networkConfiguration: {
+        awsvpcConfiguration: {
+          subnets: shared.subnetIds,
+          securityGroups: [shared.routerSecurityGroupId],
+          assignPublicIp: 'ENABLED',
+        },
+      },
+      loadBalancers: [{ targetGroupArn: opts.targetGroupArn, containerName: 'router', containerPort: opts.routerPort }],
+    }),
+  );
+}
+
+// ── Registrar Lambda + EventBridge wiring ─────────────────────────────────────
+
+export async function ensureRegistrarLambda(
+  c: FleetClients,
+  opts: {
+    name: string;
+    image: string;
+    roleArn: string;
+    envName: string;
+    version: string;
+    cloudMapServiceId: string;
+    subnetIds: string[];
+    securityGroupId: string;
+  },
+): Promise<string> {
+  // In-VPC so it can reach hosts on their private IPs; its own egress (L1 RPC, Aztec node, CRS) goes
+  // through the NAT.
+  const vpcConfig = { SubnetIds: opts.subnetIds, SecurityGroupIds: [opts.securityGroupId] };
+  const environment = {
+    Variables: {
+      OXIDE_ENV: opts.envName,
+      OXIDE_VERSION: opts.version,
+      OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
+      TEE_ATTESTATION_DIR: '/tmp/.attestations',
+      HOME: '/tmp',
+      CRS_PATH: '/tmp/.bb-crs',
+    },
+  };
+  const existing = await c.lambda.send(new GetFunctionCommand({ FunctionName: opts.name })).catch(() => undefined);
+  if (existing?.Configuration?.FunctionArn) {
+    // Skip no-op updates: re-running the step with the same image and wiring should cost nothing, and
+    // every accepted update means another wait for Lambda to settle.
+    const cfg = existing.Configuration;
+    const codeCurrent = existing.Code?.ImageUri === opts.image;
+    const wiringCurrent =
+      sameSet(cfg.VpcConfig?.SubnetIds, opts.subnetIds) &&
+      sameSet(cfg.VpcConfig?.SecurityGroupIds, [opts.securityGroupId]) &&
+      Object.entries(environment.Variables).every(([k, v]) => cfg.Environment?.Variables?.[k] === v);
+    if (codeCurrent && wiringCurrent) {
+      return cfg.FunctionArn!;
+    }
+    if (!codeCurrent) {
+      await c.lambda.send(new UpdateFunctionCodeCommand({ FunctionName: opts.name, ImageUri: opts.image }));
+      await waitUntilFunctionUpdatedV2(
+        { client: c.lambda, maxWaitTime: LAMBDA_SETTLE_SECONDS },
+        {
+          FunctionName: opts.name,
+        },
+      );
+    }
+    await c.lambda.send(
+      new UpdateFunctionConfigurationCommand({
+        FunctionName: opts.name,
+        Environment: environment,
+        VpcConfig: vpcConfig,
+      }),
+    );
+    await waitUntilFunctionUpdatedV2(
+      { client: c.lambda, maxWaitTime: LAMBDA_SETTLE_SECONDS },
+      {
+        FunctionName: opts.name,
+      },
+    );
+    return cfg.FunctionArn!;
+  }
+  const created = await c.lambda.send(
+    new CreateFunctionCommand({
+      FunctionName: opts.name,
+      PackageType: 'Image',
+      Code: { ImageUri: opts.image },
+      Role: opts.roleArn,
+      // Proving the L2 consume runs bb.js WASM in-process; give it real memory. Registration can
+      // outlive one invocation — the flow is resumable and EventBridge retries continue it.
+      MemorySize: 4096,
+      Timeout: 900,
+      EphemeralStorage: { Size: 2048 },
+      Environment: environment,
+      VpcConfig: vpcConfig,
+      Description: `Registers new ${opts.version} fleet enclaves on L1/L2, admits them to Cloud Map, releases the launch hook.`,
+    }),
+  );
+  await waitUntilFunctionActiveV2(
+    { client: c.lambda, maxWaitTime: LAMBDA_SETTLE_SECONDS },
+    {
+      FunctionName: opts.name,
+    },
+  );
+  return created.FunctionArn!;
+}
+
+export async function ensureLifecycleRule(
+  c: FleetClients,
+  opts: { ruleName: string; asgName: string; lambdaArn: string; lambdaName: string },
+): Promise<void> {
+  const { RuleArn } = await c.events.send(
+    new PutRuleCommand({
+      Name: opts.ruleName,
+      Description: `Launch lifecycle hook -> registrar for ${opts.asgName}`,
+      EventPattern: JSON.stringify({
+        source: ['aws.autoscaling'],
+        'detail-type': ['EC2 Instance-launch Lifecycle Action'],
+        detail: { AutoScalingGroupName: [opts.asgName] },
+      }),
+    }),
+  );
+  await c.events.send(
+    new PutTargetsCommand({
+      Rule: opts.ruleName,
+      Targets: [
+        {
+          Id: 'registrar',
+          Arn: opts.lambdaArn,
+          // Registration is resumable; retries continue where a timed-out invocation stopped. The
+          // launch hook's own timeout (ABANDON -> replace) is the final backstop.
+          RetryPolicy: { MaximumRetryAttempts: 5, MaximumEventAgeInSeconds: 3600 },
+        },
+      ],
+    }),
+  );
+  await c.lambda
+    .send(
+      new AddPermissionCommand({
+        FunctionName: opts.lambdaName,
+        StatementId: 'events-invoke',
+        Action: 'lambda:InvokeFunction',
+        Principal: 'events.amazonaws.com',
+        SourceArn: RuleArn,
+      }),
+    )
+    .catch(err => {
+      if ((err as { name?: string }).name !== 'ResourceConflictException') {
+        throw err;
+      }
+    });
+}
+
+// ── ASG ───────────────────────────────────────────────────────────────────────
+
+export async function ensureAsg(
+  c: FleetClients,
+  opts: {
+    asgName: string;
+    launchTemplateId: string;
+    subnetIds: string[];
+    maxSize: number;
+    envName: string;
+    version: string;
+  },
+): Promise<void> {
+  const { AutoScalingGroups } = await c.asg.send(
+    new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [opts.asgName] }),
+  );
+  const tags = [
+    { Key: 'Name', Value: `${opts.asgName}-host`, PropagateAtLaunch: true },
+    { Key: 'oxide:tier', Value: 'tee-host', PropagateAtLaunch: true },
+    { Key: 'oxide:env', Value: opts.envName, PropagateAtLaunch: true },
+    { Key: 'oxide:version', Value: opts.version, PropagateAtLaunch: true },
+  ];
+  if (!AutoScalingGroups?.length) {
+    // Born at 0 capacity: instances only come up after 04-register approves the PCR0 and raises the
+    // minimum, so no enclave ever boots before its image is allow-listed.
+    await c.asg.send(
+      new CreateAutoScalingGroupCommand({
+        AutoScalingGroupName: opts.asgName,
+        LaunchTemplate: { LaunchTemplateId: opts.launchTemplateId, Version: '$Latest' },
+        MinSize: 0,
+        MaxSize: opts.maxSize,
+        DesiredCapacity: 0,
+        VPCZoneIdentifier: opts.subnetIds.join(','),
+        HealthCheckType: 'EC2',
+        HealthCheckGracePeriod: 600,
+        Tags: tags,
+        LifecycleHookSpecificationList: [
+          {
+            LifecycleHookName: LAUNCH_HOOK_NAME,
+            LifecycleTransition: 'autoscaling:EC2_INSTANCE_LAUNCHING',
+            HeartbeatTimeout: 3600,
+            DefaultResult: 'ABANDON',
+          },
+          {
+            LifecycleHookName: DRAIN_HOOK_NAME,
+            LifecycleTransition: 'autoscaling:EC2_INSTANCE_TERMINATING',
+            HeartbeatTimeout: 900,
+            DefaultResult: 'CONTINUE',
+          },
+        ],
+      }),
+    );
+    return;
+  }
+  // Converge every launch-shaping setting, not just the template. Subnets in particular: hosts hold
+  // no public address, so a group still pointing at public subnets launches instances with neither a
+  // public IP nor a NAT route — no package install, no EIF, no proxy, and a registration that waits
+  // on a host that can never boot. Existing instances are unaffected; only new launches move.
+  await c.asg.send(
+    new UpdateAutoScalingGroupCommand({
+      AutoScalingGroupName: opts.asgName,
+      LaunchTemplate: { LaunchTemplateId: opts.launchTemplateId, Version: '$Latest' },
+      MaxSize: opts.maxSize,
+      VPCZoneIdentifier: opts.subnetIds.join(','),
+      HealthCheckType: 'EC2',
+      HealthCheckGracePeriod: 600,
+    }),
+  );
+  for (const hook of [
+    { name: LAUNCH_HOOK_NAME, transition: 'autoscaling:EC2_INSTANCE_LAUNCHING', timeout: 3600, result: 'ABANDON' },
+    { name: DRAIN_HOOK_NAME, transition: 'autoscaling:EC2_INSTANCE_TERMINATING', timeout: 900, result: 'CONTINUE' },
+  ]) {
+    await c.asg.send(
+      new PutLifecycleHookCommand({
+        AutoScalingGroupName: opts.asgName,
+        LifecycleHookName: hook.name,
+        LifecycleTransition: hook.transition,
+        HeartbeatTimeout: hook.timeout,
+        DefaultResult: hook.result,
+      }),
+    );
+  }
+}
+
+/**
+ * Empty the fleet and wait for it to actually be empty, so the next capacity raise launches hosts on
+ * the current launch template. An enclave's identity is bound to the image it booted, so a version
+ * whose image changed can only converge by replacement — and every termination goes through the
+ * drain hook, keeping departing enclaves resolvable for their grace window.
+ *
+ * Returns the number of hosts retired (0 = nothing to do, no wait performed).
+ */
+export async function drainFleetToZero(
+  c: FleetClients,
+  asgName: string,
+  timeoutSeconds: number,
+  log: (msg: string) => void,
+): Promise<number> {
+  const live = async (): Promise<string[]> => {
+    const { AutoScalingGroups } = await c.asg.send(
+      new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [asgName] }),
+    );
+    return (AutoScalingGroups?.[0]?.Instances ?? []).map(i => i.InstanceId!).filter(Boolean);
+  };
+
+  const initial = await live();
+  if (initial.length === 0) {
+    return 0;
+  }
+  log(`  retiring ${initial.length} host(s) before raising capacity: ${initial.join(' ')}`);
+  await setFleetCapacity(c, asgName, 0, 0);
+
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  let last = -1;
+  while (Date.now() < deadline) {
+    const remaining = await live();
+    if (remaining.length === 0) {
+      log(`  fleet ${asgName} drained.`);
+      return initial.length;
+    }
+    if (remaining.length !== last) {
+      log(`  draining: ${remaining.length} host(s) left`);
+      last = remaining.length;
+    }
+    await new Promise(r => setTimeout(r, 15_000));
+  }
+  throw new Error(
+    `fleet ${asgName} still has hosts after ${timeoutSeconds}s. Check the drain agents ` +
+      '(journalctl -u oxide-tee-drain) — a stuck termination hook holds an instance until its timeout.',
+  );
+}
+
+export async function setFleetCapacity(c: FleetClients, asgName: string, min: number, desired?: number): Promise<void> {
+  await c.asg.send(
+    new UpdateAutoScalingGroupCommand({
+      AutoScalingGroupName: asgName,
+      MinSize: min,
+      ...(desired !== undefined ? { DesiredCapacity: desired } : {}),
+    }),
+  );
+}
+
+// ── Teardown ──────────────────────────────────────────────────────────────────
+
+/** Delete every per-version fleet resource. Reverse dependency order; each step tolerates the
+ *  resource already being gone so a half-torn-down version converges. Task definitions and log
+ *  groups are left behind (both are inert and free-to-cheap). */
+export async function deleteFleet(
+  c: FleetClients,
+  env: string,
+  version: string,
+  shared: FleetShared,
+  log: (msg: string) => void,
+): Promise<void> {
+  const names = fleetNames(env, version);
+
+  await c.events.send(new RemoveTargetsCommand({ Rule: names.eventRule, Ids: ['registrar'] })).catch(swallowMissing);
+  await c.events.send(new DeleteRuleCommand({ Name: names.eventRule })).catch(swallowMissing);
+  await c.lambda.send(new DeleteFunctionCommand({ FunctionName: names.registrar })).catch(swallowMissing);
+  log(`  deleted registrar lambda + rule (${names.registrar})`);
+
+  // ForceDelete skips the lifecycle hooks — a teardown must not wait on drain agents.
+  await c.asg
+    .send(new DeleteAutoScalingGroupCommand({ AutoScalingGroupName: names.asg, ForceDelete: true }))
+    .catch(swallowMissing);
+  for (let i = 0; i < 60; i++) {
+    const { AutoScalingGroups } = await c.asg.send(
+      new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [names.asg] }),
+    );
+    if (!AutoScalingGroups?.length) {
+      break;
+    }
+    await new Promise(r => setTimeout(r, 10_000));
+  }
+  await c.ec2.send(new DeleteLaunchTemplateCommand({ LaunchTemplateName: names.asg })).catch(swallowMissing);
+  log(`  deleted ASG + launch template (${names.asg})`);
+
+  const services = await c.ecs.send(
+    new DescribeServicesCommand({ cluster: shared.ecsCluster, services: [names.routerService] }),
+  );
+  if (services.services?.some(s => s.status === 'ACTIVE')) {
+    await c.ecs.send(
+      new DeleteServiceCommand({ cluster: shared.ecsCluster, service: names.routerService, force: true }),
+    );
+  }
+  log(`  deleted router service (${names.routerService})`);
+
+  const albs = await c.elb.send(new DescribeLoadBalancersCommand({ Names: [names.alb] })).catch(() => undefined);
+  const albArn = albs?.LoadBalancers?.[0]?.LoadBalancerArn;
+  if (albArn) {
+    await c.elb.send(new DeleteLoadBalancerCommand({ LoadBalancerArn: albArn }));
+  }
+  const tgs = await c.elb.send(new DescribeTargetGroupsCommand({ Names: [names.alb] })).catch(() => undefined);
+  const tgArn = tgs?.TargetGroups?.[0]?.TargetGroupArn;
+  if (tgArn) {
+    // The ALB delete detaches the TG asynchronously; brief retry instead of a waiter.
+    for (let i = 0; i < 12; i++) {
+      try {
+        await c.elb.send(new DeleteTargetGroupCommand({ TargetGroupArn: tgArn }));
+        break;
+      } catch {
+        await new Promise(r => setTimeout(r, 5000));
+      }
+    }
+  }
+  log(`  deleted ALB + target group (${names.alb})`);
+
+  const { Services } = await c.cloudMap.send(
+    new ListServicesCommand({ Filters: [{ Name: 'NAMESPACE_ID', Values: [shared.namespaceId], Condition: 'EQ' }] }),
+  );
+  const cmService = Services?.find(s => s.Name === names.cloudMapService);
+  if (cmService?.Id) {
+    await removeAllInstances(c.cloudMap, cmService.Id);
+    await c.cloudMap.send(new DeleteCloudMapServiceCommand({ Id: cmService.Id }));
+  }
+  log(`  deleted Cloud Map service (${names.cloudMapService})`);
+}
+
+function swallowMissing(err: unknown): void {
+  const name = (err as { name?: string }).name ?? '';
+  if (!/NotFound|ResourceNotFound|NoSuchEntity|ValidationError/.test(name)) {
+    throw err;
+  }
+}
+
+/** Wait until at least `count` hosts are InService in the ASG (registrations complete). */
+export async function waitForInService(
+  c: FleetClients,
+  asgName: string,
+  count: number,
+  timeoutSeconds: number,
+  log: (msg: string) => void,
+): Promise<void> {
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  let last = '';
+  while (Date.now() < deadline) {
+    const { AutoScalingGroups } = await c.asg.send(
+      new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [asgName] }),
+    );
+    const instances = AutoScalingGroups?.[0]?.Instances ?? [];
+    const inService = instances.filter(i => i.LifecycleState === 'InService').length;
+    const pending = instances.filter(i => i.LifecycleState?.startsWith('Pending')).length;
+    const line = `  fleet ${asgName}: ${inService}/${count} InService (${pending} registering)`;
+    if (line !== last) {
+      log(line);
+      last = line;
+    }
+    if (inService >= count) {
+      return;
+    }
+    await new Promise(r => setTimeout(r, 15_000));
+  }
+  throw new Error(
+    `fleet ${asgName}: fewer than ${count} instances reached InService within ${timeoutSeconds}s. ` +
+      'Check the registrar lambda logs (/aws/lambda/...) — a failed registration ABANDONs the instance.',
+  );
+}

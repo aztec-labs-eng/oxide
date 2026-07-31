@@ -33,6 +33,10 @@ locals {
   ecr_resolver_service_repo = "oxide-resolver-service"
   ecr_relayer_repo          = "oxide-relayer"
 
+  # ECR repos for the TEE fleet: the identity router (Fargate) and the registrar Lambda image.
+  ecr_tee_router_repo    = "oxide-tee-router"
+  ecr_tee_registrar_repo = "oxide-tee-registrar"
+
   # Service ports (must match the systemd units' defaults + the host-stage env).
   account_service_port  = 8082
   resolver_service_port = 8081
@@ -367,6 +371,12 @@ module "ecr" {
     (local.ecr_relayer_repo) = {
       description = "relayer image: SIPA deposit sweeper + tipped withdrawal processor."
     }
+    (local.ecr_tee_router_repo) = {
+      description = "TEE fleet identity router image. Runs as a Fargate service per version."
+    }
+    (local.ecr_tee_registrar_repo) = {
+      description = "TEE fleet registrar Lambda image. One function per version."
+    }
   }
 
   kms_key_arn = module.app_kms.arn
@@ -575,6 +585,12 @@ module "tee_host" {
   key_name               = var.ec2_key_name
   instance_type          = "c5.xlarge"
   root_volume_kms_key_id = module.app_kms.arn
+
+  # Pre-fleet hosts of still-running versions are reached directly on their public address. Fleet
+  # hosts do not use this group (see module.tee_fleet's own, which admits only the router and the
+  # registrar), so these stay open until the last pre-fleet version is torn down.
+  allowed_ssh_cidr  = "0.0.0.0/0"
+  allowed_http_cidr = "0.0.0.0/0"
 }
 
 # =============================================================================
@@ -672,6 +688,28 @@ module "relayer_host" {
 }
 
 # =============================================================================
+#  TEE fleet substrate
+# =============================================================================
+#
+# Shared substrate for the per-version TEE fleets: EIF artifacts bucket, ECS
+# cluster (router services), Cloud Map namespace, fleet IAM (router task/exec
+# roles, registrar Lambda role, host-role additions), ALB/router SGs, and the
+# registrar key secret slot. Per-version resources (ASG, ALB, router service,
+# registrar Lambda) are created by the per-version deploy and torn down with the
+# version.
+
+module "tee_fleet" {
+  source          = "../modules/tee-fleet"
+  env_name        = var.env_name
+  account_id      = var.account_id
+  region          = var.region
+  kms_key_arn     = module.app_kms.arn
+  vpc_id          = data.aws_vpc.default.id
+  host_role_name  = module.tee_host.host_role_name
+  deploy_role_arn = local.deploy_role_arn
+}
+
+# =============================================================================
 #  Scoped deploy role
 # =============================================================================
 #
@@ -721,6 +759,15 @@ module "deploy_role" {
   host_role_arn       = module.tee_host.host_role_arn
   launch_template_arn = module.tee_host.launch_template_arn
   kms_key_arn         = module.app_kms.arn
+
+  # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
+  # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
+  # plan time.
+  fleet_enabled             = true
+  fleet_bucket_arn          = module.tee_fleet.eif_bucket_arn
+  router_task_role_arn      = module.tee_fleet.router_task_role_arn
+  router_execution_role_arn = module.tee_fleet.router_execution_role_arn
+  registrar_role_arn        = module.tee_fleet.registrar_role_arn
 }
 
 # Guard the deploy-role-arn / module-name coupling: if someone renames the
@@ -860,6 +907,71 @@ module "shared_config" {
     "shared/relayer-host/role-arn" = {
       description = "Relayer EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
       value       = module.relayer_host.host_role_arn
+    }
+
+    "shared/ecr/oxide-tee-router-uri" = {
+      description = "ECR repo URI for the TEE fleet router image."
+      value       = module.ecr.repository_urls[local.ecr_tee_router_repo]
+    }
+    "shared/ecr/oxide-tee-registrar-uri" = {
+      description = "ECR repo URI for the TEE fleet registrar Lambda image."
+      value       = module.ecr.repository_urls[local.ecr_tee_registrar_repo]
+    }
+    "shared/fleet/eif-bucket" = {
+      description = "S3 bucket for locally-built EIF artifacts. Fleet hosts pull their EIF from here at boot."
+      value       = module.tee_fleet.eif_bucket_id
+    }
+    "shared/fleet/ecs-cluster" = {
+      description = "ECS cluster name the per-version fleet router services run on."
+      value       = module.tee_fleet.ecs_cluster_name
+    }
+    "shared/fleet/cloudmap-namespace-id" = {
+      description = "Cloud Map HTTP namespace id. The per-version deploy creates its tee-<version> service inside it."
+      value       = module.tee_fleet.cloudmap_namespace_id
+    }
+    "shared/fleet/cloudmap-namespace-name" = {
+      description = "Cloud Map HTTP namespace name, the router's DiscoverInstances scope."
+      value       = module.tee_fleet.cloudmap_namespace_name
+    }
+    "shared/fleet/alb-security-group-id" = {
+      description = "Security group the per-version fleet ALBs attach."
+      value       = module.tee_fleet.alb_security_group_id
+    }
+    "shared/fleet/router-security-group-id" = {
+      description = "Security group the per-version fleet router tasks attach."
+      value       = module.tee_fleet.router_security_group_id
+    }
+    "shared/fleet/router-task-role-arn" = {
+      description = "Router ECS task role ARN, passed in each version's task definition."
+      value       = module.tee_fleet.router_task_role_arn
+    }
+    "shared/fleet/router-execution-role-arn" = {
+      description = "Router ECS execution role ARN (ECR pull + awslogs)."
+      value       = module.tee_fleet.router_execution_role_arn
+    }
+    "shared/fleet/registrar-role-arn" = {
+      description = "Registrar Lambda role ARN, passed at CreateFunction time."
+      value       = module.tee_fleet.registrar_role_arn
+    }
+    "shared/fleet/subnet-ids" = {
+      description = "Comma-joined public subnet ids the per-version ALB and router tasks spread across."
+      value       = join(",", module.tee_fleet.subnet_ids)
+    }
+    "shared/fleet/private-subnet-ids" = {
+      description = "Comma-joined private subnet ids the fleet ASG and registrar Lambda live in. No public IPs; egress via the NAT gateway."
+      value       = join(",", module.tee_fleet.private_subnet_ids)
+    }
+    "shared/fleet/registrar-security-group-id" = {
+      description = "Security group for the registrar Lambda's ENIs, passed in the function's VpcConfig."
+      value       = module.tee_fleet.registrar_security_group_id
+    }
+    "shared/fleet/host-security-group-id" = {
+      description = "Security group the per-version fleet launch template attaches. Ingress only from the router and the registrar."
+      value       = module.tee_fleet.host_security_group_id
+    }
+    "shared/fleet/nat-public-ip" = {
+      description = "Elastic IP the fleet's private tier egresses from. Allow-list it on any L1 RPC / node provider that filters by source."
+      value       = module.tee_fleet.nat_public_ip
     }
     "shared/resolver-service-url" = {
       description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."

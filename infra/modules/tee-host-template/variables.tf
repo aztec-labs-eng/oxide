@@ -44,22 +44,22 @@ variable "ami_id" {
 }
 
 variable "allowed_ssh_cidr" {
-  description = "CIDR allowed to SSH (port 22). Default open since SSH is key-only on AL2023; override to `<your-ip>/32` for prod-like envs."
+  description = "CIDR allowed to SSH (port 22). Empty (the default) creates no SSH rule at all — operator access is SSM Session Manager, which needs no inbound port."
   type        = string
-  default     = "0.0.0.0/0"
+  default     = ""
   validation {
-    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_ssh_cidr))
-    error_message = "allowed_ssh_cidr must be a CIDR like 0.0.0.0/0 or 10.0.0.0/16."
+    condition     = var.allowed_ssh_cidr == "" || can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_ssh_cidr))
+    error_message = "allowed_ssh_cidr must be empty or a CIDR like 10.0.0.0/16."
   }
 }
 
 variable "allowed_http_cidr" {
-  description = "CIDR allowed to reach the proxy port. Default open — the wire payload is HPKE-sealed so the operator and any in-path attacker only see ciphertext."
+  description = "CIDR allowed to reach the proxy port directly. Empty (the default) creates no rule: enclaves are reachable only through the fleet router, whose ingress the tee-fleet module owns."
   type        = string
-  default     = "0.0.0.0/0"
+  default     = ""
   validation {
-    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_http_cidr))
-    error_message = "allowed_http_cidr must be a CIDR like 0.0.0.0/0 or 10.0.0.0/16."
+    condition     = var.allowed_http_cidr == "" || can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_http_cidr))
+    error_message = "allowed_http_cidr must be empty or a CIDR like 10.0.0.0/16."
   }
 }
 

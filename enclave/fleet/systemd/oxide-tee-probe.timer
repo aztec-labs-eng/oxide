@@ -1,0 +1,10 @@
+[Unit]
+Description=Oxide TEE fleet enclave watchdog timer
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=30
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

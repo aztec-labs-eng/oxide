@@ -4,13 +4,13 @@ The shared-infra subsystem of the oxide monorepo: the version-independent AWS su
 
 This directory owns the **run-once-per-account** concerns so that the per-version deploy (the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only per-version work and reads shared handles from SSM.
 
-Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one env-registry, one TEE host launch template, one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
+Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one env-registry, one TEE host launch template, one TEE fleet substrate (private subnets + NAT, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
 
 ## Deploy stages
 
 | Stage                         | What                                                                                                     | Where                                        | Cadence                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
-| Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
+| Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, TEE fleet substrate, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
 | Shared L1 deploy              | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                        | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
 | Per-version tuple deploy      | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                 | `deploy/deploy`, version branch              | Per version                                |
 
@@ -28,13 +28,15 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 ```
 bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
-                           #   static sites, secrets, host launch template, shared SSM
+                           #   static sites, secrets, host launch template, tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   envs/<env>.tfvars        # per-env inputs (account id, key pair name)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
   tee-host-template        # launch template + SG + host role (no running instance)
+  tee-fleet                # fleet substrate: private subnets + NAT, EIF bucket, ECS cluster,
+                           #   Cloud Map namespace, fleet IAM, SGs (incl. the TEE hosts' only ingress)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
   bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)
@@ -55,7 +57,7 @@ The bootstrap mutates IAM, so it is applied **by hand** by an SSO Admin (a human
 
 The bootstrap mints a GitHub OIDC provider and two roles, both non-admin:
 
-- **`oxide-deploy`** — the scoped per-version-deploy role assumed by the deploy workflow. It can push images, launch a TEE host from the shared launch template (`RunInstances` + a scoped `iam:PassRole`), drive it over SSM, read the deployer key, and sync the registry — but a **permissions boundary denies every IAM-write action**, so a deploy can never mint or widen a role.
+- **`oxide-deploy`** — the scoped per-version-deploy role assumed by the deploy workflow. It can push images, upload EIF artifacts, stand up a version's TEE fleet (ASG + ALB + router service + registrar Lambda, with `iam:PassRole` scoped to the pre-minted fleet roles), launch relayer/service hosts from the shared launch templates, drive hosts over SSM, read the deployer key, and sync the registry — but a **permissions boundary denies every IAM-write action** (`iam:CreateServiceLinkedRole` for ecs/elb/autoscaling being the one deliberate exception), so a deploy can never mint or widen a role.
 - **`oxide-ci-readonly`** — read-only. Used by the plan-only infra CI; it can produce a `terraform plan` but never apply.
 
 ## Getting started

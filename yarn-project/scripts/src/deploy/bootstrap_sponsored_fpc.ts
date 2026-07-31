@@ -18,18 +18,17 @@ import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { GasFees } from '@aztec/stdlib/gas';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-
-import 'dotenv/config';
-
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '@oxide/deploy-lib/artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
 import {
   DEFAULT_TESTNET_SPONSORED_FPC,
   PINNED_SPONSORED_FPC_SALT,
   ethereumHost,
   l1PrivateKey,
   nodeUrl,
-} from '../lib/env.js';
+} from '@oxide/deploy-lib/env.js';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+
+import 'dotenv/config';
 
 // Cap maxFeesPerGas above the rollup's current base fee so real-proof sends clear even if the base fee
 // rises between fee prediction and inclusion.

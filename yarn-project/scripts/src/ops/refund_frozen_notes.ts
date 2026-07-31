@@ -1,10 +1,10 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
-import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 
 // Pack notes into batches bounded by size with MAX_FROZEN_NOTES_PER_REFUND

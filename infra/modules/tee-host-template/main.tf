@@ -8,24 +8,18 @@ terraform {
   }
 }
 
-# Reusable substrate for the oxide-tee Nitro host. This module owns the
-# version-independent pieces that the per-version deploy instantiates:
+# Version-independent substrate for oxide-tee Nitro hosts:
 #
-#   - the EC2 host IAM role + instance profile (SSM Session Manager / Run
-#     Command + ECR read for the image pull),
-#   - the security group (SSH + proxy + egress),
-#   - a launch template carrying the Nitro-Enclaves boot config (allocator
-#     sizing, IMDSv2, encrypted root volume, base packages).
+#   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command + ECR read),
+#     which the tee-fleet module extends with the fleet's S3 / Cloud Map / lifecycle grants,
+#   - the host security group, egress-only: hosts take no public address, and their only two
+#     admitted sources (the fleet router and the registrar Lambda) are rules the tee-fleet module
+#     owns, since the SG and role flow from here into that module,
+#   - a launch template carrying the Nitro-Enclaves boot config. The fleet builds its own
+#     per-version launch template (its user-data embeds that version's EIF and handles), so this one
+#     serves only as the reference boot config for a hand-launched host.
 #
-# It deliberately does NOT run an instance. The per-version deploy calls
-# `ec2:RunInstances` against this launch template once per version, so the deploy
-# role needs only `RunInstances` + a scoped `iam:PassRole` on the instance
-# profile — never `iam:CreateRole`. EIPs are allocated and associated per instance
-# by the per-version deploy, not here (a launch template cannot carry an EIP).
-#
-# What this module does NOT do:
-#  - Bootstrap the EIF or the proxy. That runs over SSM in the per-version deploy flow.
-#  - Provision a VPC. Uses the region's default VPC; pass vpc_id / subnet_id to override.
+# It runs no instance and provisions no VPC: the region's default VPC unless vpc_id overrides it.
 
 # ---------- VPC + AMI lookups ----------
 
@@ -89,7 +83,9 @@ resource "aws_iam_instance_profile" "this" {
 # ---------- Security group ----------
 
 resource "aws_security_group" "this" {
-  name        = "oxide-${var.name}-host"
+  name = "oxide-${var.name}-host"
+  # Immutable in AWS: editing this string replaces the group, which cannot happen while any host
+  # still holds it.
   description = "oxide-${var.name}: SSH + proxy HTTP."
   vpc_id      = local.vpc_id
   tags = merge(var.tags, {
@@ -97,10 +93,15 @@ resource "aws_security_group" "this" {
   })
 }
 
+# This group belongs to hand-launched and pre-fleet hosts, which are reached directly on their public
+# address — hence the CIDR rules below. Fleet hosts use the tee-fleet module's own group instead: no
+# public address, ingress only from the router and the registrar.
+
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; the variable description says to override to <ip>/32 for prod-like envs. Hardening lives in the caller.
+  count = var.allowed_ssh_cidr == "" ? 0 : 1
+
   security_group_id = aws_security_group.this.id
-  description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
+  description       = "SSH from operator. Key-only on AL2023."
   ip_protocol       = "tcp"
   from_port         = 22
   to_port           = 22
@@ -108,6 +109,8 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "proxy" {
+  count = var.allowed_http_cidr == "" ? 0 : 1
+
   security_group_id = aws_security_group.this.id
   description       = "HPKE-sealed RPC from clients to the proxy."
   ip_protocol       = "tcp"

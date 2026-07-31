@@ -1,10 +1,9 @@
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
+import { type DeployEnv, isAwsEnv } from '@oxide/deploy-lib/aws_env.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
-
-import { type DeployEnv, isAwsEnv } from '../lib/aws_env.js';
-import { VersionState } from '../lib/state.js';
 
 /**
  * Portal context for the target enclave, from the same env vars the enclave itself boots with. Fabricated data

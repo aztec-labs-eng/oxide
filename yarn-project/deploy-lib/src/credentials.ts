@@ -50,7 +50,18 @@ function resolveOnce(profile?: string): ResolvedCredentials {
   };
 }
 
+/** Lambda has no aws CLI; the runtime injects role credentials as env vars the SDK reads natively. */
+const lambdaEnvProvider: CredentialProvider = () =>
+  Promise.resolve({
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+    sessionToken: process.env.AWS_SESSION_TOKEN,
+  });
+
 export function cliCredentialProvider(profile?: string): CredentialProvider {
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return lambdaEnvProvider;
+  }
   const key = profile ?? '';
   let provider = cached.get(key);
   if (!provider) {

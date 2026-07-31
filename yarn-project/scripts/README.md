@@ -54,7 +54,7 @@ minutes on testnet — this is normal.
 ## 3. Create L2 accounts
 
 Schnorr accounts deployed via the sponsored FPC. Aliases are persisted under
-`scripts/.accounts/<alias>.json` (gitignored) so subsequent commands can reuse them.
+`yarn-project/.accounts/<alias>.json` (gitignored) so subsequent commands can reuse them.
 
 ```bash
 yarn workspace @oxide/scripts deploy:create-l2-account alice

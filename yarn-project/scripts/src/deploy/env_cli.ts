@@ -1,9 +1,10 @@
+import { type DeployEnv, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
+
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { type DeployEnv, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { type EnvProfile, profileFor } from '../lib/env_profile.js';
-import { EnvState } from '../lib/env_state.js';
 import { stageServices } from '../lib/stage_services.js';
 import { run as ensStep } from './steps/ens.js';
 import { run as envL1Step } from './steps/env_l1.js';

@@ -1,12 +1,11 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
+import * as env from '@oxide/deploy-lib/env.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { writeFileSync } from 'node:fs';
-
-import * as env from '../lib/env.js';
-import { setupContext } from '../lib/setup.js';
 
 /**
  * Deposit on L1 WITHOUT spending on L2 — the residual-creation tool for the two deposit-side refund

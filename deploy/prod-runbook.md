@@ -31,7 +31,7 @@ deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json 
 deploy/deploy --env prod --version v5 --pricing-config deploy/pricing/prod.json --to 05-registry   # the real thing
 ```
 
-Runs build → 01-l1 → 02-l2 → 03-enclave → 04-register → 05-registry (`06-relayer` / `08-fund-subsidies` are always skipped on prod; `07-resolver-cutover` / `09-smoke` follow in step 3). At the keyboard: `01-l1` prompts you to type `v5` to confirm broadcasting to chain 1, and `04-register` ends by renouncing the v5 portal's ownership. `03-enclave` is slow (EC2 + EIF build).
+Runs build → 01-l1 → 02-l2 → 03-enclave-fleet → 04-register → 05-registry (`06-relayer` / `08-fund-subsidies` are always skipped on prod; `07-resolver-cutover` / `09-smoke` follow in step 3). At the keyboard: `01-l1` prompts you to type `v5` to confirm broadcasting to chain 1; `04-register` approves the locally-measured PCR0, renounces the v5 portal's ownership, then raises the fleet to its floor (prod: 2 hosts) and waits for the registrar lambda to register each enclave. `03-enclave-fleet` is slow (local EIF build + image pushes + AWS resource creation).
 
 Verify the published entry before go-live — the v5 tuple (portal, pool, operationExecutor, enclave) must be present and the v4 entry untouched:
 

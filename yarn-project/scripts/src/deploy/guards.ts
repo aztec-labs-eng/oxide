@@ -1,10 +1,10 @@
+import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { type DeployEnv, VersionState } from '@oxide/deploy-lib/state.js';
+
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
 import { createPublicClient, http } from 'viem';
-
-import { parseEnvFlag } from '../lib/aws_env.js';
-import { cliCredentialProvider } from '../lib/credentials.js';
-import { type DeployEnv, VersionState } from '../lib/state.js';
 
 /**
  * Preflight guards for the orchestrator, run once before the step sequence rather than per step.

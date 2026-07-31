@@ -1,3 +1,7 @@
+import * as accountStore from '@oxide/deploy-lib/account_store.js';
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
+
 import {
   DescribeInstancesCommand,
   EC2Client,
@@ -6,21 +10,21 @@ import {
 } from '@aws-sdk/client-ec2';
 import { createInterface } from 'node:readline/promises';
 
-import * as accountStore from '../lib/account_store.js';
-import { cliCredentialProvider } from '../lib/credentials.js';
-import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '../lib/state.js';
+import { deleteFleet, fleetClients } from '../fleet/fleet_infra.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
 /**
- * Tear down a version's hosts for a clean rebuild. Terminates the per-version instances tagged
- * `Name=oxide-tee-<env>-<version>-host` (the Nitro host) and `Name=oxide-relayer-<env>-<version>-host`
- * (the version's relayer, whose SQLite state dies with it), and clears the host-derived version SSM
- * outputs (enclave-url, pcr0) so the next deploy re-launches + re-stages instead of treating the dead
- * host as live. The version's relayer key + address are seed inputs and survive teardown, so a
- * redeploy reuses the same funded signer.
+ * Tear down a version's fleet + hosts for a clean rebuild. Deletes the per-version fleet resources
+ * (ASG + launch template, ALB, router service, registrar Lambda + rule, Cloud Map service), then
+ * terminates any straggler instances tagged `Name=oxide-tee-<env>-<version>-host` and the
+ * `Name=oxide-relayer-<env>-<version>-host` relayer (whose SQLite state dies with it), and clears
+ * the fleet-derived version SSM outputs (enclave-url, pcr0, fleet) so the next deploy re-creates the
+ * fleet instead of treating the dead one as live. Orphaned L1 TEE registrations are harmless — their
+ * keys died with enclave memory. The version's relayer key + address are seed inputs and survive
+ * teardown, so a redeploy reuses the same funded signer.
  *
  * Also clears the version's L2 operator (SSM params + the local `.accounts` file) so the next deploy
  * redeploys a fresh one. This is required, not just tidy: the deploy uses an ephemeral PXE, which
@@ -38,9 +42,25 @@ export async function teardown(args: readonly string[]): Promise<void> {
     banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
+  const fleet = await state.getFleet();
   const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
-  await terminateHosts(ec2, nameTags, a);
+  const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
+
+  if (fleet || ids.length > 0) {
+    console.log(
+      `Will delete:${fleet ? ` fleet ${fleet.asgName} (ASG, ALB, router, registrar, Cloud Map)` : ''}` +
+        `${ids.length ? ` instances ${ids.join(' ')}` : ''}`,
+    );
+    await confirmOrAbort(a);
+  }
+
+  // Fleet resources first: the ASG force-delete terminates its own instances; the tag-based
+  // terminate below only catches strays (or pre-fleet hosts).
+  if (fleet) {
+    await deleteFleet(fleetClients(DEFAULT_REGION), state.env, a.version, await state.fleetShared(), console.log);
+  }
+  await terminateHosts(ec2, ids);
 
   // Clear the host-derived outputs (so the enclave step re-stages) and the version's L2 accounts (so
   // the next deploy provisions fresh ones). `--complete` also clears the host-independent L1/L2 outputs.
@@ -62,26 +82,33 @@ export async function teardown(args: readonly string[]): Promise<void> {
   console.log(`Teardown complete for '${a.version}'.`);
 }
 
-async function terminateHosts(ec2: EC2Client, nameTags: readonly string[], a: TeardownArgs): Promise<void> {
-  const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
-  if (ids.length === 0) {
-    console.log(`No host tagged ${nameTags.join(' / ')} to terminate.`);
+async function confirmOrAbort(a: TeardownArgs): Promise<void> {
+  if (a.yes || !process.stdin.isTTY) {
     return;
   }
-  console.log(`Will terminate: ${ids.join(' ')}`);
-  if (!a.yes && process.stdin.isTTY) {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      const reply = await rl.question(`Terminate the '${a.version}' host(s)? Type '${a.version}' to proceed: `);
-      if (reply !== a.version) {
-        throw new Error(`aborted (got '${reply}').`);
-      }
-    } finally {
-      rl.close();
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const reply = await rl.question(`Tear down '${a.version}'? Type '${a.version}' to proceed: `);
+    if (reply !== a.version) {
+      throw new Error(`aborted (got '${reply}').`);
     }
+  } finally {
+    rl.close();
   }
-  await ec2.send(new TerminateInstancesCommand({ InstanceIds: ids }));
-  await waitUntilInstanceTerminated({ client: ec2, maxWaitTime: 300 }, { InstanceIds: ids });
+}
+
+async function terminateHosts(ec2: EC2Client, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) {
+    console.log('No stray hosts to terminate.');
+    return;
+  }
+  // The ASG delete may have terminated some of these already; re-filter to still-alive ids.
+  await ec2.send(new TerminateInstancesCommand({ InstanceIds: [...ids] })).catch(err => {
+    if ((err as { name?: string }).name !== 'InvalidInstanceID.NotFound') {
+      throw err;
+    }
+  });
+  await waitUntilInstanceTerminated({ client: ec2, maxWaitTime: 300 }, { InstanceIds: [...ids] }).catch(() => {});
   console.log('Terminated.');
 }
 

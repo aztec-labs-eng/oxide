@@ -2,6 +2,9 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import * as accountStore from '@oxide/deploy-lib/account_store.js';
+import * as env from '@oxide/deploy-lib/env.js';
+import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -11,9 +14,6 @@ import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey, deriveStealthKey } from './account_keys.js';
-import * as accountStore from './account_store.js';
-import * as env from './env.js';
-import type { ScriptContext } from './setup.js';
 
 /**
  * Rebuild `alias`'s unspent-deposit capsules from chain state. The wallet's PXE is ephemeral, so the deposit hints

@@ -27,6 +27,7 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
+    "@jest/globals": "^30.0.0",
     "@types/node": "^22.15.17",
     "typescript": "^5.3.3"
   }

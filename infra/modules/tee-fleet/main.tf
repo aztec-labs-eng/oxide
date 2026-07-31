@@ -1,0 +1,505 @@
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.40, < 7.0"
+    }
+  }
+}
+
+# Shared substrate for the per-version TEE fleets. A fleet is an Auto Scaling group of Nitro hosts
+# (one enclave per host) behind a per-version ALB + Fargate router, with a per-version registrar
+# Lambda that registers each new enclave on L1/L2 before it receives traffic. This module owns the
+# once-per-account pieces — everything IAM-shaped plus the env-wide network, container, and discovery
+# substrate:
+#
+#   - the private subnet tier + one NAT gateway: hosts and the registrar Lambda run there with no
+#     public address, so the ALB is the only way in from the internet,
+#   - the EIF artifacts bucket (the deploy builds the EIF locally, hosts pull it at boot),
+#   - the ECS cluster the per-version router services run on,
+#   - the Cloud Map HTTP namespace fleet hosts register into (API discovery only, no VPC DNS),
+#   - IAM: router task + execution roles, registrar Lambda role, and the fleet additions to the
+#     existing TEE host role (S3 EIF pull, Cloud Map self-management, lifecycle-hook completion),
+#   - security groups for the ALBs, the router tasks, and the registrar, plus the TEE host SG's only
+#     ingress rules,
+#   - the registrar L1 key secret slot.
+#
+# It does NOT create any per-version resource. The per-version deploy (03-enclave-fleet) creates the
+# launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
+# service, and registrar Lambda — and the version teardown deletes them.
+
+# ---------- VPC + subnets ----------
+
+data "aws_vpc" "default" {
+  count   = var.vpc_id == "" ? 1 : 0
+  default = true
+}
+
+locals {
+  vpc_id = var.vpc_id != "" ? var.vpc_id : try(data.aws_vpc.default[0].id, "")
+}
+
+# Default-VPC public subnets: the ALB and the router tasks (which get public IPs so their ECR pulls
+# don't traverse the NAT). The fleet hosts and the registrar Lambda use the private subnets below.
+data "aws_subnets" "public" {
+  filter {
+    name   = "vpc-id"
+    values = [local.vpc_id]
+  }
+  filter {
+    name   = "default-for-az"
+    values = ["true"]
+  }
+}
+
+# ---------- Private tier: subnets + one NAT gateway ----------
+#
+# TEE hosts hold no public address and admit no inbound traffic: the only way to reach an enclave is
+# ALB -> router -> private IP. Their egress (ECR, S3, SSM, package mirrors) and the registrar
+# Lambda's (L1 RPC, Aztec node, CRS) go out through a single NAT gateway. One gateway, not one per
+# AZ: it is a per-env cost that must not scale with live versions, and an AZ-level outage on the
+# fleet is a capacity event the ASG already handles by replacement.
+
+data "aws_subnet" "nat_public" {
+  filter {
+    name   = "vpc-id"
+    values = [local.vpc_id]
+  }
+  filter {
+    name   = "default-for-az"
+    values = ["true"]
+  }
+  filter {
+    name   = "availability-zone"
+    values = [keys(var.private_subnets)[0]]
+  }
+}
+
+resource "aws_eip" "nat" {
+  domain = "vpc"
+  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-nat" })
+}
+
+resource "aws_nat_gateway" "fleet" {
+  allocation_id = aws_eip.nat.id
+  subnet_id     = data.aws_subnet.nat_public.id
+  tags          = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}" })
+}
+
+resource "aws_subnet" "private" {
+  for_each = var.private_subnets
+
+  vpc_id            = local.vpc_id
+  availability_zone = each.key
+  cidr_block        = each.value
+  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-private-${each.key}" })
+}
+
+resource "aws_route_table" "private" {
+  vpc_id = local.vpc_id
+  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-private" })
+}
+
+resource "aws_route" "private_default" {
+  route_table_id         = aws_route_table.private.id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.fleet.id
+}
+
+resource "aws_route_table_association" "private" {
+  for_each = aws_subnet.private
+
+  subnet_id      = each.value.id
+  route_table_id = aws_route_table.private.id
+}
+
+# Gateway endpoints cost nothing and keep the bulk of the private tier's traffic off the NAT's
+# per-GB meter: every host boot pulls its EIF from S3, and ECR layer blobs are S3 objects too.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = local.vpc_id
+  service_name      = "com.amazonaws.${var.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-s3" })
+}
+
+# ---------- EIF artifacts bucket ----------
+
+# The deploy builds the EIF on the operator's box (nitro-cli build-enclave needs Docker, not Nitro
+# hardware), measures PCR0 locally, and uploads the artifact here; every fleet host downloads the
+# exact same bytes at boot. Content is reproducible from the repo, so no access logging.
+module "eif_bucket" {
+  source      = "../secure-bucket"
+  name        = "oxide-tee-eif-${var.env_name}-${var.account_id}"
+  kms_key_arn = var.kms_key_arn
+}
+
+# ---------- ECS cluster (router services) ----------
+
+resource "aws_ecs_cluster" "fleet" {
+  name = "oxide-tee-fleet-${var.env_name}"
+}
+
+# ---------- Cloud Map namespace ----------
+
+# HTTP namespace: instances are discovered via the DiscoverInstances API (the router), not VPC DNS.
+# Each per-version deploy creates one service (`tee-<version>`) inside it; the registrar Lambda
+# registers an instance only after its enclave is registered on L1 and consumed on L2, so presence +
+# HEALTHY here means "safe to hand out to users".
+resource "aws_service_discovery_http_namespace" "fleet" {
+  name        = "oxide-tee-${var.env_name}"
+  description = "TEE fleet discovery: teeAddress -> host, per version service."
+}
+
+# ---------- Security groups ----------
+
+# Per-version ALBs share this SG. Plain HTTP: dev/staging are reached at the ALB's AWS DNS name
+# (no cert is possible for *.elb.amazonaws.com); prod adds an HTTPS listener + ACM cert when the
+# domain lands, at which point 443 joins this SG.
+resource "aws_security_group" "alb" {
+  name        = "oxide-tee-fleet-alb-${var.env_name}"
+  description = "Per-version TEE fleet ALBs"
+  vpc_id      = local.vpc_id
+  tags        = merge(var.tags, { Name = "oxide-tee-fleet-alb-${var.env_name}" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  security_group_id = aws_security_group.alb.id
+  description       = "Public HTTP to the routers. Payloads are HPKE-sealed end-to-end to the enclave."
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_all" {
+  security_group_id = aws_security_group.alb.id
+  description       = "ALB to router targets."
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# Router Fargate tasks. Inbound only from the ALBs; outbound open (ECR pull, Cloud Map + CloudWatch
+# APIs, and the fleet hosts' proxy port).
+resource "aws_security_group" "router" {
+  name        = "oxide-tee-router-${var.env_name}"
+  description = "TEE fleet router tasks"
+  vpc_id      = local.vpc_id
+  tags        = merge(var.tags, { Name = "oxide-tee-router-${var.env_name}" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "router_from_alb" {
+  security_group_id            = aws_security_group.router.id
+  description                  = "Router HTTP from the fleet ALBs."
+  ip_protocol                  = "tcp"
+  from_port                    = var.router_port
+  to_port                      = var.router_port
+  referenced_security_group_id = aws_security_group.alb.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "router_all" {
+  security_group_id = aws_security_group.router.id
+  description       = "ECR pull, AWS APIs, fleet host proxies."
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# Registrar Lambda ENIs. Egress-only: it dials host proxies on private IPs and reaches L1/L2/CRS
+# through the NAT.
+resource "aws_security_group" "registrar" {
+  name        = "oxide-tee-registrar-${var.env_name}"
+  description = "TEE fleet registrar Lambda"
+  vpc_id      = local.vpc_id
+  tags        = merge(var.tags, { Name = "oxide-tee-registrar-${var.env_name}" })
+}
+
+resource "aws_vpc_security_group_egress_rule" "registrar_all" {
+  security_group_id = aws_security_group.registrar.id
+  description       = "Host proxies (private IPs), L1 RPC, Aztec node, CRS, AWS APIs."
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# ---------- Fleet host security group ----------
+#
+# Fleet hosts get their own group rather than the shared tee-host one: that group is also worn by
+# hand-launched and pre-fleet hosts which are reached directly on their public address, so locking it
+# down would cut them off. This group admits exactly two sources and nothing else.
+
+resource "aws_security_group" "host" {
+  name        = "oxide-tee-fleet-host-${var.env_name}"
+  description = "TEE fleet hosts: router + registrar ingress only."
+  vpc_id      = local.vpc_id
+  tags        = merge(var.tags, { Name = "oxide-tee-fleet-host-${var.env_name}" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "host_from_router" {
+  security_group_id            = aws_security_group.host.id
+  description                  = "Sealed RPC from the fleet routers. The only path to an enclave."
+  ip_protocol                  = "tcp"
+  from_port                    = var.host_proxy_port
+  to_port                      = var.host_proxy_port
+  referenced_security_group_id = aws_security_group.router.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "host_from_registrar" {
+  security_group_id            = aws_security_group.host.id
+  description                  = "Attestation fetch + /live probe from the registrar Lambda."
+  ip_protocol                  = "tcp"
+  from_port                    = var.host_proxy_port
+  to_port                      = var.host_proxy_port
+  referenced_security_group_id = aws_security_group.registrar.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "host_all" {
+  security_group_id = aws_security_group.host.id
+  # Rule descriptions accept only [a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*] — no em dashes, no apostrophes.
+  description = "EIF from S3, ECR, SSM, package mirrors: all via the NAT."
+  ip_protocol = "-1"
+  cidr_ipv4   = "0.0.0.0/0"
+}
+
+# ---------- Router task + execution roles ----------
+
+data "aws_iam_policy_document" "ecs_tasks_trust" {
+  statement {
+    sid     = "EcsTasksAssumeThisRole"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "router_task" {
+  name               = "oxide-tee-router-${var.env_name}"
+  description        = "TEE fleet router task role: Cloud Map discovery + fleet-load metric."
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+data "aws_iam_policy_document" "router_task" {
+  statement {
+    sid       = "DiscoverFleet"
+    actions   = ["servicediscovery:DiscoverInstances"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "PublishFleetLoad"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["Oxide/TeeFleet"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "router_task" {
+  name   = "router"
+  role   = aws_iam_role.router_task.id
+  policy = data.aws_iam_policy_document.router_task.json
+}
+
+resource "aws_iam_role" "router_execution" {
+  name               = "oxide-tee-router-exec-${var.env_name}"
+  description        = "TEE fleet router execution role: ECR pull + awslogs."
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "router_execution_managed" {
+  role       = aws_iam_role.router_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+# awslogs-create-group on the task definition lets the first task create its version's log group,
+# so the deploy needs no logs permissions of its own.
+data "aws_iam_policy_document" "router_execution_logs" {
+  statement {
+    sid       = "CreateRouterLogGroups"
+    actions   = ["logs:CreateLogGroup"]
+    resources = ["arn:aws:logs:${var.region}:${var.account_id}:log-group:/oxide/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "router_execution_logs" {
+  name   = "create-log-groups"
+  role   = aws_iam_role.router_execution.id
+  policy = data.aws_iam_policy_document.router_execution_logs.json
+}
+
+# ---------- Registrar Lambda role ----------
+
+data "aws_iam_policy_document" "lambda_trust" {
+  statement {
+    sid     = "LambdaAssumesThisRole"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "registrar" {
+  name               = "oxide-tee-registrar-${var.env_name}"
+  description        = "Per-version registrar Lambdas: register new fleet enclaves on L1/L2, then admit them to Cloud Map and release their launch hook."
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
+}
+
+# VPCAccess supersedes BasicExecution (same logs grants) and adds the ENI management Lambda performs
+# with this role to attach the function to the private subnets.
+resource "aws_iam_role_policy_attachment" "registrar_vpc_access" {
+  role       = aws_iam_role.registrar.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+data "aws_iam_policy_document" "registrar" {
+  # Same config surface the deploy CLI hydrates from: version SSM scope + env secrets. The L1 key it
+  # signs with is the dedicated registrar slot, not the deployer key (registration is permissionless
+  # once the PCR0 is allow-listed, so this key authorizes nothing but gas).
+  statement {
+    sid = "ReadEnvConfig"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+    ]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/*"]
+  }
+  statement {
+    sid       = "ReadEnvSecrets"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = ["arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/*"]
+  }
+  statement {
+    sid       = "DecryptEnvConfig"
+    actions   = ["kms:Decrypt"]
+    resources = [var.kms_key_arn]
+  }
+  statement {
+    sid       = "ResolveInstance"
+    actions   = ["ec2:DescribeInstances"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "ReleaseLaunchHook"
+    actions = [
+      "autoscaling:CompleteLifecycleAction",
+      "autoscaling:RecordLifecycleActionHeartbeat",
+      "autoscaling:DescribeAutoScalingGroups",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "autoscaling:ResourceTag/oxide:tier"
+      values   = ["tee-host"]
+    }
+  }
+  statement {
+    sid = "AdmitToCloudMap"
+    actions = [
+      "servicediscovery:RegisterInstance",
+      "servicediscovery:DeregisterInstance",
+      "servicediscovery:UpdateInstanceCustomHealthStatus",
+      "servicediscovery:GetInstance",
+      "servicediscovery:ListInstances",
+      "servicediscovery:GetOperation",
+      "servicediscovery:DiscoverInstances",
+    ]
+    resources = ["*"]
+  }
+  # Cloud Map manages instance health-check lifecycle with the caller's credentials and requires
+  # these even for custom-health services in HTTP namespaces — RegisterInstance fails AccessDenied
+  # on route53:CreateHealthCheck without them.
+  statement {
+    sid = "CloudMapRoute53HealthChecks"
+    actions = [
+      "route53:CreateHealthCheck",
+      "route53:GetHealthCheck",
+      "route53:UpdateHealthCheck",
+      "route53:DeleteHealthCheck",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "registrar" {
+  name   = "registrar"
+  role   = aws_iam_role.registrar.id
+  policy = data.aws_iam_policy_document.registrar.json
+}
+
+# ---------- TEE host role additions ----------
+
+# The tee-host-template role predates the fleet and carries only SSM + ECR-read managed policies.
+# Fleet hosts additionally pull the EIF from S3 at boot, and their drain/probe agents manage their
+# own Cloud Map record and lifecycle state.
+data "aws_iam_policy_document" "host_fleet" {
+  statement {
+    sid       = "PullEif"
+    actions   = ["s3:GetObject"]
+    resources = ["${module.eif_bucket.arn}/*"]
+  }
+  statement {
+    sid       = "DecryptEif"
+    actions   = ["kms:Decrypt"]
+    resources = [var.kms_key_arn]
+  }
+  statement {
+    sid = "ManageOwnCloudMapRecord"
+    actions = [
+      "servicediscovery:RegisterInstance",
+      "servicediscovery:DeregisterInstance",
+      "servicediscovery:UpdateInstanceCustomHealthStatus",
+      "servicediscovery:GetInstance",
+      "servicediscovery:GetOperation",
+    ]
+    resources = ["*"]
+  }
+  # Same Cloud Map quirk as the registrar's CloudMapRoute53HealthChecks statement: the drain agent's
+  # re-register/deregister calls fail without caller-side Route 53 health-check permissions.
+  statement {
+    sid = "CloudMapRoute53HealthChecks"
+    actions = [
+      "route53:CreateHealthCheck",
+      "route53:GetHealthCheck",
+      "route53:UpdateHealthCheck",
+      "route53:DeleteHealthCheck",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid = "ManageOwnLifecycle"
+    actions = [
+      "autoscaling:CompleteLifecycleAction",
+      "autoscaling:RecordLifecycleActionHeartbeat",
+      "autoscaling:SetInstanceHealth",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "autoscaling:ResourceTag/oxide:tier"
+      values   = ["tee-host"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "host_fleet" {
+  name   = "fleet"
+  role   = var.host_role_name
+  policy = data.aws_iam_policy_document.host_fleet.json
+}
+
+# ---------- Registrar L1 key secret slot ----------
+
+module "registrar_key" {
+  source      = "../secrets"
+  name        = "oxide/${var.env_name}/tee-registrar-key"
+  description = "TEE fleet registrar EOA private key. 32-byte hex. Funded for registration gas only; registration is permissionless so it holds no other authority. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = var.kms_key_arn
+
+  allowed_reader_arns = [var.deploy_role_arn, aws_iam_role.registrar.arn]
+}

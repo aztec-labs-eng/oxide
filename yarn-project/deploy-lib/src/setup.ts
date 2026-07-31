@@ -17,8 +17,8 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
-import oxideTokenJson from '../../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
-import sponsoredFpcJson from '../../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
+import oxideTokenJson from '../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
+import sponsoredFpcJson from '../artifacts/sponsored_fpc_5.1.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { withResilientReads } from './resilient_node.js';

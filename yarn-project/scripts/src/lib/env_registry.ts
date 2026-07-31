@@ -1,3 +1,6 @@
+import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import type { VersionDeployment } from '@oxide/deploy-lib/state.js';
+
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import AjvDefault, { type ValidateFunction } from 'ajv';
@@ -5,9 +8,6 @@ import addFormatsDefault from 'ajv-formats';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import { cliCredentialProvider } from './credentials.js';
-import type { VersionDeployment } from './state.js';
 
 /**
  * The `<env>.json` env-registry document and the read-modify-write publisher both the per-version

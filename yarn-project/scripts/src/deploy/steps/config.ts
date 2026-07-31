@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 
-import { parseStringFlag } from '../../lib/aws_env.js';
+import { readFileSync } from 'node:fs';
 
 /**
  * `--pricing-config` JSON fields → the env vars `DeployWithdrawalSubsidyManager.s.sol` reads.

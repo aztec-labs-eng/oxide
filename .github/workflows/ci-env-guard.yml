@@ -66,9 +66,10 @@ jobs:
               'yarn-project/scripts/src/deploy/steps/resolver_signup.ts',
               'yarn-project/scripts/src/deploy/update_env_registry.ts',
               'yarn-project/scripts/src/generated/env-registry.schema.json',
-              'yarn-project/scripts/src/lib/env_profile.ts',
               'yarn-project/scripts/src/lib/env_registry.ts',
-              'yarn-project/scripts/src/lib/env_state.ts',
+              'yarn-project/deploy-lib/src/env_profile.ts',
+              'yarn-project/deploy-lib/src/env_state.ts',
+              'yarn-project/deploy-lib/src/state.ts',
             ];
 
             const pr = context.payload.pull_request;

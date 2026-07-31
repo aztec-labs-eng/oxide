@@ -1,13 +1,12 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { EnvState } from '@oxide/deploy-lib/env_state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import { profileFor } from './env_profile.js';
-import { EnvState } from './env_state.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');

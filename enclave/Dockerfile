@@ -72,6 +72,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
 COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
+COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
@@ -83,6 +84,8 @@ COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
+COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave

@@ -1,12 +1,12 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { readFileSync } from 'node:fs';
 
-import { load as loadAccount } from '../lib/account_store.js';
-import { setupContext } from '../lib/setup.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**

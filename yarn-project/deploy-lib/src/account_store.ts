@@ -5,7 +5,25 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ACCOUNTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.accounts');
+/**
+ * Anchored on the workspace root (the directory holding the lockfile) rather than a count of `..`
+ * hops: the store must land in the same place whether this module runs from `src` under jest or from
+ * `dest`, and must not silently move to a different directory if the file is ever relocated.
+ */
+function workspaceRoot(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(path.join(dir, 'yarn.lock'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`account_store: no yarn.lock above ${fileURLToPath(import.meta.url)}`);
+    }
+    dir = parent;
+  }
+  return dir;
+}
+
+/** `yarn-project/.accounts` — gitignored; holds L2 account secrets. */
+const ACCOUNTS_DIR = path.join(workspaceRoot(), '.accounts');
 
 export type StoredAccount = {
   alias: string;

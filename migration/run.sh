@@ -206,8 +206,8 @@ do_upgrade_accounts() {
   # account file with the new address); the v4 tree keeps the original v4-address files for the drain.
   local a src dst
   for a in $(ALIASES); do
-    src="$OXIDE_V4_DIR/yarn-project/scripts/.accounts/$a.json"
-    dst="$OXIDE_V5_DIR/yarn-project/scripts/.accounts/$a.json"
+    src="$OXIDE_V4_DIR/yarn-project/.accounts/$a.json"
+    dst="$OXIDE_V5_DIR/yarn-project/.accounts/$a.json"
     [[ -f "$src" ]] || die "missing $src — did use-v4 run in this tree?"
     mkdir -p "$(dirname "$dst")"
     cp "$src" "$dst"

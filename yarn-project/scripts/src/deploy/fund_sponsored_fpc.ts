@@ -15,9 +15,9 @@ import { ProtocolContractAddress } from '@aztec/protocol-contracts';
 import { GasFees } from '@aztec/stdlib/gas';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import 'dotenv/config';
+import { driveUntilL1ToL2Ready } from '@oxide/deploy-lib/wait_l1_to_l2.js';
 
-import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
+import 'dotenv/config';
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 

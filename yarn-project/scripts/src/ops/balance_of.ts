@@ -1,4 +1,5 @@
-import { setupContext } from '../lib/setup.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+
 import { syncDeposits } from '../lib/sync_deposits.js';
 
 async function main() {
