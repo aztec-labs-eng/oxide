@@ -5,6 +5,11 @@
 //! Every term is a table entry, so a window costs one lookup and one addition — no doublings. Row
 //! offsets are distinct and cancel: no entry is infinity, no addition doubles, and the accumulated
 //! windows need no correction.
+//!
+//! Additions are incomplete chord additions chained as in bb biggroup's `chain_add_accumulator`: the
+//! accumulator's y-coordinate stays implicit and is substituted into the next slope constraint, so a
+//! window costs two quadratic expressions and two range checks instead of three of each. An `x`
+//! collision is unsatisfiable, not unsound; row offsets put it out of reach.
 
 use bigcurve::curves::secp256k1::Secp256k1;
 use bigcurve::internal::evaluate_quadratic_expression;
@@ -12,26 +17,45 @@ use bignum::{BigNum, Secp256k1_Fq};
 
 use crate::comb_table::{COMB_WINDOWS, COMB_X, COMB_Y};
 
-unconstrained fn add_hint(
+/// Running sum with an implicit y-coordinate `lambda_prev * (x_prev - x) - y_prev`, where
+/// `(x_prev, y_prev)` is the last point added and `lambda_prev` the chord slope that produced `x`.
+struct ChainAcc {
+    x: Secp256k1_Fq,
+    x_prev: Secp256k1_Fq,
+    y_prev: Secp256k1_Fq,
+    lambda_prev: Secp256k1_Fq,
+}
+
+impl ChainAcc {
+    unconstrained fn implicit_y(self) -> Secp256k1_Fq {
+        self.lambda_prev * (self.x_prev - self.x) - self.y_prev
+    }
+}
+
+unconstrained fn slope_hint(
     x1: Secp256k1_Fq,
     y1: Secp256k1_Fq,
     x2: Secp256k1_Fq,
     y2: Secp256k1_Fq,
-) -> (Secp256k1_Fq, Secp256k1_Fq, Secp256k1_Fq) {
+) -> (Secp256k1_Fq, Secp256k1_Fq) {
     let lambda = (y2 - y1) / (x2 - x1);
-    let x3 = lambda * lambda - x2 - x1;
-    (lambda, x3, lambda * (x1 - x3) - y1)
+    (lambda, lambda * lambda - x2 - x1)
 }
 
-/// Incomplete chord addition. An `x` collision is unsatisfiable, not unsound; row offsets put it out
-/// of reach.
-pub fn incomplete_add(p: Secp256k1, q: Secp256k1) -> Secp256k1 {
+unconstrained fn chain_add_hint(
+    acc: ChainAcc,
+    x2: Secp256k1_Fq,
+    y2: Secp256k1_Fq,
+) -> (Secp256k1_Fq, Secp256k1_Fq) {
+    slope_hint(acc.x, acc.implicit_y(), x2, y2)
+}
+
+fn chain_add_start(p: Secp256k1, q: Secp256k1) -> ChainAcc {
     let (x1, y1, x2, y2) = (p.x, p.y, q.x, q.y);
-    // Safety: the three constraints below pin (lambda, x3, y3) to the chord-addition result.
-    let (lambda, x3, y3) = unsafe { add_hint(x1, y1, x2, y2) };
-    x3.validate_in_range();
-    y3.validate_in_range();
+    // Safety: the two constraints below pin (lambda, x3) to the chord-addition result.
+    let (lambda, x3) = unsafe { slope_hint(x1, y1, x2, y2) };
     lambda.validate_in_range();
+    x3.validate_in_range();
     x1.assert_is_not_equal(x2);
 
     // lambda * (x2 - x1) - (y2 - y1) = 0
@@ -52,17 +76,72 @@ pub fn incomplete_add(p: Secp256k1, q: Secp256k1) -> Secp256k1 {
         [x3, x2, x1],
         [true, true, true],
     );
-    // lambda * (x3 - x1) + y3 + y1 = 0
+
+    ChainAcc { x: x3, x_prev: x1, y_prev: y1, lambda_prev: lambda }
+}
+
+fn chain_add(acc: ChainAcc, q: Secp256k1) -> ChainAcc {
+    let (x2, y2) = (q.x, q.y);
+    // Safety: the two constraints below pin (lambda, x3) to the chord-addition result.
+    let (lambda, x3) = unsafe { chain_add_hint(acc, x2, y2) };
+    lambda.validate_in_range();
+    x3.validate_in_range();
+    acc.x.assert_is_not_equal(x2);
+
+    // lambda * (x2 - acc.x) - y2 + implicit_y(acc) = 0
+    evaluate_quadratic_expression(
+        [[lambda], [acc.lambda_prev]],
+        [[false], [false]],
+        [[x2, acc.x], [acc.x_prev, acc.x]],
+        [[false, true], [false, true]],
+        [y2, acc.y_prev],
+        [true, true],
+    );
+    // lambda^2 - x3 - x2 - acc.x = 0
     evaluate_quadratic_expression(
         [[lambda]],
         [[false]],
-        [[x3, x1]],
-        [[false, true]],
-        [y3, y1],
-        [false, false],
+        [[lambda]],
+        [[false]],
+        [x3, x2, acc.x],
+        [true, true, true],
     );
 
-    Secp256k1 { x: x3, y: y3, is_infinity: false }
+    ChainAcc { x: x3, x_prev: x2, y_prev: y2, lambda_prev: lambda }
+}
+
+fn chain_add_end(acc: ChainAcc) -> Secp256k1 {
+    // Safety: the constraint below pins y to the accumulator's implicit y-coordinate.
+    let y = unsafe { acc.implicit_y() };
+    y.validate_in_range();
+
+    // lambda_prev * (x_prev - acc.x) - y_prev - y = 0
+    evaluate_quadratic_expression(
+        [[acc.lambda_prev]],
+        [[false]],
+        [[acc.x_prev, acc.x]],
+        [[false, true]],
+        [acc.y_prev, y],
+        [true, true],
+    );
+
+    Secp256k1 { x: acc.x, y, is_infinity: false }
+}
+
+fn fixed_base_mul_acc(digits: [u8; COMB_WINDOWS]) -> ChainAcc {
+    let mut acc = chain_add_start(comb_entry(0, digits[0]), comb_entry(1, digits[1]));
+    for i in 2..COMB_WINDOWS {
+        acc = chain_add(acc, comb_entry(i, digits[i]));
+    }
+    acc
+}
+
+fn comb_entry(window: u32, digit: u8) -> Secp256k1 {
+    Secp256k1 {
+        x: COMB_X[window][digit as u32],
+        y: COMB_Y[window][digit as u32],
+        is_infinity: false,
+    }
 }
 
 /// Little-endian base-16 digits of a big-endian value, zero-padded to a full set of windows. The
@@ -79,17 +158,12 @@ pub fn nibbles_be<let N: u32>(bytes: [u8; N]) -> [u8; COMB_WINDOWS] {
 
 /// `G * sum_i(digits[i] * 16^i)`. A zero scalar has no affine representation and is unsatisfiable.
 pub fn fixed_base_mul(digits: [u8; COMB_WINDOWS]) -> Secp256k1 {
-    let mut acc = Secp256k1 {
-        x: COMB_X[0][digits[0] as u32],
-        y: COMB_Y[0][digits[0] as u32],
-        is_infinity: false,
-    };
-    for i in 1..COMB_WINDOWS {
-        let digit = digits[i] as u32;
-        let entry = Secp256k1 { x: COMB_X[i][digit], y: COMB_Y[i][digit], is_infinity: false };
-        acc = incomplete_add(acc, entry);
-    }
-    acc
+    chain_add_end(fixed_base_mul_acc(digits))
+}
+
+/// `G * sum_i(digits[i] * 16^i) + p`, with `p`'s addition folded into the chain.
+pub fn fixed_base_mul_add(digits: [u8; COMB_WINDOWS], p: Secp256k1) -> Secp256k1 {
+    chain_add_end(chain_add(fixed_base_mul_acc(digits), p))
 }
 
 mod test {

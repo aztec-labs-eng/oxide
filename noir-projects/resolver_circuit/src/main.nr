@@ -16,7 +16,7 @@ use bignum::Secp256k1_Fr;
 use oxide_lib::recipient_commitment::compute_recipient_commitment;
 
 use crate::comb_table::COMB_WINDOWS;
-use crate::fixed_base::{fixed_base_mul, incomplete_add, nibbles_be};
+use crate::fixed_base::{fixed_base_mul, fixed_base_mul_add, nibbles_be};
 use crate::helpers::{
     field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
     secp256k1_point_to_eth_address,
@@ -101,10 +101,7 @@ fn resolve(
     // drops the digest's top byte, so the secret never reaches 2^248, and no second 31-byte
     // encoding of it exists below the BN254 modulus.
     let shared_secret_be: [u8; 31] = shared_secret_as_field.to_be_bytes();
-    let recovery_point = incomplete_add(
-        fixed_base_mul(nibbles_be(shared_secret_be)),
-        user_public_key,
-    );
+    let recovery_point = fixed_base_mul_add(nibbles_be(shared_secret_be), user_public_key);
     let recovery_address = secp256k1_point_to_eth_address(recovery_point);
 
     (recipient_commitment, recovery_address)
