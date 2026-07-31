@@ -6,10 +6,8 @@
 //! offsets are distinct and cancel: no entry is infinity, no addition doubles, and the accumulated
 //! windows need no correction.
 //!
-//! Additions are incomplete chord additions chained as in bb biggroup's `chain_add_accumulator`: the
-//! accumulator's y-coordinate stays implicit and is substituted into the next slope constraint, so a
-//! window costs two quadratic expressions and two range checks instead of three of each. An `x`
-//! collision is unsatisfiable, not unsound; row offsets put it out of reach.
+//! Uses running sum idea from 
+//! https://github.com/AztecProtocol/aztec-packages/blob/86f69c8751f63ca604a1dab5967f208b211a1611/barretenberg/cpp/src/barretenberg/stdlib/primitives/biggroup/biggroup.hpp#L309
 
 use bigcurve::curves::secp256k1::Secp256k1;
 use bigcurve::internal::evaluate_quadratic_expression;
