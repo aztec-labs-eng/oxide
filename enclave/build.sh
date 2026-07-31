@@ -46,7 +46,11 @@ echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # Build-args listed in stable alphabetical order — a different order can affect
 # layer-cache lookup hashes on some buildkit versions, surfacing as spurious
 # "non-reproducible" diffs even when the underlying inputs are identical.
+#
+# --platform: the base pins are multi-arch indexes, so a digest alone resolves to the builder's own
+# architecture. The Nitro host is x86_64, and a different architecture is a different PCR0.
 docker build \
+    --platform linux/amd64 \
     --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \
     --build-arg "L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}" \
     --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
