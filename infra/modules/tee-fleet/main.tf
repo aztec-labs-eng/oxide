@@ -42,8 +42,9 @@ locals {
   vpc_id = var.vpc_id != "" ? var.vpc_id : try(data.aws_vpc.default[0].id, "")
 }
 
-# Default-VPC public subnets: the ALB and the router tasks (which get public IPs so their ECR pulls
-# don't traverse the NAT). The fleet hosts and the registrar Lambda use the private subnets below.
+# Default-VPC public subnets, restricted to the private tier's AZs: the ALB and the router tasks
+# (which get public IPs so their ECR pulls don't traverse the NAT) stay AZ-aligned with the hosts —
+# a router in a hostless AZ pays cross-AZ transfer on every forwarded byte for no availability gain.
 data "aws_subnets" "public" {
   filter {
     name   = "vpc-id"
@@ -52,6 +53,10 @@ data "aws_subnets" "public" {
   filter {
     name   = "default-for-az"
     values = ["true"]
+  }
+  filter {
+    name   = "availability-zone"
+    values = keys(var.private_subnets)
   }
 }
 
