@@ -15,6 +15,7 @@ import { join } from 'node:path';
 
 import { readDevL2AccountAddress, readDevL2AccountSecret } from './aws_env.js';
 import { profileFor } from './env_profile.js';
+import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
 import { type ScriptContext, ensureAccountDeployed, getOrCreateAccount, setupContext } from './setup.js';
 import type { DeployEnv, VersionState } from './state.js';
@@ -50,6 +51,8 @@ export interface RegisterInstanceOpts {
   registrationBlock?: bigint;
   /** Reuse an existing context (the CLI passes its own); the Lambda lets one be created. */
   ctx?: ScriptContext;
+  /** Held while sending L1 txs; registrars sharing the env's key must pass one (the CLI's local path has no peers). */
+  l1Lock?: L1Lock;
 }
 
 export interface RegisteredInstance {
@@ -67,7 +70,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       l2Token: true,
       feePayment: profile.feePayment,
     }));
-  const { node, portal, wallet, paymentMethod, l2Token } = ctx;
+  const { node, portal, wallet, paymentMethod, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
   const { attestation, userData } = await fetchUnverifiedAttestation(url);
@@ -127,77 +130,84 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     leafIndex = prior.leafIndex;
     console.log(`  recovered leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
   } else {
-    // Staged verification: under EIP-7883 the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in one tx
-    // alongside registerTee, so the cert chain and the two attestation halves are cached first.
-    // All of it is permissionless.
-    const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
-    console.log(`Staging Nitro certs (${caStagingEntries.length} CA intermediates + 1 leaf)...`);
-    for (let i = 0; i < caStagingEntries.length; i++) {
-      const { cert, parentCertHash } = caStagingEntries[i];
-      const { txHash } = await expectL1Success(
-        `verifyTeeCACert[${i}]`,
-        portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
-      );
-      console.log(`  intermediate[${i}] staged (tx=${txHash})`);
-    }
-    {
-      const { cert, parentCertHash } = leafStagingEntry;
-      const { txHash } = await expectL1Success(
-        'verifyTeeClientCert',
-        portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
-      );
-      console.log(`  leaf staged (tx=${txHash}, leafHash=${leafCertHash.toString()})`);
-    }
-
-    const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
-    console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
-    await expectL1Success(
-      'verifyTeeAttestationHash',
-      portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
-    );
-    await expectL1Success(
-      'verifyTeeAttestationSig',
-      portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
-    );
-
-    console.log('Calling portal.registerTee on L1...');
-    const {
-      txHash,
-      receipt,
-      event: teeAddedEvent,
-    } = await expectL1Success(
-      'registerTee',
-      portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
-        waitForReceipt: true,
-      }),
-    );
-    console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
-    if (receipt!.status !== 'success') {
-      // Mined but reverted: re-simulate at the landing block so viem decodes the custom error name.
-      const writeContract = portal.getWriteContract();
-      try {
-        await writeContract.simulate.registerTee(
-          [
-            `0x${attestationTbs.toString('hex')}`,
-            `0x${signature.toString('hex')}`,
-            publicKeyX.toString() as `0x${string}`,
-            publicKeyY.toString() as `0x${string}`,
-            encPubKeyX.toString() as `0x${string}`,
-            encPubKeyY.toString() as `0x${string}`,
-          ],
-          { blockNumber: receipt!.blockNumber },
+    await opts.l1Lock?.acquire(l1Client.account.address);
+    try {
+      // Staged verification: under EIP-7883 the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in one tx
+      // alongside registerTee, so the cert chain and the two attestation halves are cached first.
+      // All of it is permissionless.
+      const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
+      console.log(`Staging Nitro certs (${caStagingEntries.length} CA intermediates + 1 leaf)...`);
+      for (let i = 0; i < caStagingEntries.length; i++) {
+        const { cert, parentCertHash } = caStagingEntries[i];
+        const { txHash } = await expectL1Success(
+          `verifyTeeCACert[${i}]`,
+          portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
         );
-      } catch (e) {
-        throw new Error(`registerTee reverted on-chain: ${(e as Error).message}\n  tx: ${txHash}`);
+        console.log(`  intermediate[${i}] staged (tx=${txHash})`);
       }
-      throw new Error(`registerTee reverted but re-simulation succeeded — possible race / state drift. tx: ${txHash}`);
+      {
+        const { cert, parentCertHash } = leafStagingEntry;
+        const { txHash } = await expectL1Success(
+          'verifyTeeClientCert',
+          portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
+        );
+        console.log(`  leaf staged (tx=${txHash}, leafHash=${leafCertHash.toString()})`);
+      }
+
+      const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
+      console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
+      await expectL1Success(
+        'verifyTeeAttestationHash',
+        portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
+      );
+      await expectL1Success(
+        'verifyTeeAttestationSig',
+        portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
+      );
+
+      console.log('Calling portal.registerTee on L1...');
+      const {
+        txHash,
+        receipt,
+        event: teeAddedEvent,
+      } = await expectL1Success(
+        'registerTee',
+        portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
+          waitForReceipt: true,
+        }),
+      );
+      console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
+      if (receipt!.status !== 'success') {
+        // Mined but reverted: re-simulate at the landing block so viem decodes the custom error name.
+        const writeContract = portal.getWriteContract();
+        try {
+          await writeContract.simulate.registerTee(
+            [
+              `0x${attestationTbs.toString('hex')}`,
+              `0x${signature.toString('hex')}`,
+              publicKeyX.toString() as `0x${string}`,
+              publicKeyY.toString() as `0x${string}`,
+              encPubKeyX.toString() as `0x${string}`,
+              encPubKeyY.toString() as `0x${string}`,
+            ],
+            { blockNumber: receipt!.blockNumber },
+          );
+        } catch (e) {
+          throw new Error(`registerTee reverted on-chain: ${(e as Error).message}\n  tx: ${txHash}`);
+        }
+        throw new Error(
+          `registerTee reverted but re-simulation succeeded — possible race / state drift. tx: ${txHash}`,
+        );
+      }
+      if (!teeAddedEvent) {
+        throw new Error('Could not locate TEEAdded event in the L1 receipt.');
+      }
+      messageKey = teeAddedEvent.messageKey;
+      leafIndex = teeAddedEvent.leafIndex;
+      console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
+    } finally {
+      await opts.l1Lock?.release();
     }
-    if (!teeAddedEvent) {
-      throw new Error('Could not locate TEEAdded event in the L1 receipt.');
-    }
-    messageKey = teeAddedEvent.messageKey;
-    leafIndex = teeAddedEvent.leafIndex;
-    console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
   }
 
   // The L2 contract takes each secp256k1 coordinate as (hi, lo) field pairs — big-endian halves —

@@ -1,6 +1,7 @@
 import { hydrateProcessEnvFor, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
 import { admitInstance } from '@oxide/deploy-lib/cloudmap.js';
 import { resolveInstancePrivateIp, waitForEnclave } from '@oxide/deploy-lib/host_probe.js';
+import { L1Lock, l1LockTable } from '@oxide/deploy-lib/l1_lock.js';
 import { registerTeeInstance } from '@oxide/deploy-lib/register_instance.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -9,8 +10,10 @@ import {
   CompleteLifecycleActionCommand,
   RecordLifecycleActionHeartbeatCommand,
 } from '@aws-sdk/client-auto-scaling';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { EC2Client } from '@aws-sdk/client-ec2';
 import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Per-version registrar Lambda. EventBridge invokes it on the fleet ASG's launch lifecycle hook:
@@ -71,7 +74,12 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
     console.log(`registering instance ${detail.EC2InstanceId} at ${url}`);
 
     await waitForEnclave(url, 10 * 60 * 1000);
-    const { ethAddress } = await registerTeeInstance(url, { env, version, state });
+    const l1Lock = new L1Lock(
+      new DynamoDBClient({ region }),
+      l1LockTable(env),
+      `${detail.EC2InstanceId}#${randomUUID()}`,
+    );
+    const { ethAddress } = await registerTeeInstance(url, { env, version, state, l1Lock });
 
     await admitInstance(cloudMap, cloudMapServiceId, detail.EC2InstanceId, {
       ip,

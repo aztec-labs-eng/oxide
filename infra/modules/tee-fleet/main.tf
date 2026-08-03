@@ -23,7 +23,9 @@ terraform {
 #     existing TEE host role (S3 EIF pull, Cloud Map self-management, lifecycle-hook completion),
 #   - security groups for the ALBs, the router tasks, and the registrar, plus the TEE host SG's only
 #     ingress rules,
-#   - the registrar L1 key secret slot.
+#   - the registrar L1 key secret slot,
+#   - the L1 send-lock table (a DynamoDB lease per sender EOA; registrars serialize their
+#     registration txs on it).
 #
 # It does NOT create any per-version resource. The per-version deploy (03-enclave-fleet) creates the
 # launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
@@ -424,6 +426,11 @@ data "aws_iam_policy_document" "registrar" {
     ]
     resources = ["*"]
   }
+  statement {
+    sid       = "L1SendLock"
+    actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.l1_lock.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "registrar" {
@@ -491,6 +498,23 @@ resource "aws_iam_role_policy" "host_fleet" {
   name   = "fleet"
   role   = var.host_role_name
   policy = data.aws_iam_policy_document.host_fleet.json
+}
+
+# ---------- L1 send-lock table ----------
+
+# Lease table serializing L1 sends per sender EOA (items keyed by address). Every version's
+# registrar Lambda signs with the shared per-env key and holds its lease while registering.
+resource "aws_dynamodb_table" "l1_lock" {
+  name         = "oxide-l1-lock-${var.env_name}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "LockId"
+
+  attribute {
+    name = "LockId"
+    type = "S"
+  }
+
+  tags = var.tags
 }
 
 # ---------- Registrar L1 key secret slot ----------
