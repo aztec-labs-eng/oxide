@@ -364,22 +364,32 @@ resource "aws_iam_role_policy_attachment" "registrar_vpc_access" {
 }
 
 data "aws_iam_policy_document" "registrar" {
-  # Same config surface the deploy CLI hydrates from: version SSM scope + env secrets. The L1 key it
-  # signs with is the dedicated registrar slot, not the deployer key (registration is permissionless
-  # once the PCR0 is allow-listed, so this key authorizes nothing but gas).
+  # The registrar signs with its dedicated gas-only slot (registration is permissionless once the
+  # PCR0 is allow-listed), so its role must not be able to fetch keys that authorize more: the
+  # deployer key is excluded by the secrets allow-list, the relayer key by an explicit deny.
+  # GetParametersByPath is deliberately absent — nothing uses it, and without it the deny below
+  # cannot be sidestepped by a recursive path read.
   statement {
     sid = "ReadEnvConfig"
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
-      "ssm:GetParametersByPath",
     ]
     resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/*"]
   }
   statement {
-    sid       = "ReadEnvSecrets"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = ["arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/*"]
+    sid       = "DenyRelayerKey"
+    effect    = "Deny"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/versions/*/relayer-key"]
+  }
+  statement {
+    sid     = "ReadEnvSecrets"
+    actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/tee-registrar-key-*",
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/l1-rpc-url-*",
+    ]
   }
   statement {
     sid       = "DecryptEnvConfig"

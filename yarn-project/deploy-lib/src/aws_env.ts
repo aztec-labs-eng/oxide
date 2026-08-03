@@ -87,11 +87,13 @@ export interface DevConfig {
 }
 
 /**
- * Inject a version's config + the deployer key into `process.env` so the `env.ts` getters
- * (`ethereumHost()`, `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …)
- * resolve without threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*`
- * plus the shared `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token,
- * enclave-url) are exported too.
+ * Inject a version's config into `process.env` so the `env.ts` getters (`ethereumHost()`,
+ * `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …) resolve without
+ * threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*` plus the shared
+ * `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
+ * exported too. The deployer key is fetched only when the caller has not already pinned
+ * `L1_PRIVATE_KEY` — a caller with its own signer (the registrar) must not pull a higher-authority
+ * key into memory just to discard it.
  *
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
@@ -107,7 +109,7 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
-    st.deployerKey(),
+    process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
   ]);
   const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion, l2SponsoredFpcAddress };
 
@@ -118,7 +120,9 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
   if (config.l2SponsoredFpcAddress) {
     setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
   }
-  setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  if (deployerKey) {
+    setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  }
   setIfUnset('L1_CHAIN_ID', config.l1ChainId);
 
   // Export this version's outputs. Each is optional: an early step (e.g. the L2 deploy, before the
