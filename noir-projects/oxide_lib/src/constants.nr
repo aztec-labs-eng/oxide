@@ -73,11 +73,11 @@ pub global MAX_NONCE: u32 = 1_000_000;
 
 // secp256k1 curve parameters, each split big-endian into two u128 limbs.
 // n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
-pub global N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
-pub global N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
+pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
+pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
 // p (base field prime) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
-pub global P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
-pub global P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
+pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
+pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
 // L1 operation broadcast (SIPABroadcaster). The enqueued `l1_operation_event()` calldata is
 // [fn selector, metadata (target, payout_token, l1_calldata_bytes_len), l1_calldata]. Tier field

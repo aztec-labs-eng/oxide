@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { predictSIPA } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -79,9 +79,11 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
-  const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecret, userL2Address)).toBuffer());
-  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret);
+  const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
+  const recipientCommitment = bytesToHex(
+    (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
+  );
+  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
   // the gateway. See https://linear.app/aztec-labs/issue/GK-740
@@ -108,7 +110,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   await store.putResolution({
     recipientCommitment,
-    sharedSecret: bytesToHex(sharedSecret.toBuffer()),
+    sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
     recoveryAddress,
     recipientL2Address: user.l2Address,
     rollupVersion: user.rollupVersion,

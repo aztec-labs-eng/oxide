@@ -7,8 +7,9 @@ emitted for relayers.
 Two legs run from one process (`node dest/main.js`):
 
 - **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the AccountRegistry,
-  allocates a fresh `(user, day)` nonce, derives `recipientCommitment`/`recoveryAddress`, generates the resolver-circuit honk
-  proof, and returns the `(proof, publicInputs)` blob that the AccountRegistry's `resolveWithProof` consumes to yieldthe SIPA.
+  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryAddress`, generates
+  the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the AccountRegistry's
+  `resolveWithProof` consumes to yield the SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
   them to L2 via a `SipaBroadcaster`.
 
