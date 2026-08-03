@@ -226,6 +226,8 @@ With that information, the enclave can validate the spend, by checking:
 
 The check that `withdrawalMessageHashes` entries also appear as L2→L1 messages in the creation tx is important because the outbox tree inherits trust from the rollup circuits; if a circuit bug let someone fake an L2→L1 message, the TEE would still demand we have independently observed every withdrawal it has previously attested.
 
+Nothing authenticates a DA component at emission time — the contract publishes whatever the submitter hands it — so the signature has to pin the set exactly, down to how many elements it holds. It does: each of the three sets enters the signed preimage as its zero-padded storage followed by its element count. Cardinality matters because the padding value is a legal-looking element. Were only the storage signed, a set of $n$ elements and one of $n+1$ ending in zero would share a preimage and therefore a signature, letting a submitter publish a set with an extra phantom element that the recipient's sync accepts and no enclave will ever co-sign a spend of.
+
 The enclave then performs the following flow:
 
 - For each spend: validate as above, compute the nullifier and add it to a local set of `requiredNullifiers`, add the amount to `amountSpent`
