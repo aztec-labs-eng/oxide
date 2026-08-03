@@ -261,10 +261,13 @@ export class LocalTeeSigner implements TeeSigner {
     return foundUniqueNoteHash;
   }
 
+  // Exactly once, matching validate_required_nullifiers in the Noir contract: the two readers of a creation tx must
+  // agree on effects that repeat a value.
   private validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void {
     for (const requiredNullifier of requiredNullifiers) {
-      if (!creationEffects.nullifiers.some(effectedNullifier => effectedNullifier.equals(requiredNullifier))) {
-        throw new Error(`Required nullifier ${requiredNullifier} not found in creation effects`);
+      const appearances = creationEffects.nullifiers.filter(effected => effected.equals(requiredNullifier)).length;
+      if (appearances !== 1) {
+        throw new Error(`Required nullifier ${requiredNullifier} appears ${appearances} times in creation effects`);
       }
     }
   }
@@ -280,9 +283,10 @@ export class LocalTeeSigner implements TeeSigner {
    */
   private validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void {
     for (const withdrawalMessageHash of withdrawalMessageHashes) {
-      if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(withdrawalMessageHash))) {
+      const appearances = creationEffects.l2ToL1Msgs.filter(msg => msg.equals(withdrawalMessageHash)).length;
+      if (appearances !== 1) {
         throw new Error(
-          `Attested withdrawal message hash ${withdrawalMessageHash} not found in creation tx l2ToL1Msgs`,
+          `Attested withdrawal message hash ${withdrawalMessageHash} appears ${appearances} times in creation tx l2ToL1Msgs`,
         );
       }
     }

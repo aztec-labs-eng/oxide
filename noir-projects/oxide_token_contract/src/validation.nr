@@ -56,15 +56,18 @@ impl DAComponents {
         let withdrawal_message_hashes =
             extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
 
-        if metadata.is_none() {
+        if metadata.is_none()
+            | tee_notes.is_none()
+            | required_nullifiers.is_none()
+            | withdrawal_message_hashes.is_none() {
             Option::none()
         } else {
             Option::some(
                 DAComponents {
-                    tee_notes,
+                    tee_notes: tee_notes.unwrap_unchecked(),
                     metadata: metadata.unwrap_unchecked(),
-                    required_nullifiers,
-                    withdrawal_message_hashes,
+                    required_nullifiers: required_nullifiers.unwrap_unchecked(),
+                    withdrawal_message_hashes: withdrawal_message_hashes.unwrap_unchecked(),
                 },
             )
         }

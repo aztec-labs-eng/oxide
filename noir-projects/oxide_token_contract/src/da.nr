@@ -129,21 +129,21 @@ unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
 pub unconstrained fn extract_tee_notes_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
-) -> BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> {
+) -> Option<BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>> {
     fill_with_tagged_da_component(tx_effect, contract_address, TEE_NOTES_DA_TAG)
 }
 
 pub unconstrained fn extract_tee_required_nullifiers_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
-) -> BoundedVec<Field, MAX_NULLIFIERS_PER_TX> {
+) -> Option<BoundedVec<Field, MAX_NULLIFIERS_PER_TX>> {
     fill_with_tagged_da_component(tx_effect, contract_address, TEE_REQUIRED_NULLIFIERS_DA_TAG)
 }
 
 pub unconstrained fn extract_tee_withdrawal_message_hashes_da_component(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
-) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
+) -> Option<BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>> {
     fill_with_tagged_da_component(
         tx_effect,
         contract_address,
@@ -151,28 +151,42 @@ pub unconstrained fn extract_tee_withdrawal_message_hashes_da_component(
     )
 }
 
+/// Collects the payload of every log tagged `da_tag`, or none if the emitted set is not canonical: no zero element, at
+/// most N elements. Mirrors findAllTaggedDaComponents in yarn-project/oxide-lib/src/da_extractors.ts, rejections
+/// included — a set only one of the two readers accepts leaves the note's owner a balance no enclave will co-sign.
+///
+/// Zero is the padding of the fixed-width arrays the TEE signs, so a set of length n and one of length n+1 ending in
+/// zero share a signed preimage; excluding zero is what makes that preimage bind cardinality. Overlong sets are
+/// rejected rather than truncated, or the prefix would carry a signature the emitted set never earned.
 unconstrained fn fill_with_tagged_da_component<let N: u32>(
     tx_effect: TxEffect,
     contract_address: AztecAddress,
     da_tag: Field,
-) -> BoundedVec<Field, N> {
+) -> Option<BoundedVec<Field, N>> {
     let TAG_OFFSET: u32 = 0;
     let PAYLOAD_OFFSET: u32 = 1;
     let siloed_tag = compute_siloed_private_log_first_field(contract_address, da_tag);
     let mut fields: BoundedVec<Field, N> = BoundedVec::new();
+    let mut canonical = true;
 
     for i in 0..tx_effect.private_logs.len() {
         let log = tx_effect.private_logs[i];
         if (log.length > TAG_OFFSET) & (log.fields[TAG_OFFSET] == siloed_tag) {
             for j in PAYLOAD_OFFSET..log.length {
-                if (fields.len() < fields.max_len()) {
+                if (log.fields[j] == 0) | (fields.len() == fields.max_len()) {
+                    canonical = false;
+                } else {
                     fields.push(log.fields[j]);
                 }
             }
         }
     }
 
-    fields
+    if canonical {
+        Option::some(fields)
+    } else {
+        Option::none()
+    }
 }
 
 #[derive(Deserialize, Eq, Serialize)]
