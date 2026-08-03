@@ -10,7 +10,7 @@
 //!   - r == 0, s == 0, r >= n, or s >= n (where n is the curve order)
 
 use aztec::protocol::traits::{Deserialize, Packable, Serialize};
-use oxide_lib::constants::{N_HI, N_LO};
+use oxide_lib::constants::{K1_N_HI, K1_N_LO};
 
 fn lt_u256(a_hi: u128, a_lo: u128, b_hi: u128, b_lo: u128) -> bool {
     (a_hi < b_hi) | ((a_hi == b_hi) & (a_lo < b_lo))
@@ -56,9 +56,9 @@ pub fn safe_verify_signature(
     message_hash: Field,
 ) -> bool {
     let r_valid = (!is_zero_u256(signature.r_hi, signature.r_lo))
-        & lt_u256(signature.r_hi, signature.r_lo, N_HI, N_LO);
+        & lt_u256(signature.r_hi, signature.r_lo, K1_N_HI, K1_N_LO);
     let s_valid = (!is_zero_u256(signature.s_hi, signature.s_lo))
-        & lt_u256(signature.s_hi, signature.s_lo, N_HI, N_LO);
+        & lt_u256(signature.s_hi, signature.s_lo, K1_N_HI, K1_N_LO);
 
     if r_valid & s_valid {
         let pubkey_x_bytes = u256_to_be_bytes(public_key_x[0], public_key_x[1]);
@@ -175,16 +175,24 @@ fn test_zero_s_does_not_panic_and_returns_false() {
 fn test_r_equals_n_does_not_panic_and_returns_false() {
     // r = n exactly: the smallest out-of-range value. The blackbox solver
     // would normally abort here; our wrapper substitutes the fallback.
-    let sig =
-        Signature { r_hi: N_HI, r_lo: N_LO, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
+    let sig = Signature {
+        r_hi: K1_N_HI,
+        r_lo: K1_N_LO,
+        s_hi: TEST_SIGNATURE.s_hi,
+        s_lo: TEST_SIGNATURE.s_lo,
+    };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }
 
 #[test]
 fn test_s_equals_n_does_not_panic_and_returns_false() {
-    let sig =
-        Signature { r_hi: TEST_SIGNATURE.r_hi, r_lo: TEST_SIGNATURE.r_lo, s_hi: N_HI, s_lo: N_LO };
+    let sig = Signature {
+        r_hi: TEST_SIGNATURE.r_hi,
+        r_lo: TEST_SIGNATURE.r_lo,
+        s_hi: K1_N_HI,
+        s_lo: K1_N_LO,
+    };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }
@@ -216,8 +224,8 @@ fn test_r_one_below_n_is_treated_as_in_range() {
     // out-of-range, since the underlying parse would succeed either way.
     // This is a smoke test that the boundary is correct.)
     let sig = Signature {
-        r_hi: N_HI,
-        r_lo: N_LO - 1,
+        r_hi: K1_N_HI,
+        r_lo: K1_N_LO - 1,
         s_hi: TEST_SIGNATURE.s_hi,
         s_lo: TEST_SIGNATURE.s_lo,
     };

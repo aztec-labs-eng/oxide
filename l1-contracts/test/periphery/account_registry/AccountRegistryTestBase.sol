@@ -29,8 +29,8 @@ abstract contract AccountRegistryTestBase is Test {
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
 
   // Mirrors of the AccountRegistry's private secp256k1 group and base-field orders.
-  uint256 internal constant SECP256K1_N = (uint256(OxideConstants.N_HI) << 128) | uint256(OxideConstants.N_LO);
-  uint256 internal constant SECP256K1_P = (uint256(OxideConstants.P_HI) << 128) | uint256(OxideConstants.P_LO);
+  uint256 internal constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
+  uint256 internal constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
 
   uint256 internal constant ROLLUP_VERSION = 7;
 

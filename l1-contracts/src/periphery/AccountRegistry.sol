@@ -78,8 +78,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @dev Number of public inputs the resolver circuit exposes.
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
 
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.N_HI) << 128) | uint256(OxideConstants.N_LO);
-  uint256 private constant SECP256K1_P = (uint256(OxideConstants.P_HI) << 128) | uint256(OxideConstants.P_LO);
+  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
+  uint256 private constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
 
   /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
