@@ -280,8 +280,11 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
-    uint256 xCubedPlus7 = addmod(mulmod(mulmod(pk.x, pk.x, SECP256K1_P), pk.x, SECP256K1_P), 7, SECP256K1_P);
-    if (mulmod(pk.y, pk.y, SECP256K1_P) != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
+    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
+    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
+    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
+    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
+    if (ySquared != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
   }
 
   /// @notice Derives SIPA recovery address `address(pk + salt * G)` leveraging the `ecrecover` precompile.
