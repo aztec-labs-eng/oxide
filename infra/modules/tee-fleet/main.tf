@@ -135,6 +135,34 @@ module "eif_bucket" {
   kms_key_arn = var.kms_key_arn
 }
 
+# The approved-PCR0 set is frozen once registration renounces ownership, so an archived EIF that can't be
+# re-fetched can't be re-run. Versioning alone doesn't hold: the deploy role carries s3:DeleteObject, and
+# suspending versioning would let a re-upload overwrite the bytes. PutBucketPolicy stays allowed so a
+# deliberate release is a two-step. Object Lock is stronger but is only settable at bucket creation, which
+# would replace a bucket already holding live artifacts.
+data "aws_iam_policy_document" "eif_bucket_immutable" {
+  statement {
+    sid    = "DenyArchiveDestruction"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
+      "s3:DeleteBucket",
+      "s3:PutBucketVersioning",
+    ]
+    resources = [module.eif_bucket.arn, "${module.eif_bucket.arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "eif_bucket_immutable" {
+  bucket = module.eif_bucket.id
+  policy = data.aws_iam_policy_document.eif_bucket_immutable.json
+}
+
 # ---------- ECS cluster (router services) ----------
 
 resource "aws_ecs_cluster" "fleet" {
