@@ -7,7 +7,7 @@ import { createWalletClient, publicActions } from 'viem';
 /** Public Flashbots Protect mainnet endpoint, in "fast" mode (shared with all registered builders). */
 export const DEFAULT_FLASHBOTS_PROTECT_URL = 'https://rpc.flashbots.net/fast';
 
-/** Protect only accepts submissions: `eth_sendRawTransaction`, including same-nonce timeout cancellations. */
+/** Protect only accepts submissions: `eth_sendRawTransaction`. */
 const SUBMISSION_METHODS = new Set(['eth_sendRawTransaction']);
 
 /** Routes `eth_sendRawTransaction` to `submissionUrl` and every other L1 RPC call to `readUrl`. */
