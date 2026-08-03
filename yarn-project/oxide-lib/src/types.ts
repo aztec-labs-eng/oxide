@@ -644,7 +644,7 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
   }),
 );
 
-/** Serializes a set the way Noir serializes a `BoundedVec`: zero-padded storage, then the element count. */
+/** Noir `BoundedVec` layout: zero-padded storage, then the element count. Mirrors FIXED_BOUNDED_VEC in @aztec/pxe. */
 function boundedVecFields(items: Fr[], maxLen: number): Fr[] {
   return [
     ...padArrayEnd(items, Fr.zero(), maxLen, `Set of ${items.length} exceeds max ${maxLen}`),
