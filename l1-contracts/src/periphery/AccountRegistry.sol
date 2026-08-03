@@ -287,7 +287,14 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     if (ySquared != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
   }
 
-  /// @notice Derives SIPA recovery address `address(pk + salt * G)` leveraging the `ecrecover` precompile.
+  /// @notice Derives the SIPA recovery address `address(pk + salt * G)` for the cost of a single `ecrecover`
+  ///         precompile call, via the "ecrecover-as-ecmul" trick:
+  ///         https://ethresear.ch/t/you-can-kinda-abuse-ecrecover-to-do-ecmul-in-secp256k1-today/2384
+  /// @dev `ecrecover(z, v, r, s)` returns `address(r^-1 * (s*R - z*G))` where `R` is the curve point with
+  ///      x-coordinate `r` and y-parity given by `v`. Passing `r = s = pk.x` and `v = 27 + (pk.y & 1)` makes
+  ///      `R = pk`, and `z = -salt*pk.x mod N` collapses the expression to
+  ///      `pk.x^-1 * (pk.x*pk + salt*pk.x*G) = pk + salt*G`. The trick's preconditions (`0 < pk.x < N`, `pk` on
+  ///      curve) are enforced by `_isValidPublicKey`.
   function _deriveRecoveryAddress(K1Point memory pk, uint256 salt) internal pure returns (address) {
     uint8 v = uint8(27 + (pk.y & 1));
     bytes32 r = bytes32(pk.x);
