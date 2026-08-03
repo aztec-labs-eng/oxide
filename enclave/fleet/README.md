@@ -34,8 +34,8 @@ Capacity is manual: 04-register sets the env profile's floor; anything above it 
 export TEE_ENCLAVE_HTTP_URL=http://<alb-dns>/rpc
 yarn workspace @oxide/scripts ops:mint-and-deposit alice 1000
 
-# Fleet snapshot as the router sees it
-curl http://<alb-dns>/targets
+# Fleet snapshot (the same Cloud Map view the router routes from)
+aws servicediscovery discover-instances --namespace-name oxide-tee-<env> --service-name tee-<version>
 
 # One host's proxy, from your laptop — hosts have no public address, so tunnel through SSM:
 aws ssm start-session --target <instance-id> \

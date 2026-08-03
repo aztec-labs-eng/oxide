@@ -9,7 +9,6 @@
 //                                                 attestation a client fetches here determines
 //                                                 which enclave its sealed calls will name.
 //   GET  /health                                 → router liveness (ALB target health).
-//   GET  /targets                                → fleet snapshot, for humans and smoke tests.
 //
 // Routing errors carry an `x-oxide-router-error` header (tee-unknown | no-tee-routable |
 // tee-unreachable); clients treat any of them as "re-fetch attestation, re-seal, retry".
@@ -179,11 +178,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'GET' && req.url === '/health') {
     return send(res, 200, 'OK\n');
-  }
-  if (req.method === 'GET' && req.url === '/targets') {
-    const targets = (await registry.all()).map(t => ({ ...t, inFlight: inFlight.get(t.teeAddress) ?? 0 }));
-    res.setHeader('content-type', 'application/json');
-    return send(res, 200, JSON.stringify(targets, null, 2));
   }
   if (req.method !== 'POST' || req.url !== '/rpc') {
     return send(res, 404, 'not found\n');
