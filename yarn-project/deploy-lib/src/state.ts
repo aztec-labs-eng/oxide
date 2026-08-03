@@ -159,6 +159,11 @@ export interface VersionDeployment {
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
   pcr0: string;
+  /** Where the measured EIF is archived, and its hash. PCR0 says which enclave the portal trusts; these
+   *  say where to fetch the artifact that measures to it, which is what a rebuild-free recovery needs.
+   *  Absent on versions deployed before the fleet, and on any whose fleet outputs a teardown cleared. */
+  eifS3Key?: string;
+  eifSha256?: string;
   enclaveUrl: string;
   rollupVersion: string;
   /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on envs
@@ -803,6 +808,7 @@ export class VersionState {
     }
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
+    const fleet = await this.getFleet();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -816,6 +822,8 @@ export class VersionState {
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,
       pcr0,
+      ...(fleet?.eifS3Key ? { eifS3Key: fleet.eifS3Key } : {}),
+      ...(fleet?.eifSha256 ? { eifSha256: fleet.eifSha256 } : {}),
       enclaveUrl,
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),

@@ -426,6 +426,28 @@ describe('VersionState.readDeployment', () => {
     expect('operationExecutor' in tuple).toBe(false);
     expect('firstProverProofSubmitter' in tuple).toBe(false);
   });
+
+  it('carries the archived EIF pointer through from the fleet outputs', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(
+      st.versionParam('fleet'),
+      JSON.stringify({ eifS3Key: 'versions/v9/tag/oxide-tee.eif', eifSha256: 'a'.repeat(64), tag: 'tag' }),
+    );
+    const tuple = await st.readDeployment({ requireRelayer: false });
+    expect(tuple.eifS3Key).toBe('versions/v9/tag/oxide-tee.eif');
+    expect(tuple.eifSha256).toBe('a'.repeat(64));
+  });
+
+  // A teardown clears the fleet outputs, so republishing the registry after one must not emit an empty
+  // pointer — the schema constrains eifSha256 to a hex digest and would reject it.
+  it('omits the EIF pointer when there are no fleet outputs', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    const tuple = await st.readDeployment({ requireRelayer: false });
+    expect('eifS3Key' in tuple).toBe(false);
+    expect('eifSha256' in tuple).toBe(false);
+  });
 });
 
 describe('VersionState relayer key', () => {

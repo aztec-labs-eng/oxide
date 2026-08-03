@@ -204,9 +204,18 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "pcr0": {
-          "description": "Enclave PCR0 (SHA-384, 48 bytes) measured on the Nitro host.",
+          "description": "Enclave PCR0 (SHA-384, 48 bytes), measured when the deploy assembles the EIF.",
           "type": "string",
           "pattern": "^[0-9a-f]{96}$"
+        },
+        "eifS3Key": {
+          "description": "Key of the archived EIF in the env's fleet artifacts bucket. Absent on versions deployed before the fleet.",
+          "type": "string"
+        },
+        "eifSha256": {
+          "description": "SHA-256 of the archived EIF, as fleet hosts verify it after download. Not reproducible across builds — nitro-cli stamps unmeasured build metadata into the EIF — so this identifies the stored artifact, while pcr0 identifies the enclave.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "enclaveUrl": {
           "description": "Public TEE proxy /rpc endpoint for this version's enclave.",
