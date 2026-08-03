@@ -19,6 +19,28 @@ BUNDLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /etc/default/oxide-tee-fleet
 export AWS_DEFAULT_REGION
 
+imds() {
+  local token
+  token="$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')"
+  curl -sf -H "X-aws-ec2-metadata-token: ${token}" "http://169.254.169.254/latest/meta-data/$1"
+}
+
+# A failed boot is unrecoverable for this instance: ABANDON the launch hook so the ASG replaces it
+# now instead of when the hook idles out (~2h). Replacement is the retry.
+abandon_on_failure() {
+  local code=$?
+  if [ "$code" -ne 0 ]; then
+    local instance_id
+    instance_id="$(imds instance-id)" &&
+      aws autoscaling complete-lifecycle-action \
+        --auto-scaling-group-name "$ASG_NAME" \
+        --lifecycle-hook-name "$LAUNCH_HOOK_NAME" \
+        --instance-id "$instance_id" \
+        --lifecycle-action-result ABANDON || true
+  fi
+}
+trap abandon_on_failure EXIT
+
 : "${EIF_S3_URI:?}" "${EIF_SHA256:?}" "${PROXY_IMAGE_URI:?}"
 PROXY_HTTP_PORT="${PROXY_HTTP_PORT:-8080}"
 BRIDGE_TCP_PORT="${BRIDGE_TCP_PORT:-5001}"
