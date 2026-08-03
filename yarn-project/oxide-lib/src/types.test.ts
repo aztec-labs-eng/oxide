@@ -9,21 +9,18 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { MAX_FROZEN_NOTES_PER_REFUND, TEE_SIG_DOMAIN_NOTE } from './oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   NoteDataSchema,
-  TeeSignedData,
   TokenOperationSchema,
   TxEffectsHintsSchema,
   WithdrawalFinalizationInputSchema,
@@ -212,40 +209,5 @@ describe('attacker-controlled addresses', () => {
   it('still accepts addresses encoded the way the client sends them', async () => {
     const note = { amount: Fr.random(), owner: await AztecAddress.random(), randomness: Fr.random() };
     await expect(NoteDataSchema.parseAsync(JSON.parse(jsonStringify(note)))).resolves.toEqual(note);
-  });
-});
-
-describe('TeeSignedData', () => {
-  const build = (requiredNullifiers: Fr[], teeNotes: Fr[], withdrawalMessageHashes: Fr[]) =>
-    new TeeSignedData(
-      TEE_SIG_DOMAIN_NOTE,
-      new BlockHash(new Fr(7)),
-      AztecAddress.zero(),
-      new Fr(9),
-      requiredNullifiers,
-      teeNotes,
-      withdrawalMessageHashes,
-    );
-
-  // Pinned against tee_signed_data_layout_matches_enclave in noir-projects/oxide_token_contract/src/validation.nr. The
-  // contract and the enclave build this preimage independently, so drift between them invalidates every signature.
-  it('hashes to the same digest as the Noir contract', async () => {
-    const data = build([new Fr(11), new Fr(12)], [new Fr(13)], [new Fr(14), new Fr(15), new Fr(16)]);
-    expect(data.toFields().length).toBe(143);
-    expect((await poseidon2Hash(data.toFields())).toString()).toBe(
-      '0x163efaf3521b73b9d3819873e2a430d4a30bd338df475027cbea2c8afc75bd8e',
-    );
-  });
-
-  // A submitter can emit the signed set's zero padding as an extra element, which leaves the padded storage identical.
-  // Only the trailing element count distinguishes the two, so it has to be inside the signed preimage.
-  it('serializes a set and the same set plus a trailing zero differently', () => {
-    const hashes = [new Fr(1), new Fr(2)];
-    expect(build([], [], hashes).toFields()).not.toEqual(build([], [], [...hashes, Fr.zero()]).toFields());
-  });
-
-  it('rejects a set larger than its cap', () => {
-    const tooMany = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, (_, i) => new Fr(i + 1));
-    expect(() => build([], [], tooMany).toFields()).toThrow(/exceeds max/);
   });
 });

@@ -644,7 +644,7 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
   }),
 );
 
-/** Noir `BoundedVec` layout: zero-padded storage, then the element count. Mirrors FIXED_BOUNDED_VEC in @aztec/pxe. */
+/** Noir `BoundedVec` layout: zero-padded storage, then the element count */
 function boundedVecFields(items: Fr[], maxLen: number): Fr[] {
   return [
     ...padArrayEnd(items, Fr.zero(), maxLen, `Set of ${items.length} exceeds max ${maxLen}`),
@@ -652,8 +652,6 @@ function boundedVecFields(items: Fr[], maxLen: number): Fr[] {
   ];
 }
 
-/** Mirrors TeeSignedData in noir-projects/oxide_token_contract/src/validation.nr. The DA sets serialize with their
- * element count, so the digest binds cardinality and not just the padded storage. */
 export class TeeSignedData {
   constructor(
     public readonly domain: number,
