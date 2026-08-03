@@ -45,8 +45,11 @@ fn compute_shared_secret_salt(
     sha256_to_field(point_to_be_bytes(shared_point))
 }
 
-/// Proves the resolver derived the SIPA's shared secret salt from the two registered keys and the day, and committed
-/// to the recipient with it.
+/// Proves the resolver derived the SIPA's shared secret salt from the two registered keys and the day.
+///
+/// Also computes the recipient commitment but this could be done in the Account Registry instead, since
+/// the recipient is revealed to the L1 node, but poseidon2 costs only ~70 gates in-circuit versus a new Solidity
+/// dependency.
 fn main(
     day: u32,
     user_public_key: K1Point,

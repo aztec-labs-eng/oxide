@@ -140,11 +140,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
-  // Stealth-key validation
-  //
-  // `_deriveRecoveryAddress` hands `x` to `ecrecover` as both `r` and `s` and lets the precompile lift it back to
-  // the point, so a registered key must be on the curve with `x` in [1, n). Rejecting it here keeps that derivation
-  // total; a stored key that failed any of these would brick its owner's resolutions.
+  // Stealth-key validation (rationale on `_isValidPublicKey`)
   // ---------------------------------------------------------------------------
 
   function _expectInvalidKey(uint256 x, uint256 y) internal {
@@ -170,8 +166,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     _expectInvalidKey(G_X, SECP256K1_P);
   }
 
-  // The right x with the wrong y: y is stored and its parity picks which of the two lifts `ecrecover` returns, so a
-  // y that does not solve the curve equation for x would silently resolve to a different address.
+  // The right x with the wrong y
   function test_updateStealthPublicKey_revertsOnMismatchedY() public {
     _expectInvalidKey(G_X, USER_STEALTH_Y);
   }
