@@ -224,7 +224,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   } else {
     console.log('Waiting for L1->L2 message to become consumable...');
     await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
-      timeoutSeconds: 30 * 60,
+      timeoutSeconds: 10 * 60,
       selfDrive: profile.selfDrivesL2Blocks,
     });
 
