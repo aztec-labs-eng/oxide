@@ -10,13 +10,16 @@
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
+# Pin the archive rather than package versions: a point release deletes the exact versions a
+# `pkg=version` pin names. check-valid-until=no because a snapshot's Release file is deliberately
+# stale; signatures are still checked against the keyring.
+ARG DEBIAN_SNAPSHOT=20260601T000000Z
+
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
-# Rust base image pinned by tag here (digest can be added the same way as the node
-# pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
-# the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
-# the tag is the floor and rustup may resolve to the toolchain file. Keep the two
-# in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
-FROM rust:1.83-slim-bookworm AS nsm-attest-builder
+# The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml; the tag is the
+# floor and rustup may resolve to the toolchain file. Keep the two in lockstep so `cargo` doesn't
+# fetch an unexpected nightly mid-build.
+FROM rust:1.83-slim-bookworm@sha256:540c902e99c384163b688bbd8b5b8520e94e7731b27f7bd0eaa56ae1960627ab AS nsm-attest-builder
 WORKDIR /build
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
@@ -24,7 +27,12 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     CARGO_TERM_COLOR=never
 
 # musl-tools provides the musl-gcc linker the x86_64-unknown-linux-musl target uses.
-RUN apt-get update && apt-get install -y --no-install-recommends musl-tools \
+ARG DEBIAN_SNAPSHOT
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+    && SNAP=http://snapshot.debian.org/archive \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian/${DEBIAN_SNAPSHOT} bookworm main" > /etc/apt/sources.list \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian-security/${DEBIAN_SNAPSHOT} bookworm-security main" >> /etc/apt/sources.list \
+    && apt-get update && apt-get install -y --no-install-recommends musl-tools \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add x86_64-unknown-linux-musl
 
@@ -44,18 +52,20 @@ RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
 WORKDIR /repo
 
-# Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
-# and Node's bundler outputs to stamp deterministic mtimes; the locale + TZ pins
-# keep `sort`, `find`, and any tool that prints dates/strings consistent across
-# runners. Pass SOURCE_DATE_EPOCH from build.sh (default 0 = epoch, which is good
-# enough for byte-identical builds of the same SHA).
+# SOURCE_DATE_EPOCH is for tools that read it themselves; build.sh's exporter normalises layer mtimes.
+# The locale + TZ pins keep `sort`, `find`, and anything printing dates consistent across runners.
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG DEBIAN_SNAPSHOT
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+    && SNAP=http://snapshot.debian.org/archive \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian/${DEBIAN_SNAPSHOT} bookworm main" > /etc/apt/sources.list \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian-security/${DEBIAN_SNAPSHOT} bookworm-security main" >> /etc/apt/sources.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -122,7 +132,12 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
     printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG DEBIAN_SNAPSHOT
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+    && SNAP=http://snapshot.debian.org/archive \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian/${DEBIAN_SNAPSHOT} bookworm main" > /etc/apt/sources.list \
+    && echo "deb [check-valid-until=no] ${SNAP}/debian-security/${DEBIAN_SNAPSHOT} bookworm-security main" >> /etc/apt/sources.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
     && rm -rf /var/lib/apt/lists/* && rm -f /var/cache/ldconfig/aux-cache
