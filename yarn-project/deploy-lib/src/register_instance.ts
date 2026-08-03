@@ -135,17 +135,25 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       // Staged verification: under EIP-7883 the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in one tx
       // alongside registerTee, so the cert chain and the two attestation halves are cached first.
       // All of it is permissionless.
+      // Each staging step is skipped when a prior attempt already cached it on-chain — a read
+      // instead of a redundant tx.
       const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
       console.log(`Staging Nitro certs (${caStagingEntries.length} CA intermediates + 1 leaf)...`);
       for (let i = 0; i < caStagingEntries.length; i++) {
-        const { cert, parentCertHash } = caStagingEntries[i];
+        const { cert, parentCertHash, certHash } = caStagingEntries[i];
+        if (await portal.isTeeCertStaged(certHash)) {
+          console.log(`  intermediate[${i}] already staged; skipping`);
+          continue;
+        }
         const { txHash } = await expectL1Success(
           `verifyTeeCACert[${i}]`,
           portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
         );
         console.log(`  intermediate[${i}] staged (tx=${txHash})`);
       }
-      {
+      if (await portal.isTeeCertStaged(leafCertHash)) {
+        console.log(`  leaf already staged (leafHash=${leafCertHash.toString()}); skipping`);
+      } else {
         const { cert, parentCertHash } = leafStagingEntry;
         const { txHash } = await expectL1Success(
           'verifyTeeClientCert',
@@ -156,14 +164,22 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
 
       const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
       console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
-      await expectL1Success(
-        'verifyTeeAttestationHash',
-        portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
-      );
-      await expectL1Success(
-        'verifyTeeAttestationSig',
-        portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
-      );
+      if (await portal.isTeeAttestationHashStaged(attestationTbsKeccak)) {
+        console.log('  attestation hash already staged; skipping');
+      } else {
+        await expectL1Success(
+          'verifyTeeAttestationHash',
+          portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
+        );
+      }
+      if (await portal.isTeeAttestationSigStaged(attestationTbsKeccak)) {
+        console.log('  attestation sig already staged; skipping');
+      } else {
+        await expectL1Success(
+          'verifyTeeAttestationSig',
+          portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
+        );
+      }
 
       console.log('Calling portal.registerTee on L1...');
       const {

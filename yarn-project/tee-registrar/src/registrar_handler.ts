@@ -1,5 +1,6 @@
 import { hydrateProcessEnvFor, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
 import { admitInstance } from '@oxide/deploy-lib/cloudmap.js';
+import { publishFleetBalanceMetrics } from '@oxide/deploy-lib/fleet_balances.js';
 import { resolveInstancePrivateIp, waitForEnclave } from '@oxide/deploy-lib/host_probe.js';
 import { L1Lock, l1LockTable } from '@oxide/deploy-lib/l1_lock.js';
 import { registerTeeInstance } from '@oxide/deploy-lib/register_instance.js';
@@ -51,6 +52,13 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
   // deployer-key setIfUnset never wins.
   process.env.L1_PRIVATE_KEY = await state.registrarKey();
   await hydrateProcessEnvFor(env, version);
+
+  // Gas gauges for the low-balance alarms; never blocks a registration.
+  try {
+    await publishFleetBalanceMetrics(env, version, region);
+  } catch (err) {
+    console.warn(`balance metrics skipped: ${(err as Error).message}`);
+  }
 
   const ec2 = new EC2Client({ region });
   const asg = new AutoScalingClient({ region });

@@ -71,6 +71,18 @@ variable "host_proxy_port" {
   default     = 8080
 }
 
+variable "registrar_eth_low_threshold" {
+  description = "RegistrarEthBalance alarm threshold, in ETH."
+  type        = number
+  default     = 1
+}
+
+variable "fee_juice_low_threshold" {
+  description = "FeeJuiceBalance alarm threshold, in whole fee juice (18-dec base units / 1e18)."
+  type        = number
+  default     = 100
+}
+
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

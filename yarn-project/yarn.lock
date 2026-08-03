@@ -5827,6 +5827,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/deploy-lib@workspace:deploy-lib"
   dependencies:
+    "@aws-sdk/client-cloudwatch": "npm:^3.1045.0"
     "@aws-sdk/client-dynamodb": "npm:^3.1045.0"
     "@aws-sdk/client-ec2": "npm:^3.1045.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"

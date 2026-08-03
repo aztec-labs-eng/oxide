@@ -12,6 +12,8 @@ export interface CertStagingEntry {
   /** `keccak256` of the parent cert in the chain. The parent must already be in the cert manager
    *  — either pre-pinned (the root) or staged by an earlier `verifyTeeCACert` call. */
   parentCertHash: Buffer32;
+  /** `keccak256(cert)` — this cert's key in the cert manager's verified cache. */
+  certHash: Buffer32;
 }
 
 /** Result of {@link getCertStagingEntries}. Caller stages `ca` in order with `verifyTeeCACert`,
@@ -62,12 +64,14 @@ export function getCertStagingEntries(attestation: Buffer): CertStagingEntries {
     ca.push({
       cert: caBundle[i],
       parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[i - 1])),
+      certHash: Buffer32.fromBuffer(keccak256(caBundle[i])),
     });
   }
   const leafCertHash = Buffer32.fromBuffer(keccak256(leafCert));
   const client: CertStagingEntry = {
     cert: leafCert,
     parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[caBundle.length - 1])),
+    certHash: leafCertHash,
   };
   return { ca, client, leafCertHash };
 }

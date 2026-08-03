@@ -431,6 +431,16 @@ data "aws_iam_policy_document" "registrar" {
     actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.l1_lock.arn]
   }
+  statement {
+    sid       = "PublishBalanceGauges"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["Oxide/TeeFleet"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "registrar" {
@@ -515,6 +525,49 @@ resource "aws_dynamodb_table" "l1_lock" {
   }
 
   tags = var.tags
+}
+
+# ---------- Balance alarms ----------
+
+resource "aws_sns_topic" "fleet_alarms" {
+  name = "oxide-tee-fleet-alarms-${var.env_name}"
+  tags = var.tags
+}
+
+# The registrar publishes both gauges at each run. Balances only move when a registrar spends, so
+# datapoints are sparse: ignore missing data and alarm on the latest reading.
+resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
+  alarm_name          = "oxide-tee-registrar-eth-low-${var.env_name}"
+  alarm_description   = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
+  namespace           = "Oxide/TeeFleet"
+  metric_name         = "RegistrarEthBalance"
+  dimensions          = { Env = var.env_name }
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.registrar_eth_low_threshold
+  treat_missing_data  = "ignore"
+  alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
+  ok_actions          = [aws_sns_topic.fleet_alarms.arn]
+  tags                = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
+  alarm_name          = "oxide-tee-fee-juice-low-${var.env_name}"
+  alarm_description   = "L2 fee payer (operator or sponsored FPC) fee juice below the funding threshold; L2 signer consumes will start failing."
+  namespace           = "Oxide/TeeFleet"
+  metric_name         = "FeeJuiceBalance"
+  dimensions          = { Env = var.env_name }
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.fee_juice_low_threshold
+  treat_missing_data  = "ignore"
+  alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
+  ok_actions          = [aws_sns_topic.fleet_alarms.arn]
+  tags                = var.tags
 }
 
 # ---------- Registrar L1 key secret slot ----------
