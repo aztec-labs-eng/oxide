@@ -1,0 +1,186 @@
+# Oxide dev signing keys.
+
+version: 1
+project: oxide
+
+keys:
+  # ---------------------------------------------------------------------------
+  # Provisioned here
+  # ---------------------------------------------------------------------------
+  - id: deployer
+    owner: aztec-labs (oxide)
+    use_case: A1 # contract deployment
+    tier: kms
+    blast_radius_tier: routine # testnet value only
+    signs: the per-version L1 tuple broadcast, and the env-level contract deploys
+    rotatable: true
+    blast_radius: >-
+      Deploys contracts and, until registration renounces it, owns the portal — so it holds
+      PCR0-approval authority for the window between deploy and renounce. Owns nothing in
+      steady state: Pool and both subsidy managers are handed to OXIDE_OWNER at the end of the
+      broadcast.
+
+    provision:
+      name: oxide-dev-deployer
+      description: Oxide dev L1 deployer — forge --aws signer for the 01-l1 and env-contract steps
+      byok: false
+      # The deploy already runs as oxide-deploy, whose OIDC subject is pinned to
+      # environment:dev (infra/bootstrap/main.tf). Granting that role is reuse of an
+      # already-correct identity rather than a second CI role to keep in sync.
+      workload_role_arns:
+        - arn:aws:iam::694559095512:role/oxide-deploy
+
+  # ---------------------------------------------------------------------------
+  # Declared — real keys this root does not create
+  # ---------------------------------------------------------------------------
+  - id: resolver-record-owner
+    owner: contested — see projects/oxide-ownership-boundary
+    use_case: A2 # rare, high-blast-radius record repoints
+    tier: kms
+    blast_radius_tier: governance # repoints where deposits go
+    signs: the resolver record's creation and every version-cutover repoint
+    rotatable: true
+    blast_radius: Misuse redirects all future deposits for the name.
+    # No provision block: still a raw key in Secrets Manager. Moving it is phase 4, and its
+    # custody is the contested resolver question — provisioning it here would pre-empt that.
+
+  - id: domain-owner
+    owner: aztec-labs (oxide) — test-env stand-in only
+    use_case: A3 # EIP-712 NameClaim
+    tier: kms
+    blast_radius_tier: governance # mints names against the AccountRegistry
+    signs: NameClaims against the dev AccountRegistry
+    rotatable: true
+    blast_radius: >-
+      A leak mints arbitrary names on dev only. Verified rotatable on-chain via
+      AccountRegistry.transferDomainOwnership, so AWS-generated rather than BYOK.
+    # The cleanest seam in oxide's own code: account-service builds this account once in
+    # services/domain/config.ts and the service only ever calls .signTypedData and .address, so a
+    # KMS account drops in unchanged. Still blocked on @aztec-labs-eng/kms-signer being published.
+
+  - id: tee-registrar
+    owner: aztec-labs (oxide)
+    use_case: A4 # the registrar workload broadcasts registration txs
+    tier: kms
+    blast_radius_tier: routine
+    signs: the L1 registerTee transaction for each enclave fleet member
+    rotatable: true
+    blast_radius: >-
+      Gas only. Registration is permissionless, so this key holds no authority beyond paying for
+      its own transactions — a leak costs the balance and nothing else.
+    # Slot lives in infra/modules/tee-fleet, not the bootstrap root, and is the only one in the
+    # estate a service role reads at runtime: the registrar Lambda fetches it from Secrets Manager
+    # itself (yarn-project/tee-registrar/src/registrar_handler.ts). Migrating it is what retires
+    # that read, and nothing about it is contested — but the Lambda hands the value to viem, so a
+    # kms tier needs @aztec-labs-eng/kms-signer published first. Blocked on that, not on a decision.
+
+  - id: paymaster-signer
+    owner: aztec-labs (oxide) — test-env stand-in only
+    use_case: A3 # EIP-191 sponsorship signature
+    tier: kms
+    blast_radius_tier: routine
+    signs: sponsorship approvals for the sample account-service
+    rotatable: false
+    blast_radius: >-
+      Dev only. NB the deployed mainnet OxidePaymaster declares `address public immutable signer`
+      and has no setSigner, so its prod counterpart cannot be rotated without a redeploy.
+    # Declared, not provisioned, and deliberately never will be: the AA stack is moving to
+    # Pimlico, which deletes this key rather than migrating it.
+
+  - id: bundler
+    owner: aztec-labs (oxide) — test-env stand-in only
+    use_case: A4 # handleOps broadcast
+    tier: kms
+    blast_radius_tier: routine
+    signs: handleOps bundling for the sample account-service
+    rotatable: true
+    blast_radius: Dev only; a gas float and griefing.
+    # The "in-process nonce is KMS-hostile" objection does not hold — viem's nonceManager attaches
+    # to the account, not the key backend. Moot regardless: Pimlico deletes this key too.
+
+  - id: relayer
+    owner: aztec-labs (oxide)
+    use_case: A4 # continuous transaction sender
+    tier: kms
+    blast_radius_tier: routine
+    signs: SIPA sweeps, batched withdrawal finalizations, L1-op executions
+    rotatable: true
+    blast_radius: Griefing and a lost gas float; no privileged role, cannot touch user funds.
+    # Blocked, not deferred: SIGNER_BACKENDS in yarn-project/oxide-relayer/src/cli/config.ts is
+    # ['env', 'keystore']. A kms backend has to exist before this can carry a provision block, and
+    # unlike the other keys here that is new code rather than a published package.
+    # Per-version, not per-env: each version's relayer host gets its own SSM SecureString.
+
+  - id: resolver-circuit
+    owner: contested — see projects/oxide-ownership-boundary
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: secp256k1
+    wrap_reason: unsupported-operation
+    justification: >-
+      The resolver derives each day's stealth scalar by multiplying this key by a public tweak
+      (privateKeyTweakMul in yarn-project/resolver-lib/src/resolution.ts) before the ECDH step, so
+      the raw scalar has to be in the resolver's process. KMS offers sign and decrypt and no scalar
+      arithmetic, so no amount of platform work makes this a KMS key.
+    expiry: 2027-02-01
+    signs: nothing — it is derivation material, not a signer
+    rotatable: false
+    blast_radius: A leak breaks deposit privacy for the name.
+
+  - id: l2-operator-account
+    owner: aztec-labs (oxide)
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: >-
+      Aztec L2 accounts are Schnorr over Grumpkin. KMS implements RSA, three NIST curves,
+      secp256k1 and SM2 — not this algebra — so the key can never be a KMS key.
+    expiry: 2027-02-01
+    signs: the L2 transaction that consumes the enclave registration message
+    rotatable: true
+    blast_radius: Loss stalls registration for a version; no user funds at risk.
+
+  - id: l2-resolver-account
+    owner: contested — see projects/oxide-ownership-boundary
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: Same Schnorr-over-Grumpkin constraint as the operator account.
+    expiry: 2027-02-01
+    signs: SIPA discovery notes broadcast on L2
+    rotatable: true
+    blast_radius: Loss stalls deposit discovery; the recovery kit still works.
+
+  # ---------------------------------------------------------------------------
+  # Declared — nobody holds these, by design
+  # ---------------------------------------------------------------------------
+  - id: enclave-signing
+    owner: nobody — by design
+    tier: enclave-only
+    blast_radius_tier: governance # co-signs every spend, withdrawal and refund
+    signs: every note spend, withdrawal finalization and refund, as the TEE co-signature
+    rotatable: true
+    blast_radius: >-
+      Boot-generated inside the Nitro enclave from the NSM hwrng and never persisted. Restart
+      means a new key and permissionless re-registration at an approved PCR0. Do not migrate,
+      do not back up, do not add a break-glass path — nobody holding it IS the trust model.
+
+  - id: enclave-hpke
+    owner: nobody — by design
+    tier: enclave-only
+    blast_radius_tier: routine
+    signs: nothing — it decrypts client request payloads
+    rotatable: true
+    blast_radius: Enclave-internal and ephemeral; its public half is attested in user_data.
+
+  # ---------------------------------------------------------------------------
+  # Absent on purpose — so an omission cannot be mistaken for one of these
+  # ---------------------------------------------------------------------------
+  # fee-juice-claim: dev pays through a SponsoredFPC and bridges nothing, so no claim secret is
+  # ever written. Prod is the only env that has one, and the only env that will ever exercise it.
+  #
+  # Provider credentials (l1-rpc-url, etherscan-api-key, prover-node-url, the two pimlico values)
+  # and the one EC2 keypair per env are not signing keys and are inventoried in
+  # projects/oxide-ownership-boundary instead.

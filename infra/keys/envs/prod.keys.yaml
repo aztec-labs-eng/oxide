@@ -1,0 +1,191 @@
+# Oxide prod (mainnet) kms keys.
+
+version: 1
+project: oxide
+
+keys:
+  # ---------------------------------------------------------------------------
+  # Provisioned here
+  # ---------------------------------------------------------------------------
+  - id: deployer
+    owner: aztec-labs (oxide)
+    use_case: A1 # contract deployment
+    tier: kms
+    blast_radius_tier: governance # transits portal ownership on mainnet before renouncing it
+    signs: the per-version mainnet L1 tuple broadcast, and the env-level contract deploys
+    rotatable: true
+    blast_radius: >-
+      Deploys mainnet contracts and, until registration renounces it, owns the portal — so for
+      the window between deploy and renounce it decides which enclave image the protocol trusts
+      forever. Owns nothing in steady state: Pool and both subsidy managers are handed to
+      OXIDE_OWNER (the Safe) at the end of the broadcast, and the portal is renounced.
+
+    provision:
+      name: oxide-prod-deployer
+      description: Oxide mainnet L1 deployer — forge --aws signer, run by hand per the prod runbook
+      byok: false
+      # No github block and no workload_role_arns: deploy.yml deliberately does not offer prod,
+      # so there is no CI principal to grant. The human path is the key policy's step-up-gated
+      # AllowSignByHumans statement, wired from human_signer_role_arns in this root.
+      #
+      # No policy_file either, and the registry does not ask for one because there is no CI
+      # principal: this key signs through `forge script --aws`, which never loads
+      # AZTEC_SIGN_POLICY. Caps and destination allowlists have no enforcement path here — the
+      # controls that do reach it are the key policy, the step-up condition, and the renounce
+      # assertion in the deploy script.
+      two_person_rule: >-
+        accepted-risk: one operator runs the prod deploy from a laptop, so the window in which
+        this key owns the portal has no second party in it. A Safe cannot hold the deployer —
+        it is the identity that hands ownership TO the Safe. The compensating controls are
+        step-up authentication in the key policy, the renounce assertion in the deploy script,
+        and the fact that the window closes within one broadcast.
+
+  # ---------------------------------------------------------------------------
+  # Declared — real keys this root does not create
+  # ---------------------------------------------------------------------------
+  - id: resolver-record-owner
+    owner: contested — see projects/oxide-ownership-boundary
+    use_case: A2 # rare, high-blast-radius record repoints
+    tier: kms
+    blast_radius_tier: governance # repoints where deposits go
+    signs: the resolver record's creation and every version-cutover repoint
+    rotatable: true
+    blast_radius: Misuse redirects all future mainnet deposits for the name.
+    # No provision block: still a raw key in Secrets Manager, and its custody is the contested
+    # resolver question — provisioning it here would pre-empt that.
+
+  - id: tee-registrar
+    owner: aztec-labs (oxide)
+    use_case: A4 # the registrar workload broadcasts registration txs
+    tier: kms
+    blast_radius_tier: routine
+    signs: the L1 registerTee transaction for each enclave fleet member
+    rotatable: true
+    blast_radius: >-
+      Gas only. Registration is permissionless, so this key holds no authority beyond paying for
+      its own transactions — a leak costs the balance and nothing else.
+    # Slot lives in infra/modules/tee-fleet, not the bootstrap root, and is the only one in the
+    # estate a service role reads at runtime: the registrar Lambda fetches it from Secrets Manager
+    # itself (yarn-project/tee-registrar/src/registrar_handler.ts). Migrating it is what retires
+    # that read, and nothing about it is contested — but the Lambda hands the value to viem, so a
+    # kms tier needs @aztec-labs-eng/kms-signer published first. Blocked on that, not on a decision.
+
+  - id: domain-owner
+    owner: obsidion — not held in this account
+    use_case: A3 # EIP-712 NameClaim
+    tier: kms
+    blast_radius_tier: governance # mints names against the AccountRegistry
+    signs: NameClaims against the mainnet AccountRegistry
+    rotatable: true
+    blast_radius: >-
+      A leak mints arbitrary names. Verified on mainnet that AccountRegistry
+      transferDomainOwnership exists, so this IS rotatable and AWS-generated beats BYOK — the live
+      obsidion key is BYOK on a justification that does not hold.
+    # Declared for the joint picture, not because oxide holds it. Prod stages no account-service, so
+    # oxide/prod/domain-owner-key has no reader; the live authority is obsidion's, and on mainnet
+    # one EOA (0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601) is simultaneously domainOwner, the
+    # zk.money ENS name owner and the paymaster owner. Give this entry an `aws:` block once
+    # obsidion's account and alias are confirmed, so drift can check it rather than report it unmapped.
+
+  - id: resolver-circuit
+    owner: contested — see projects/oxide-ownership-boundary
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: secp256k1
+    wrap_reason: unsupported-operation
+    justification: >-
+      The resolver derives each day's stealth scalar by multiplying this key by a public tweak
+      (privateKeyTweakMul in yarn-project/resolver-lib/src/resolution.ts) before the ECDH step, so
+      the raw scalar has to be in the resolver's process. KMS offers sign and decrypt and no scalar
+      arithmetic, so no amount of platform work makes this a KMS key.
+    expiry: 2027-02-01
+    signs: nothing — it is derivation material, not a signer
+    rotatable: false
+    blast_radius: A leak breaks deposit privacy for the name on mainnet.
+
+  - id: l2-operator-account
+    owner: aztec-labs (oxide)
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: >-
+      Aztec L2 accounts are Schnorr over Grumpkin. KMS implements RSA, three NIST curves,
+      secp256k1 and SM2 — not this algebra — so the key can never be a KMS key.
+    expiry: 2027-02-01
+    signs: the L2 transaction that consumes the enclave registration message
+    rotatable: true
+    blast_radius: Loss stalls registration for a version; no user funds at risk.
+
+  - id: l2-resolver-account
+    owner: contested — see projects/oxide-ownership-boundary
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: Same Schnorr-over-Grumpkin constraint as the operator account.
+    expiry: 2027-02-01
+    signs: SIPA discovery notes broadcast on L2
+    rotatable: true
+    blast_radius: Loss stalls deposit discovery; the recovery kit still works.
+
+  - id: fee-juice-claim
+    owner: aztec-labs (oxide)
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: bn254-field
+    wrap_reason: unsupported-operation
+    justification: >-
+      Not a keypair. The claim secret is a field preimage the L1 portal hashes to authorise a
+      claim, so holding it is spend authority over the bridged juice until the claim lands.
+      Claiming requires handing the value to a caller, and KMS has no operation that reveals a
+      stored value. Prod-only: dev and staging pay through a SponsoredFPC and bridge nothing.
+    expiry: 2027-02-01
+    signs: nothing — it is a bearer claim preimage
+    rotatable: true
+    blast_radius: >-
+      Bounded by the amount bridged for one version, and transient — the parameter is deleted once
+      the claim lands. Loss before then strands that amount; disclosure lets anyone else claim it.
+    # Two SSM SecureStrings per version, one for the operator account and one for the resolver's.
+    # Prod is the first environment ever to create either, so neither has been exercised anywhere.
+
+  # ---------------------------------------------------------------------------
+  # Declared — nobody holds these, by design
+  # ---------------------------------------------------------------------------
+  - id: enclave-signing
+    owner: nobody — by design
+    tier: enclave-only
+    blast_radius_tier: governance # co-signs every spend, withdrawal and refund
+    signs: every note spend, withdrawal finalization and refund, as the TEE co-signature
+    rotatable: true
+    blast_radius: >-
+      Boot-generated inside the Nitro enclave from the NSM hwrng and never persisted. Restart
+      means a new key and permissionless re-registration at an approved PCR0. Do not migrate,
+      do not back up, do not add a break-glass path — nobody holding it IS the trust model.
+
+  - id: enclave-hpke
+    owner: nobody — by design
+    tier: enclave-only
+    blast_radius_tier: routine
+    signs: nothing — it decrypts client request payloads
+    rotatable: true
+    blast_radius: Enclave-internal and ephemeral; its public half is attested in user_data.
+
+  # ---------------------------------------------------------------------------
+  # Absent on purpose — so an omission cannot be mistaken for one of these
+  # ---------------------------------------------------------------------------
+  # relayer: requiresRelayer is false here, so the per-version relayer host never launches and
+  # /oxide/prod/versions/<v>/relayer-key is never written. The key class is test-env only.
+  #
+  # paymaster-signer, bundler: the prod profile deploys no ERC-4337 stack, so no material exists.
+  # Their Secrets Manager slots DO exist — the bootstrap root creates all twelve on every env with
+  # no conditional, and infra/scripts/seed-secrets.sh prompts for all twelve despite a header
+  # comment claiming it skips them on prod. Same for pimlico-api-key and its policy id. Five prod
+  # slots with no reader: delete the slots and the prompts, do not migrate them.
+  #
+  # Pool + DepositSubsidyManager + WithdrawalSubsidyManager ownership is a Safe, not a key in any
+  # tier — the Safe's owners hold their own signers and OXIDE_OWNER just names its address.
+  #
+  # Provider credentials (l1-rpc-url, etherscan-api-key, prover-node-url) and the one EC2 keypair
+  # per env are not signing keys and are inventoried in projects/oxide-ownership-boundary
+  # instead. prover-node-url has no reader here either, for the same reason as relayer.
