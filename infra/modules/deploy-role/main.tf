@@ -273,7 +273,6 @@ data "aws_iam_policy_document" "compute" {
     actions = ["ec2:RunInstances"]
     resources = concat(
       [
-        var.launch_template_arn,
         local.instance_arn,
         local.volume_arn,
         local.eni_arn,
@@ -282,6 +281,7 @@ data "aws_iam_policy_document" "compute" {
         local.keypair_arn,
         local.image_arn,
       ],
+      var.launch_template_arn != "" ? [var.launch_template_arn] : [],
       var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [],
       var.relayer_launch_template_arn != "" ? [var.relayer_launch_template_arn] : [],
     )

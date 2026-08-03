@@ -28,13 +28,13 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 ```
 bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
-                           #   static sites, secrets, host launch template, tee-fleet substrate, shared SSM
+                           #   static sites, secrets, host role, tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   envs/<env>.tfvars        # per-env inputs (account id, key pair name)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
-  tee-host-template        # launch template + SG + host role (no running instance)
+  tee-host-role            # host IAM role + instance profile every fleet host runs under
   tee-fleet                # fleet substrate: private subnets + NAT, EIF bucket, ECS cluster,
                            #   Cloud Map namespace, fleet IAM, SGs (incl. the TEE hosts' only ingress)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary

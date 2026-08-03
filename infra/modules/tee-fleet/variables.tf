@@ -31,7 +31,7 @@ variable "kms_key_arn" {
 }
 
 variable "host_role_name" {
-  description = "Name of the existing TEE host role (tee-host-template) the fleet inline policy attaches to."
+  description = "Name of the existing TEE host role (tee-host-role) the fleet inline policy attaches to."
   type        = string
 }
 
@@ -66,7 +66,7 @@ variable "router_port" {
 }
 
 variable "host_proxy_port" {
-  description = "Port the per-host tee-proxy listens on. Must match tee-host-template's proxy_port."
+  description = "Port the per-host tee-proxy listens on. Must match PROXY_HTTP_PORT in the fleet host's boot config."
   type        = number
   default     = 8080
 }

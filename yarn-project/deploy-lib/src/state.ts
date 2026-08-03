@@ -371,9 +371,6 @@ export class VersionState {
   ecrProxyUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-proxy-uri'));
   }
-  launchTemplateId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('host/launch-template-id'));
-  }
   envRegistryBucket(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
   }

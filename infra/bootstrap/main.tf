@@ -575,22 +575,12 @@ module "prover_node_url" {
 #  TEE host substrate
 # =============================================================================
 #
-# TEE host substrate: launch template + security group + host role/instance
-# profile. No running instance — the per-version deploy launches one host
-# per version from this template. Root EBS volume is encrypted with the app CMK.
+# The host role + instance profile every fleet host runs under. module.tee_fleet attaches the fleet's
+# grants to this role; the fleet's per-version launch template carries the profile.
 
 module "tee_host" {
-  source                 = "../modules/tee-host-template"
-  name                   = local.host_name
-  key_name               = var.ec2_key_name
-  instance_type          = "c5.xlarge"
-  root_volume_kms_key_id = module.app_kms.arn
-
-  # Pre-fleet hosts of still-running versions are reached directly on their public address. Fleet
-  # hosts do not use this group (see module.tee_fleet's own, which admits only the router and the
-  # registrar), so these stay open until the last pre-fleet version is torn down.
-  allowed_ssh_cidr  = "0.0.0.0/0"
-  allowed_http_cidr = "0.0.0.0/0"
+  source = "../modules/tee-host-role"
+  name   = local.host_name
 }
 
 # =============================================================================
@@ -756,9 +746,8 @@ module "deploy_role" {
     module.registration_ui.cloudfront_distribution_arn,
   ]
 
-  host_role_arn       = module.tee_host.host_role_arn
-  launch_template_arn = module.tee_host.launch_template_arn
-  kms_key_arn         = module.app_kms.arn
+  host_role_arn = module.tee_host.host_role_arn
+  kms_key_arn   = module.app_kms.arn
 
   # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
   # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
@@ -858,16 +847,8 @@ module "shared_config" {
       value       = module.registration_ui.cloudfront_distribution_id
     }
 
-    "shared/host/launch-template-id" = {
-      description = "TEE host launch template ID. The per-version deploy's RunInstances launches one host per version from this."
-      value       = module.tee_host.launch_template_id
-    }
-    "shared/host/security-group-id" = {
-      description = "Security group for launched TEE hosts."
-      value       = module.tee_host.security_group_id
-    }
     "shared/host/instance-profile-arn" = {
-      description = "Instance profile the per-version deploy passes at RunInstances time."
+      description = "Instance profile the fleet's launch template passes to every host."
       value       = module.tee_host.instance_profile_arn
     }
     "shared/host/role-arn" = {

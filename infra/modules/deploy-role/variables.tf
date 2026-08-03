@@ -92,8 +92,9 @@ variable "host_role_arn" {
 }
 
 variable "launch_template_arn" {
-  description = "ARN of the shared host launch template the role launches instances from."
+  description = "ARN of the shared TEE host launch template, or \"\" when nothing launches from it."
   type        = string
+  default     = ""
 }
 
 variable "service_host_role_arn" {

@@ -466,9 +466,9 @@ resource "aws_iam_role_policy" "registrar" {
 
 # ---------- TEE host role additions ----------
 
-# The tee-host-template role predates the fleet and carries only SSM + ECR-read managed policies.
-# Fleet hosts additionally pull the EIF from S3 at boot, and their drain/probe agents manage their
-# own Cloud Map record and lifecycle state.
+# The tee-host-role role carries only SSM + ECR-read managed policies. Fleet hosts additionally pull
+# the EIF from S3 at boot, and their drain/probe agents manage their own Cloud Map record and
+# lifecycle state.
 data "aws_iam_policy_document" "host_fleet" {
   statement {
     sid       = "PullEif"
