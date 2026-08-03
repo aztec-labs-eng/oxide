@@ -14,6 +14,14 @@ Any change to:
 
 MUST be reflected in engineering-design-docs/oxide.md in the same change. Changes to `yarn-project/oxide-relayer/**` (relayer watchers, submitter, CLI/config) MUST instead be reflected in engineering-design-docs/relayer.md. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 
+## Workflow rule: `infra/keys` is the key inventory — keep it complete
+
+`infra/keys/envs/<env>.keys.yaml` is the authoritative list of every piece of signing or derivation material oxide holds, per environment; `infra/keys/README.md` is its human summary. Read both before touching anything that handles a private key, and treat them a 'soon-to-be' authoritative source of truth.
+
+Any change that adds, removes, moves or re-scopes key material MUST update the manifests for the environments it affects, and the README table, in the same change. If you find material that exists in code but is missing from a manifest, flag it, then add the declaration — a gap in the inventory is a bug in the inventory. For new keys you add, implement them in code, then add the declaration to this file (and the README). Do not provision a new key with the kms module - that pipeline does not exist yet.
+
+A declaration is `id`, `owner`, `tier`, `signs`, `rotatable` and `blast_radius`, plus `use_case` (A1–A5) for anything that signs, plus `scheme`, `wrap_reason`, `justification` and `expiry` for `kms-wrapped`.
+
 ## Design-doc style
 
 BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF.

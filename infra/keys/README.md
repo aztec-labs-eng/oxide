@@ -4,10 +4,18 @@ The inventory of every key oxide's protocol depends on, one manifest per environ
 rules in the [`kms`](https://github.com/aztec-labs-eng/kms) platform repo's registry module. The
 terraform root that consumes these manifests is on `rq/kms-key-registry-tf`.
 
+## Tiers
+
+| Tier | Meaning | Entries |
+|---|---|---|
+| `kms` | KMS holds it; the private half never exists in a process | `deployer`, `tee-registrar`, `resolver-record-owner`, `domain-owner`, `paymaster-signer`, `bundler`, `relayer` |
+| `kms-wrapped` | KMS structurally cannot hold it; envelope encryption and a custody tier are the whole of the gain | `resolver-circuit`, `l2-operator-account`, `l2-resolver-account`, `fee-juice-claim` |
+| `enclave-only` | nobody holds it, by design | `enclave-signing`, `enclave-hpke` |
+
 ## The keys
 
-★ created by this root · ✓ declared, owned elsewhere or not yet movable · — not held on that
-environment.
+★ created by this root · ✓ declared, owned elsewhere or not yet movable · ✕ held today, deleted
+rather than migrated · — not held on that environment.
 
 | Key | Signs | Tier | Use case | Blast radius | dev | staging | prod |
 |---|---|---|---|---|---|---|---|
@@ -15,8 +23,8 @@ environment.
 | `resolver-record-owner` | the resolver record's creation and every version-cutover repoint | kms | A2 | governance | ✓ | ✓ | ✓ |
 | `tee-registrar` | the L1 `registerTee` transaction for each enclave fleet member | kms | A4 | routine | ✓ | ✓ | ✓ |
 | `domain-owner` | NameClaims against the AccountRegistry | kms | A3 | governance | ✓ | ✓ | ✓ |
-| `paymaster-signer` | sponsorship approvals for the sample account-service | kms | A3 | routine | ✓ | ✓ | — |
-| `bundler` | `handleOps` bundling for the sample account-service | kms | A4 | routine | ✓ | ✓ | — |
+| `paymaster-signer` | sponsorship approvals for the sample account-service | kms | A3 | routine | ✕ | ✕ | — |
+| `bundler` | `handleOps` bundling for the sample account-service | kms | A4 | routine | ✕ | ✕ | — |
 | `relayer` | SIPA sweeps, batched withdrawal finalizations, L1-op executions | kms | A4 | routine | ✓ | ✓ | — |
 | `resolver-circuit` | nothing — derivation material | kms-wrapped | — | routine | ✓ | ✓ | ✓ |
 | `l2-operator-account` | the L2 transaction that consumes the enclave registration message | kms-wrapped | — | routine | ✓ | ✓ | ✓ |
@@ -34,13 +42,12 @@ for the joint picture; the two enclave keys are held by nobody, by design; and `
 `paymaster-signer` and `bundler` on the test envs are stand-ins for a tenant's own key rather than
 keys oxide should hold long-term.
 
-## Tiers
-
-| Tier | Meaning | Entries |
-|---|---|---|
-| `kms` | KMS holds it; the private half never exists in a process | `deployer`, `tee-registrar`, `resolver-record-owner`, `domain-owner`, `paymaster-signer`, `bundler`, `relayer` |
-| `kms-wrapped` | KMS structurally cannot hold it; envelope encryption and a custody tier are the whole of the gain | `resolver-circuit`, `l2-operator-account`, `l2-resolver-account`, `fee-juice-claim` |
-| `enclave-only` | nobody holds it, by design | `enclave-signing`, `enclave-hpke` |
+`paymaster-signer` and `bundler` are the only two entries with an end date: the AA stack moves to
+Pimlico, which deletes them rather than migrating them. Their entries stay so the inventory records
+that as a decision. Prod holds no such material, but its Secrets Manager slots for both — plus
+`domain-owner-key`, `pimlico-api-key` and `pimlico-sponsorship-policy-id` — exist unread, because
+the bootstrap root creates all twelve slots on every environment with no conditional. Five slots to
+delete, no keys to move.
 
 ## Adoption
 
@@ -63,5 +70,7 @@ In the order the work actually unblocks:
 4. **`relayer` needs new code, not a package.** `SIGNER_BACKENDS` in
    `yarn-project/oxide-relayer/src/cli/config.ts` is `['env', 'keystore']`; a `kms` backend has to
    exist first. Third-party operators keep their own keys either way.
-5. **`paymaster-signer` and `bundler` are never migrated.** The AA stack moves to Pimlico, which
-   deletes them. Their entries stay so the inventory records that as a decision.
+5. **Delete the five unread prod slots** — `domain-owner-key`, `paymaster-signer-key`,
+   `bundler-key`, `pimlico-api-key`, `pimlico-sponsorship-policy-id` — and their
+   `infra/scripts/seed-secrets.sh` prompts. Independent of every step above, since nothing reads
+   them on any path.
