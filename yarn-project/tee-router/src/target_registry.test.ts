@@ -118,14 +118,6 @@ describe('TargetRegistry', () => {
     expect(fake.calls).toBe(2);
   });
 
-  it('leaves the previous fleet view intact when a refresh fails', async () => {
-    const { registry } = registryOver([[instance(ADDRESS)], new Error('DiscoverInstances throttled')]);
-
-    await registry.all();
-    await expect(registry.all()).rejects.toThrow(/throttled/);
-    expect(registry.lastRoutableCount()).toBe(1);
-  });
-
   it('recovers on the next lookup after a failed refresh', async () => {
     const { registry } = registryOver([[instance(ADDRESS)], new Error('throttled'), [instance(OTHER)]]);
 

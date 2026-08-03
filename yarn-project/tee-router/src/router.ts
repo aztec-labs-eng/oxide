@@ -192,8 +192,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   await routeRpc(req, res);
 }
 
-// ── CloudWatch: fleet load for the ASG scaling alarms. Sum of in-flight sealed calls plus the
-// routable-target count; average load per enclave is metric math over the two.
+// ── CloudWatch: fleet load for the ASG scaling alarms. Every router task publishes both metrics
+// under the same [Env, Version] dimensions. InFlightRequests counts only this task's connections —
+// aggregate with SUM; RoutableTargets is the whole fleet as each task sees it — aggregate with MAX
+// (SUM double-counts per task). Per-enclave load = SUM(InFlightRequests) / MAX(RoutableTargets).
 if (METRIC_ENV && METRIC_VERSION) {
   const cw = new CloudWatchClient({});
   const dims = [
@@ -202,12 +204,13 @@ if (METRIC_ENV && METRIC_VERSION) {
   ];
   const publish = async (): Promise<void> => {
     const total = [...inFlight.values()].reduce((a, b) => a + b, 0);
+    const routable = (await registry.routable()).length;
     await cw.send(
       new PutMetricDataCommand({
         Namespace: 'Oxide/TeeFleet',
         MetricData: [
           { MetricName: 'InFlightRequests', Dimensions: dims, Value: total, Unit: 'Count' },
-          { MetricName: 'RoutableTargets', Dimensions: dims, Value: registry.lastRoutableCount(), Unit: 'Count' },
+          { MetricName: 'RoutableTargets', Dimensions: dims, Value: routable, Unit: 'Count' },
         ],
       }),
     );

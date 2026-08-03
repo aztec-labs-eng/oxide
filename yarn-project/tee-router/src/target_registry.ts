@@ -54,11 +54,6 @@ export class TargetRegistry {
     return hit(await this.all()) ?? hit(await this.refresh());
   }
 
-  /** Routable-target count from the last fetch, for the metrics publisher (no extra API call). */
-  lastRoutableCount(): number {
-    return this.cache.filter(t => t.healthy && !t.draining).length;
-  }
-
   /** In-flight refreshes are shared, so a burst of requests costs one DiscoverInstances call. */
   private refresh(): Promise<TeeTarget[]> {
     this.refreshing ??= this.fetchTargets().finally(() => {
