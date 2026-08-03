@@ -24,6 +24,7 @@ import { TargetRegistry, type TeeTarget } from './target_registry.js';
 const HTTP_PORT = parseInt(process.env.OXIDE_ROUTER_HTTP_PORT ?? '8080', 10);
 const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
 const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
+// Prod's drain settle (deregisterSettleSeconds, env_profile.ts) must outlast this TTL.
 const DISCOVERY_TTL_MS = parseInt(process.env.OXIDE_ROUTER_DISCOVERY_TTL_MS ?? '10000', 10);
 // Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
 const TIMEOUT_MS = parseInt(process.env.OXIDE_ROUTER_TIMEOUT_MS ?? '190000', 10);

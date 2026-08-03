@@ -24,7 +24,13 @@ describe('profileFor', () => {
         stagesServices: true,
         doesEns: true,
         requiresRelayer: true,
-        teeFleet: { minCapacity: 1, maxSize: expect.any(Number), routerCount: 1, drainGraceSeconds: 30 },
+        teeFleet: {
+          minCapacity: 1,
+          maxSize: expect.any(Number),
+          routerCount: 1,
+          drainGraceSeconds: 30,
+          deregisterSettleSeconds: 0,
+        },
       });
     }
   });
@@ -39,7 +45,13 @@ describe('profileFor', () => {
       stagesServices: true,
       doesEns: false,
       requiresRelayer: false,
-      teeFleet: { minCapacity: 2, maxSize: expect.any(Number), routerCount: 2, drainGraceSeconds: 240 },
+      teeFleet: {
+        minCapacity: 2,
+        maxSize: expect.any(Number),
+        routerCount: 2,
+        drainGraceSeconds: 240,
+        deregisterSettleSeconds: 30,
+      },
     });
   });
 

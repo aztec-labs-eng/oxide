@@ -168,6 +168,7 @@ export interface HostBootParams {
   cloudMapServiceId: string;
   asgName: string;
   drainGraceSeconds: number;
+  deregisterSettleSeconds: number;
 }
 
 /** User-data: provision the host toolchain, then hand off to the boot bundle staged next to the EIF. */
@@ -193,6 +194,7 @@ LAUNCH_HOOK_NAME=${LAUNCH_HOOK_NAME}
 DRAIN_HOOK_NAME=${DRAIN_HOOK_NAME}
 PROXY_HTTP_PORT=8080
 DRAIN_GRACE_SECONDS=${p.drainGraceSeconds}
+DEREGISTER_SETTLE_SECONDS=${p.deregisterSettleSeconds}
 EOF
 mkdir -p /tmp/oxide-boot-bundle
 aws s3 cp s3://${p.eifBucket}/${p.bundleS3Key} /tmp/boot-bundle.tar.gz --no-progress

@@ -28,8 +28,16 @@ export interface EnvProfile {
    *  count. Capacity beyond the minimum is set by hand (`aws autoscaling set-desired-capacity`).
    *  `drainGraceSeconds` is how long a terminating host stays resolvable for sealed calls already
    *  addressed to it after it stops being advertised: long enough on prod to cover the longest legal
-   *  request, short on test envs where a client retry costs nothing. */
-  teeFleet: { minCapacity: number; maxSize: number; routerCount: number; drainGraceSeconds: number };
+   *  request, short on test envs where a client retry costs nothing. `deregisterSettleSeconds` is the
+   *  linger between Cloud Map deregistration and the termination hook release, so router caches (10s
+   *  discovery TTL) forget the host before its IP dies; test envs run 0 and accept the race. */
+  teeFleet: {
+    minCapacity: number;
+    maxSize: number;
+    routerCount: number;
+    drainGraceSeconds: number;
+    deregisterSettleSeconds: number;
+  };
 }
 
 const PROFILES: Record<DeployEnv, EnvProfile> = {
@@ -42,7 +50,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
-    teeFleet: { minCapacity: 1, maxSize: 2, routerCount: 1, drainGraceSeconds: 30 },
+    teeFleet: { minCapacity: 1, maxSize: 2, routerCount: 1, drainGraceSeconds: 30, deregisterSettleSeconds: 0 },
   },
   dev: {
     env: 'dev',
@@ -53,7 +61,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
-    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30 },
+    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30, deregisterSettleSeconds: 0 },
   },
   staging: {
     env: 'staging',
@@ -64,7 +72,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
-    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30 },
+    teeFleet: { minCapacity: 1, maxSize: 4, routerCount: 1, drainGraceSeconds: 30, deregisterSettleSeconds: 0 },
   },
   prod: {
     env: 'prod',
@@ -75,7 +83,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
-    teeFleet: { minCapacity: 2, maxSize: 6, routerCount: 2, drainGraceSeconds: 240 },
+    teeFleet: { minCapacity: 2, maxSize: 6, routerCount: 2, drainGraceSeconds: 240, deregisterSettleSeconds: 30 },
   },
 };
 

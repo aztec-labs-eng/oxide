@@ -143,6 +143,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       cloudMapServiceId,
       asgName: names.asg,
       drainGraceSeconds: profile.teeFleet.drainGraceSeconds,
+      deregisterSettleSeconds: profile.teeFleet.deregisterSettleSeconds,
     }),
   });
   console.log(`Launch template: ${names.asg} (${launchTemplateId})`);
