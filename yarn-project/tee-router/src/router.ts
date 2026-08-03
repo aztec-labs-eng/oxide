@@ -27,6 +27,8 @@ const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
 const DISCOVERY_TTL_MS = parseInt(process.env.OXIDE_ROUTER_DISCOVERY_TTL_MS ?? '10000', 10);
 // Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
 const TIMEOUT_MS = parseInt(process.env.OXIDE_ROUTER_TIMEOUT_MS ?? '190000', 10);
+// A terminated host's IP black-holes SYNs; fail fast instead of stalling until the kernel gives up.
+const CONNECT_TIMEOUT_MS = parseInt(process.env.OXIDE_ROUTER_CONNECT_TIMEOUT_MS ?? '10000', 10);
 // Mirrors the proxy's cap (one frame: 4-byte header + payload) so oversized bodies fail fast here.
 const MAX_BODY_BYTES = 160 * 1024 * 1024 + 4;
 // CloudWatch dimensions; metrics are skipped when unset (local runs).
@@ -111,6 +113,17 @@ async function forward(req: IncomingMessage, res: ServerResponse, target: TeeTar
         resolve,
       );
       out.once('error', reject);
+      out.once('socket', socket => {
+        if (!socket.connecting) {
+          return;
+        }
+        const timer = setTimeout(
+          () => out.destroy(new Error(`connect timeout after ${CONNECT_TIMEOUT_MS}ms`)),
+          CONNECT_TIMEOUT_MS,
+        );
+        socket.once('connect', () => clearTimeout(timer));
+        socket.once('close', () => clearTimeout(timer));
+      });
       pipeline(req, capped, out, { signal }).catch(reject);
     });
     res.statusCode = upstream.statusCode ?? 502;
