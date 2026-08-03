@@ -285,3 +285,23 @@ fn count_appearances_in_array<T: Eq, let N: u32>(array: [T; N], value: T) -> u32
     }
     count
 }
+
+// Pins the signed field layout against the TeeSignedData test in yarn-project/oxide-lib/src/types.test.ts. The enclave
+// and this contract build the preimage independently, so silent drift between them would invalidate every signature.
+#[test]
+fn tee_signed_data_layout_matches_enclave() {
+    let signed_data = TeeSignedData {
+        domain: TEE_SIG_DOMAIN_NOTE,
+        anchor_block_hash: 7,
+        token_address: AztecAddress::zero(),
+        signed_commitment: 9,
+        required_nullifiers: BoundedVec::from_array([11, 12]),
+        tee_notes: BoundedVec::from_array([13]),
+        withdrawal_message_hashes: BoundedVec::from_array([14, 15, 16]),
+    };
+    assert_eq(signed_data.serialize().len(), 143);
+    assert_eq(
+        poseidon2_hash(signed_data.serialize()),
+        0x163efaf3521b73b9d3819873e2a430d4a30bd338df475027cbea2c8afc75bd8e,
+    );
+}
