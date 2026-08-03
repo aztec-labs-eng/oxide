@@ -28,6 +28,13 @@ BUILDER_NAME=oxide-tee-builder
 docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
     || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null
 
+# test/reproduce.sh sets this: two consecutive builds otherwise resolve to the same cached layers and
+# would agree whatever the build actually does.
+NO_CACHE=""
+if [ "${BUILD_NO_CACHE:-false}" = true ]; then
+    NO_CACHE="--no-cache"
+fi
+
 echo "Building oxide-tee Docker image (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
 echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
 echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
@@ -36,7 +43,8 @@ echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # "non-reproducible" diffs even when the underlying inputs are identical.
 # --platform: the base pins are multi-arch indexes, so a digest alone resolves to the builder's own
 # architecture. The Nitro host is x86_64, and a different architecture is a different PCR0.
-docker buildx build \
+# shellcheck disable=SC2086 # NO_CACHE is one literal flag or empty; word splitting is the point.
+docker buildx build ${NO_CACHE} \
     --builder "${BUILDER_NAME}" \
     --platform linux/amd64 \
     --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \

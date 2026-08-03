@@ -1,0 +1,51 @@
+name: ci-enclave-reproduce
+
+# Runs enclave/test/reproduce.sh: two cold builds, same PCR0.
+#
+# Why this gates merges: the portal's approved-PCR0 set is frozen once registration renounces ownership,
+# so re-running an enclave whose archived EIF is gone means rebuilding the same measurement. The fleet
+# deploy also assumes it — same commit and portal context resolve to the same artifact tag.
+#
+# No Nitro hardware needed: build-enclave talks only to the Docker daemon.
+
+on:
+  pull_request:
+    paths:
+      - "enclave/**"
+      - "yarn-project/oxide-lib/**"
+      - "yarn-project/tee-enclave/**"
+      - "yarn-project/package.json"
+      - "yarn-project/yarn.lock"
+      - ".github/workflows/ci-enclave-reproduce.yml"
+  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main]
+    paths:
+      - "enclave/**"
+      - "yarn-project/oxide-lib/**"
+      - "yarn-project/tee-enclave/**"
+      - "yarn-project/package.json"
+      - "yarn-project/yarn.lock"
+      - ".github/workflows/ci-enclave-reproduce.yml"
+  # Base-image and toolchain rotations are the other thing this catches, and they change no source.
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: ci-enclave-reproduce-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: enclave build is reproducible
+    runs-on: ubuntu-latest
+    # Two cold workspace builds (yarn install + tsc + a Rust musl stage) plus an EIF assembly each.
+    timeout-minutes: 120
+    steps:
+      # No submodules: .dockerignore drops l1-contracts (the only one) from the build context.
+      - uses: actions/checkout@v5
+
+      - name: Two builds, same PCR0
+        working-directory: enclave
+        run: ./test/reproduce.sh

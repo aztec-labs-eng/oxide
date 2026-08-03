@@ -114,19 +114,11 @@ else
   "${REPO_ROOT}/enclave/build.sh"
 
   # ---------- EIF build + local PCR0 measurement ----------
-  # nitro-cli runs inside a container with the Docker socket mounted; build-enclave only talks to
-  # the daemon, so no Nitro hardware is involved and the measurement is exactly what hosts will run.
+  # measure.sh is shared with test/reproduce.sh so the gate compares the measurement this allow-lists.
   log "== Build EIF + measure PCR0 (nitro-cli in Docker) =="
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT
-  docker build -q -f "${REPO_ROOT}/enclave/nitro-builder.Dockerfile" -t oxide-nitro-builder "${REPO_ROOT}/enclave" >&2
-  docker run --rm \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    -v "$WORK":/out \
-    oxide-nitro-builder build-enclave \
-    --docker-uri oxide-tee-enclave:latest \
-    --output-file /out/oxide-tee.eif \
-    | tee "$WORK/measurements.json" >&2
+  "${REPO_ROOT}/enclave/measure.sh" "$WORK"
   PCR0="$(jq -r '.Measurements.PCR0' "$WORK/measurements.json")"
   EIF_SHA="$(sha256sum "$WORK/oxide-tee.eif" | awk '{print $1}')"
   [ -n "$PCR0" ] && [ "$PCR0" != null ] || die "nitro-cli did not report a PCR0."
