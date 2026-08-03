@@ -70,9 +70,18 @@ export async function postFrame(
       });
     }
 
-    const [reply] = new FrameReader().push(Buffer.from(await resp.arrayBuffer()));
-    if (!reply) {
-      throw new EnclaveUnavailable('enclave endpoint returned a body with no complete frame');
+    const respBytes = Buffer.from(await resp.arrayBuffer());
+    const frames = new FrameReader().push(respBytes);
+    if (frames.length !== 1) {
+      throw new EnclaveUnavailable(
+        frames.length === 0
+          ? 'enclave endpoint returned a body with no complete frame'
+          : `enclave endpoint returned ${frames.length} frames; expected exactly one`,
+      );
+    }
+    const reply = frames[0];
+    if (4 + reply.length !== respBytes.length) {
+      throw new EnclaveUnavailable('enclave endpoint returned trailing bytes after the response frame');
     }
     return reply.toString('utf8');
   } catch (err) {

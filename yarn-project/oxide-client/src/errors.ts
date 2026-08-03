@@ -14,9 +14,10 @@ export type RouterErrorCode = 'tee-unknown' | 'no-tee-routable' | 'tee-unreachab
 export class EnclaveRejected extends PermanentError {}
 
 /**
- * The request never reached a working enclave: an HTTP failure, a timeout, a connection error, or a
- * router verdict. Deliberately *not* a {@link PermanentError} — the fleet changes shape as instances
- * register and drain, so the same request may succeed against another enclave moments later.
+ * The request never reached a working enclave: an HTTP failure, a timeout, a connection error, a
+ * router verdict, or an unauthenticated outer reply the host could have forged. Deliberately *not* a
+ * {@link PermanentError} — the fleet changes shape as instances register and drain, so the same
+ * request may succeed against another enclave moments later.
  */
 export class EnclaveUnavailable extends Error {
   readonly status?: number;
