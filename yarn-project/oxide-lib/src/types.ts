@@ -10,6 +10,7 @@ import {
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { padArrayEnd } from '@aztec/foundation/collection';
 import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
@@ -643,15 +644,22 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
   }),
 );
 
+/** Serializes a set the way Noir serializes a `BoundedVec`: zero-padded storage, then the element count. */
+function boundedVecFields(items: Fr[], maxLen: number): Fr[] {
+  return [...padArrayEnd(items, Fr.zero(), maxLen, `Set of ${items.length} exceeds max ${maxLen}`), new Fr(items.length)];
+}
+
+/** Mirrors TeeSignedData in noir-projects/oxide_token_contract/src/validation.nr. The DA sets serialize with their
+ * element count, so the digest binds cardinality and not just the padded storage. */
 export class TeeSignedData {
   constructor(
     public readonly domain: number,
     public readonly anchorBlockHash: BlockHash,
     public readonly tokenAddress: AztecAddress,
     public readonly signedCommitment: Fr,
-    public readonly requiredNullifiers: Tuple<Fr, typeof MAX_NULLIFIERS_PER_TX>,
-    public readonly committedSiloedNoteHashes: Tuple<Fr, typeof MAX_NOTE_HASHES_PER_TX>,
-    public readonly withdrawalMessageHashes: Tuple<Fr, typeof MAX_L2_TO_L1_MSGS_PER_TX>,
+    public readonly requiredNullifiers: Fr[],
+    public readonly committedSiloedNoteHashes: Fr[],
+    public readonly withdrawalMessageHashes: Fr[],
   ) {}
 
   toFields(): Fr[] {
@@ -660,9 +668,9 @@ export class TeeSignedData {
       this.anchorBlockHash.toFr(),
       this.tokenAddress.toField(),
       this.signedCommitment,
-      ...this.requiredNullifiers,
-      ...this.committedSiloedNoteHashes,
-      ...this.withdrawalMessageHashes,
+      ...boundedVecFields(this.requiredNullifiers, MAX_NULLIFIERS_PER_TX),
+      ...boundedVecFields(this.committedSiloedNoteHashes, MAX_NOTE_HASHES_PER_TX),
+      ...boundedVecFields(this.withdrawalMessageHashes, MAX_L2_TO_L1_MSGS_PER_TX),
     ];
   }
 }

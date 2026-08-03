@@ -12,15 +12,17 @@ import {
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { BlockHash } from '@aztec/stdlib/block';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND, TEE_SIG_DOMAIN_NOTE } from './oxide_constants.gen.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   NoteDataSchema,
+  TeeSignedData,
   TokenOperationSchema,
   TxEffectsHintsSchema,
   WithdrawalFinalizationInputSchema,
@@ -209,5 +211,31 @@ describe('attacker-controlled addresses', () => {
   it('still accepts addresses encoded the way the client sends them', async () => {
     const note = { amount: Fr.random(), owner: await AztecAddress.random(), randomness: Fr.random() };
     await expect(NoteDataSchema.parseAsync(JSON.parse(jsonStringify(note)))).resolves.toEqual(note);
+  });
+});
+
+describe('TeeSignedData', () => {
+  const signedData = async (withdrawalMessageHashes: Fr[]) =>
+    new TeeSignedData(
+      TEE_SIG_DOMAIN_NOTE,
+      new BlockHash(new Fr(7)),
+      await AztecAddress.random(),
+      new Fr(9),
+      [],
+      [],
+      withdrawalMessageHashes,
+    );
+
+  // A submitter can emit the signed set's zero padding as an extra element, which leaves the padded storage identical.
+  // Only the trailing element count distinguishes the two, so it has to be inside the signed preimage.
+  it('serializes a set and the same set plus a trailing zero differently', async () => {
+    const hashes = [new Fr(1), new Fr(2)];
+    const withPadding = await signedData([...hashes, Fr.zero()]);
+    expect((await signedData(hashes)).toFields()).not.toEqual(withPadding.toFields());
+  });
+
+  it('rejects a set larger than its cap', async () => {
+    const tooMany = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, (_, i) => new Fr(i + 1));
+    await expect(signedData(tooMany).then(data => data.toFields())).rejects.toThrow(/exceeds max/);
   });
 });

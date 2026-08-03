@@ -53,28 +53,16 @@ async function findTaggedDaComponentIndex(
   return index;
 }
 
-/**
- * Collects the payload of every log tagged `daTag`. Mirrors fill_with_tagged_da_component in
- * noir-projects/oxide_token_contract/src/da.nr, whose comment explains why a zero element is inadmissible. The two
- * readers must reject the same sets: one a recipient accepts and an enclave does not is a note that syncs as valid
- * and can never be spent.
- *
- * @throws if any element is zero. The per-component cap is enforced by the callers below.
- */
 async function findAllTaggedDaComponents(
   effect: TxEffect,
   contractAddress: AztecAddress,
   daTag: bigint,
 ): Promise<Fr[]> {
   const siloedTag = await computeSiloedDaTag(contractAddress, daTag);
-  const payload = effect.privateLogs
+  return effect.privateLogs
     .filter(log => log.emittedLength > DA_TAG_INDEX && log.fields[DA_TAG_INDEX].equals(siloedTag))
     .map(log => log.fields.slice(DA_PAYLOAD_OFFSET, log.emittedLength))
     .flat();
-  if (payload.some(field => field.isZero())) {
-    throw new Error(`DA component tagged ${siloedTag} emits a zero element`);
-  }
-  return payload;
 }
 
 /** Returns tee notes emitted by `l2Token` in the effect.

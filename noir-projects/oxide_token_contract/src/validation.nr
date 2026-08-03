@@ -26,15 +26,17 @@ use aztec::{
 
 use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, TEE_SIG_DOMAIN_NOTE};
 
+// BoundedVec, not a padded array: its serialization appends the element count, so the signature binds how many
+// elements the TEE attested and not just their backing storage.
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
     domain: u8,
     anchor_block_hash: Field,
     token_address: AztecAddress,
     signed_commitment: Field,
-    required_nullifiers: [Field; MAX_NULLIFIERS_PER_TX],
-    tee_notes: [Field; MAX_NOTE_HASHES_PER_TX],
-    withdrawal_message_hashes: [Field; MAX_L2_TO_L1_MSGS_PER_TX],
+    required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
+    tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
+    withdrawal_message_hashes: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>,
 }
 
 struct DAComponents {
@@ -56,18 +58,15 @@ impl DAComponents {
         let withdrawal_message_hashes =
             extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
 
-        if metadata.is_none()
-            | tee_notes.is_none()
-            | required_nullifiers.is_none()
-            | withdrawal_message_hashes.is_none() {
+        if metadata.is_none() {
             Option::none()
         } else {
             Option::some(
                 DAComponents {
-                    tee_notes: tee_notes.unwrap_unchecked(),
+                    tee_notes,
                     metadata: metadata.unwrap_unchecked(),
-                    required_nullifiers: required_nullifiers.unwrap_unchecked(),
-                    withdrawal_message_hashes: withdrawal_message_hashes.unwrap_unchecked(),
+                    required_nullifiers,
+                    withdrawal_message_hashes,
                 },
             )
         }
@@ -86,9 +85,9 @@ fn validate_signature(
         anchor_block_hash: da_components.metadata.anchor_block_hash,
         token_address: contract_address,
         signed_commitment,
-        required_nullifiers: da_components.required_nullifiers.storage(),
-        tee_notes: da_components.tee_notes.storage(),
-        withdrawal_message_hashes: da_components.withdrawal_message_hashes.storage(),
+        required_nullifiers: da_components.required_nullifiers,
+        tee_notes: da_components.tee_notes,
+        withdrawal_message_hashes: da_components.withdrawal_message_hashes,
     };
 
     aztec::protocol::logging::debug_log("Validating signature");

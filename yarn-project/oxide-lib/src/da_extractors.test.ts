@@ -83,21 +83,19 @@ describe('extractMetadata', () => {
   });
 });
 
-describe('DA set canonicalisation', () => {
+describe('DA set extraction', () => {
   it('reads the emitted payload', async () => {
     const payload = [1, 2, 3].map(n => new Fr(n));
     const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
     expect(got.map(f => f.toString())).toEqual(payload.map(f => f.toString()));
   });
 
-  it('rejects a zero passed off as an emitted element', async () => {
-    // The zero is the signed array's own padding, so `.storage()` and hence the TEE signature are unchanged by
-    // emitting it. The enclave decodes unpadded tx effects and can never match it, so a reader that accepted the
-    // longer set would call a note valid that no enclave will ever co-sign a spend of.
+  it('reads a trailing zero as an element, leaving cardinality to the signature', async () => {
+    // A submitter can emit the signed set's own zero padding as an extra element; nothing in the log distinguishes
+    // the two. The digest, which covers the element count, is what rejects it — see the TeeSignedData tests.
     const payload = [new Fr(1), new Fr(2), Fr.ZERO];
-    await expect(
-      extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token),
-    ).rejects.toThrow(/zero element/);
+    const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
+    expect(got.length).toBe(3);
   });
 
   it('rejects more elements than the per-tx cap', async () => {
