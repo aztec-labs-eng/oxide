@@ -4,7 +4,7 @@
 //   POST /rpc with x-oxide-tee: <eth address>   → the named enclave, draining or not (a sealed
 //                                                 request only decrypts on the enclave it was
 //                                                 sealed for). Unknown id → 404 tee-unknown.
-//   POST /rpc without the header                 → least-loaded healthy non-draining enclave.
+//   POST /rpc without the header                 → next healthy non-draining enclave, round-robin.
 //                                                 This is the load-balancing decision point: the
 //                                                 attestation a client fetches here determines
 //                                                 which enclave its sealed calls will name.
@@ -48,18 +48,17 @@ function requireEnv(name: string): string {
 }
 
 const registry = new TargetRegistry(new ServiceDiscoveryClient({}), NAMESPACE, SERVICE, DISCOVERY_TTL_MS);
+// Selection is round-robin; inFlight feeds only the CloudWatch load metrics.
 const inFlight = new Map<string, number>();
 let roundRobin = 0;
 
-/** Least in-flight wins; round-robin between equally idle targets. */
-function pickLeastLoaded(targets: TeeTarget[]): TeeTarget | undefined {
+/** Uniform rotation. Cloud Map returns instances in varying order, so sort for a stable cycle. */
+function pickRoundRobin(targets: TeeTarget[]): TeeTarget | undefined {
   if (targets.length === 0) {
     return undefined;
   }
-  const load = (t: TeeTarget): number => inFlight.get(t.teeAddress) ?? 0;
-  const min = Math.min(...targets.map(load));
-  const idlest = targets.filter(t => load(t) === min);
-  return idlest[roundRobin++ % idlest.length];
+  const pool = [...targets].sort((a, b) => a.teeAddress.localeCompare(b.teeAddress));
+  return pool[roundRobin++ % pool.length];
 }
 
 function setCors(res: ServerResponse): void {
@@ -163,7 +162,7 @@ async function routeRpc(req: IncomingMessage, res: ServerResponse): Promise<void
     }
     return forward(req, res, target);
   }
-  const target = pickLeastLoaded(await registry.routable());
+  const target = pickRoundRobin(await registry.routable());
   if (!target) {
     return sendRoutingError(res, 503, 'no-tee-routable', 'no healthy non-draining enclave in the fleet');
   }

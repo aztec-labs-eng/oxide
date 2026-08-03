@@ -6,14 +6,14 @@ Per-version fleet of Nitro Enclave hosts behind an identity-addressed router. Re
                         public subnets          │ private subnets (no public IPs, NAT egress)
 [client] ──HTTP/HPKE──▶ ALB ──▶ router (Fargate)│──▶ host proxy ──VSOCK──▶ enclave
                                    │  x-oxide-tee → host lookup (Cloud Map, private IP)
-                                   └─ no header → least-loaded healthy enclave
+                                   └─ no header → healthy enclaves, round-robin
                                                 │
                       registrar Lambda (in-VPC) ┘ getAttestation at boot
 ```
 
 Hosts hold no public address and their security group admits exactly two sources — the router and the registrar Lambda — so the ALB is the only route in from the internet. Host egress (EIF from S3, ECR, SSM, package mirrors) and the registrar's (L1 RPC, Aztec node, CRS) leave through one shared NAT gateway; S3 rides a free gateway endpoint instead. The NAT's Elastic IP is published at `/oxide/<env>/shared/fleet/nat-public-ip` — allow-list it on any RPC provider that filters by source.
 
-Each host runs one enclave. The enclave's keys exist only in its memory, so every request sealed for enclave K must reach the host holding K — the router resolves the `x-oxide-tee` header against Cloud Map (`TEE_ADDRESS` attribute). Requests without the header (`getAttestation`) go to the least-loaded healthy enclave; that choice is the fleet's load-balancing decision, because it determines which enclave the client's sealed calls will name. The router, like the host proxy, only ever moves ciphertext.
+Each host runs one enclave. The enclave's keys exist only in its memory, so every request sealed for enclave K must reach the host holding K — the router resolves the `x-oxide-tee` header against Cloud Map (`TEE_ADDRESS` attribute). Requests without the header (`getAttestation`) rotate round-robin over the healthy enclaves; that choice is the fleet's load-balancing decision, because it determines which enclave the client's sealed calls will name. The router, like the host proxy, only ever moves ciphertext.
 
 ## Host lifecycle
 
