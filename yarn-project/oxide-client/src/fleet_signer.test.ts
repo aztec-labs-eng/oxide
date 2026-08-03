@@ -6,8 +6,13 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 
 import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { decodeRequest, encodeErrorResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
-import { generateEncryptionKeypair } from '@oxide/oxide-lib/encryption.js';
+import {
+  decodeRequest,
+  encodeEncryptedResponse,
+  encodeErrorResponse,
+  encodeOkResponse,
+} from '@oxide/oxide-lib/codec.js';
+import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 
@@ -27,7 +32,7 @@ interface Request {
   teeHeader?: string;
 }
 
-/** A router or enclave answer. Omitting `status` serves `json` as a successful enclave reply. */
+/** A router or enclave answer. Omitting `status` serves `json` (or an authenticated sealed refusal). */
 interface Reply {
   status?: number;
   routerCode?: string;
@@ -44,6 +49,8 @@ class FakeFleet {
   url = '';
 
   private readonly server = http.createServer((req, res) => void this.handle(req, res));
+
+  constructor(private readonly keypair: EnclaveEncryptionKeypair) {}
 
   async start(): Promise<this> {
     await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
@@ -82,8 +89,16 @@ class FakeFleet {
       res.end('scripted failure');
       return;
     }
+
+    let replyJson = reply.json;
+    if (replyJson === undefined && decoded.kind === 'encrypted') {
+      const opened = await openRequest(this.keypair, decoded.payload);
+      const sealed = await opened.sealResponse(Buffer.from(encodeErrorResponse(new Error('scripted refusal')), 'utf8'));
+      replyJson = encodeEncryptedResponse(sealed);
+    }
+
     res.writeHead(200, { 'content-type': 'application/octet-stream' });
-    res.end(frame(reply.json ?? encodeErrorResponse(new Error('scripted refusal'))));
+    res.end(frame(replyJson ?? encodeErrorResponse(new Error('scripted refusal'))));
   }
 }
 
@@ -128,7 +143,7 @@ beforeAll(async () => {
       encPubKeyY: attestation.userData.encPubKeyY,
     },
   };
-  fleet = await new FakeFleet().start();
+  fleet = await new FakeFleet(encryption).start();
 });
 
 afterAll(async () => {

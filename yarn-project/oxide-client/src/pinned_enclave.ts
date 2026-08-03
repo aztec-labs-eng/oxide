@@ -28,7 +28,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
-import { EnclaveRejected } from './errors.js';
+import { EnclaveRejected, EnclaveUnavailable } from './errors.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -120,19 +120,21 @@ export class PinnedEnclave implements TeeSigner {
     return await (await this.prepare(method, params)).send();
   }
 
-  /** Unwrap the two envelopes: the plaintext one the operator can see, then the sealed one only this
-   *  enclave could have produced. Any refusal in either is the enclave's verdict, never transport. */
+  /** Unwrap the host-visible outer envelope, then the HPKE-sealed inner one. Only an authenticated
+   *  inner refusal is the enclave's verdict; anything outer is host-controlled transport. */
   private async unseal<M extends RpcMethod>(
     method: M,
     sealed: SealedRequest,
     replyJson: string,
   ): Promise<RpcResult<M>> {
     const outer = await decodeResponseEnvelope(replyJson);
-    if (outer.kind === 'error') {
-      throw new EnclaveRejected(`enclave refused ${method}: ${outer.error}`);
-    }
+    // Outer response bytes are host-controlled. Only an HPKE-authenticated inner verdict is permanent.
     if (outer.kind !== 'encrypted') {
-      throw new EnclaveRejected(`enclave answered ${method} in plaintext; expected a sealed response`);
+      throw new EnclaveUnavailable(
+        outer.kind === 'error'
+          ? `enclave proxy returned unauthenticated error for ${method}: ${outer.error}`
+          : `enclave proxy returned unauthenticated plaintext response for ${method}`,
+      );
     }
     const inner = await decodeResponseEnvelope((await sealed.openResponse(outer.ciphertext)).toString('utf8'));
     if (inner.kind === 'error') {
