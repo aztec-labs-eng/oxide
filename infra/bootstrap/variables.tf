@@ -53,6 +53,72 @@ variable "svc_host_instance_type" {
   }
 }
 
+variable "vpc_cidr" {
+  description = "CIDR for the resolver VPC (data stores + gateway ENIs). Must not overlap the default VPC it peers with."
+  type        = string
+  default     = "10.20.0.0/16"
+}
+
+variable "resolver_gateway_reserved_concurrency" {
+  description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately)."
+  type        = number
+  default     = 60
+  validation {
+    condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
+    error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
+  }
+}
+
+variable "resolver_api_throttle_rate" {
+  description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. Must satisfy Little's law against the reserved concurrency; a check block asserts it."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.resolver_api_throttle_rate > 0
+    error_message = "resolver_api_throttle_rate must be positive."
+  }
+}
+
+variable "resolver_api_throttle_burst" {
+  description = "Burst allowance on the gateway's API."
+  type        = number
+  default     = 50
+  validation {
+    condition     = var.resolver_api_throttle_burst >= 1
+    error_message = "resolver_api_throttle_burst must be at least 1."
+  }
+}
+
+variable "resolver_url_backend" {
+  description = "Which backend `shared/resolver-service-url` (and so the on-chain resolver record) points at: `cdn` (the single-host service) or `lambda` (the elastic gateway). Flipping to lambda is the cutover; see deploy/prod-runbook.md for its ordering constraints."
+  type        = string
+  default     = "cdn"
+  validation {
+    condition     = contains(["cdn", "lambda"], var.resolver_url_backend)
+    error_message = "resolver_url_backend must be cdn or lambda."
+  }
+}
+
+variable "budget_limit_usd" {
+  description = "Monthly account budget in USD. Notifies at 100% actual and 80% forecast. Alerting only — the resolver's spend caps are the concurrency and throttle knobs."
+  type        = number
+  default     = 500
+  validation {
+    condition     = var.budget_limit_usd > 0
+    error_message = "budget_limit_usd must be positive."
+  }
+}
+
+variable "budget_alert_email" {
+  description = "Email subscribed to the budget + resolver-alarm SNS topic. Must be confirmed once, by hand, from the AWS confirmation mail. Empty leaves the topic unsubscribed — the alarm and budget still evaluate, nobody is told."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.budget_alert_email == "" || can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[a-zA-Z]{2,}$", var.budget_alert_email))
+    error_message = "budget_alert_email must be an email address or empty."
+  }
+}
+
 variable "github_owner" {
   description = "GitHub org owning the oxide repo."
   type        = string

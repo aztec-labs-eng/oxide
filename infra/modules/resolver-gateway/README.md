@@ -1,0 +1,19 @@
+# resolver-gateway
+
+Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet's egress-only security group, its log group plus rate-limiter-outage alarm, and the HTTP API in front of it.
+
+**The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time — `deploy/resolver-gateway-stage.sh` creates and updates it imperatively. The API's integration therefore targets a *constructed* function ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
+
+Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk path 404s free at the edge instead of paying for an invoke. The stage's throttle is the outer cost cap: shed load 429s at the edge rather than burning invocations, and the rate/burst must satisfy Little's law against the function's reserved concurrency — the bootstrap asserts that.
+
+CORS lives on the API because browser wallets fetch the gateway cross-origin (MetaMask's CCIP-Read) and the app sends no CORS headers itself.
+
+The alarm exists because failing closed makes a routine cache blip and a persistent misconfiguration (stale AUTH token, wrong endpoint) look identical from outside: in both, every resolve 503s.
+
+## Inputs
+
+`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `tags`.
+
+## Outputs
+
+`api_endpoint`, `api_execution_arn`, `function_name`, `execution_role_arn`, `security_group_id`.

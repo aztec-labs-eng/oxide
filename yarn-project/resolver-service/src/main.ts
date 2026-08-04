@@ -1,13 +1,27 @@
 import { createLogger } from '@aztec/foundation/log';
 
+import { loadAwsSecrets } from './aws_secrets.js';
 import { loadConfig } from './config.js';
-import { ResolverService } from './resolver_service.js';
 
 const log = createLogger('oxide:resolver');
 
-async function main(): Promise<void> {
-  const service = await ResolverService.create(loadConfig());
+type Stoppable = { stop: () => Promise<void> };
+
+async function start(): Promise<Stoppable> {
+  await loadAwsSecrets();
+  const config = loadConfig();
+  if (config.mode === 'gateway') {
+    const { runGateway } = await import('./gateway_runner.js');
+    return runGateway(config);
+  }
+  const { ResolverService } = await import('./resolver_service.js');
+  const service = await ResolverService.create(config);
   service.start();
+  return service;
+}
+
+async function main(): Promise<void> {
+  const service = await start();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
