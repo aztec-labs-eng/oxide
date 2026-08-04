@@ -954,6 +954,10 @@ module "shared_config" {
       description = "Elastic IP the fleet's private tier egresses from. Allow-list it on any L1 RPC / node provider that filters by source."
       value       = module.tee_fleet.nat_public_ip
     }
+    "shared/fleet/alarms-topic-arn" = {
+      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      value       = module.tee_fleet.alarms_topic_arn
+    }
     "shared/tee-host/ami" = {
       description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
       value       = module.tee_fleet.host_ami_id

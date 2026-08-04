@@ -465,6 +465,16 @@ resource "aws_iam_role_policy" "registrar" {
   policy = data.aws_iam_policy_document.registrar.json
 }
 
+# ---------- Host log group ----------
+
+# Host journals + user-data boot logs. Hosts are replaced on every failure, so this is the only
+# record that outlives an instance — an ABANDONed boot is diagnosed from its `boot` stream here.
+resource "aws_cloudwatch_log_group" "tee_host" {
+  name              = "/oxide/${var.env_name}/tee-host"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 # ---------- TEE host role additions ----------
 
 # The tee-host-role role carries only SSM + ECR-read managed policies. Fleet hosts additionally pull
@@ -518,6 +528,15 @@ data "aws_iam_policy_document" "host_fleet" {
       values   = ["tee-host"]
     }
   }
+  # TF owns the log group; hosts only write streams into it.
+  statement {
+    sid     = "ShipHostLogs"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    resources = [
+      aws_cloudwatch_log_group.tee_host.arn,
+      "${aws_cloudwatch_log_group.tee_host.arn}:*",
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "host_fleet" {
@@ -543,15 +562,18 @@ resource "aws_dynamodb_table" "l1_lock" {
   tags = var.tags
 }
 
-# ---------- Balance alarms ----------
+# ---------- Alarm topic + registrar balance alarm ----------
 
+# All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)
+# and teardown deletes.
 resource "aws_sns_topic" "fleet_alarms" {
   name = "oxide-tee-fleet-alarms-${var.env_name}"
   tags = var.tags
 }
 
-# The registrar publishes both gauges at each run. Balances only move when a registrar spends, so
-# datapoints are sparse: ignore missing data and alarm on the latest reading.
+# The registrar key is shared by every version's registrar, so this gauge is env-level; the
+# per-version fee-juice alarm lives with the version. The balance only moves when a registrar spends,
+# so datapoints are sparse: ignore missing data and alarm on the latest reading.
 resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
   alarm_name          = "oxide-tee-registrar-eth-low-${var.env_name}"
   alarm_description   = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
@@ -563,23 +585,6 @@ resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
   evaluation_periods  = 1
   comparison_operator = "LessThanThreshold"
   threshold           = var.registrar_eth_low_threshold
-  treat_missing_data  = "ignore"
-  alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
-  ok_actions          = [aws_sns_topic.fleet_alarms.arn]
-  tags                = var.tags
-}
-
-resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
-  alarm_name          = "oxide-tee-fee-juice-low-${var.env_name}"
-  alarm_description   = "L2 fee payer (operator or sponsored FPC) fee juice below the funding threshold; L2 signer consumes will start failing."
-  namespace           = "Oxide/TeeFleet"
-  metric_name         = "FeeJuiceBalance"
-  dimensions          = { Env = var.env_name }
-  statistic           = "Minimum"
-  period              = 300
-  evaluation_periods  = 1
-  comparison_operator = "LessThanThreshold"
-  threshold           = var.fee_juice_low_threshold
   treat_missing_data  = "ignore"
   alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
   ok_actions          = [aws_sns_topic.fleet_alarms.arn]

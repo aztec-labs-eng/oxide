@@ -34,7 +34,7 @@ locals {
             action = "ExecuteBash"
             inputs = {
               commands = [
-                "dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker jq socat tar gzip",
+                "dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker jq socat tar gzip amazon-cloudwatch-agent logrotate",
                 "systemctl enable docker",
                 "usermod -aG ne ec2-user",
                 "usermod -aG docker ec2-user",

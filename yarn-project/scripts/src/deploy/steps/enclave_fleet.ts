@@ -14,6 +14,7 @@ import {
   ensureAlb,
   ensureAsg,
   ensureCloudMapService,
+  ensureFleetAlarms,
   ensureLaunchTemplate,
   ensureLifecycleRule,
   ensureRegistrarLambda,
@@ -193,6 +194,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     version,
   });
   console.log(`ASG: ${names.asg} (capacity 0 until 04-register approves the PCR0)`);
+
+  await ensureFleetAlarms(clients, {
+    envName: env,
+    version,
+    registrarName: names.registrar,
+    albArn: alb.albArn,
+    topicArn: shared.alarmsTopicArn,
+    feeJuiceLowThreshold: profile.teeFleet.feeJuiceLowThreshold,
+  });
+  console.log('Alarms: unroutable / stale-discovery / registrar-errors / alb-5xx / fee-juice-low');
 
   await state.setPcr0(staged.pcr0);
   await state.setEnclaveUrl(`http://${alb.albDns}/rpc`);

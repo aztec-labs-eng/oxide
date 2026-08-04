@@ -77,12 +77,6 @@ variable "registrar_eth_low_threshold" {
   default     = 1
 }
 
-variable "fee_juice_low_threshold" {
-  description = "FeeJuiceBalance alarm threshold, in whole fee juice (18-dec base units / 1e18)."
-  type        = number
-  default     = 10
-}
-
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

@@ -6095,6 +6095,7 @@ __metadata:
   dependencies:
     "@aws-sdk/client-auto-scaling": "npm:^3.1045.0"
     "@aws-sdk/client-cloudfront": "npm:^3.1045.0"
+    "@aws-sdk/client-cloudwatch": "npm:^3.1045.0"
     "@aws-sdk/client-ec2": "npm:^3.1045.0"
     "@aws-sdk/client-ecs": "npm:^3.1045.0"
     "@aws-sdk/client-elastic-load-balancing-v2": "npm:^3.1045.0"

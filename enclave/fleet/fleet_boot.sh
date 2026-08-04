@@ -96,12 +96,53 @@ mkdir -p /opt/oxide-tee-fleet
 install -m 0755 "${BUNDLE_DIR}/fleet_probe.sh" /opt/oxide-tee-fleet/fleet_probe.sh
 install -m 0755 "${BUNDLE_DIR}/fleet_drain.sh" /opt/oxide-tee-fleet/fleet_drain.sh
 install -m 0644 "${BUNDLE_DIR}/fleet_attestation.mjs" /opt/oxide-tee-fleet/fleet_attestation.mjs
-for unit in oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-probe oxide-tee-drain; do
+for unit in oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-probe oxide-tee-drain oxide-tee-journal-export; do
   install -m 0644 "${BUNDLE_DIR}/systemd/${unit}.service" /etc/systemd/system/
 done
 install -m 0644 "${BUNDLE_DIR}/systemd/oxide-tee-probe.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-drain oxide-tee-probe.timer
+systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-drain oxide-tee-probe.timer oxide-tee-journal-export
+
+# Ship the oxide-tee-* journals + this boot's user-data log to CloudWatch. journal.log is what the
+# journal-export unit materialises (the agent reads files only); logrotate keeps it bounded.
+mkdir -p /var/log/oxide-tee
+tee /etc/logrotate.d/oxide-tee >/dev/null <<EOF
+/var/log/oxide-tee/journal.log {
+  daily
+  rotate 7
+  copytruncate
+  compress
+  missingok
+  notifempty
+}
+EOF
+tee /etc/oxide-tee-cloudwatch.json >/dev/null <<EOF
+{
+  "agent": { "run_as_user": "root" },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/oxide-tee/journal.log",
+            "log_group_name": "/oxide/${ENV_NAME}/tee-host",
+            "log_stream_name": "${VERSION}/{instance_id}/journal",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/cloud-init-output.log",
+            "log_group_name": "/oxide/${ENV_NAME}/tee-host",
+            "log_stream_name": "${VERSION}/{instance_id}/boot",
+            "timezone": "UTC"
+          }
+        ]
+      }
+    }
+  }
+}
+EOF
+systemctl start oxide-tee-journal-export
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/etc/oxide-tee-cloudwatch.json
 
 # Enclave first so the bridge has a live VSOCK peer to dial. The drain agent starts here too — it
 # has no dependency on the identity capture below, and must exist even if that capture fails.

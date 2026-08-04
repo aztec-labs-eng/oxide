@@ -30,6 +30,7 @@ describe('profileFor', () => {
           routerCount: 1,
           drainGraceSeconds: 30,
           deregisterSettleSeconds: 0,
+          feeJuiceLowThreshold: 10,
         },
       });
     }
@@ -51,6 +52,7 @@ describe('profileFor', () => {
         routerCount: 2,
         drainGraceSeconds: 240,
         deregisterSettleSeconds: 30,
+        feeJuiceLowThreshold: 10,
       },
     });
   });

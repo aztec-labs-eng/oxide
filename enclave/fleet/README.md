@@ -25,7 +25,11 @@ There is no standing host and no host-side build. The 03-enclave-fleet step buil
 
 **Scale-in.** `fleet_drain.sh` polls the IMDS target-lifecycle-state; on `Terminated` it flips the Cloud Map record to `DRAINING=true` (routers stop handing out this identity but keep resolving sealed calls already addressed to it), waits `DRAIN_GRACE_SECONDS`, deregisters, lingers past the routers' discovery-cache TTL, and only then releases the termination hook — so no router still resolves the IP when the instance dies. Clients that race the drain recover by re-fetching an attestation and re-sealing.
 
-Capacity is manual: 04-register sets the env profile's floor; anything above it is `aws autoscaling set-desired-capacity`. The router publishes `Oxide/TeeFleet` `InFlightRequests` + `RoutableTargets` (dimensions Env/Version) to CloudWatch for scaling decisions.
+Capacity is manual: 04-register sets the env profile's floor; anything above it is `aws autoscaling set-desired-capacity`. The router publishes `Oxide/TeeFleet` `InFlightRequests` + `RoutableTargets` + `TargetsAgeSeconds` (dimensions Env/Version) to CloudWatch for scaling decisions.
+
+**Alarms.** All fire into the env SNS topic `oxide-tee-fleet-alarms-<env>` (subscribe it or nothing pages). Env-level, Terraform-owned: registrar ETH low (the registrar key is shared env-wide). Per-version, created by the deploy (03: `unroutable`, `stale-discovery`, `registrar-errors`, `alb-5xx`, `fee-juice-low`; 04-register: `below-floor` once it raises the capacity floor) and deleted by teardown. Expected noise: a 04-register re-run drains the fleet to zero, so `unroutable` fires and recovers during it.
+
+**Logs.** Host journals and the user-data boot log ship to CloudWatch Logs `/oxide/<env>/tee-host` (streams `<version>/<instance-id>/journal` and `.../boot`, 30-day retention) — the record that survives instance replacement; an ABANDONed boot is diagnosed from its `boot` stream. The CloudWatch agent reads files only, so `oxide-tee-journal-export.service` materialises the `oxide-tee-*` journals into the file it tails.
 
 ## Ops
 

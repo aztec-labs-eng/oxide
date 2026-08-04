@@ -46,6 +46,7 @@ locals {
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
   lambda_arn     = "arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-tee-*"
   events_arn     = "arn:aws:events:${var.region}:${var.account_id}:rule/oxide-tee-*"
+  alarm_arn      = "arn:aws:cloudwatch:${var.region}:${var.account_id}:alarm:oxide-tee-*"
   slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
 }
 
@@ -384,8 +385,19 @@ data "aws_iam_policy_document" "fleet" {
       "autoscaling:RecordLifecycleActionHeartbeat",
       "autoscaling:CreateOrUpdateTags",
       "autoscaling:DeleteTags",
+      "autoscaling:EnableMetricsCollection",
     ]
     resources = [local.asg_arn]
+  }
+
+  statement {
+    sid    = "FleetAlarms"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+    ]
+    resources = [local.alarm_arn]
   }
 
   statement {

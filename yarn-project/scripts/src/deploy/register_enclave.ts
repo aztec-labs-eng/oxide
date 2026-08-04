@@ -15,6 +15,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   drainFleetToZero,
+  ensureFleetFloorAlarm,
   fleetClients,
   fleetNames,
   setFleetCapacity,
@@ -136,17 +137,23 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(`Retired ${retired} host(s); the fleet will come back on the current launch template.`);
   }
 
+  const shared = await state.fleetShared();
   const min = profile.teeFleet.minCapacity;
   console.log(`Raising fleet ${names.asg} minimum to ${min}...`);
   await setFleetCapacity(clients, names.asg, min);
 
+  // From here the floor is a promise worth alarming on; 03 leaves the fleet at 0 deliberately.
+  await ensureFleetFloorAlarm(clients, {
+    envName: env,
+    version: version!,
+    asgName: names.asg,
+    minCapacity: min,
+    topicArn: shared.alarmsTopicArn,
+  });
+
   await waitForInService(clients, names.asg, min, 45 * 60, console.log);
 
-  const healthy = await healthyInstanceCount(
-    clients.cloudMap,
-    (await state.fleetShared()).namespaceName,
-    names.cloudMapService,
-  );
+  const healthy = await healthyInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);
   console.log(`Fleet up: ${healthy} enclave(s) healthy in Cloud Map.`);
   console.log(`Clients reach the fleet at ${await state.getEnclaveUrl()}.`);
 }
