@@ -129,6 +129,7 @@ export {
   transferDomainOwnership,
   updateResolverDepositPool,
   updateResolverL2Address,
+  updateResolverUrl,
   userSignup,
 } from './account_registry.js';
 export type {

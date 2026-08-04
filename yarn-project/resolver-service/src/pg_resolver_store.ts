@@ -1,0 +1,315 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { createLogger } from '@aztec/foundation/log';
+import type { TxHash } from '@aztec/stdlib/tx';
+
+import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+import type { Hex } from 'viem';
+
+import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+
+export type PgResolverStoreOptions = {
+  /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
+  poolMax: number;
+  /** CA bundle for TLS to the server (the baked RDS bundle in prod). Absent → no TLS (local dev/CI). */
+  caPath?: string;
+};
+
+type ResolutionRow = {
+  sipa: string;
+  recipient_commitment: string;
+  shared_secret_salt: string;
+  recovery_address: string;
+  recipient_l2_address: string;
+  rollup_version: string;
+  deposit_pool: string;
+  deposit_fee_store: string;
+  day: number;
+  nonce: number;
+  sipa_state: string;
+  broadcast_tx_hash: string | null;
+};
+
+function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
+  return {
+    recipientCommitment: row.recipient_commitment as Hex,
+    sharedSecretSalt: row.shared_secret_salt as Hex,
+    recoveryAddress: EthAddress.fromString(row.recovery_address),
+    recipientL2Address: row.recipient_l2_address as Hex,
+    rollupVersion: BigInt(row.rollup_version),
+    depositPool: EthAddress.fromString(row.deposit_pool),
+    depositFeeStore: EthAddress.fromString(row.deposit_fee_store),
+    sipa: EthAddress.fromString(row.sipa),
+    day: row.day,
+    nonce: row.nonce,
+    sipaState: row.sipa_state as SIPAState,
+    ...(row.broadcast_tx_hash === null ? {} : { broadcastTxHash: row.broadcast_tx_hash }),
+  };
+}
+
+/**
+ * Postgres-backed {@link ResolverStore}: one shared store for the auto-scaling gateway fleet and the singleton
+ * watcher. Every mutation is a single guarded statement so concurrent instances can't hand out duplicate nonces or
+ * race a state flip.
+ *
+ * @dev Query configs never set `name`: named prepared statements pin an RDS Proxy client connection to one backend
+ * connection, defeating pooling.
+ */
+export class PgResolverStore implements ResolverStore {
+  private constructor(private readonly pool: pg.Pool) {}
+
+  static async open(url: string, options: PgResolverStoreOptions): Promise<PgResolverStore> {
+    const ssl = options.caPath ? { ca: await readFile(options.caPath, 'utf8') } : undefined;
+    // Bounded well under the gateway's 30 s ceiling: a stalled store must fail a resolve fast instead of pinning a
+    // concurrency slot until the Lambda timeout, and the singleton watcher must error and retry rather than wedge on a
+    // half-open connection (which keepalive detects; the pg default waits forever on a dead peer).
+    const pool = new pg.Pool({
+      connectionString: url,
+      max: options.poolMax,
+      ssl,
+      connectionTimeoutMillis: 5_000,
+      query_timeout: 10_000,
+      keepAlive: true,
+    });
+    // An idle pooled connection dropping (proxy recycle, failover) emits on the pool, and pg.Pool is a bare
+    // EventEmitter — unhandled, that ends the process. The pool discards the dead client itself, so logging is the
+    // whole handler; the next query dials fresh.
+    const log = createLogger('oxide:resolver:store');
+    pool.on('error', err => log.warn(`idle store connection dropped: ${err.message}`));
+    const store = new PgResolverStore(pool);
+    try {
+      await store.#migrate();
+    } catch (err) {
+      await pool.end();
+      throw err;
+    }
+    return store;
+  }
+
+  async #migrate(): Promise<void> {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS nonces (
+        user_address TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        n INTEGER NOT NULL,
+        PRIMARY KEY (user_address, day)
+      );
+      CREATE TABLE IF NOT EXISTS resolutions (
+        sipa TEXT PRIMARY KEY,
+        recipient_commitment TEXT NOT NULL,
+        shared_secret_salt TEXT NOT NULL,
+        recovery_address TEXT NOT NULL,
+        recipient_l2_address TEXT NOT NULL,
+        rollup_version BIGINT NOT NULL,
+        deposit_pool TEXT NOT NULL,
+        deposit_fee_store TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        nonce INTEGER NOT NULL,
+        sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted')),
+        broadcast_tx_hash TEXT
+      );
+      CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON resolutions (sipa_state, day);
+      CREATE TABLE IF NOT EXISTS last_scanned_block (
+        id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+        block BIGINT NOT NULL,
+        hash TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS deposit_tokens (
+        id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+        tokens TEXT NOT NULL
+      );
+    `);
+  }
+
+  async nextNonce(userIdentifier: Hex, day: number): Promise<number> {
+    // Single-statement upsert-increment so concurrent gateway instances can't be handed the same nonce — duplicates
+    // would derive the same SIPA, colliding two resolutions on one SIPA and breaking unlinkability. The WHERE filters
+    // out an exhausted counter, surfacing as zero rows.
+    const res = await this.pool.query<{ nonce: number }>({
+      text: `
+        INSERT INTO nonces (user_address, day, n) VALUES ($1, $2, 1)
+        ON CONFLICT (user_address, day) DO UPDATE SET n = nonces.n + 1 WHERE nonces.n < $3
+        RETURNING n - 1 AS nonce
+      `,
+      values: [userIdentifier, day, MAX_NONCE],
+    });
+    if (res.rowCount === 0) {
+      throw new Error(`nonce space exhausted for ${userIdentifier}:${day}`);
+    }
+    return res.rows[0].nonce;
+  }
+
+  async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
+    await this.pool.query({
+      text: `
+        INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_address, recipient_l2_address,
+          rollup_version, deposit_pool, deposit_fee_store, day, nonce, sipa_state, broadcast_tx_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unfunded', NULL)
+        ON CONFLICT (sipa) DO UPDATE SET
+          recipient_commitment = EXCLUDED.recipient_commitment,
+          shared_secret_salt = EXCLUDED.shared_secret_salt,
+          recovery_address = EXCLUDED.recovery_address,
+          recipient_l2_address = EXCLUDED.recipient_l2_address,
+          rollup_version = EXCLUDED.rollup_version,
+          deposit_pool = EXCLUDED.deposit_pool,
+          deposit_fee_store = EXCLUDED.deposit_fee_store,
+          day = EXCLUDED.day,
+          nonce = EXCLUDED.nonce,
+          sipa_state = 'unfunded',
+          broadcast_tx_hash = NULL
+      `,
+      values: [
+        record.sipa.toString(),
+        record.recipientCommitment,
+        record.sharedSecretSalt,
+        record.recoveryAddress.toString(),
+        record.recipientL2Address,
+        record.rollupVersion.toString(),
+        record.depositPool.toString(),
+        record.depositFeeStore.toString(),
+        record.day,
+        record.nonce,
+      ],
+    });
+  }
+
+  async flipToFunded(sipas: EthAddress[]): Promise<void> {
+    if (sipas.length === 0) {
+      return;
+    }
+    await this.pool.query({
+      text: `UPDATE resolutions SET sipa_state = 'funded' WHERE sipa = ANY($1) AND sipa_state = 'unfunded'`,
+      values: [sipas.map(s => s.toString())],
+    });
+  }
+
+  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void> {
+    const res = await this.pool.query({
+      text: `UPDATE resolutions SET sipa_state = 'broadcasted', broadcast_tx_hash = $2 WHERE sipa = $1`,
+      values: [sipa.toString(), broadcastTxHash.toString()],
+    });
+    if (res.rowCount === 0) {
+      // Only funded SIPAs are broadcast and funded SIPAs are never deleted, so a missing record here is a bug.
+      throw new Error(`flipToBroadcasted: no resolution for sipa ${sipa}`);
+    }
+  }
+
+  async revertToFunded(sipa: EthAddress): Promise<void> {
+    const res = await this.pool.query({
+      text: `
+        UPDATE resolutions SET sipa_state = 'funded', broadcast_tx_hash = NULL
+        WHERE sipa = $1 AND sipa_state = 'broadcasted'
+      `,
+      values: [sipa.toString()],
+    });
+    if (res.rowCount === 0) {
+      // Only BROADCASTED SIPAs are reverted and they are never deleted, so anything else here is a bug.
+      const state = (await this.getResolution(sipa))?.sipaState;
+      throw new Error(`revertToFunded: SIPA ${sipa} is not in BROADCASTED state (got ${state})`);
+    }
+  }
+
+  async getResolution(sipa: EthAddress): Promise<ResolutionRecord | undefined> {
+    const res = await this.pool.query<ResolutionRow>({
+      text: `SELECT * FROM resolutions WHERE sipa = $1`,
+      values: [sipa.toString()],
+    });
+    return res.rows[0] ? resolutionFromRow(res.rows[0]) : undefined;
+  }
+
+  async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
+    const res = await this.pool.query<ResolutionRow>({
+      text: `SELECT * FROM resolutions WHERE sipa_state = $1`,
+      values: [state],
+    });
+    return res.rows.map(resolutionFromRow);
+  }
+
+  async getUnfundedSIPAs(): Promise<EthAddress[]> {
+    const res = await this.pool.query<{ sipa: string }>({
+      text: `SELECT sipa FROM resolutions WHERE sipa_state = 'unfunded'`,
+    });
+    return res.rows.map(r => EthAddress.fromString(r.sipa));
+  }
+
+  getFundedResolutions(): Promise<ResolutionRecord[]> {
+    return this.#resolutionsInState(SIPAState.FUNDED);
+  }
+
+  getBroadcastedResolutions(): Promise<ResolutionRecord[]> {
+    return this.#resolutionsInState(SIPAState.BROADCASTED);
+  }
+
+  async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {
+    await this.pool.query({
+      text: `
+        INSERT INTO last_scanned_block (id, block, hash) VALUES (TRUE, $1, $2)
+        ON CONFLICT (id) DO UPDATE SET block = EXCLUDED.block, hash = EXCLUDED.hash
+      `,
+      values: [block.toString(), hash],
+    });
+  }
+
+  async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex } | undefined> {
+    const res = await this.pool.query<{ block: string; hash: string }>({
+      text: `SELECT block, hash FROM last_scanned_block`,
+    });
+    return res.rows[0] ? { block: BigInt(res.rows[0].block), hash: res.rows[0].hash as Hex } : undefined;
+  }
+
+  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
+    const configured = tokens
+      .map(t => t.toString())
+      .sort()
+      .join(',');
+    // Insert-if-absent then read back: whichever concurrent caller wins the insert, both compare against the same
+    // pinned row.
+    await this.pool.query({
+      text: `INSERT INTO deposit_tokens (id, tokens) VALUES (TRUE, $1) ON CONFLICT (id) DO NOTHING`,
+      values: [configured],
+    });
+    const res = await this.pool.query<{ tokens: string }>({ text: `SELECT tokens FROM deposit_tokens` });
+    const pinned = res.rows[0].tokens;
+    if (pinned !== configured) {
+      throw new Error(
+        `deposit tokens changed from [${pinned.split(',').join(', ')}] to [${configured.split(',').join(', ')}]`,
+      );
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+
+  // PRUNE RELATED FUNCTIONALITY FOLLOWS
+
+  async pruneNonces(currentDay: number): Promise<number> {
+    const res = await this.pool.query({
+      text: `DELETE FROM nonces WHERE day < $1`,
+      values: [currentDay - EXPIRATION_TIME_DAYS],
+    });
+    return res.rowCount ?? 0;
+  }
+
+  async pruneFinalized(sipa: EthAddress): Promise<void> {
+    const res = await this.pool.query({
+      text: `DELETE FROM resolutions WHERE sipa = $1 AND sipa_state = 'broadcasted'`,
+      values: [sipa.toString()],
+    });
+    if (res.rowCount === 0) {
+      // Only BROADCASTED SIPAs finalize and they are never deleted otherwise, so anything else here is a bug.
+      const state = (await this.getResolution(sipa))?.sipaState;
+      throw new Error(`pruneFinalized: SIPA ${sipa} is not in BROADCASTED state (got ${state})`);
+    }
+  }
+
+  async pruneExpired(currentDay: number): Promise<number> {
+    const res = await this.pool.query({
+      text: `DELETE FROM resolutions WHERE sipa_state = 'unfunded' AND day < $1`,
+      values: [currentDay - EXPIRATION_TIME_DAYS],
+    });
+    return res.rowCount ?? 0;
+  }
+}

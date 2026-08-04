@@ -26,6 +26,30 @@ jobs:
   test:
     name: jest @oxide/* workspaces with a `test` script
     runs-on: ubuntu-latest
+    # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
+    # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      valkey:
+        image: valkey/valkey:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      OXIDE_TEST_PG_URL: postgres://postgres@localhost:5432/postgres
+      OXIDE_TEST_REDIS_URL: redis://localhost:6379
+      # Must equal the revision named by `noir_version` in noir-projects/resolver_circuit/pinned/resolver_circuit.json
+      # and the resolver-service Dockerfile's NOIR_REV — ACIR is not portable across revisions.
+      NOIR_REV: c57152f91260ecdb9faad4efc20abb14b6d2ece7
+      OXIDE_TEST_ACVM_BINARY_PATH: ${{ runner.temp }}/acvm
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,6 +67,31 @@ jobs:
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
           restore-keys: |
             yarn-${{ runner.os }}-
+
+      # resolver-proof's witness suite compares the native solver against the wasm one. No Noir release ships an acvm
+      # binary, so it is built from the revision the pinned circuit was compiled by — the same one the resolver-service
+      # image builds. Keyed on that revision, so the ~10 min build happens only when the circuit's compiler moves.
+      - name: Restore acvm cache
+        id: acvm-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/acvm
+          key: acvm-${{ runner.os }}-${{ env.NOIR_REV }}
+
+      - name: Build acvm
+        if: steps.acvm-cache.outputs.cache-hit != 'true'
+        # GIT_COMMIT/GIT_DIRTY: Noir stamps its build with the checked-out commit; a source tarball has no .git, so
+        # the revision is handed over explicitly and the build script skips looking for one.
+        env:
+          GIT_COMMIT: ${{ env.NOIR_REV }}
+          GIT_DIRTY: "false"
+        run: |
+          set -euo pipefail
+          src="${RUNNER_TEMP}/noir-src"
+          mkdir -p "$src"
+          curl -sfL "https://github.com/noir-lang/noir/archive/${NOIR_REV}.tar.gz" | tar xz -C "$src" --strip-components=1
+          cargo build --release --manifest-path "$src/Cargo.toml" -p acvm_cli
+          install -m 755 "$src/target/release/acvm" "${OXIDE_TEST_ACVM_BINARY_PATH}"
 
       - name: bootstrap (forge + noir + yarn install + codegen + tsc)
         run: ./bootstrap.sh

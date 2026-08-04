@@ -1,0 +1,79 @@
+variable "name" {
+  description = "Short identifier for this gateway. The function, role, log group, and API are all named `oxide-<name>`."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,28}[a-z0-9]$", var.name))
+    error_message = "name must be lowercase, start with a letter, 2-30 chars (letters/digits/hyphen)."
+  }
+}
+
+variable "account_id" {
+  description = "Account the gateway lives in. Used to construct the function ARN the API integrates with."
+  type        = string
+}
+
+variable "region" {
+  description = "Region the gateway lives in. Used to construct the function ARN and to scope the role's log/KMS statements."
+  type        = string
+}
+
+variable "vpc_id" {
+  description = "VPC the gateway's ENIs attach to."
+  type        = string
+}
+
+variable "kms_key_arn" {
+  description = "App CMK encrypting the runtime secrets the gateway reads at cold start."
+  type        = string
+}
+
+variable "runtime_secret_arns" {
+  description = "Secrets the gateway reads at cold start (resolver private key, store URL, cache URL)."
+  type        = list(string)
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch retention for the gateway's log group."
+  type        = number
+  default     = 30
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic the rate-limiter-outage alarm notifies. Empty disables notification (the alarm still evaluates)."
+  type        = string
+  default     = ""
+}
+
+variable "rate_limiter_alarm_threshold" {
+  description = "Refused-resolve log lines in a 5-minute window that trip the rate-limiter-outage alarm."
+  type        = number
+  default     = 5
+}
+
+variable "throttle_rate" {
+  description = "Steady-state requests/sec admitted at the edge. Must satisfy Little's law against the reserved concurrency — the bootstrap asserts it."
+  type        = number
+  default     = 2
+}
+
+variable "throttle_burst" {
+  description = "Burst allowance at the edge."
+  type        = number
+  default     = 20
+}
+
+variable "integration_timeout_ms" {
+  description = "Per-request integration timeout. 30s is the HTTP API ceiling and the resolve budget."
+  type        = number
+  default     = 30000
+  validation {
+    condition     = var.integration_timeout_ms >= 1000 && var.integration_timeout_ms <= 30000
+    error_message = "integration_timeout_ms must be between 1000 and 30000 (the HTTP API ceiling)."
+  }
+}
+
+variable "tags" {
+  description = "Tags to apply to every resource. Merged with provider-level default_tags."
+  type        = map(string)
+  default     = {}
+}

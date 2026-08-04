@@ -150,6 +150,33 @@ output "account_service_url" {
   value       = "http://${aws_eip.svc_host.public_ip}:${local.account_service_port}"
 }
 
+# ---------- Resolver gateway substrate ----------
+
+output "resolver_gateway_api_endpoint" {
+  description = "HTTP API base URL of the elastic resolver gateway."
+  value       = module.resolver_gateway.api_endpoint
+}
+
+output "resolver_gateway_function_name" {
+  description = "Name the deploy stage script creates/updates the gateway function under."
+  value       = module.resolver_gateway.function_name
+}
+
+output "resolver_db_proxy_endpoint" {
+  description = "RDS Proxy hostname for the resolver store."
+  value       = module.resolver_db.proxy_endpoint
+}
+
+output "resolver_cache_endpoint" {
+  description = "Primary endpoint of the resolver rate-limiter cache."
+  value       = module.resolver_cache.endpoint
+}
+
+output "resolver_vpc_id" {
+  description = "VPC holding the resolver's data stores and gateway ENIs."
+  value       = module.resolver_vpc.vpc_id
+}
+
 # ---------- SSM ----------
 
 output "ssm_param_name_prefix" {

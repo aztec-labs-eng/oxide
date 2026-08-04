@@ -186,6 +186,63 @@ export class EnvState {
   accountServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-service-url'));
   }
+
+  // ── elastic resolver gateway substrate (written by infra bootstrap) ───────────
+
+  /** Present once this env's bootstrap has provisioned the elastic gateway; absent envs stay single-process. */
+  getResolverGatewayFunctionName(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('resolver-gateway/function-name'));
+  }
+
+  /** Everything `deploy/resolver-gateway-stage.sh` needs to create or update the gateway function. */
+  async resolverGatewaySubstrate(): Promise<{
+    apiEndpoint: string;
+    apiExecutionArn: string;
+    functionName: string;
+    executionRoleArn: string;
+    securityGroupId: string;
+    subnetIds: string;
+    reservedConcurrency: string;
+  }> {
+    const [apiEndpoint, apiExecutionArn, functionName, executionRoleArn, securityGroupId, subnetIds, concurrency] =
+      await Promise.all([
+        this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/api-execution-arn')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/function-name')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/execution-role-arn')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
+        this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
+      ]);
+    return {
+      apiEndpoint,
+      apiExecutionArn,
+      functionName,
+      executionRoleArn,
+      securityGroupId,
+      subnetIds,
+      reservedConcurrency: concurrency,
+    };
+  }
+
+  /** Names (not values) of the secrets the gateway resolves at cold start. */
+  resolverGatewaySecretIds(): { privateKey: string; dbUrl: string; redisUrl: string } {
+    return {
+      privateKey: this.secretId('resolver-circuit-key'),
+      dbUrl: this.secretId('resolver-db-url'),
+      redisUrl: this.secretId('resolver-redis-url'),
+    };
+  }
+
+  /** The shared SQL store URL. The watcher gets the value written into its host env; the gateway resolves it itself. */
+  async resolverDbUrl(): Promise<string> {
+    const id = this.secretId('resolver-db-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value || !value.startsWith('postgres://')) {
+      throw new Error(`Secret ${id} is not a postgres:// URL — run the infra bootstrap apply for this env.`);
+    }
+    return value;
+  }
   /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
    *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {

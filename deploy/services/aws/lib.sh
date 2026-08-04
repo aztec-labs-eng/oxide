@@ -10,6 +10,57 @@
 
 _OXIDE_SVC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+oxide::log() { echo "$*" >&2; }
+oxide::die() { echo "ERROR: $*" >&2; exit 1; }
+
+# Run a command, retrying on failure with bounded backoff. ECR login + pushes traverse the network,
+# so a transient blip is retried rather than aborting.
+oxide::with_retry() {
+  local -r delays=(5 15 45)
+  local -r attempts=$((${#delays[@]} + 1))
+  local n=1
+  while true; do
+    if "$@"; then return 0; fi
+    if [ "$n" -ge "$attempts" ]; then
+      oxide::log "  command failed after ${attempts} attempts: $*"
+      return 1
+    fi
+    local delay="${delays[$((n - 1))]}"
+    oxide::log "  attempt ${n}/${attempts} failed: $* — retrying in ${delay}s"
+    sleep "$delay"
+    n=$((n + 1))
+  done
+}
+
+#   oxide::ecr_login REGISTRY_OR_IMAGE_URI
+oxide::ecr_login() {
+  aws ecr get-login-password | docker login --username AWS --password-stdin "${1%%/*}"
+}
+
+#   oxide::ecr_tag_exists REPO_NAME TAG
+oxide::ecr_tag_exists() {
+  aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1
+}
+
+# Build a service image and push it under one immutable tag, skipping both when the tag is already in
+# ECR (the build is deterministic, so same commit ⇒ same tag ⇒ same image).
+#
+#   oxide::build_and_push DOCKERFILE REPO_URI TAG BUILD_CONTEXT
+oxide::build_and_push() {
+  local dockerfile="$1" repo_uri="$2" tag="$3" context="$4"
+  local image_uri="${repo_uri}:${tag}"
+
+  if oxide::ecr_tag_exists "${repo_uri##*/}" "$tag"; then
+    oxide::log "  ${repo_uri##*/} ${tag} already in ECR; skipping build + push."
+    return 0
+  fi
+  oxide::log "== Build $(basename "$(dirname "$dockerfile")") image =="
+  docker build --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}" -f "$dockerfile" -t "$image_uri" "$context"
+  oxide::log "== Push ${image_uri} =="
+  oxide::with_retry oxide::ecr_login "$repo_uri"
+  oxide::with_retry docker push "$image_uri"
+}
+
 # Ship host_stage.sh + the service's unit file to <instance_id> over SSM and run
 # them. The env body (KEY=VALUE lines for /etc/default/<svc>) and unit file are
 # base64-encoded so signer keys never appear in argv/process listings and every

@@ -38,6 +38,13 @@ export type GatewayDeps = {
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
   log: ReturnType<typeof createLogger>;
+  /** Resolution core; injectable so gateway tests can stub the proving path. */
+  resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
+  /**
+   * Latches true once the watcher's scan cursor has been observed; the cursor row is only ever upserted, so a warm
+   * instance never needs to re-check.
+   */
+  cursorSeen: boolean;
 };
 
 class GatewayError extends Error {
@@ -50,7 +57,7 @@ class GatewayError extends Error {
 }
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
-function decodeNameHash(callData: Hex): Hex {
+export function decodeNameHash(callData: Hex): Hex {
   const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
   const inner = args[1] as Hex;
   const decoded = decodeFunctionData({ abi: ADDR_RESOLVER_ABI, data: inner });
@@ -69,6 +76,8 @@ function decodeNameHash(callData: Hex): Hex {
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
+  // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
+  // https://linear.app/aztec-labs/issue/OX-988
   const [{ userAddress, user, resolver }, block] = await Promise.all([
     readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
@@ -85,17 +94,18 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
-  // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
-  // the gateway. See https://linear.app/aztec-labs/issue/GK-740
   const [{ proof, publicInputs }, sipa] = await Promise.all([
-    generateResolutionProof({
-      day,
-      nonce,
-      userPublicKey,
-      resolverPublicKey: config.resolverPublicKey,
-      userL2Address,
-      resolverPrivateKey: config.resolverPrivateKey,
-    }),
+    generateResolutionProof(
+      {
+        day,
+        nonce,
+        userPublicKey,
+        resolverPublicKey: config.resolverPublicKey,
+        userL2Address,
+        resolverPrivateKey: config.resolverPrivateKey,
+      },
+      { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
+    ),
     predictSIPA(
       publicClient,
       config.accountRegistryAddress.toString(),
@@ -125,10 +135,24 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
-function clientIp(req: IncomingMessage): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
+/**
+ * The address the rate limiter buckets by: the last X-Forwarded-For entry — the one the trusted proxy appended;
+ * earlier entries are client-forgeable, and a forged bucket is a fresh allowance per request — or the socket's peer
+ * address when no proxy is trusted (then the header is ignored entirely).
+ */
+function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const header = Array.isArray(forwarded) ? forwarded[forwarded.length - 1] : forwarded;
+    if (typeof header === 'string') {
+      const entries = header
+        .split(',')
+        .map(e => e.trim())
+        .filter(e => e.length > 0);
+      if (entries.length > 0) {
+        return entries[entries.length - 1];
+      }
+    }
   }
   return req.socket.remoteAddress ?? 'unknown';
 }
@@ -139,7 +163,7 @@ function clientIp(req: IncomingMessage): string {
  * TODO(GK-740): For prod replace this hand-rolled parsing with a standard framework with more validation, e.g. Express
  * + body-parser. See https://linear.app/aztec-labs/issue/GK-740
  */
-async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
+export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
   if (req.method === 'GET') {
     const segments = (req.url ?? '').split('/').filter(s => s.length > 0);
     if (segments.length !== 2) {
@@ -169,6 +193,36 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(buf);
 }
 
+/** Spends one rate-limit token. Limiter errors are 503, not 429 — no limit was exceeded, the check was unavailable. */
+async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Promise<void> {
+  let allowed: boolean;
+  try {
+    allowed = await deps.rateLimiter.allow(ip, nameHash);
+  } catch (err) {
+    deps.log.error(`rate limiter check failed: ${(err as Error).message}`);
+    // Fail closed: an unreachable limiter must never become a bypass.
+    throw new GatewayError(503, 'rate limiter unavailable');
+  }
+  if (!allowed) {
+    throw new GatewayError(429, 'rate limit exceeded');
+  }
+}
+
+/**
+ * Refuses to hand out SIPAs until the watcher has seeded its scan cursor — a resolution predating the cursor could
+ * receive a deposit nothing ever scans for. Checked per request rather than at init or /health, so instances come up
+ * healthy during a cutover and start resolving the moment the cursor appears.
+ */
+async function checkWatcherInitialized(deps: GatewayDeps): Promise<void> {
+  if (deps.cursorSeen) {
+    return;
+  }
+  if ((await deps.store.getLastScannedBlock()) === undefined) {
+    throw new GatewayError(503, 'watcher not initialized');
+  }
+  deps.cursorSeen = true;
+}
+
 async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === 'GET' && req.url === '/health') {
     return sendJson(res, 200, { status: 'ok' });
@@ -180,10 +234,9 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     }
     const nameHash = decodeNameHash(data);
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
-    if (!deps.rateLimiter.allow(clientIp(req), nameHash)) {
-      throw new GatewayError(429, 'rate limit exceeded');
-    }
-    const response = await computeResolveResponse(deps, nameHash);
+    await checkRateLimit(deps, clientIp(req, deps.config.trustProxy), nameHash);
+    await checkWatcherInitialized(deps);
+    const response = await deps.resolve(deps, nameHash);
     sendJson(res, 200, { data: response });
   } catch (err) {
     const status = err instanceof GatewayError ? err.status : 500;
@@ -206,11 +259,21 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
-  const deps: GatewayDeps = { config, store, publicClient, rateLimiter, log };
+  const deps: GatewayDeps = {
+    config,
+    store,
+    publicClient,
+    rateLimiter,
+    log,
+    resolve: computeResolveResponse,
+    cursorSeen: false,
+    ...overrides,
+  };
 
   const server = createServer((req, res) => {
     void handle(deps, req, res).catch(err => {
