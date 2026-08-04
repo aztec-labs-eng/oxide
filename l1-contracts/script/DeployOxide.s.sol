@@ -8,7 +8,6 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -132,13 +131,14 @@ contract DeployOxide is Script {
     );
     {
       DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
-      // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
+      // Deposit-subsidy economics come from the pricing config (OXIDE_DEPOSIT_* env, populated from
+      // deploy/pricing/<env>.json). Absent config is all-zero — a manager that pays no subsidy — so pricing is an
+      // explicit governance choice, never a silent default. Farm-safety of the deployed values is guarded by
+      // DepositSubsidyFarmSafety.t.sol.
       depositSubsidyManagerContract.setDepositConfig(
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18))),
-        // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
-        // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0))),
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0))),
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", uint256(0)))
       );
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }

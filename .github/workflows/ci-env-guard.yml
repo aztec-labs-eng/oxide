@@ -37,6 +37,8 @@ jobs:
               'infra/',
               // Env deploy entrypoint.
               'deploy/deploy-env',
+              // Committed subsidy pricing (deposit + withdrawal) each env deploys with.
+              'deploy/pricing/',
               // Attestation stack deployed by shared-l1.sh.
               'l1-contracts/src/core/lib/Asn1Decode.sol',
               'l1-contracts/src/core/lib/CertManager.sol',

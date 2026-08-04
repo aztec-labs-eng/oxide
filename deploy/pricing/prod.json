@@ -13,5 +13,9 @@
   "minTip_refundFrozenNotes":             "100000000000000000",
   "minTip_refundFrozenDeposit":           "100000000000000000",
   "minTip_refundUnprocessedDeposit":      "100000000000000000",
-  "minTip_proverWithdraw":                 "50000000000000000"
+  "minTip_proverWithdraw":                 "50000000000000000",
+
+  "deposit_approximateMinProfit":         "100000000000000000",
+  "deposit_max":                          "500000000000000000",
+  "deposit_minFee":                       "250000000000000000"
 }

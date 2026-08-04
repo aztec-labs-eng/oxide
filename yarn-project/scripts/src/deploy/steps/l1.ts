@@ -32,10 +32,10 @@ import { readPricingConfigEnv } from './config.js';
  * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
  *
- * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
- * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
- * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
- * never pay a subsidy.
+ * Subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields (see `PRICING_ENV`
+ * in `./config.ts`) feeding both the withdrawal manager and the deposit manager's config (`deposit_*` fields).
+ * Test envs fall back to the committed `deploy/pricing/testnet.json`; prod requires the flag — both scripts'
+ * env defaults are all-zero, which deploys managers that can never pay a subsidy.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -131,6 +131,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const forgeEnv: NodeJS.ProcessEnv = {
     ...process.env,
+    // Deposit-subsidy config (OXIDE_DEPOSIT_*) rides in on the same pricing file DeployOxide reads.
+    ...pricingConfigEnv,
     L1_RPC_URL: l1RpcUrl,
     OXIDE_TOKEN: token,
     OXIDE_CERT_MANAGER: certManager,
