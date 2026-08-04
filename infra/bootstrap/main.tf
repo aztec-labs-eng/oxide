@@ -847,12 +847,12 @@ module "shared_config" {
       value       = module.registration_ui.cloudfront_distribution_id
     }
 
-    "shared/host/instance-profile-arn" = {
-      description = "Instance profile the fleet's launch template passes to every host."
+    "shared/tee-host/instance-profile-arn" = {
+      description = "Instance profile the fleet's launch template passes to every TEE host."
       value       = module.tee_host.instance_profile_arn
     }
-    "shared/host/role-arn" = {
-      description = "EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
+    "shared/tee-host/role-arn" = {
+      description = "TEE host EC2 role ARN. The deploy role's iam:PassRole is scoped to this."
       value       = module.tee_host.host_role_arn
     }
 
@@ -953,6 +953,10 @@ module "shared_config" {
     "shared/fleet/nat-public-ip" = {
       description = "Elastic IP the fleet's private tier egresses from. Allow-list it on any L1 RPC / node provider that filters by source."
       value       = module.tee_fleet.nat_public_ip
+    }
+    "shared/tee-host/ami" = {
+      description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
+      value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
       description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."

@@ -83,6 +83,11 @@ output "nat_public_ip" {
   value       = aws_eip.nat.public_ip
 }
 
+output "host_ami_id" {
+  description = "Baked fleet host AMI (toolchain pre-installed). Per-version launch templates launch hosts from it."
+  value       = one(aws_imagebuilder_image.host.output_resources[0].amis[*].image)
+}
+
 output "registrar_key_secret_name" {
   description = "Secrets Manager name of the registrar L1 key slot."
   value       = module.registrar_key.name

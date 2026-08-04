@@ -57,6 +57,8 @@ export interface FleetShared {
   registrarSecurityGroupId: string;
   /** Fleet hosts' security group: ingress only from the router and the registrar. */
   hostSecurityGroupId: string;
+  /** Baked TEE host AMI (Image Builder): the whole host toolchain, so a booting host installs nothing. */
+  teeHostAmiId: string;
   /** Public subnets: the ALB and the router tasks. */
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
@@ -383,8 +385,8 @@ export class VersionState {
   ecrRegistrarUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-registrar-uri'));
   }
-  hostInstanceProfileArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('host/instance-profile-arn'));
+  teeHostInstanceProfileArn(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('tee-host/instance-profile-arn'));
   }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
@@ -401,6 +403,7 @@ export class VersionState {
       registrarRoleArn,
       registrarSecurityGroupId,
       hostSecurityGroupId,
+      teeHostAmiId,
       subnetIds,
       privateSubnetIds,
     ] = await Promise.all([
@@ -415,6 +418,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/registrar-role-arn')),
       this.getRequiredShared(this.sharedParam('fleet/registrar-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
+      this.getRequiredShared(this.sharedParam('tee-host/ami')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
     ]);
@@ -430,6 +434,7 @@ export class VersionState {
       registrarRoleArn,
       registrarSecurityGroupId,
       hostSecurityGroupId,
+      teeHostAmiId,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
     };

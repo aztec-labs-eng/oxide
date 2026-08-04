@@ -21,7 +21,6 @@ import {
   fleetClients,
   fleetNames,
   hostUserData,
-  resolveAl2023Ami,
 } from '../../fleet/fleet_infra.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
@@ -123,9 +122,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const cloudMapServiceId = await ensureCloudMapService(clients, shared.namespaceId, names.cloudMapService);
   console.log(`Cloud Map service: ${names.cloudMapService} (${cloudMapServiceId})`);
 
-  const [amiId, hostProfileArn] = await Promise.all([resolveAl2023Ami(clients), state.hostInstanceProfileArn()]);
+  const hostProfileArn = await state.teeHostInstanceProfileArn();
   const launchTemplateId = await ensureLaunchTemplate(clients, names.asg, {
-    amiId,
+    amiId: shared.teeHostAmiId,
     instanceType: INSTANCE_TYPE,
     securityGroupId: shared.hostSecurityGroupId,
     instanceProfileArn: hostProfileArn,

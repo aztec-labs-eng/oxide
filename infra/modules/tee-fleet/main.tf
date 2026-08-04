@@ -16,6 +16,7 @@ terraform {
 #
 #   - the private subnet tier + one NAT gateway: hosts and the registrar Lambda run there with no
 #     public address, so the ALB is the only way in from the internet,
+#   - the baked host AMI (ami.tf): the whole host toolchain, so a booting host installs nothing,
 #   - the EIF artifacts bucket (the deploy builds the EIF locally, hosts pull it at boot),
 #   - the ECS cluster the per-version router services run on,
 #   - the Cloud Map HTTP namespace fleet hosts register into (API discovery only, no VPC DNS),

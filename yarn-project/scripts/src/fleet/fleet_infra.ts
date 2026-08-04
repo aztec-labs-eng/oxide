@@ -14,7 +14,6 @@ import {
   CreateLaunchTemplateCommand,
   CreateLaunchTemplateVersionCommand,
   DeleteLaunchTemplateCommand,
-  DescribeImagesCommand,
   DescribeLaunchTemplateVersionsCommand,
   DescribeLaunchTemplatesCommand,
   DescribeSubnetsCommand,
@@ -137,25 +136,6 @@ export function fleetClients(region = 'us-east-1'): FleetClients {
 
 // ── Launch template ───────────────────────────────────────────────────────────
 
-/** Latest AL2023 x86_64 AMI via DescribeImages (the public-SSM alias is outside the deploy role's
- *  parameter scope). */
-export async function resolveAl2023Ami(c: FleetClients): Promise<string> {
-  const { Images } = await c.ec2.send(
-    new DescribeImagesCommand({
-      Owners: ['amazon'],
-      Filters: [
-        { Name: 'name', Values: ['al2023-ami-2023*-kernel-*-x86_64'] },
-        { Name: 'state', Values: ['available'] },
-      ],
-    }),
-  );
-  const latest = (Images ?? []).sort((a, b) => (b.CreationDate ?? '').localeCompare(a.CreationDate ?? ''))[0];
-  if (!latest?.ImageId) {
-    throw new Error('no AL2023 AMI found');
-  }
-  return latest.ImageId;
-}
-
 export interface HostBootParams {
   envName: string;
   version: string;
@@ -171,16 +151,12 @@ export interface HostBootParams {
   deregisterSettleSeconds: number;
 }
 
-/** User-data: provision the host toolchain, then hand off to the boot bundle staged next to the EIF. */
+/** User-data: write the boot config, then hand off to the boot bundle staged next to the EIF. The
+ *  host toolchain is baked into the fleet AMI (infra/modules/tee-fleet/ami.tf), so boot-time
+ *  dependencies are S3 + ECR only. */
 export function hostUserData(p: HostBootParams): string {
   return `#!/bin/bash
 set -euxo pipefail
-dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker jq socat tar gzip
-curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
-dnf install -y nodejs
-usermod -aG ne ec2-user
-usermod -aG docker ec2-user
-systemctl enable --now docker
 cat > /etc/default/oxide-tee-fleet <<EOF
 ENV_NAME=${p.envName}
 VERSION=${p.version}
