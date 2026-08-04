@@ -86,7 +86,7 @@ describe('parseDeployArgs', () => {
 
 describe('stepsFor', () => {
   it('runs the full sequence on the test envs', () => {
-    for (const env of ['local', 'dev', 'staging'] as const) {
+    for (const env of ['dev', 'staging'] as const) {
       expect(stepsFor(profileFor(env))).toEqual([...STEPS]);
     }
   });

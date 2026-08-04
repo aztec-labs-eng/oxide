@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { tokenAddress } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
@@ -33,22 +33,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
-  let expectedRollupVersion: string | undefined;
-  let state: VersionState | undefined;
-  if (isAwsEnv(env)) {
-    if (!version) {
-      throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
-    }
-    state = VersionState.forEnv(env, version);
+  if (!version) {
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+  }
+  const state = VersionState.forEnv(env, version);
 
-    // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
-    // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
-    // has none yet.
-    if (!plan && !(await state.hasPortal())) {
-      throw new Error(`no portal for '${version}' — run the 01-l1 step first.`);
-    }
-  } else if (env !== 'local') {
-    throw new Error(`deploy_l2_token: unsupported env ${env}`);
+  // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
+  // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
+  // has none yet.
+  if (!plan && !(await state.hasPortal())) {
+    throw new Error(`no portal for '${version}' — run the 01-l1 step first.`);
   }
 
   if (plan) {
@@ -60,20 +54,18 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Token and SIPABroadcaster are independently idempotent. `!state` is the local-dev path (always deploy).
-  const needToken = !state || force || !(await state.hasL2Token());
-  const needSipaBroadcaster = !state || force || !(await state.getL2SipaBroadcaster());
-  if (state && !needToken && !needSipaBroadcaster) {
+  // Token and SIPABroadcaster are independently idempotent.
+  const needToken = force || !(await state.hasL2Token());
+  const needSipaBroadcaster = force || !(await state.getL2SipaBroadcaster());
+  if (!needToken && !needSipaBroadcaster) {
     console.log(`L2 token + SIPABroadcaster for '${version}' already deployed. Re-deploy with --force.`);
     return;
   }
 
-  if (isAwsEnv(env) && version) {
-    console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-    const config = await hydrateProcessEnvFor(env, version);
-    // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
-    expectedRollupVersion = config.l2RollupVersion || undefined;
-  }
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+  const config = await hydrateProcessEnvFor(env, version);
+  // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
+  const expectedRollupVersion = config.l2RollupVersion || undefined;
 
   // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
   // deploy needs neither the portal nor the token.
@@ -131,12 +123,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(`  initialize tx: ${initTxHash}`);
 
     const l2TokenAddress = l2Token.address.toString();
-    if (state) {
-      await state.setL2Token(l2TokenAddress);
-      console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
-    } else {
-      console.log(`L2 token deployed: ${l2TokenAddress}`);
-    }
+    await state.setL2Token(l2TokenAddress);
+    console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
   } else {
     console.log('Reusing existing L2 token.');
   }
@@ -149,14 +137,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     });
     const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
     console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);
-    if (state) {
-      await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
-      console.log(
-        `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
-      );
-    } else {
-      console.log(`L2 SIPABroadcaster deployed: ${sipaBroadcasterAddress}`);
-    }
+    await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
+    console.log(
+      `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
+    );
   } else {
     console.log('Reusing existing L2 SIPABroadcaster.');
   }

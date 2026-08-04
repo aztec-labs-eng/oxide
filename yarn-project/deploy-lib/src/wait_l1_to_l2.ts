@@ -8,8 +8,8 @@ import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 import { driveBlocks } from './drive_l2.js';
 
 /**
- * Wait for one L1→L2 message to become consumable, self-driving filler L2 blocks until it ripens on
- * envs whose profile allows it.
+ * Wait for one L1→L2 message to become consumable, self-driving filler L2 blocks until it ripens
+ * when the caller allows it.
  *
  * A local/idle sequencer builds one L2 block per tx, and a bridged L1→L2 message (TEE registration
  * consume, deposit, fee-juice claim) only becomes consumable after the subtree min-delay — a
@@ -22,8 +22,7 @@ import { driveBlocks } from './drive_l2.js';
  * ripen the one message it is asked to wait for, then hands off to `waitForL1ToL2MessageReady` for the
  * final confirmation against the resilient node read path.
  *
- * `selfDrive: false` (the profile's `selfDrivesL2Blocks`) or a missing `paymentMethod` skips the
- * drive and just waits.
+ * `selfDrive: false` or a missing `paymentMethod` skips the drive and just waits.
  */
 export async function driveUntilL1ToL2Ready(
   node: AztecNode,

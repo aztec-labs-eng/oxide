@@ -1,4 +1,4 @@
-import { isAwsEnv, parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { isSecretNotFound } from '@oxide/deploy-lib/state.js';
 
@@ -43,9 +43,6 @@ const ECDSA_KEY_SLOTS = [
 
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`seed_env_keys: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const secrets = new SecretsManagerClient({ region: REGION, credentials: cliCredentialProvider() });
 
   for (const slot of ECDSA_KEY_SLOTS) {

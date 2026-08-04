@@ -11,9 +11,6 @@ export interface EnvProfile {
   l1Token: 'deploy-test' | 'seeded';
   /** How L2 txs pay: a SponsoredFPC, or fee juice bridged from L1. */
   feePayment: 'sponsored' | 'fee-juice';
-  /** Whether waits may self-drive filler L2 blocks. False on a live network, where other traffic
-   *  advances the chain and filler txs would burn real fees. */
-  selfDrivesL2Blocks: boolean;
   /** Whether the env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
   deploysAccountAbstraction: boolean;
   /** Whether the env deploy stages the off-chain services and the version deploy cuts the resolver
@@ -44,29 +41,10 @@ export interface EnvProfile {
 }
 
 const PROFILES: Record<DeployEnv, EnvProfile> = {
-  local: {
-    env: 'local',
-    l1Token: 'deploy-test',
-    feePayment: 'sponsored',
-    selfDrivesL2Blocks: true,
-    deploysAccountAbstraction: true,
-    stagesServices: true,
-    doesEns: true,
-    requiresRelayer: true,
-    teeFleet: {
-      minCapacity: 1,
-      maxSize: 2,
-      routerCount: 1,
-      drainGraceSeconds: 30,
-      deregisterSettleSeconds: 0,
-      feeJuiceLowThreshold: 10,
-    },
-  },
   dev: {
     env: 'dev',
     l1Token: 'deploy-test',
     feePayment: 'sponsored',
-    selfDrivesL2Blocks: false,
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
@@ -84,7 +62,6 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     env: 'staging',
     l1Token: 'deploy-test',
     feePayment: 'sponsored',
-    selfDrivesL2Blocks: false,
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
@@ -102,7 +79,6 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     env: 'prod',
     l1Token: 'seeded',
     feePayment: 'fee-juice',
-    selfDrivesL2Blocks: false,
     deploysAccountAbstraction: false,
     stagesServices: true,
     doesEns: false,

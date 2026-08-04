@@ -17,7 +17,7 @@ import { readDevL2AccountAddress, readDevL2AccountSecret } from './aws_env.js';
 import { profileFor } from './env_profile.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
-import { type ScriptContext, ensureAccountDeployed, getOrCreateAccount, setupContext } from './setup.js';
+import { type ScriptContext, ensureAccountDeployed, setupContext } from './setup.js';
 import type { DeployEnv, VersionState } from './state.js';
 import { driveUntilL1ToL2Ready } from './wait_l1_to_l2.js';
 
@@ -27,8 +27,8 @@ import { driveUntilL1ToL2Ready } from './wait_l1_to_l2.js';
  * permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
  * runs once in 04-register before any instance comes up.
  *
- * Callers: the per-version registrar Lambda (one call per launch lifecycle event) and 04-register's
- * `--env local` single-enclave path. Both hydrate process.env for the version first.
+ * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
+ * process.env for the version first.
  *
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
@@ -47,11 +47,7 @@ export interface RegisterInstanceOpts {
   env: DeployEnv;
   version: string;
   state: VersionState;
-  /** Search floor for the resume path's TEEAdded log scan. */
-  registrationBlock?: bigint;
-  /** Reuse an existing context (the CLI passes its own); the Lambda lets one be created. */
-  ctx?: ScriptContext;
-  /** Held while sending L1 txs; registrars sharing the env's key must pass one (the CLI's local path has no peers). */
+  /** Held while sending L1 txs; registrars share the env's key. */
   l1Lock?: L1Lock;
 }
 
@@ -62,14 +58,12 @@ export interface RegisteredInstance {
 export async function registerTeeInstance(url: string, opts: RegisterInstanceOpts): Promise<RegisteredInstance> {
   const { env, version, state } = opts;
   const profile = profileFor(env);
-  const ctx =
-    opts.ctx ??
-    (await setupContext({
-      l1: true,
-      portal: true,
-      l2Token: true,
-      feePayment: profile.feePayment,
-    }));
+  const ctx = await setupContext({
+    l1: true,
+    portal: true,
+    l2Token: true,
+    feePayment: profile.feePayment,
+  });
   const { node, portal, wallet, paymentMethod, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
@@ -82,20 +76,17 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the
   // deploy staged (and 04-register approved). A mismatch means the host is running different bytes.
-  // Local has no staged measurement (the enclave runs wherever the dev points the URL).
   const pcr0Hash = getPcr0Hash(attestation);
-  if (env !== 'local') {
-    const expectedPcr0Hex = await state.getPcr0();
-    if (!expectedPcr0Hex) {
-      throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run 03-enclave-fleet first.`);
-    }
-    const actualPcr0 = getPcr0(attestation);
-    if (!Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex').equals(actualPcr0)) {
-      throw new Error(
-        `register_instance: attestation PCR0 0x${actualPcr0.toString('hex')} does not match the deploy-time ` +
-          `measurement ${expectedPcr0Hex} for '${version}'.`,
-      );
-    }
+  const expectedPcr0Hex = await state.getPcr0();
+  if (!expectedPcr0Hex) {
+    throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run 03-enclave-fleet first.`);
+  }
+  const actualPcr0 = getPcr0(attestation);
+  if (!Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex').equals(actualPcr0)) {
+    throw new Error(
+      `register_instance: attestation PCR0 0x${actualPcr0.toString('hex')} does not match the deploy-time ` +
+        `measurement ${expectedPcr0Hex} for '${version}'.`,
+    );
   }
   if (!(await portal.isPcr0Approved(pcr0Hash))) {
     throw new Error(
@@ -116,15 +107,9 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
           'the address collided with a stale binding, which should be impossible. Refusing to consume it.',
       );
     }
-    const prior = await portal.getTeeAddedEventOnChain(
-      ethAddress,
-      opts.registrationBlock !== undefined ? { fromBlock: opts.registrationBlock } : {},
-    );
+    const prior = await portal.getTeeAddedEventOnChain(ethAddress);
     if (!prior) {
-      throw new Error(
-        `Enclave ${ethAddress} is registered on L1 but no TEEAdded log was found in the scanned range. ` +
-          'Pass --registration-block <n> to widen the search.',
-      );
+      throw new Error(`Enclave ${ethAddress} is registered on L1 but no TEEAdded log was found in the scan lookback.`);
     }
     messageKey = prior.messageKey;
     leafIndex = prior.leafIndex;
@@ -239,9 +224,10 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     console.log('Signer already approved on L2; skipping L1->L2 wait + consume.');
   } else {
     console.log('Waiting for L1->L2 message to become consumable...');
+    // Live networks advance on their own traffic; filler txs would burn real fees.
     await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
       timeoutSeconds: 10 * 60,
-      selfDrive: profile.selfDrivesL2Blocks,
+      selfDrive: false,
     });
 
     const sender = await getOperatorAccount(env, version, ctx);
@@ -256,12 +242,8 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
 }
 
 /** Rebuild the version's operator account from its SSM pin. Never touches `.accounts/` (the Lambda
- *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda.
- *  Local keeps the `deployer` alias so iteration doesn't disturb existing `.accounts/` state. */
+ *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda. */
 async function getOperatorAccount(env: DeployEnv, version: string, ctx: ScriptContext): Promise<AccountManager> {
-  if (env === 'local') {
-    return getOrCreateAccount('deployer', ctx.wallet, ctx.paymentMethod);
-  }
   const [address, secretPair] = await Promise.all([
     readDevL2AccountAddress(env, version, 'operator'),
     readDevL2AccountSecret(env, version, 'operator'),

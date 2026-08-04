@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 
 import {
@@ -32,9 +32,6 @@ const ENTRY_POINT_ABI = parseAbi([
 
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`fund_paymaster: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const state = EnvState.forEnv(env);
   const amountEth = parseStringFlag(process.argv, 'amount') ?? '0.05';
   const value = parseEther(amountEth);

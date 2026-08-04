@@ -30,13 +30,13 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * genuinely-shell steps (build, forge broadcast, enclave/service host staging) are spawned from
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
- *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
+ *   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
+ *   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
  *     [--relayer-key 0x…]
  *   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>]   (fee-juice envs: no sponsored FPC, no relayer key)
- *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
- *   deploy/deploy teardown --version v4 [--complete] [--yes]
+ *   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
+ *   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
  *
  * Step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts).
  */

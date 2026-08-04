@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 import {
   DUMMY_K1_SIGNATURE,
@@ -46,9 +46,6 @@ import { webAuthnSign } from '../lib/webauthn.js';
  */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`register-name: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
   const alias = parseStringFlag(process.argv, 'alias') ?? positional;
   if (!alias) {

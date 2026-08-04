@@ -3,8 +3,8 @@ import { describe, expect, it } from '@jest/globals';
 import { profileFor } from './env_profile.js';
 import type { DeployEnv } from './state.js';
 
-const ALL_ENVS: DeployEnv[] = ['local', 'dev', 'staging', 'prod'];
-const TEST_ENVS: DeployEnv[] = ['local', 'dev', 'staging'];
+const ALL_ENVS: DeployEnv[] = ['dev', 'staging', 'prod'];
+const TEST_ENVS: DeployEnv[] = ['dev', 'staging'];
 
 describe('profileFor', () => {
   it('returns a profile naming its own env, for every env', () => {
@@ -19,7 +19,6 @@ describe('profileFor', () => {
         env,
         l1Token: 'deploy-test',
         feePayment: 'sponsored',
-        selfDrivesL2Blocks: env === 'local',
         deploysAccountAbstraction: true,
         stagesServices: true,
         doesEns: true,
@@ -41,7 +40,6 @@ describe('profileFor', () => {
       env: 'prod',
       l1Token: 'seeded',
       feePayment: 'fee-juice',
-      selfDrivesL2Blocks: false,
       deploysAccountAbstraction: false,
       stagesServices: true,
       doesEns: false,
@@ -73,25 +71,6 @@ describe('profileFor', () => {
     expect(profileFor('prod').teeFleet.drainGraceSeconds).toBeGreaterThanOrEqual(180);
     for (const env of TEST_ENVS) {
       expect(profileFor(env).teeFleet.drainGraceSeconds).toBeLessThan(180);
-    }
-  });
-
-  // Only a local sequencer needs help: it builds one block per tx, so a bridged L1->L2 message never
-  // becomes consumable while no L2 txs flow. Every networked env gets block production for free, where
-  // filler txs would be pure cost and junk state.
-  it('self-drives filler blocks only on local', () => {
-    for (const env of ALL_ENVS) {
-      expect(profileFor(env).selfDrivesL2Blocks).toBe(env === 'local');
-    }
-  });
-
-  // Cross-field invariants that would indicate a mis-edited table rather than a new intended env.
-  it('never self-drives on an env without a sponsored payer', () => {
-    for (const env of ALL_ENVS) {
-      const p = profileFor(env);
-      if (p.feePayment === 'fee-juice') {
-        expect(p.selfDrivesL2Blocks).toBe(false);
-      }
     }
   });
 

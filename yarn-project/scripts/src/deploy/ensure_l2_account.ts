@@ -11,7 +11,6 @@ import {
   type L2AccountRole,
   devL2AccountParam,
   hydrateProcessEnvFor,
-  isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
   readDevL2AccountAddress,
@@ -54,9 +53,6 @@ import { DEFAULT_FEE_JUICE_MIN_BALANCE, ensureFeeJuice, feeJuiceBridgeAmount } f
 
 export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`ensure_l2_account: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
