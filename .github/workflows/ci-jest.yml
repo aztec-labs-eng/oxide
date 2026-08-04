@@ -49,11 +49,14 @@ jobs:
       # Must equal the revision named by `noir_version` in noir-projects/resolver_circuit/pinned/resolver_circuit.json
       # and the resolver-service Dockerfile's NOIR_REV — ACIR is not portable across revisions.
       NOIR_REV: c57152f91260ecdb9faad4efc20abb14b6d2ece7
-      OXIDE_TEST_ACVM_BINARY_PATH: ${{ runner.temp }}/acvm
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
+
+      # Exported here rather than in the job `env` because the runner temp dir is only known once a step runs.
+      - name: Pick the acvm binary path
+        run: echo "OXIDE_TEST_ACVM_BINARY_PATH=${RUNNER_TEMP}/acvm" >> "$GITHUB_ENV"
 
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
@@ -75,7 +78,7 @@ jobs:
         id: acvm-cache
         uses: actions/cache@v5
         with:
-          path: ${{ runner.temp }}/acvm
+          path: ${{ env.OXIDE_TEST_ACVM_BINARY_PATH }}
           key: acvm-${{ runner.os }}-${{ env.NOIR_REV }}
 
       - name: Build acvm
