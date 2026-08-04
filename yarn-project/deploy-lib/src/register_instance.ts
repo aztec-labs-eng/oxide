@@ -8,10 +8,7 @@ import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transpor
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { computeAttestationUserData, ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import { readDevL2AccountAddress, readDevL2AccountSecret } from './aws_env.js';
 import { profileFor } from './env_profile.js';
@@ -33,8 +30,6 @@ import { driveUntilL1ToL2Ready } from './wait_l1_to_l2.js';
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
  */
-
-const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
 interface SignerCoords {
   xHi: Fr;
@@ -71,8 +66,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
   console.log(`  enclave: eth=${ethAddress} secp256k1X=${publicKeyX.toString()}`);
-
-  archiveAttestation(attestation, ethAddress.toString(), computeAttestationUserData(userData));
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the
   // deploy staged (and 04-register approved). A mismatch means the host is running different bytes.
@@ -281,14 +274,3 @@ async function isSignerApprovedOnL2(
   return !value.isZero();
 }
 
-/** Best-effort audit archive of the COSE doc + expected user_data (the Lambda points this at /tmp). */
-function archiveAttestation(attestation: Buffer, tag: string, expectedUserData: Buffer): void {
-  try {
-    mkdirSync(ATTESTATIONS_DIR, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    writeFileSync(join(ATTESTATIONS_DIR, `${stamp}-${tag.toLowerCase()}.cose`), attestation);
-    writeFileSync(join(ATTESTATIONS_DIR, `${stamp}-${tag.toLowerCase()}.expected_user_data.bin`), expectedUserData);
-  } catch (err) {
-    console.warn(`  (attestation archive skipped: ${(err as Error).message})`);
-  }
-}

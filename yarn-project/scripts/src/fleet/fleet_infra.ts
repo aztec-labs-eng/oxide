@@ -477,7 +477,6 @@ export async function ensureRegistrarLambda(
       OXIDE_ENV: opts.envName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
-      TEE_ATTESTATION_DIR: '/tmp/.attestations',
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',
     },
