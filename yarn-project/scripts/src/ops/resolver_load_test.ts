@@ -14,7 +14,15 @@ import { createWriteStream } from 'node:fs';
 import { getAddress } from 'viem';
 
 import { runAsScript } from '../lib/entrypoint.js';
-import { type LoadSummary, type RequestResult, resolveOnce, runClosedLoop, summarize } from '../lib/resolver_load.js';
+import {
+  type LoadSummary,
+  type RequestResult,
+  resolveOnce,
+  runBurst,
+  runClosedLoop,
+  runOpenLoop,
+  summarize,
+} from '../lib/resolver_load.js';
 import { registerName } from './register_name.js';
 
 /**
@@ -23,6 +31,8 @@ import { registerName } from './register_name.js';
  *   setup    --env dev --version <v> [--names 20]   register loadtest-0..N.<ensDomain> (idempotent)
  *   baseline --env dev [--n 10]                     sequential proof-latency floor + a no-proof (unregistered) floor
  *   run      --env dev --concurrency C --duration S [--names N] [--out f.jsonl] [--cloudwatch <instance-id>]
+ *   rate     --env dev --rate 2 --duration 600 [--names N] [--out f.jsonl]   offered-rate run (edge throttle)
+ *   burst    --env dev --count 50 [--names N] [--out f.jsonl]                simultaneous fire (burst allowance)
  *   ramp     --env dev --steps 1,2,4,8,16 [--step-duration 180] [--names N]
  *
  * Resolution only succeeds for names registered in the env's AccountRegistry, so run `setup` first. `setup` pulls
@@ -45,10 +55,14 @@ export async function run(): Promise<void> {
       return await baseline(env, intFlag('n', 10));
     case 'run':
       return await runLoad(env);
+    case 'rate':
+      return await rateLoad(env);
+    case 'burst':
+      return await burstLoad(env);
     case 'ramp':
       return await ramp(env);
     default:
-      throw new Error('usage: ops:resolver-load-test <setup|baseline|run|ramp> --env <env> [flags]');
+      throw new Error('usage: ops:resolver-load-test <setup|baseline|run|rate|burst|ramp> --env <env> [flags]');
   }
 }
 
@@ -155,6 +169,55 @@ async function runLoad(env: DeployEnv): Promise<void> {
       `CloudWatch ${cwInstance}: CPUUtilization=${cpuUtilization(cwInstance)}% CPUCreditBalance=${cpuCreditBalance(cwInstance)}`,
     );
   }
+}
+
+/** Offered-rate run: hold a fixed request rate regardless of latency, so the edge throttle is what gets measured. */
+async function rateLoad(env: DeployEnv): Promise<void> {
+  const rate = Number(parseStringFlag(process.argv, 'rate') ?? '2');
+  const durationS = intFlag('duration', 600);
+  const nameCount = intFlag('names', 20);
+  const outPath = parseStringFlag(process.argv, 'out');
+  const { base, registry, names } = await target(env, nameCount);
+
+  const out = outPath ? createWriteStream(outPath) : undefined;
+  log(`rate: ${rate} rps offered for ${durationS}s over ${names.length} names against ${base}`);
+  const t0 = Date.now();
+  const results = await runOpenLoop({
+    base,
+    registry,
+    names,
+    ratePerSec: rate,
+    durationMs: durationS * 1000,
+    now: () => Date.now(),
+    sleep: ms => new Promise(r => setTimeout(r, ms)),
+    onResult: r => out?.write(JSON.stringify(r) + '\n'),
+  });
+  out?.end();
+  const wallMs = Date.now() - t0;
+  printSummary(`rate ${rate}rps ${durationS}s`, summarize(results, wallMs));
+  log(`  offered=${((results.length / wallMs) * 1000).toFixed(2)} rps over ${(wallMs / 1000).toFixed(1)}s`);
+}
+
+/** Burst run: `count` resolves fired simultaneously against the stage's burst allowance. */
+async function burstLoad(env: DeployEnv): Promise<void> {
+  const count = intFlag('count', 50);
+  const nameCount = intFlag('names', 20);
+  const outPath = parseStringFlag(process.argv, 'out');
+  const { base, registry, names } = await target(env, nameCount);
+
+  log(`burst: ${count} simultaneous resolves over ${names.length} names against ${base}`);
+  const t0 = Date.now();
+  const results = await runBurst({ base, registry, names, count, now: () => Date.now() });
+  const wallMs = Date.now() - t0;
+  if (outPath) {
+    const out = createWriteStream(outPath);
+    for (const r of results) {
+      out.write(JSON.stringify(r) + '\n');
+    }
+    out.end();
+  }
+  printSummary(`burst ${count}`, summarize(results, wallMs));
+  log(`  wall=${(wallMs / 1000).toFixed(1)}s`);
 }
 
 async function ramp(env: DeployEnv): Promise<void> {

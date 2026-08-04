@@ -114,6 +114,59 @@ export async function runClosedLoop(opts: {
   return results;
 }
 
+/**
+ * Issue resolves on a fixed wall-clock schedule for `durationMs`, without waiting for responses. The offered rate
+ * is what the edge throttle is configured against, so measuring it needs a driver whose send rate is independent
+ * of how long the gateway takes — a closed loop would silently settle below the limit and never provoke a 429.
+ */
+export async function runOpenLoop(opts: {
+  base: string;
+  registry: Address;
+  names: string[];
+  ratePerSec: number;
+  durationMs: number;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  onResult?: (r: RequestResult) => void;
+}): Promise<RequestResult[]> {
+  const { base, registry, names, ratePerSec, durationMs, now, sleep, onResult } = opts;
+  const startedAt = now();
+  const intervalMs = 1000 / ratePerSec;
+  const results: RequestResult[] = [];
+  const inFlight: Array<Promise<void>> = [];
+
+  for (let i = 0; i * intervalMs < durationMs; i++) {
+    const wait = startedAt + i * intervalMs - now();
+    if (wait > 0) {
+      await sleep(wait);
+    }
+    const name = names[i % names.length];
+    inFlight.push(
+      resolveOnce(base, registry, name, startedAt, now).then(r => {
+        results.push(r);
+        onResult?.(r);
+      }),
+    );
+  }
+  await Promise.all(inFlight);
+  return results;
+}
+
+/** Fire `count` resolves at once — the shape the API stage's burst allowance is defined against. */
+export async function runBurst(opts: {
+  base: string;
+  registry: Address;
+  names: string[];
+  count: number;
+  now: () => number;
+}): Promise<RequestResult[]> {
+  const { base, registry, names, count, now } = opts;
+  const startedAt = now();
+  return await Promise.all(
+    Array.from({ length: count }, (_, i) => resolveOnce(base, registry, names[i % names.length], startedAt, now)),
+  );
+}
+
 export function percentile(sortedMs: number[], p: number): number {
   if (sortedMs.length === 0) {
     return 0;

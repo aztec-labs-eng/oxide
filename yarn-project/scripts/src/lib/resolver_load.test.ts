@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, parseAbi } from 'viem';
 import { namehash } from 'viem/ens';
 
@@ -7,6 +7,7 @@ import {
   encodeResolveCallData,
   percentile,
   resolveRequestPath,
+  runOpenLoop,
   summarize,
 } from './resolver_load.js';
 
@@ -34,6 +35,39 @@ describe('resolveRequestPath', () => {
     expect(path.startsWith(`/${registry}/`)).toBe(true);
     expect(path.endsWith('.json')).toBe(true);
     expect(decodeNameHash(path.slice(registry.length + 2, -'.json'.length) as Hex)).toBe(namehash('a.oxidedev.eth'));
+  });
+});
+
+describe('runOpenLoop', () => {
+  it('issues on the wall-clock schedule regardless of how slow responses are', async () => {
+    // Virtual clock: sleep jumps time forward, so a 10s response cannot delay the next send.
+    let clock = 0;
+    const sent: number[] = [];
+    const fetchMock = jest.fn(async () => {
+      sent.push(clock);
+      await new Promise(r => setImmediate(r));
+      return new Response('{}', { status: 200 });
+    });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      await runOpenLoop({
+        base: 'https://gateway.test',
+        registry: '0x1111111111111111111111111111111111111111',
+        names: ['a.oxidedev.eth', 'b.oxidedev.eth'],
+        ratePerSec: 2,
+        durationMs: 2_000,
+        now: () => clock,
+        sleep: ms => {
+          clock += ms;
+          return Promise.resolve();
+        },
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    // 2 rps for 2s = 4 sends, one every 500ms of virtual time.
+    expect(sent).toEqual([0, 500, 1000, 1500]);
   });
 });
 
