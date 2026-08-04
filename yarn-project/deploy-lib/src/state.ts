@@ -767,12 +767,6 @@ export class VersionState {
   async hasL2Token(): Promise<boolean> {
     return Boolean(await this.getL2Token());
   }
-  async hasEnclave(): Promise<boolean> {
-    return Boolean(await this.getEnclaveUrl());
-  }
-  async hasL2Account(role: L2AccountRole): Promise<boolean> {
-    return Boolean(await this.getL2AccountAddress(role));
-  }
 
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 

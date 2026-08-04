@@ -4,7 +4,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 
-import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
   type CachedL2Account,
   type DeployEnv,
@@ -28,27 +27,19 @@ import { DEFAULT_FEE_JUICE_MIN_BALANCE, ensureFeeJuice, feeJuiceBridgeAmount } f
 
 /**
  * Idempotent L2 account provisioning, scoped to one version and one role: `operator` (the account
- * `register_enclave` sends `consume_signer_registration` from) or `resolver` (the account
- * resolver-service broadcasts SIPA notes from). We want exactly one account per version and role —
- * minting a fresh one each run would leak aliases into the wallet, drift the L2-side note-tag
- * index, and complicate reconciliation.
+ * the registrar Lambda sends `consume_signer_registration` from) or `resolver` (the account
+ * resolver-service broadcasts SIPA notes from). Exactly one account per version and role —
+ * minting a fresh one each run would drift the L2-side note-tag index and complicate reconciliation.
  *
- * The keypair lives in two version-scoped SSM parameters:
+ * The keypair lives in two version-scoped SSM parameters, the only place consumers read it from:
  *   - `/oxide/<env>/versions/<version>/l2-<role>-account` (String): the AztecAddress.
  *   - `/oxide/<env>/versions/<version>/l2-<role>-account-secret` (SecureString): JSON
  *     `{secret, salt}` for re-deriving the schnorr account on a fresh runner. KMS-encrypted.
  *
- * Flow:
- *   1. Read SSM. If both params are present, hydrate `.accounts/<role>-<version>.json` and
- *      ensure the account is live on the current rollup.
- *   2. If neither is present, generate a fresh keypair, deploy it (sponsored FPC, or bridged
- *      fee-juice claim-and-pay on fee-juice envs), write both back to
- *      SSM (Overwrite=false), and persist the local alias for the same run's next step.
- *   3. Partial state (one param set) is a hard error — surfaces a bad manual edit instead of
- *      silently re-creating a divergent account.
- *
- * The alias is `<role>-<version>`, distinct from the `deployer` alias the L2 token deploy uses and
- * from other versions' accounts, so no two roles or versions share key material.
+ * A cached keypair is re-deployed when the live rollup doesn't have it initialized (a testnet reset
+ * outlives the SSM pin); a missing one is generated, deployed (sponsored FPC, or bridged fee-juice
+ * claim-and-pay), and pinned with Overwrite=false so a concurrent runner surfaces the race. Partial
+ * SSM state (one param set) is a hard error — a bad manual edit, not a fresh version.
  */
 
 export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
@@ -79,13 +70,8 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
     const salt = Fr.fromHexString(cachedSecret.salt);
     console.log(`L2 ${role} already cached at ${accountParam}: ${cachedAddress}`);
 
-    // Mirror to .accounts/ so the next step in the same deploy (register_enclave for the operator)
-    // can use the existing `getOrCreateAccount` codepath without an AWS-aware fork.
-    accountStore.save(alias, secret, salt, AztecAddress.fromStringUnsafe(cachedAddress));
-    console.log(`Mirrored cached keypair to .accounts/${alias}.json`);
-
     // The keypair is pinned in SSM, but that does not mean the account is live on the rollup the node
-    // currently serves. A clean-room run rebuilds the rollup while the SSM pin survives, leaving the
+    // currently serves. A testnet reset rebuilds the rollup while the SSM pin survives, leaving the
     // cached account un-deployed on the fresh chain — its first L2 tx would then fail private
     // execution with `Failed to get a note`. Deploy it now if it is not already initialized.
     const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
@@ -108,20 +94,8 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
 
   console.log(`No cached L2 ${role} account at ${accountParam}; creating a fresh one.`);
 
-  if (accountStore.exists(alias)) {
-    // Local stale state would shadow the freshly-deployed account and confuse the output.
-    const local = accountStore.load(alias);
-    throw new Error(
-      `Local .accounts/${alias}.json already exists at ${local.address.toString()} but SSM ${accountParam} is empty. ` +
-        'Refusing to overwrite deploy state from a stale local account. Either delete the local file or seed SSM manually.',
-    );
-  }
-
   const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
 
-  // Mirror getOrCreateAccount but capture the secret/salt so we can persist them to SSM. We can't
-  // just call `getOrCreateAccount` because it only persists to `.accounts/` — and we need the
-  // material to write to SSM SecureString in this same flow.
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
@@ -144,9 +118,6 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   // account, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
   await writeDevL2Account(env, version, role, cached);
   console.log(`Pinned new L2 ${role} to SSM (${accountParam} + -secret).`);
-
-  accountStore.save(alias, secret, salt, account.address);
-  console.log(`Persisted .accounts/${alias}.json`);
   return cached;
 }
 

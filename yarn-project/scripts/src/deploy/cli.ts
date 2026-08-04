@@ -57,14 +57,7 @@ function runShellStep(script: string, args: readonly string[]): void {
   }
 }
 
-/** Friendly precondition: steps that act on the enclave need it staged first. */
-async function requireEnclave(state: VersionState): Promise<void> {
-  if (!(await state.hasEnclave())) {
-    throw new Error(`no enclave for '${state.version}' — run the 03-enclave-fleet step first.`);
-  }
-}
-
-async function runStep(step: Step, a: DeployArgs, state: VersionState, env: DeployEnv): Promise<void> {
+async function runStep(step: Step, a: DeployArgs, env: DeployEnv): Promise<void> {
   const opts = { env, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
     case 'build':
@@ -85,7 +78,6 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await enclaveFleetStep(opts);
       break;
     case '04-register':
-      await requireEnclave(state);
       await ensureL2Account(opts);
       await registerEnclave(opts);
       break;
@@ -102,7 +94,6 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await fundSubsidies(opts);
       break;
     case '09-smoke':
-      await requireEnclave(state);
       await smoke(opts);
       break;
   }
@@ -148,7 +139,7 @@ async function deploy(args: readonly string[]): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, a, state, env);
+    await runStep(step, a, env);
   }
 
   if (!a.plan && !a.only) {

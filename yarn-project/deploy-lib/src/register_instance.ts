@@ -48,7 +48,7 @@ export interface RegisterInstanceOpts {
   version: string;
   state: VersionState;
   /** Held while sending L1 txs; registrars share the env's key. */
-  l1Lock?: L1Lock;
+  l1Lock: L1Lock;
 }
 
 export interface RegisteredInstance {
@@ -115,7 +115,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     leafIndex = prior.leafIndex;
     console.log(`  recovered leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
   } else {
-    await opts.l1Lock?.acquire(l1Client.account.address);
+    await opts.l1Lock.acquire(l1Client.account.address);
     try {
       // Staged verification: under EIP-7883 the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in one tx
       // alongside registerTee, so the cert chain and the two attestation halves are cached first.
@@ -207,7 +207,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       leafIndex = teeAddedEvent.leafIndex;
       console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
     } finally {
-      await opts.l1Lock?.release();
+      await opts.l1Lock.release();
     }
   }
 
