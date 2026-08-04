@@ -70,6 +70,7 @@ export class PgResolverStore implements ResolverStore {
       max: options.poolMax,
       ssl,
       connectionTimeoutMillis: 5_000,
+      // eslint-disable-next-line camelcase -- pg spells this option in snake_case
       query_timeout: 10_000,
       keepAlive: true,
     });

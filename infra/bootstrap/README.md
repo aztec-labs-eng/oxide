@@ -128,9 +128,13 @@ terraform apply plan.bin
 # 2. Back up local state before migrating.
 cp terraform.tfstate "$HOME/oxide-infra-bootstrap-$(date -u +%Y%m%dT%H%M%SZ).tfstate.bak"
 
-# 3. Flip to the S3 backend and migrate.
-mv backend.s3.tf.disabled backend.s3.tf
-terraform init -migrate-state -force-copy
+# 3. Flip to the S3 backend and migrate. The template omits bucket/key/region —
+#    a backend block can't read variables, so they are passed per env.
+cp backend.s3.tf.disabled backend.s3.tf
+terraform init -migrate-state -force-copy \
+  -backend-config="bucket=oxide-infra-tfstate-<account-id>" \
+  -backend-config="key=oxide-infra/dev/terraform.tfstate" \
+  -backend-config="region=us-east-1"
 
 # 4. Sanity-check.
 terraform state list
@@ -158,9 +162,17 @@ bootstrap is:
 
 ```bash
 cd bootstrap
+terraform init -reconfigure \
+  -backend-config="bucket=oxide-infra-tfstate-<account-id>" \
+  -backend-config="key=oxide-infra/<env>/terraform.tfstate" \
+  -backend-config="region=<region>"
 terraform plan  -var-file=envs/dev.tfvars -out plan.bin
 terraform apply plan.bin
 ```
+
+`scripts/bootstrap.sh` derives those three values from `envs/<env>.tfvars`, which is
+why it is the safer way to re-apply: an `init` carrying another env's bucket and key
+targets that env's state while planning against this env's tfvars.
 
 CloudTrail records the SSO identity that applied, so the audit trail is intact
 without a CI apply path.
@@ -272,7 +284,7 @@ that version's L2 SIPABroadcaster config). See the header of
 3. Add `<env>` to the `env` choices in `infra-bootstrap.yml` and add the
    matching GitHub Environment for the deploy role's subject.
 4. Run the first apply locally against the new account (state goes to that
-   account's own `oxide-infra-tfstate-<account-id>` bucket — update
-   `backend.s3.tf` for the new account/key before migrating).
+   account's own `oxide-infra-tfstate-<account-id>` bucket; `scripts/bootstrap.sh`
+   reads the account id and region from the tfvars, so the backend needs no edit).
 5. Then follow the flow above for the env: seed the secret values, the shared L1
    deploy, and the environment deploy.
