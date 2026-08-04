@@ -26,6 +26,7 @@ import type {
 
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
+import { memoizeNodeReads } from './node_read_memo.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
@@ -242,6 +243,9 @@ export async function buildTokenOperation(
       `spendMetadata length ${spendMetadata.length} does not match nullifiedNotes length ${collected.nullifiedNotes.length}`,
     );
   }
+
+  // Notes sharing a creation tx, block, or TEE signer repeat identical anchored reads.
+  node = memoizeNodeReads(node);
 
   const anchorBlockHash = await anchorBlockHeader.hash();
 
