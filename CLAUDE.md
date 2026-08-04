@@ -10,7 +10,7 @@ Any change to:
 - `noir-projects/**` (oxide_token_contract, oxide_token_lib, frozen_notes_refund, frozen_deposit_refund)
 - `yarn-project/oxide-lib/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
 - `yarn-project/tee-enclave/**`, `yarn-project/tee-proxy/**` (enclave runtime, proxy), `yarn-project/oxide-lib/src/attestation/**` (attestation verification)
-- `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)
+- `enclave/**` (Dockerfile, build/deploy scripts, systemd units)
 
 MUST be reflected in engineering-design-docs/oxide.md in the same change. Changes to `yarn-project/oxide-relayer/**` (relayer watchers, submitter, CLI/config) MUST instead be reflected in engineering-design-docs/relayer.md. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 

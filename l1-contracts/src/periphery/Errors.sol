@@ -65,6 +65,7 @@ library Errors {
   error AccountRegistry__StaleProof(uint32 proofDay, uint32 currentDay);
   error AccountRegistry__UserRecordMismatch();
   error AccountRegistry__ResolverRecordMismatch();
+  error AccountRegistry__InvalidPublicKey();
   error AccountRegistry__SIPAMismatch(address expected, address actual);
   error AccountRegistry__EmptyNameHash();
   error AccountRegistry__UserAlreadyExists();

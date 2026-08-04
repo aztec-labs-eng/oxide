@@ -16,6 +16,7 @@
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1045.0",
     "@aztec/accounts": "5.1.0",
     "@aztec/aztec.js": "5.1.0",
     "@aztec/constants": "5.1.0",
@@ -31,6 +32,8 @@
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",
     "@oxide/watcher-lib": "workspace:^",
+    "ioredis": "^5.6.1",
+    "pg": "^8.16.0",
     "secp256k1": "^5.0.1",
     "viem": "npm:@aztec/viem@2.38.2"
   },
@@ -40,6 +43,7 @@
     "@swc/jest": "^0.2.36",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.15.17",
+    "@types/pg": "^8.15.0",
     "@types/secp256k1": "^4.0.6",
     "jest": "^30.0.0",
     "typescript": "^5.3.3"

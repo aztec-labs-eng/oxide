@@ -71,6 +71,7 @@ data "aws_iam_policy_document" "boundary" {
       "cloudfront:*",
       "kms:*",
       "logs:*",
+      "lambda:*",
       "sts:GetCallerIdentity",
       "iam:PassRole",
       "iam:GetRole",
@@ -360,6 +361,45 @@ data "aws_iam_policy_document" "compute" {
       test     = "StringEquals"
       variable = "iam:PassedToService"
       values   = ["ec2.amazonaws.com"]
+    }
+  }
+
+  # The resolver gateway's Lambda function is created and updated imperatively by the deploy (Terraform owns only its
+  # substrate), so the deploy role manages the function itself — scoped to that one name prefix.
+  dynamic "statement" {
+    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
+    content {
+      sid    = "ResolverGatewayFunction"
+      effect = "Allow"
+      actions = [
+        "lambda:CreateFunction",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:PutFunctionConcurrency",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:GetPolicy",
+        "lambda:TagResource",
+        "lambda:ListTags",
+      ]
+      resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
+    content {
+      sid       = "PassResolverGatewayRole"
+      effect    = "Allow"
+      actions   = ["iam:PassRole"]
+      resources = [var.resolver_gateway_execution_role_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "iam:PassedToService"
+        values   = ["lambda.amazonaws.com"]
+      }
     }
   }
 }

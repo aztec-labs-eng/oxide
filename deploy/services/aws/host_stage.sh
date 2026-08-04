@@ -36,7 +36,7 @@ HEALTH_RETRIES="${HEALTH_RETRIES:-60}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 
 case "$SVC" in
-  oxide-account-service | oxide-resolver-service | oxide-relayer) ;;
+  oxide-account-service | oxide-resolver-service | oxide-resolver-watcher | oxide-relayer) ;;
   *) echo "unknown SVC '${SVC}'" >&2; exit 1 ;;
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
@@ -63,12 +63,13 @@ RUN_ENV="/etc/default/${SVC}.run"
   echo "HTTP_PORT=${HEALTH_PORT:-}"
 } | sudo tee "$RUN_ENV" >/dev/null
 
-# resolver-service persists its SIPA-watcher kv-store on a host dir bind-mounted
-# into the container, so watcher state survives restarts/redeploys. Read the path
-# from the app env, create it, and expose it to the unit.
-if [ "$SVC" = oxide-resolver-service ]; then
+# Both resolver halves keep watcher state on a host dir bind-mounted into the
+# container, so it survives restarts/redeploys: the kv-store for the single-process
+# service, the L1 transfer cache for the split watcher. Read the path from the app
+# env, create it, and expose it to the unit.
+if [ "$SVC" = oxide-resolver-service ] || [ "$SVC" = oxide-resolver-watcher ]; then
   DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
-  DATA_DIR="${DATA_DIR:-/var/lib/oxide-resolver-service}"
+  DATA_DIR="${DATA_DIR:-/var/lib/${SVC}}"
   sudo mkdir -p "$DATA_DIR"
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
@@ -105,12 +106,24 @@ fi
 sudo systemctl enable "$SVC"
 sudo systemctl restart "$SVC"
 
-# Local /health gate before declaring success.
+# Local /health gate before declaring success. The container must be up in its own right, not merely reachable:
+# services share this host, so another container holding the port would otherwise answer for a unit that never
+# started (a bind clash reads as success, since `systemctl restart` returns 0 for a Type=simple unit that then
+# crash-loops).
 if [ -n "${HEALTH_PORT:-}" ]; then
   ok=
   for _ in $(seq 1 "$HEALTH_RETRIES"); do
-    if curl -sf "http://127.0.0.1:${HEALTH_PORT}/health" | grep -q ok; then ok=1; break; fi
+    if [ "$(sudo docker inspect -f '{{.State.Running}}' "$SVC" 2>/dev/null)" = true ] \
+      && curl -sf "http://127.0.0.1:${HEALTH_PORT}/health" | grep -q ok; then
+      ok=1
+      break
+    fi
     sleep "$HEALTH_INTERVAL"
   done
-  test -n "$ok" || { echo "${SVC} /health on :${HEALTH_PORT} never came up" >&2; exit 1; }
+  if [ -z "$ok" ]; then
+    echo "${SVC} did not come up healthy on :${HEALTH_PORT}" >&2
+    sudo systemctl status "$SVC" --no-pager -l 2>&1 | tail -20 >&2 || true
+    sudo docker logs --tail 50 "$SVC" 2>&1 >&2 || true
+    exit 1
+  fi
 fi

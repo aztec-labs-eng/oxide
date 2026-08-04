@@ -9,3 +9,6 @@ ec2_key_name = "oxide-tee-dev"
 l1_chain_id  = "11155111" # Sepolia
 
 svc_host_instance_type = "t3.2xlarge"
+
+# The svc host runs the watcher only, so the CCIP gateway is the Lambda fleet.
+resolver_url_backend = "lambda"

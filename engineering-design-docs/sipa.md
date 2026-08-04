@@ -21,8 +21,8 @@ Deposit addresses are create2 contracts associated with a `recipientCommitment`,
 In order to achieve the hiding property, the resolver and the recipient perform some stealth address tricks:
 
 ```rust
-let sharedSecret = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
-let recipientCommitment = hash(sharedSecretSalt, recipientL2Address);
+let sharedSecretSalt = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
+let recipientCommitment = poseidon2(DOM_SEP__SECRET_HASH, sharedSecretSalt, recipientL2Address);
 ```
 
 Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
@@ -32,7 +32,7 @@ The resulting `recipientCommitment` can only be associated with the `recipientL2
 We will also have a more typical stealth address derivation on top of `recipientCommitment` for the funds recovery address:
 
 ```rust
-let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
+let recoveryAddress = to_address(recipientPublicKey + sharedSecretSalt * G);
 ```
 
 The SIPA contract can be constructed with knowledge of this `recipientCommitment` and `recoveryAddress`.
@@ -106,9 +106,9 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
-    (bytes32 recipientCommitment, address recoveryAddress, uint32 day, K1Point userPublicKey, K1Point resolverPublicKey, L2Address userL2Address) = decodePublicInputs(publicInputs);
+    (bytes32 recipientCommitment, bytes32 sharedSecretSalt, K1Point userPublicKey, L2Address userL2Address, K1Point resolverPublicKey, uint32 day) = decodePublicInputs(publicInputs);
 
-    // Validate recipientCommitment and recoveryAddress
+    // Validate the salt was derived by ECDH between the two registered keys, and the commitment from that salt
     verify(proof, publicInputs);
     // `day` must match some instant within DAY_BOUNDARY_GRACE (30 min) of now
     assert(
@@ -118,6 +118,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userPublicKey == user.publicKey);
     assert(resolverPublicKey == resolver.publicKey);
     assert(userL2Address == user.l2Address);
+    address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
 
     // Predict the create2 address
     address derived = deriveDepositAddress(
@@ -136,11 +137,20 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ### Resolver
 
-The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
+The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2.
 
-Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof of the stealth-derived parts of the SIPA's create2 preimage (`recipientCommitment`, `recoveryAddress`) and the rest of SIPA is verified onchain during resolution.
+#### Trust model
+The resolver holds the resolver private key and is the only party (other than the recipient) that can derive the `sharedSecretSalt` that is used to hide `recipient` on L1 and whose knowledge is essential to be able to predict the SIPA.
+We need to constrain this salt to be derived from the recipient and resolver keys, given day and bounded nonce as that is the only way we can guarantee the recipient to get be able to find his money if the resolver doesn't cooperate by broadcasting on L2 (that L2 tx sends recipient a note with the `sharedSecretSalt`).
+This gives us this guarantee because that allows the recipient to brute-force SIPAs for a given day and find the money in a reasonable time.
 
-Nor is it trusted with funds. The create2 address commits to the SIPA's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing. A resolver changing its registry entry affects only future resolutions, never funds already sent.
+The salt is public to the sender and the L1 node the sender uses.
+Sender being aware of this linkage is not a problem as he already knows who he is sending money to.
+The L1 node being aware of this link is not ideal but it's not a big deal anyway as the core purpose of this system is to break the public link between sent money and the recipient's ENS domain.
+
+The resolver is also not trusted with funds.
+The create2 address (referred to as SIPA) commits to the SIPA contract's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing.
+A resolver changing its registry entry affects only future resolutions, never funds already sent.
 
 It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
 
@@ -148,7 +158,7 @@ Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an ad
 
 #### Resolution
 
-The resolver will receive a request with the registry parameters, and its job is to derive recipientCommitment and recoveryAddress, and generate a honk proof for it:
+The resolver will receive a request with the registry parameters, and its job is to derive `sharedSecretSalt` and `recipientCommitment`, prove those derivations, and predict the SIPA the sender should pay:
 
 ```rust
 
@@ -159,30 +169,29 @@ fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     let user_l2_address = contract.users[user_address].l2_address.read();
     let nonce = self.db.next_nonce_for(user_address);
     assert(nonce < MAX_NONCE);
-    let shared_secret = self.derive_shared_secret(user_public_key, self.private_key, current_day(), nonce);
+    let shared_secret_salt = self.derive_shared_secret_salt(user_public_key, self.private_key, current_day(), nonce);
+    let recipient_commitment = compute_recipient_commitment(shared_secret_salt, user_l2_address);
 
-    let recovery_address = to_address(user_public_key + G * shared_secret);
-    let recipient_commitment = hash([shared_secret, user_l2_address].serialize());
-
-    let proof = generate_resolution_honk_proof(shared_secret, recovery_address, day, user_public_key, user_l2_address, self.private_key, nonce);
+    let proof = generate_resolution_honk_proof(day, user_public_key, self.public_key, user_l2_address, self.private_key, nonce);
 
 
     encode_response(
         proof,
         // Public inputs
-        [recipient_commitment, recovery_address, day, user_public_key, self.public_key, user_l2_address],
+        [recipient_commitment, shared_secret_salt, user_public_key, user_l2_address, self.public_key, day],
     )
 }
 
-fn derive_shared_secret(user_public_key: K1Point, private_key: Vec<u8>, day: u32, nonce: u32) {
-    let k = hash([day, nonce].serialize());
+fn derive_shared_secret_salt(user_public_key: K1Point, private_key: Vec<u8>, day: u32, nonce: u32) {
+    let k = sha256_to_field([DOM_SEP__STEALTH_K, day, nonce]);
     let shared_point = user_public_key * to_scalar(private_key) * to_scalar(k);
-    return hash(shared_point.serialize())
+    return sha256_to_field(shared_point.serialize())
 }
 
 ```
 
-With that, requesters (senders) can verify that the resolver actually created a proper stealth address for the recipient. In practice, they'll delegate that verification to the registry CCIP callback.
+The proof covers the salt and the commitment over it.
+The registry derives `recoveryAddress` from the proven salt during the CCIP callback.
 
 #### Broadcasting
 
@@ -197,14 +206,14 @@ contract SIPABroadcaster {
     #[private]
     fn broadcast_sipa(
         recipient: AztecAddress,
-        shared_secret: Field,
+        shared_secret_salt: Field,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
         resweepable: bool,
     ) {
-        create_sipa_note(recipient, shared_secret, resweepable);
-        let recipient_commitment = compute_recipient_commitment(recipient, shared_secret);
+        create_sipa_note(recipient, shared_secret_salt, resweepable);
+        let recipient_commitment = compute_recipient_commitment(recipient, shared_secret_salt);
         emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable]);
     }
 
@@ -268,7 +277,9 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
-SIPAs can be `resweepable` or not, a resweepable SIPA allows sweeping funds more than once, but some use cases, such as some L2 contracts don't allow spending more than one deposit. Funds received on non resweepable sipas that have already been swept must be recovered through the recovery flow.
+SIPAs can be `resweepable` or not.
+A resweepable SIPA can be swept any number of times, while non-resweepable only once.
+Non-resweepable SIPA are currently only used by zk.money for self-broadcast payment links.
 
 ```solidity
 contract SIPA {
@@ -354,7 +365,7 @@ struct SIPANote {
 
 The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
 
-- `recipient_commitment = hash(shared_secret_salt || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.

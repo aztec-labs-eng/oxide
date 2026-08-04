@@ -119,6 +119,9 @@ function toolsFor(steps: readonly Step[]): string[] {
       tools.add(t);
     }
   }
+  if (has('07-resolver-cutover')) {
+    tools.add('curl'); // resolver-gateway-stage.sh smoke-checks the gateway's /health
+  }
   return [...tools];
 }
 

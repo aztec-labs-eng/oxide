@@ -71,6 +71,16 @@ contract UserSignupTest is AccountRegistryTestBase {
     registry.userSignup(user, _emptyDomainAuth());
   }
 
+  // Full coverage of the stealth-key constraint lives in UserUpdates.t.sol; signup shares the same validator.
+  function test_signup_revertsOnOffCurveStealthKey() public {
+    AccountRegistry.User memory user = _userFixture();
+    user.stealthPublicKey = AccountRegistry.K1Point(5, G_Y);
+
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
+    registry.userSignup(user, _emptyDomainAuth());
+  }
+
   function test_signup_revertsWhenAddressAlreadyHasRecord() public {
     _signupDefaultUser();
 

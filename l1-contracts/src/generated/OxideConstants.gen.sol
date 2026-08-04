@@ -36,10 +36,10 @@ library OxideConstants {
   bytes32 internal constant SIPA_BROADCAST_TAG = bytes32(0x0007a8d140a8f0d00558b1c437d3bbca03eae9d3aab7f55bde1e5e6c18e369e7);
   bytes32 internal constant DOM_SEP__STEALTH_K = bytes32(0x008b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3);
   uint32 internal constant MAX_NONCE = 1000000;
-  uint128 internal constant N_HI = 0xfffffffffffffffffffffffffffffffe;
-  uint128 internal constant N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
-  uint128 internal constant P_HI = 0xffffffffffffffffffffffffffffffff;
-  uint128 internal constant P_LO = 0xfffffffffffffffffffffffefffffc2f;
+  uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
+  uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
+  uint128 internal constant K1_P_HI = 0xffffffffffffffffffffffffffffffff;
+  uint128 internal constant K1_P_LO = 0xfffffffffffffffffffffffefffffc2f;
   uint32 internal constant L1_OPERATION_METADATA_FIELDS = 3;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_16K = 529;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_32K = 1058;

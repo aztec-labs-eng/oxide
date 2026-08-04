@@ -32,9 +32,9 @@ struct TeeSignedData {
     anchor_block_hash: Field,
     token_address: AztecAddress,
     signed_commitment: Field,
-    required_nullifiers: [Field; MAX_NULLIFIERS_PER_TX],
-    tee_notes: [Field; MAX_NOTE_HASHES_PER_TX],
-    withdrawal_message_hashes: [Field; MAX_L2_TO_L1_MSGS_PER_TX],
+    required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
+    tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
+    withdrawal_message_hashes: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>,
 }
 
 struct DAComponents {
@@ -83,9 +83,9 @@ fn validate_signature(
         anchor_block_hash: da_components.metadata.anchor_block_hash,
         token_address: contract_address,
         signed_commitment,
-        required_nullifiers: da_components.required_nullifiers.storage(),
-        tee_notes: da_components.tee_notes.storage(),
-        withdrawal_message_hashes: da_components.withdrawal_message_hashes.storage(),
+        required_nullifiers: da_components.required_nullifiers,
+        tee_notes: da_components.tee_notes,
+        withdrawal_message_hashes: da_components.withdrawal_message_hashes,
     };
 
     aztec::protocol::logging::debug_log("Validating signature");

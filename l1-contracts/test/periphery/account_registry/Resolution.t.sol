@@ -16,18 +16,24 @@ contract ResolutionTest is AccountRegistryTestBase {
   // Opaque proof bytes: the verifier is mocked, the AccountRegistry must pass them through untouched.
   bytes internal constant PROOF = hex"50524f4f46";
 
+  // The resolver circuit's `valid()` vector: the salt and commitment it derives for the fixture keys, and the
+  // recovery address its TypeScript mirror derives from that salt. Pinning them here makes the registry's on-chain
+  // recovery-address derivation a differential test against the other two implementations.
+  bytes32 internal constant FIXTURE_SHARED_SECRET_SALT =
+    bytes32(0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb);
+  bytes32 internal constant FIXTURE_RECIPIENT_COMMITMENT =
+    bytes32(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171);
+  address internal constant FIXTURE_RECOVERY_ADDRESS = 0xFD9DF8EA9D7350063dA52e60e7E1B6d78449786a;
+
   // DNS-encoded "alice.oxide.eth"; opaque to the AccountRegistry (only `data` is interpreted).
   bytes internal name = hex"05616c696365056f7869646503657468";
   bytes internal data;
-
-  address internal recoveryAddr;
 
   function setUp() public override {
     super.setUp();
     _signupDefaultResolver();
     _signupDefaultUser();
     data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
-    recoveryAddr = makeAddr("recovery");
   }
 
   // ---------------------------------------------------------------------------
@@ -48,7 +54,7 @@ contract ResolutionTest is AccountRegistryTestBase {
   {
     bytes32[] memory inputs = new bytes32[](12);
     inputs[0] = resolution.recipientCommitment;
-    inputs[1] = bytes32(uint256(uint160(resolution.recoveryAddress)));
+    inputs[1] = resolution.sharedSecretSalt;
     _writeK1(inputs, 2, resolution.userPublicKey);
     inputs[6] = resolution.userL2Address;
     _writeK1(inputs, 7, resolution.resolverPublicKey);
@@ -58,8 +64,8 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev Public inputs matching the canonical user + resolver records, dated today.
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
-    resolution.recipientCommitment = keccak256("recipient-commitment");
-    resolution.recoveryAddress = recoveryAddr;
+    resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
+    resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
     resolution.userPublicKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
     resolution.userL2Address = USER_L2_ADDRESS;
     resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
@@ -68,16 +74,10 @@ contract ResolutionTest is AccountRegistryTestBase {
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
 
-  /// @dev SIPA for `resolution` under an explicit derivation state.
-  function _sipaWith(
-    AccountRegistry.ResolutionPublicInputs memory resolution,
-    uint256 rollupVersion,
-    address pool,
-    address feeStore
-  ) internal view returns (address) {
-    return registry.predictSIPA(
-      resolution.recipientCommitment, resolution.recoveryAddress, rollupVersion, pool, feeStore, true
-    );
+  /// @dev SIPA for the canonical fixture's derived preimage under an explicit derivation state.
+  function _sipaWith(uint256 rollupVersion, address pool, address feeStore) internal view returns (address) {
+    return
+      registry.predictSIPA(FIXTURE_RECIPIENT_COMMITMENT, FIXTURE_RECOVERY_ADDRESS, rollupVersion, pool, feeStore, true);
   }
 
   function _response(AccountRegistry.ResolutionPublicInputs memory resolution, address expectedSIPA)
@@ -90,7 +90,7 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev Response whose expected SIPA matches the canonical fixture state.
   function _response(AccountRegistry.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
-    return _response(resolution, _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
+    return _response(resolution, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
   }
 
   // ---------------------------------------------------------------------------
@@ -176,8 +176,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     assertEq(
       sipa,
       registry.predictSIPA(
-        resolution.recipientCommitment,
-        recoveryAddr,
+        FIXTURE_RECIPIENT_COMMITMENT,
+        FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
         address(depositPool),
         address(depositFeeStore),
@@ -188,8 +188,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     // The returned address is where the deposit actually lands.
     assertEq(
       registry.deploySIPAContract(
-        resolution.recipientCommitment,
-        recoveryAddr,
+        FIXTURE_RECIPIENT_COMMITMENT,
+        FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
         address(depositPool),
         address(depositFeeStore),
@@ -312,6 +312,31 @@ contract ResolutionTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
+  // Recovery-address derivation from the proven salt
+  // ---------------------------------------------------------------------------
+
+  // The salt is a scalar tweak on the user's key: `address(pk + salt * G)`. With pk = G and salt = 1 the derivation
+  // collapses to the well-known address of 2G.
+  function test_recoveryAddressMatchesGeneratorMultiples() public {
+    AccountRegistry.User memory user2 = _userFixture2();
+    user2.stealthPublicKey = AccountRegistry.K1Point(G_X, G_Y);
+    _signupUser(userAddr2, user2);
+
+    AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.userPublicKey = AccountRegistry.K1Point(G_X, G_Y);
+    resolution.userL2Address = user2.l2Address;
+    resolution.sharedSecretSalt = bytes32(uint256(1));
+
+    address twoG = 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF;
+    address expected = registry.predictSIPA(
+      resolution.recipientCommitment, twoG, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+    );
+    bytes memory result =
+      registry.resolveWithProof(abi.encode(PROOF, _serialize(resolution), expected), abi.encode(NAME_HASH_2));
+    assertEq(abi.decode(result, (address)), expected);
+  }
+
+  // ---------------------------------------------------------------------------
   // Expected-SIPA binding: registry state moving between the gateway's prediction and the callback
   // must revert instead of silently returning an address the gateway's watcher never scans.
   // ---------------------------------------------------------------------------
@@ -324,8 +349,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     vm.prank(resolverAddr);
     registry.updateResolverDepositPool(newPool);
 
-    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(resolution, ROLLUP_VERSION, address(newPool), address(depositFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION, address(newPool), address(depositFeeStore));
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -338,8 +363,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     vm.prank(resolverAddr);
     registry.updateResolverDepositFeeStore(newFeeStore);
 
-    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(newFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(newFeeStore));
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -354,8 +379,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     vm.prank(userAddr);
     registry.updateUserL2Address(USER_L2_ADDRESS, ROLLUP_VERSION + 1);
 
-    address predicted = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(resolution, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore));
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, predicted, live));
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -363,7 +388,7 @@ contract ResolutionTest is AccountRegistryTestBase {
   // A tampered expected SIPA can only force a revert, never redirect the returned address.
   function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
-    address live = _sipaWith(resolution, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
     address tampered = makeAddr("tampered");
 
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__SIPAMismatch.selector, tampered, live));

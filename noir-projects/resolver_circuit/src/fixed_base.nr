@@ -164,14 +164,9 @@ pub fn fixed_base_mul(digits: [u8; COMB_WINDOWS]) -> Secp256k1 {
     chain_add_end(fixed_base_mul_acc(digits))
 }
 
-/// `G * sum_i(digits[i] * 16^i) + p`, with `p`'s addition folded into the chain.
-pub fn fixed_base_mul_add(digits: [u8; COMB_WINDOWS], p: Secp256k1) -> Secp256k1 {
-    chain_add_end(chain_add(fixed_base_mul_acc(digits), p))
-}
-
 mod test {
     use crate::comb_table::{COMB_ENTRIES, COMB_WINDOW_BITS, COMB_WINDOWS, COMB_X, COMB_Y};
-    use super::{fixed_base_mul, fixed_base_mul_add, nibbles_be};
+    use super::{fixed_base_mul, nibbles_be};
     use bigcurve::BigCurve;
     use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
     use bignum::{BigNum, Secp256k1_Fr};
@@ -210,13 +205,6 @@ mod test {
             be[4 * i + 3] = 0x78;
         }
         assert_matches_generic_mul(be);
-    }
-
-    #[test]
-    fn mul_add_matches_generic_mul_then_add() {
-        let be = be_from_u32(0x12345678);
-        let p = generic_mul(be_from_u32(0x9abcdef0));
-        assert(fixed_base_mul_add(nibbles_be(be), p).eq(generic_mul(be) + p));
     }
 
     /// Sweeps digit values across windows: scalar `k` puts digit `(i + k) % 16` in window `i`. The top

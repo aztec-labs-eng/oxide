@@ -1,37 +1,77 @@
 # @oxide/resolver-service
 
-The long-running SIPA Resolver. It resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment
+The SIPA Resolver. It resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment
 Address) and broadcasts funded SIPAs to L2 so the recipient receives a `SIPANote` and an unencrypted log is
 emitted for relayers.
 
-Two legs run from one process (`node dest/main.js`):
+Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
 - **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the AccountRegistry,
-  allocates a fresh `(user, day)` nonce, derives `recipientCommitment`/`recoveryAddress`, generates the resolver-circuit honk
-  proof, and returns the `(proof, publicInputs)` blob that the AccountRegistry's `resolveWithProof` consumes to yieldthe SIPA.
+  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryAddress`, generates
+  the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the AccountRegistry's
+  `resolveWithProof` consumes to yield the SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
   them to L2 via a `SipaBroadcaster`.
 
-State (per-`(user, day)` nonces, resolution records, watcher cursor) lives in an LMDB store under
-`OXIDE_RESOLVER_DATA_DIR`. The watcher also ingests every deposit-token `Transfer` into a SQLite table under the same
-directory, unfiltered by recipient, and matches unfunded SIPAs against it locally. The gateway additionally keeps an in-memory per-`(IP, name)`
-rate-limit bucket to protect against DoS attacks.
+| mode      | runs               | store                                             | rate limiter          |
+| --------- | ------------------ | ------------------------------------------------- | --------------------- |
+| `all`     | gateway + watcher  | LMDB at `_DATA_DIR` (Postgres when `_DB_URL` set) | Redis at `_REDIS_URL` |
+| `gateway` | gateway            | Postgres at `_DB_URL`                             | Redis at `_REDIS_URL` |
+| `watcher` | watcher, `/health` | Postgres at `_DB_URL`                             | —                     |
+
+`all` is the default and exists for e2e, which drives both halves in one process. The split modes are what deploys:
+many gateway instances and one watcher over a shared SQL store, so gateway capacity is instance count.
+
+State (per-`(user, day)` nonces, resolution records, watcher cursor) lives in that store. Independently, the watcher
+ingests every deposit-token `Transfer` into a SQLite table under `OXIDE_RESOLVER_DATA_DIR`, unfiltered by recipient, and
+matches unfunded SIPAs against it locally; that cache is re-derivable from L1.
+
+The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503)
+rather than admitted unchecked. Gateway instances also refuse to resolve until they have seen the watcher's scan
+cursor — a resolution issued before it exists could receive a deposit nothing scans for.
+
+Which address the limiter buckets by depends on `OXIDE_RESOLVER_TRUST_PROXY`, and both settings are load-bearing: trust
+a hop that isn't there and a client forges its own bucket per request; fail to trust one that is and every client
+collapses into a single bucket keyed by the proxy's address.
 
 ## Configuration
 
-| env var                                                 | required | meaning                                                                                        |
-| ------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------- |
-| `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes      | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain |
-| `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`                       | yes      | AccountRegistry contract address                                                                      |
-| `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 RPC                                                                                         |
-| `OXIDE_RESOLVER_DATA_DIR`                               | yes      | data directory (LMDB store plus the ingested-transfers SQLite file)                            |
-| `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | yes      | Aztec node the watcher broadcasts SIPAs through                                                |
-| `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | yes      | L2 `SIPABroadcaster` contract address (32-byte hex)                                            |
-| `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | yes      | L2 broadcasting account secret (32-byte hex)                                                   |
-| `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | yes      | L2 broadcasting account salt (32-byte hex)                                                     |
-| `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`                  | yes      | sponsored FPC paying fees for broadcast txs                                                    |
-| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes      | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup       |
-| `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no       | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)              |
-| `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no       | gateway bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                   |
-| `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no       | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                             |
-| `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no       | resolves allowed per `(IP, name)` per hour (default 20)                                        |
+| env var                                                 | required          | meaning                                                                                                                                                                                  |
+| ------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OXIDE_RESOLVER_MODE`                                   | no                | `all` (default) / `gateway` / `watcher`                                                                                                                                                  |
+| `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes               | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain                                                                                           |
+| `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`               | yes               | AccountRegistry contract address                                                                                                                                                         |
+| `OXIDE_RESOLVER_L1_RPC_URL`                             | yes               | L1 RPC                                                                                                                                                                                   |
+| `OXIDE_RESOLVER_DATA_DIR`                               | except gateway    | data directory (LMDB store plus the ingested-transfers SQLite file)                                                                                                                      |
+| `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | except gateway    | Aztec node the watcher broadcasts SIPAs through                                                                                                                                          |
+| `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | except gateway    | L2 `SIPABroadcaster` contract address (32-byte hex)                                                                                                                                      |
+| `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | except gateway    | L2 broadcasting account secret (32-byte hex)                                                                                                                                             |
+| `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | except gateway    | L2 broadcasting account salt (32-byte hex)                                                                                                                                               |
+| `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`                  | no                | sponsored FPC paying fees for broadcast txs; absent → the L2 account pays its own fee juice                                                                                              |
+| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes               | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup                                                                                                 |
+| `OXIDE_RESOLVER_DB_URL`                                 | gateway + watcher | shared SQL store (`postgres://…`); absent in `all` mode → LMDB under the data dir                                                                                                        |
+| `OXIDE_RESOLVER_DB_CA_PATH`                             | no                | CA bundle the SQL store's TLS certificate is verified against; the image defaults it to a baked AWS bundle. Unset → no TLS (local Postgres)                                              |
+| `OXIDE_RESOLVER_REDIS_URL`                              | except watcher    | shared rate-limiter store (`rediss://…`)                                                                                                                                                 |
+| `OXIDE_RESOLVER_PROVER_THREADS`                         | no                | proving threads (default `min(16, cores)`)                                                                                                                                               |
+| `OXIDE_RESOLVER_ACVM_BINARY_PATH`                       | no                | native acvm binary solving the circuit witness, ~0.4 s a resolve faster than the wasm solver noir_js bundles; the image bakes one and points here. Unset → wasm                          |
+| `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no                | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)                                                                                                        |
+| `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                            |
+| `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no                | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                                                                                                                       |
+| `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                  |
+| `OXIDE_RESOLVER_TRUST_PROXY`                            | no                | `true` when exactly one trusted proxy fronts the listener, so the client IP is the last X-Forwarded-For entry. Always on in gateway mode; set it for any other deployment behind a proxy |
+
+`OXIDE_RESOLVER_{PRIVATE_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
+AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
+env config would be readable via `GetFunctionConfiguration`.
+
+## Tests
+
+`yarn test` runs the LMDB leg of the store contract suite. The Postgres leg and the rate-limiter suite need live
+backing services, and skip themselves when not pointed at one:
+
+```bash
+docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+docker run --rm -d -p 6379:6379 valkey/valkey:7-alpine
+OXIDE_TEST_PG_URL=postgres://postgres@localhost:5432/postgres \
+OXIDE_TEST_REDIS_URL=redis://localhost:6379 yarn test
+```

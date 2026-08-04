@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
@@ -27,20 +28,29 @@ abstract contract AccountRegistryTestBase is Test {
 
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
 
+  // Mirrors of the AccountRegistry's private secp256k1 group and base-field orders.
+  uint256 internal constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
+  uint256 internal constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
+
   uint256 internal constant ROLLUP_VERSION = 7;
 
-  // Canonical user fixture. Stealth keys and the L2 address are arbitrary full-width words so the
-  // 128-bit limb (de)serialization in resolution is exercised with all four limbs non-zero.
+  // Canonical user fixture, taken from the resolver circuit's `valid()` vector (resolver_circuit/src/main.nr) so
+  // that Resolution.t.sol checks the registry's derivations against values the circuit itself produced.
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
-  bytes32 internal constant USER_L2_ADDRESS = keccak256("alice-l2-address");
-  uint256 internal constant USER_STEALTH_X = uint256(keccak256("alice-stealth-x"));
-  uint256 internal constant USER_STEALTH_Y = uint256(keccak256("alice-stealth-y"));
+  bytes32 internal constant USER_L2_ADDRESS =
+    bytes32(0x0ead00000000000000000000000000000000000000000000000000000000bee0);
+  uint256 internal constant USER_STEALTH_X = 0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9b;
+  uint256 internal constant USER_STEALTH_Y = 0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4;
 
   // Secondary user fixture, for collision tests.
   bytes32 internal constant NAME_HASH_2 = keccak256("namehash(bob.oxide.eth)");
 
-  uint256 internal constant RESOLVER_STEALTH_X = uint256(keccak256("resolver-stealth-x"));
-  uint256 internal constant RESOLVER_STEALTH_Y = uint256(keccak256("resolver-stealth-y"));
+  // secp256k1 generator
+  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
+  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
+
+  uint256 internal constant RESOLVER_STEALTH_X = 0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020d;
+  uint256 internal constant RESOLVER_STEALTH_Y = 0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
   bytes32 internal constant RESOLVER_L2_ADDRESS = keccak256("resolver-l2-address");
   string internal constant RESOLVER_URL = "https://gateway.example.com/resolve";
 

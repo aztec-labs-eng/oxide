@@ -151,6 +151,12 @@ variable "registrar_role_arn" {
   default     = ""
 }
 
+variable "resolver_gateway_execution_role_arn" {
+  description = "ARN of the resolver gateway's Lambda execution role the deploy role may PassRole to lambda.amazonaws.com, gating the grants that let the deploy create/update the gateway function. Empty = no gateway in this env."
+  type        = string
+  default     = ""
+}
+
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string

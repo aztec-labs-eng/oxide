@@ -1,23 +1,35 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
+import { MAX_L2_TO_L1_MSGS_PER_TX, PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
 import { TxEffect } from '@aztec/stdlib/tx';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
-import { extractMetadata } from './da_extractors.js';
-import { TEE_METADATA_DA_TAG } from './oxide_constants.gen.js';
+import { extractMetadata, extractRequiredNullifiers, extractWithdrawalMessageHashes } from './da_extractors.js';
+import {
+  TEE_METADATA_DA_TAG,
+  TEE_REQUIRED_NULLIFIERS_DA_TAG,
+  TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+} from './oxide_constants.gen.js';
 
 // Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..5] the 5 metadata payload fields.
 const METADATA_PAYLOAD = [11, 12, 13, 14, 15].map(n => new Fr(n));
 
 let l2Token: AztecAddress;
 let siloedMetadataTag: Fr;
+let siloedRequiredNullifiersTag: Fr;
+let siloedWithdrawalMessageHashesTag: Fr;
+
+async function siloTag(tag: bigint, token: AztecAddress): Promise<Fr> {
+  return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), token)).value;
+}
 
 beforeAll(async () => {
   l2Token = await AztecAddress.random();
-  siloedMetadataTag = (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(TEE_METADATA_DA_TAG)), l2Token)).value;
+  siloedMetadataTag = await siloTag(TEE_METADATA_DA_TAG, l2Token);
+  siloedRequiredNullifiersTag = await siloTag(TEE_REQUIRED_NULLIFIERS_DA_TAG, l2Token);
+  siloedWithdrawalMessageHashesTag = await siloTag(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, l2Token);
 });
 
 function metadataLog(emittedLength: number): PrivateLog {
@@ -25,6 +37,13 @@ function metadataLog(emittedLength: number): PrivateLog {
   fields[0] = siloedMetadataTag;
   METADATA_PAYLOAD.forEach((f, i) => (fields[i + 1] = f));
   return new PrivateLog(fields as PrivateLog['fields'], emittedLength);
+}
+
+function daLog(siloedTag: Fr, payload: Fr[]): PrivateLog {
+  const fields = Array.from({ length: PRIVATE_LOG_SIZE_IN_FIELDS }, () => Fr.ZERO);
+  fields[0] = siloedTag;
+  payload.forEach((f, i) => (fields[i + 1] = f));
+  return new PrivateLog(fields as PrivateLog['fields'], payload.length + 1);
 }
 
 function effectWith(log: PrivateLog): TxEffect {
@@ -61,5 +80,28 @@ describe('extractMetadata', () => {
   it('ignores a log whose siloed tag belongs to a different token', async () => {
     const otherToken = await AztecAddress.random();
     await expect(extractMetadata(effectWith(metadataLog(6)), otherToken)).rejects.toThrow(/found 0/);
+  });
+});
+
+describe('DA set extraction', () => {
+  it('reads the emitted payload', async () => {
+    const payload = [1, 2, 3].map(n => new Fr(n));
+    const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
+    expect(got.map(f => f.toString())).toEqual(payload.map(f => f.toString()));
+  });
+
+  it('reads a trailing zero as an element, leaving cardinality to the signature', async () => {
+    // A submitter can emit the signed set's own zero padding as an extra element; nothing in the log distinguishes
+    // the two. The digest, which covers the element count, is what rejects it — see the TeeSignedData tests.
+    const payload = [new Fr(1), new Fr(2), Fr.ZERO];
+    const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
+    expect(got.length).toBe(3);
+  });
+
+  it('rejects more elements than the per-tx cap', async () => {
+    const payload = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, (_, i) => new Fr(i + 1));
+    await expect(
+      extractWithdrawalMessageHashes(effectWith(daLog(siloedWithdrawalMessageHashesTag, payload)), l2Token),
+    ).rejects.toThrow(/Too many withdrawal message hashes/);
   });
 });
