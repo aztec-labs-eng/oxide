@@ -273,4 +273,3 @@ async function isSignerApprovedOnL2(
   const value = await node.getPublicStorageAt('latest', l2Token.address, slot);
   return !value.isZero();
 }
-

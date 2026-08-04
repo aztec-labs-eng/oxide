@@ -778,15 +778,23 @@ resource "aws_secretsmanager_secret" "resolver_db_url" {
   recovery_window_in_days = 7
 }
 
-resource "aws_secretsmanager_secret_version" "resolver_db_url" {
-  secret_id = aws_secretsmanager_secret.resolver_db_url.id
-  secret_string = format(
+# Write-only secret values: plan/refresh checks version existence via ListSecretVersionIds instead of
+# reading the value back with GetSecretValue, which the plan-only ci-readonly role is denied. The
+# wo_version fingerprint rewrites the version whenever the composed value changes.
+locals {
+  resolver_db_url = format(
     "postgres://%s:%s@%s:5432/%s",
     module.resolver_db.master_username,
     urlencode(module.resolver_db.master_password),
     module.resolver_db.proxy_endpoint,
     module.resolver_db.database_name,
   )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_db_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_db_url.id
+  secret_string_wo         = local.resolver_db_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_db_url), 0, 8), 16)
 }
 
 resource "aws_secretsmanager_secret" "resolver_redis_url" {
@@ -798,14 +806,19 @@ resource "aws_secretsmanager_secret" "resolver_redis_url" {
   recovery_window_in_days = 7
 }
 
-resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
-  secret_id = aws_secretsmanager_secret.resolver_redis_url.id
-  secret_string = format(
+locals {
+  resolver_redis_url = format(
     "rediss://:%s@%s:%d",
     urlencode(module.resolver_cache.auth_token),
     module.resolver_cache.endpoint,
     module.resolver_cache.port,
   )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_redis_url.id
+  secret_string_wo         = local.resolver_redis_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_redis_url), 0, 8), 16)
 }
 
 # Budget alert (no automated breaker — the concurrency and throttle knobs are the enforcement; this is the notification

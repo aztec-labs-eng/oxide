@@ -40,12 +40,19 @@ resource "aws_secretsmanager_secret" "master" {
   tags                    = var.tags
 }
 
-resource "aws_secretsmanager_secret_version" "master" {
-  secret_id = aws_secretsmanager_secret.master.id
-  secret_string = jsonencode({
+# Write-only so plan/refresh never calls GetSecretValue (the plan-only CI role is denied it); the
+# wo_version fingerprint rewrites the version whenever the value changes.
+locals {
+  master_secret = jsonencode({
     username = var.master_username
     password = random_password.master.result
   })
+}
+
+resource "aws_secretsmanager_secret_version" "master" {
+  secret_id                = aws_secretsmanager_secret.master.id
+  secret_string_wo         = local.master_secret
+  secret_string_wo_version = parseint(substr(sha256(local.master_secret), 0, 8), 16)
 }
 
 # ---------- Networking ----------
