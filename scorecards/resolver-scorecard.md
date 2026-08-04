@@ -88,7 +88,7 @@ Anything a user or developer can interact with, directly or indirectly.
 **Definition:** Safety factor (or "headroom") is the confirmed/load-tested breaking point divided by expected peak.
 
 1. Safety factor (headroom) measured
-   1. **Value:** 2026-08-03, breaking point = the configured caps (2 resolve/s sustained, burst 20, 30 concurrent)
+   1. **Value:** 2026-08-03, breaking point = the configured caps (2 resolve/s sustained, burst 50, 60 concurrent)
    2. **Status:** YELLOW
    3. **Justification:** Load-tested on dev through the deployed Lambda (`ops:resolver-load-test`): latency is flat across concurrency 1/5/8 because every resolve gets its own instance, so throughput is bounded by the edge throttle rather than proving contention, with ~9× headroom to the 30 s API ceiling. The breaking point is a chosen knob, not a discovered cliff — raising it is a config change, but the caps are deliberately low (see #3).
 2. Presumed bottleneck is named and monitored

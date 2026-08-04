@@ -62,7 +62,7 @@ variable "vpc_cidr" {
 variable "resolver_gateway_reserved_concurrency" {
   description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately)."
   type        = number
-  default     = 30
+  default     = 60
   validation {
     condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
     error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
@@ -82,7 +82,7 @@ variable "resolver_api_throttle_rate" {
 variable "resolver_api_throttle_burst" {
   description = "Burst allowance on the gateway's API."
   type        = number
-  default     = 20
+  default     = 50
   validation {
     condition     = var.resolver_api_throttle_burst >= 1
     error_message = "resolver_api_throttle_burst must be at least 1."

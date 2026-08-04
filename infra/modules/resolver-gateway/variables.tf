@@ -59,7 +59,7 @@ variable "throttle_rate" {
 variable "throttle_burst" {
   description = "Burst allowance at the edge."
   type        = number
-  default     = 20
+  default     = 50
 }
 
 variable "integration_timeout_ms" {
