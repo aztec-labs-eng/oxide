@@ -19,12 +19,13 @@ export async function stageResolverGateway(state: EnvState, opts: { force: boole
   if (!contracts) {
     throw new Error('no env contracts recorded — run the env 01-contracts step first.');
   }
-  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId] = await Promise.all([
+  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn] = await Promise.all([
     state.ecrResolverServiceUri(),
     state.resolverGatewaySubstrate(),
     state.l1RpcUrl(),
     state.token(),
     state.chainId(),
+    state.kmsKeyArn(),
   ]);
   const secretIds = state.resolverGatewaySecretIds();
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
@@ -36,6 +37,7 @@ export async function stageResolverGateway(state: EnvState, opts: { force: boole
     RESOLVER_SERVICE_URI: resolverUri,
     FUNCTION_NAME: substrate.functionName,
     EXECUTION_ROLE_ARN: substrate.executionRoleArn,
+    KMS_KEY_ARN: kmsKeyArn,
     SUBNET_IDS: substrate.subnetIds,
     SECURITY_GROUP_ID: substrate.securityGroupId,
     API_ENDPOINT: substrate.apiEndpoint,

@@ -194,6 +194,11 @@ export class EnvState {
     return this.getOptional(this.sharedParam('resolver-gateway/function-name'));
   }
 
+  /** The env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is granted decrypt on. */
+  kmsKeyArn(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('kms-key-arn'));
+  }
+
   /** Everything `deploy/resolver-gateway-stage.sh` needs to create or update the gateway function. */
   async resolverGatewaySubstrate(): Promise<{
     apiEndpoint: string;

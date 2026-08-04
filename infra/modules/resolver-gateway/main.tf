@@ -73,6 +73,21 @@ data "aws_iam_policy_document" "execution" {
       values   = ["secretsmanager.${var.region}.amazonaws.com"]
     }
   }
+
+  # Lambda decrypts the function's environment as this role at init, under whichever key encrypts it — the
+  # AWS-managed `aws/lambda` one unless a CMK is configured. Without this the runtime never starts, and it
+  # fails before it can log anything.
+  statement {
+    sid       = "DecryptEnvironment"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["lambda.${var.region}.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role" "execution" {

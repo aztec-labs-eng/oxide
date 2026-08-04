@@ -15,6 +15,8 @@
 #   RESOLVER_SERVICE_URI         ECR repo URI for the resolver-service image
 #   FUNCTION_NAME                Lambda function to create/update
 #   EXECUTION_ROLE_ARN           execution role passed at create time
+#   KMS_KEY_ARN                  app CMK encrypting the function environment. Lambda decrypts it as the execution
+#                                role, which is granted decrypt on this key but not on the AWS-managed default
 #   SUBNET_IDS SECURITY_GROUP_ID comma-separated subnets + the fleet SG (VPC config)
 #   API_ENDPOINT API_EXECUTION_ARN   HTTP API base URL (smoke check) + execution ARN (invoke permission)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
@@ -43,7 +45,7 @@ PROVER_THREADS="${PROVER_THREADS:-3}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
-for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN SUBNET_IDS SECURITY_GROUP_ID \
+for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
   API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
@@ -113,6 +115,7 @@ if aws lambda get-function --function-name "$FUNCTION_NAME" >/dev/null 2>&1; the
   oxide::with_retry aws lambda update-function-configuration \
     --function-name "$FUNCTION_NAME" \
     --role "$EXECUTION_ROLE_ARN" \
+    --kms-key-arn "$KMS_KEY_ARN" \
     --memory-size "$MEMORY_SIZE_MB" \
     --timeout "$TIMEOUT_S" \
     --vpc-config "$vpc_config" \
@@ -125,6 +128,7 @@ else
     --package-type Image \
     --code "ImageUri=${IMAGE_URI}" \
     --role "$EXECUTION_ROLE_ARN" \
+    --kms-key-arn "$KMS_KEY_ARN" \
     --memory-size "$MEMORY_SIZE_MB" \
     --timeout "$TIMEOUT_S" \
     --vpc-config "$vpc_config" \
