@@ -23,7 +23,6 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
-    // Deposit-subsidy config now arrives via env (populated from deploy/pricing/<env>.json); no in-script defaults.
     vm.setEnv("OXIDE_DEPOSIT_MIN_PROFIT", vm.toString(uint256(0.1e18)));
     vm.setEnv("OXIDE_DEPOSIT_MAX", vm.toString(uint256(0.5e18)));
     vm.setEnv("OXIDE_DEPOSIT_MIN_FEE", vm.toString(uint256(DEPOSIT_FEE)));

@@ -3,13 +3,11 @@ import { parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { readFileSync } from 'node:fs';
 
 /**
- * `--pricing-config` JSON fields → the env vars the deploy scripts read.
- *  `DeployWithdrawalSubsidyManager.s.sol` reads the withdrawal manager's economics: per-op profit targets +
- *  subsidy and gas-price caps. The `fixedProfit_<selector>` / `maxSubsidy_<selector>` / `minTip_<selector>`
- *  fields override the rail-wide values for one selector (named by the gas-model-file suffixes). An unset min
- *  tip defaults to the selector's resolved fixed profit — the farm-safe floor.
- *  `DeployOxide.s.sol` reads the `deposit_*` fields as the deposit subsidy manager's config; absent, they
- *  default to zero (a manager that pays no subsidy). Their farm-safety is guarded by DepositSubsidyFarmSafety.t.sol.
+ * `--pricing-config` JSON fields → the env vars `DeployWithdrawalSubsidyManager.s.sol` reads.
+ *  These are the withdrawal subsidy manager's economics: per-op profit targets + subsidy and gas-price caps.
+ *  The `fixedProfit_<selector>` / `maxSubsidy_<selector>` / `minTip_<selector>` fields override the
+ *  rail-wide values for one selector (named by the gas-model-file suffixes). An unset min tip defaults to
+ *  the selector's resolved fixed profit — the farm-safe floor.
  */
 /* eslint-disable camelcase -- per-selector keys follow the model file's `<field>_<selector>` convention */
 export const PRICING_ENV: Record<string, string> = {

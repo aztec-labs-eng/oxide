@@ -13,10 +13,6 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///         uncapped→capped kink; it is negative for every basefee iff
 ///
 ///             d · (max + minFee − approximateMinProfit)  <  (minFee − approximateMinProfit) · C
-///
-///         The documented `minFee >= approximateMinProfit` alone is NOT sufficient: at equality the bound
-///         collapses to `d < 0`. Raising `max` or shrinking the `minFee − approximateMinProfit` buffer walks the
-///         config into the farmable region, so any pricing change is checked here.
 contract DepositSubsidyFarmSafetyTest is Test {
   /// @dev Measured extra gas a real SIPA sweep pays over a direct `relayedDeposit` (proxy delegatecall, clone-arg
   ///      decode, rollupVersion/balanceOf reads, the exact-balance approve the pool zeroes each sweep, the Sweep

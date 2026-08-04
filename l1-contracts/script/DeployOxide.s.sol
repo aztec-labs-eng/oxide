@@ -131,14 +131,10 @@ contract DeployOxide is Script {
     );
     {
       DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
-      // Deposit-subsidy economics come from the pricing config (OXIDE_DEPOSIT_* env, populated from
-      // deploy/pricing/<env>.json). Absent config is all-zero — a manager that pays no subsidy — so pricing is an
-      // explicit governance choice, never a silent default. Farm-safety of the deployed values is guarded by
-      // DepositSubsidyFarmSafety.t.sol.
       depositSubsidyManagerContract.setDepositConfig(
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", uint256(0)))
+        uint128(vm.envUint("OXIDE_DEPOSIT_MIN_PROFIT")),
+        uint128(vm.envUint("OXIDE_DEPOSIT_MAX")),
+        uint128(vm.envUint("OXIDE_DEPOSIT_MIN_FEE"))
       );
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }

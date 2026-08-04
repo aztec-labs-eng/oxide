@@ -34,8 +34,9 @@ import { readPricingConfigEnv } from './config.js';
  *
  * Subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields (see `PRICING_ENV`
  * in `./config.ts`) feeding both the withdrawal manager and the deposit manager's config (`deposit_*` fields).
- * Test envs fall back to the committed `deploy/pricing/testnet.json`; prod requires the flag — both scripts'
- * env defaults are all-zero, which deploys managers that can never pay a subsidy.
+ * Test envs fall back to the committed `deploy/pricing/testnet.json`; prod requires the flag. DeployOxide reads
+ * the deposit fields strictly — a missing field reverts the deploy; the withdrawal script defaults absent fields
+ * to zero, deploying a manager that pays no subsidy.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -131,7 +132,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const forgeEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    // Deposit-subsidy config (OXIDE_DEPOSIT_*) rides in on the same pricing file DeployOxide reads.
     ...pricingConfigEnv,
     L1_RPC_URL: l1RpcUrl,
     OXIDE_TOKEN: token,
