@@ -6,13 +6,13 @@
 # authentication (OIDC → oxide-deploy role) and a clean toolchain.
 #
 # Usage:
-#   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
-#   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
+#   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
+#   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
 #     [--relayer-key 0x…]
 #   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
 #     [--fee-juice-amount <base-units>]
-#   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
-#   deploy/deploy teardown --version v4 [--complete] [--yes]
+#   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
+#   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
 #
 # Steps: build, 01-l1, 02-l2, 03-enclave-fleet (build EIF locally + stand up the per-version fleet),
 # 04-register (approve PCR0, renounce, bring the fleet to its floor), 05-registry, 06-relayer

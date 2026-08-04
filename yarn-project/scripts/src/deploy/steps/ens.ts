@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
@@ -40,9 +40,6 @@ const ENS_V2_ABI = parseAbi([
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`ens: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const state = EnvState.forEnv(env);
 
   const domainFlag = parseStringFlag(process.argv, 'ens-domain');

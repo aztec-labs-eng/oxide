@@ -4,7 +4,8 @@
 #   1. flags the Cloud Map record DRAINING=true — routers stop advertising this identity for new
 #      attestations but keep resolving sealed calls already addressed to it,
 #   2. waits out the grace window (router discovery cache + the longest legal request),
-#   3. deregisters from Cloud Map and releases the termination hook.
+#   3. deregisters from Cloud Map, lingers past the routers' cache TTL, then releases the
+#      termination hook — so no router still resolves this IP when the instance dies.
 # Clients that race past the grace window recover via re-fetch + re-seal; the drain only has to make
 # that rare, not impossible.
 set -uo pipefail
@@ -12,6 +13,10 @@ set -uo pipefail
 source /etc/default/oxide-tee-fleet
 export AWS_DEFAULT_REGION
 DRAIN_GRACE_SECONDS="${DRAIN_GRACE_SECONDS:-240}"
+# Linger after deregistering so router snapshots (polled every DISCOVERY_INTERVAL_MS, 10s, router.ts)
+# forget this IP before it dies. Prod must exceed that interval + Cloud Map propagation; test envs run
+# 0 and accept the race.
+DEREGISTER_SETTLE_SECONDS="${DEREGISTER_SETTLE_SECONDS:-30}"
 
 imds() {
   local token
@@ -39,6 +44,7 @@ if [ -n "$attrs" ] && [ "$attrs" != "null" ]; then
     --attributes "$merged" >/dev/null
   sleep "$DRAIN_GRACE_SECONDS"
   aws servicediscovery deregister-instance --service-id "$CLOUDMAP_SERVICE_ID" --instance-id "$INSTANCE_ID" >/dev/null || true
+  sleep "$DEREGISTER_SETTLE_SECONDS"
 fi
 
 aws autoscaling complete-lifecycle-action \

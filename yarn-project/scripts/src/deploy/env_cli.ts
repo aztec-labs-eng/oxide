@@ -1,4 +1,4 @@
-import { type DeployEnv, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { type DeployEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 
@@ -16,7 +16,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * Owns the env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
  * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
  *
- *   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
+ *   deploy/deploy-env --env <env> [--from <step>] [--to <step>] [--only <step>] [--force]
  *
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The env profile
  * (lib/env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly naming a
@@ -104,9 +104,6 @@ function selectSteps(args: readonly string[], profile: EnvProfile): EnvStep[] {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const env = parseEnvFlag(argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`deploy-env requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const force = argv.includes('--force');
   const steps = selectSteps(argv, profileFor(env));
   const state = EnvState.forEnv(env);

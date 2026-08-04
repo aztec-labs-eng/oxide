@@ -13,14 +13,13 @@ import {
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `staging`, and
- * `prod` pull every input from AWS under their own `/oxide/<env>/…` scope. Behavior differences
+ * Every env pulls its inputs from AWS under its own `/oxide/<env>/…` scope. Behavior differences
  * between the envs live in the {@link profileFor} capability table, not in env literals here.
  */
 
 export type { CachedL2Account, DeployEnv, L2AccountRole, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging', 'prod'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['dev', 'staging', 'prod'];
 
 /** Validate a bare env value against the supported whitelist. Throws on any unknown value. */
 export function requireDeployEnv(value: string): DeployEnv {
@@ -31,24 +30,13 @@ export function requireDeployEnv(value: string): DeployEnv {
 }
 
 /**
- * True for every AWS-backed env (`dev`, `staging`, `prod`) — anything that pulls its config from
- * `/oxide/<env>/…` SSM + Secrets rather than from local dotenv; `local` is the only env it returns
- * false for. Use this for the "is this an AWS deploy?" branch instead of enumerating env literals so
- * a newly added AWS env is never accidentally omitted. Returns a plain boolean, not
- * a type guard, so the defensive `else if (env !== 'local')` arms downstream still type-check.
- */
-export function isAwsEnv(env: DeployEnv): boolean {
-  return env !== 'local';
-}
-
-/**
- * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
- * Throws on any unknown value — including `prod`.
+ * Read `--env <value>` from argv and validate it. Throws when the flag is absent or the value is
+ * unknown — an env is never inferred.
  */
 export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   const idx = argv.indexOf('--env');
   if (idx === -1) {
-    return 'local';
+    throw new Error('--env is required (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
   }
   const value = argv[idx + 1];
   if (!value) {
@@ -87,11 +75,13 @@ export interface DevConfig {
 }
 
 /**
- * Inject a version's config + the deployer key into `process.env` so the `env.ts` getters
- * (`ethereumHost()`, `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …)
- * resolve without threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*`
- * plus the shared `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token,
- * enclave-url) are exported too.
+ * Inject a version's config into `process.env` so the `env.ts` getters (`ethereumHost()`,
+ * `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …) resolve without
+ * threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*` plus the shared
+ * `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
+ * exported too. The deployer key is fetched only when the caller has not already pinned
+ * `L1_PRIVATE_KEY` — a caller with its own signer (the registrar) must not pull a higher-authority
+ * key into memory just to discard it.
  *
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
@@ -107,7 +97,7 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
-    st.deployerKey(),
+    process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
   ]);
   const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion, l2SponsoredFpcAddress };
 
@@ -118,7 +108,9 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
   if (config.l2SponsoredFpcAddress) {
     setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
   }
-  setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  if (deployerKey) {
+    setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  }
   setIfUnset('L1_CHAIN_ID', config.l1ChainId);
 
   // Export this version's outputs. Each is optional: an early step (e.g. the L2 deploy, before the

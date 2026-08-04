@@ -587,22 +587,12 @@ module "prover_node_url" {
 #  TEE host substrate
 # =============================================================================
 #
-# TEE host substrate: launch template + security group + host role/instance
-# profile. No running instance — the per-version deploy launches one host
-# per version from this template. Root EBS volume is encrypted with the app CMK.
+# The host role + instance profile every fleet host runs under. module.tee_fleet attaches the fleet's
+# grants to this role; the fleet's per-version launch template carries the profile.
 
 module "tee_host" {
-  source                 = "../modules/tee-host-template"
-  name                   = local.host_name
-  key_name               = var.ec2_key_name
-  instance_type          = "c5.xlarge"
-  root_volume_kms_key_id = module.app_kms.arn
-
-  # Pre-fleet hosts of still-running versions are reached directly on their public address. Fleet
-  # hosts do not use this group (see module.tee_fleet's own, which admits only the router and the
-  # registrar), so these stay open until the last pre-fleet version is torn down.
-  allowed_ssh_cidr  = "0.0.0.0/0"
-  allowed_http_cidr = "0.0.0.0/0"
+  source = "../modules/tee-host-role"
+  name   = local.host_name
 }
 
 # =============================================================================
@@ -788,15 +778,23 @@ resource "aws_secretsmanager_secret" "resolver_db_url" {
   recovery_window_in_days = 7
 }
 
-resource "aws_secretsmanager_secret_version" "resolver_db_url" {
-  secret_id = aws_secretsmanager_secret.resolver_db_url.id
-  secret_string = format(
+# Write-only secret values: plan/refresh checks version existence via ListSecretVersionIds instead of
+# reading the value back with GetSecretValue, which the plan-only ci-readonly role is denied. The
+# wo_version fingerprint rewrites the version whenever the composed value changes.
+locals {
+  resolver_db_url = format(
     "postgres://%s:%s@%s:5432/%s",
     module.resolver_db.master_username,
     urlencode(module.resolver_db.master_password),
     module.resolver_db.proxy_endpoint,
     module.resolver_db.database_name,
   )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_db_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_db_url.id
+  secret_string_wo         = local.resolver_db_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_db_url), 0, 8), 16)
 }
 
 resource "aws_secretsmanager_secret" "resolver_redis_url" {
@@ -808,14 +806,19 @@ resource "aws_secretsmanager_secret" "resolver_redis_url" {
   recovery_window_in_days = 7
 }
 
-resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
-  secret_id = aws_secretsmanager_secret.resolver_redis_url.id
-  secret_string = format(
+locals {
+  resolver_redis_url = format(
     "rediss://:%s@%s:%d",
     urlencode(module.resolver_cache.auth_token),
     module.resolver_cache.endpoint,
     module.resolver_cache.port,
   )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_redis_url.id
+  secret_string_wo         = local.resolver_redis_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_redis_url), 0, 8), 16)
 }
 
 # Budget alert (no automated breaker — the concurrency and throttle knobs are the enforcement; this is the notification
@@ -995,9 +998,8 @@ module "deploy_role" {
     module.registration_ui.cloudfront_distribution_arn,
   ]
 
-  host_role_arn       = module.tee_host.host_role_arn
-  launch_template_arn = module.tee_host.launch_template_arn
-  kms_key_arn         = module.app_kms.arn
+  host_role_arn = module.tee_host.host_role_arn
+  kms_key_arn   = module.app_kms.arn
 
   # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
   # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
@@ -1097,20 +1099,12 @@ module "shared_config" {
       value       = module.registration_ui.cloudfront_distribution_id
     }
 
-    "shared/host/launch-template-id" = {
-      description = "TEE host launch template ID. The per-version deploy's RunInstances launches one host per version from this."
-      value       = module.tee_host.launch_template_id
-    }
-    "shared/host/security-group-id" = {
-      description = "Security group for launched TEE hosts."
-      value       = module.tee_host.security_group_id
-    }
-    "shared/host/instance-profile-arn" = {
-      description = "Instance profile the per-version deploy passes at RunInstances time."
+    "shared/tee-host/instance-profile-arn" = {
+      description = "Instance profile the fleet's launch template passes to every TEE host."
       value       = module.tee_host.instance_profile_arn
     }
-    "shared/host/role-arn" = {
-      description = "EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
+    "shared/tee-host/role-arn" = {
+      description = "TEE host EC2 role ARN. The deploy role's iam:PassRole is scoped to this."
       value       = module.tee_host.host_role_arn
     }
 
@@ -1211,6 +1205,14 @@ module "shared_config" {
     "shared/fleet/nat-public-ip" = {
       description = "Elastic IP the fleet's private tier egresses from. Allow-list it on any L1 RPC / node provider that filters by source."
       value       = module.tee_fleet.nat_public_ip
+    }
+    "shared/fleet/alarms-topic-arn" = {
+      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      value       = module.tee_fleet.alarms_topic_arn
+    }
+    "shared/tee-host/ami" = {
+      description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
+      value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
       description = "Public HTTPS base URL for the ENS CCIP gateway. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. Which backend serves it is set by the resolver_url_backend tfvar."

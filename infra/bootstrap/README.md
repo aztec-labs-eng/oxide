@@ -39,22 +39,23 @@ re-applied, always by hand by an SSO Admin.
   `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
   `oxide/<env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
   The relayer's L1 signing key is version-scoped SSM, not an env secret (see below).
-- **TEE host substrate** — launch template + security group + host role. **No
-  running instance** — the per-version deploy launches one host per version from
-  the template.
+- **TEE host substrate** — the host role + instance profile (`tee-host-role`); the
+  fleet module owns the host security group and bakes the host AMI.
+  **No running instance** — the per-version deploy creates its own launch template + ASG.
 - **Service host substrate** — a second launch template + security group + host
   role/instance profile for the off-chain HTTP services (account-service + resolver-service),
   plus a stable Elastic IP. **No running instance** — the env deploy launches one host
   and associates the EIP. The host SG admits the resolver port from CloudFront origin
   ranges only and the account port publicly (testnet posture).
 - **Relayer host substrate** — a third launch template + security group (egress-only + SSH)
-  + host role/instance profile for the per-version relayer hosts. **No running instance** —
-  the per-version relayer step launches one small host per version
-  (`oxide-relayer-<env>-<version>-host`); the version teardown terminates it.
+  - host role/instance profile for the per-version relayer hosts. **No running instance** —
+    the per-version relayer step launches one small host per version
+    (`oxide-relayer-<env>-<version>-host`); the version teardown terminates it.
 - **Shared SSM** — `/oxide/<env>/l1/chain-id` plus the `/oxide/<env>/shared/*` handles
   the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
-  the resolver/account service URLs, bucket names, the three host launch-template ids + the
-  svc-host EIP allocation id, instance-profile arns, deploy-role arn.
+  the resolver/account service URLs, bucket names, the svc/relayer host launch-template
+  ids, the svc-host EIP allocation id, the TEE host AMI id, instance-profile arns,
+  deploy-role arn.
 
 ## What it does NOT manage
 
@@ -150,7 +151,7 @@ healthy.
 > `terraform/envs/dev` in the `oxide` repo owns the same names. Tear that down
 > first before applying here, or the two roots collide — `scripts/destroy-legacy-dev.sh`
 > automates it (empties the versioned buckets and ECR repos, runs `terraform
-> destroy` in the legacy root, then force-purges the secrets so their names free
+destroy` in the legacy root, then force-purges the secrets so their names free
 > immediately). Only the state backend is freshly named, so there is no state
 > archaeology — just a clean rebuild. Dev is disposable; re-standup is cheap.
 

@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -37,9 +37,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
-  if (!isAwsEnv(env)) {
-    throw new Error(`relayer: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }

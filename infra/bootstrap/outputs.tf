@@ -84,15 +84,6 @@ output "registration_ui_url" {
 
 # ---------- TEE host substrate ----------
 
-output "tee_host_launch_template_id" {
-  description = "Launch template the per-version deploy launches per-version hosts from."
-  value       = module.tee_host.launch_template_id
-}
-
-output "tee_host_security_group_id" {
-  value = module.tee_host.security_group_id
-}
-
 output "tee_host_instance_profile_arn" {
   value = module.tee_host.instance_profile_arn
 }

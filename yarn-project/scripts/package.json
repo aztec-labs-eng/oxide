@@ -44,6 +44,7 @@
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.1045.0",
     "@aws-sdk/client-cloudfront": "^3.1045.0",
+    "@aws-sdk/client-cloudwatch": "^3.1045.0",
     "@aws-sdk/client-ec2": "^3.1045.0",
     "@aws-sdk/client-ecs": "^3.1045.0",
     "@aws-sdk/client-elastic-load-balancing-v2": "^3.1045.0",

@@ -38,7 +38,7 @@ boundary is the real ceiling.
 `account_id`, `oidc_provider_arn`, `subject_patterns`, `ssm_path_prefix`,
 `secrets_name_prefix`, `ecr_repository_arns`, `registry_bucket_arn`,
 `static_site_bucket_arns`, `cloudfront_distribution_arns`, `host_role_arn`,
-`launch_template_arn`, `kms_key_arn` (required); `name`, `description`, `region`,
+`kms_key_arn` (required); `launch_template_arn`, `name`, `description`, `region`,
 `max_session_seconds`, `tags`.
 
 ## Outputs

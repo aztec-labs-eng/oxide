@@ -1,4 +1,4 @@
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState, ccipGatewayUrl } from '@oxide/deploy-lib/env_state.js';
 
 import { runAsScript } from '../../lib/entrypoint.js';
@@ -54,9 +54,6 @@ async function buildSharedConfig(state: EnvState): Promise<SharedConfig> {
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`env-publish: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const state = EnvState.forEnv(env);
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
 

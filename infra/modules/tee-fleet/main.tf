@@ -16,6 +16,7 @@ terraform {
 #
 #   - the private subnet tier + one NAT gateway: hosts and the registrar Lambda run there with no
 #     public address, so the ALB is the only way in from the internet,
+#   - the baked host AMI (ami.tf): the whole host toolchain, so a booting host installs nothing,
 #   - the EIF artifacts bucket (the deploy builds the EIF locally, hosts pull it at boot),
 #   - the ECS cluster the per-version router services run on,
 #   - the Cloud Map HTTP namespace fleet hosts register into (API discovery only, no VPC DNS),
@@ -23,7 +24,9 @@ terraform {
 #     existing TEE host role (S3 EIF pull, Cloud Map self-management, lifecycle-hook completion),
 #   - security groups for the ALBs, the router tasks, and the registrar, plus the TEE host SG's only
 #     ingress rules,
-#   - the registrar L1 key secret slot.
+#   - the registrar L1 key secret slot,
+#   - the L1 send-lock table (a DynamoDB lease per sender EOA; registrars serialize their
+#     registration txs on it).
 #
 # It does NOT create any per-version resource. The per-version deploy (03-enclave-fleet) creates the
 # launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
@@ -40,8 +43,9 @@ locals {
   vpc_id = var.vpc_id != "" ? var.vpc_id : try(data.aws_vpc.default[0].id, "")
 }
 
-# Default-VPC public subnets: the ALB and the router tasks (which get public IPs so their ECR pulls
-# don't traverse the NAT). The fleet hosts and the registrar Lambda use the private subnets below.
+# Default-VPC public subnets, restricted to the private tier's AZs: the ALB and the router tasks
+# (which get public IPs so their ECR pulls don't traverse the NAT) stay AZ-aligned with the hosts —
+# a router in a hostless AZ pays cross-AZ transfer on every forwarded byte for no availability gain.
 data "aws_subnets" "public" {
   filter {
     name   = "vpc-id"
@@ -50,6 +54,10 @@ data "aws_subnets" "public" {
   filter {
     name   = "default-for-az"
     values = ["true"]
+  }
+  filter {
+    name   = "availability-zone"
+    values = keys(var.private_subnets)
   }
 }
 
@@ -357,22 +365,32 @@ resource "aws_iam_role_policy_attachment" "registrar_vpc_access" {
 }
 
 data "aws_iam_policy_document" "registrar" {
-  # Same config surface the deploy CLI hydrates from: version SSM scope + env secrets. The L1 key it
-  # signs with is the dedicated registrar slot, not the deployer key (registration is permissionless
-  # once the PCR0 is allow-listed, so this key authorizes nothing but gas).
+  # The registrar signs with its dedicated gas-only slot (registration is permissionless once the
+  # PCR0 is allow-listed), so its role must not be able to fetch keys that authorize more: the
+  # deployer key is excluded by the secrets allow-list, the relayer key by an explicit deny.
+  # GetParametersByPath is deliberately absent — nothing uses it, and without it the deny below
+  # cannot be sidestepped by a recursive path read.
   statement {
     sid = "ReadEnvConfig"
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
-      "ssm:GetParametersByPath",
     ]
     resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/*"]
   }
   statement {
-    sid       = "ReadEnvSecrets"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = ["arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/*"]
+    sid       = "DenyRelayerKey"
+    effect    = "Deny"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/versions/*/relayer-key"]
+  }
+  statement {
+    sid     = "ReadEnvSecrets"
+    actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/tee-registrar-key-*",
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/l1-rpc-url-*",
+    ]
   }
   statement {
     sid       = "DecryptEnvConfig"
@@ -424,6 +442,21 @@ data "aws_iam_policy_document" "registrar" {
     ]
     resources = ["*"]
   }
+  statement {
+    sid       = "L1SendLock"
+    actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.l1_lock.arn]
+  }
+  statement {
+    sid       = "PublishBalanceGauges"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["Oxide/TeeFleet"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "registrar" {
@@ -432,11 +465,21 @@ resource "aws_iam_role_policy" "registrar" {
   policy = data.aws_iam_policy_document.registrar.json
 }
 
+# ---------- Host log group ----------
+
+# Host journals + user-data boot logs. Hosts are replaced on every failure, so this is the only
+# record that outlives an instance — an ABANDONed boot is diagnosed from its `boot` stream here.
+resource "aws_cloudwatch_log_group" "tee_host" {
+  name              = "/oxide/${var.env_name}/tee-host"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
 # ---------- TEE host role additions ----------
 
-# The tee-host-template role predates the fleet and carries only SSM + ECR-read managed policies.
-# Fleet hosts additionally pull the EIF from S3 at boot, and their drain/probe agents manage their
-# own Cloud Map record and lifecycle state.
+# The tee-host-role role carries only SSM + ECR-read managed policies. Fleet hosts additionally pull
+# the EIF from S3 at boot, and their drain/probe agents manage their own Cloud Map record and
+# lifecycle state.
 data "aws_iam_policy_document" "host_fleet" {
   statement {
     sid       = "PullEif"
@@ -485,12 +528,67 @@ data "aws_iam_policy_document" "host_fleet" {
       values   = ["tee-host"]
     }
   }
+  # TF owns the log group; hosts only write streams into it.
+  statement {
+    sid     = "ShipHostLogs"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    resources = [
+      aws_cloudwatch_log_group.tee_host.arn,
+      "${aws_cloudwatch_log_group.tee_host.arn}:*",
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "host_fleet" {
   name   = "fleet"
   role   = var.host_role_name
   policy = data.aws_iam_policy_document.host_fleet.json
+}
+
+# ---------- L1 send-lock table ----------
+
+# Lease table serializing L1 sends per sender EOA (items keyed by address). Every version's
+# registrar Lambda signs with the shared per-env key and holds its lease while registering.
+resource "aws_dynamodb_table" "l1_lock" {
+  name         = "oxide-l1-lock-${var.env_name}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "LockId"
+
+  attribute {
+    name = "LockId"
+    type = "S"
+  }
+
+  tags = var.tags
+}
+
+# ---------- Alarm topic + registrar balance alarm ----------
+
+# All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)
+# and teardown deletes.
+resource "aws_sns_topic" "fleet_alarms" {
+  name = "oxide-tee-fleet-alarms-${var.env_name}"
+  tags = var.tags
+}
+
+# The registrar key is shared by every version's registrar, so this gauge is env-level; the
+# per-version fee-juice alarm lives with the version. The balance only moves when a registrar spends,
+# so datapoints are sparse: ignore missing data and alarm on the latest reading.
+resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
+  alarm_name          = "oxide-tee-registrar-eth-low-${var.env_name}"
+  alarm_description   = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
+  namespace           = "Oxide/TeeFleet"
+  metric_name         = "RegistrarEthBalance"
+  dimensions          = { Env = var.env_name }
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.registrar_eth_low_threshold
+  treat_missing_data  = "ignore"
+  alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
+  ok_actions          = [aws_sns_topic.fleet_alarms.arn]
+  tags                = var.tags
 }
 
 # ---------- Registrar L1 key secret slot ----------

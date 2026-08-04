@@ -136,10 +136,9 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getAztecDeployment()).toEqual(aztecDeployment);
   });
 
-  it('round-trips l2-token / pcr0 / enclave-url and their predicates', async () => {
+  it('round-trips l2-token / pcr0 / enclave-url', async () => {
     const { st } = newState();
     expect(await st.hasL2Token()).toBe(false);
-    expect(await st.hasEnclave()).toBe(false);
     await st.setL2Token('0xtoken');
     await st.setPcr0('pcr');
     await st.setEnclaveUrl('http://h:8080/rpc');
@@ -147,7 +146,6 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getPcr0()).toBe('pcr');
     expect(await st.getEnclaveUrl()).toBe('http://h:8080/rpc');
     expect(await st.hasL2Token()).toBe(true);
-    expect(await st.hasEnclave()).toBe(true);
   });
 
   it('overwrites outputs as String with Overwrite=true', async () => {
@@ -166,7 +164,6 @@ describe('VersionState L2 accounts', () => {
 
     expect(await st.getL2AccountAddress('operator')).toBe('0xop');
     expect(await st.getL2AccountSecret('operator')).toEqual({ secret: '0xsec', salt: '0xsalt' });
-    expect(await st.hasL2Account('operator')).toBe(true);
 
     const addrPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account'));
     const secPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account-secret'));
@@ -177,7 +174,7 @@ describe('VersionState L2 accounts', () => {
   it('keeps the roles in separate params', async () => {
     const { st } = newState();
     await st.writeL2Account('operator', { address: '0xop', secret: '0xsec', salt: '0xsalt' });
-    expect(await st.hasL2Account('resolver')).toBe(false);
+    expect(await st.getL2AccountAddress('resolver')).toBeUndefined();
     await st.writeL2Account('resolver', { address: '0xres', secret: '0xs2', salt: '0xt2' });
     expect(await st.getL2AccountAddress('operator')).toBe('0xop');
     expect(await st.getL2AccountAddress('resolver')).toBe('0xres');
