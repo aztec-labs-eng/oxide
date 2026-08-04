@@ -6,7 +6,6 @@ use super::{
         extract_tee_withdrawal_message_hashes_da_component, TEEMetadata,
     },
     k1_verify::Signature,
-    utils::is_block_in_archive,
 };
 use aztec::{
     context::UtilityContext,
@@ -19,7 +18,7 @@ use aztec::{
             compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash,
             poseidon2_hash,
         },
-        traits::{Deserialize, Hash, Serialize},
+        traits::{Deserialize, Serialize},
     },
     state_vars::{Map, PublicMutable, StateVariable},
 };
@@ -196,21 +195,16 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     approved_signers.at(signer_key).read()
 }
 
-unconstrained fn validate_anchor_block_hash_in_the_past(metadata: TEEMetadata) -> bool {
-    let pxe_head_header = UtilityContext::new().block_header();
-    // Accept the PXE head as well: its archive only contains strictly earlier blocks.
-    (pxe_head_header.hash() == metadata.anchor_block_hash)
-        | is_block_in_archive(pxe_head_header, metadata.anchor_block_hash)
-}
-
-// Returns the unique note hash if valid.
+// Returns the unique note hash and the TEE-signed anchor block hash if valid. The anchor's
+// presence in the chain is NOT checked here: the caller batches that check across all notes of
+// the sync (see delivery.nr), turning a per-note node round trip into one per sync.
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
     storage_slot: Field,
     owner: AztecAddress,
     tx_hash: Field,
-) -> Option<Field> {
+) -> Option<(Field, Field)> {
     let inner_note_hash = note.compute_note_hash(owner, storage_slot, note.randomness);
     let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
 
@@ -249,8 +243,7 @@ pub unconstrained fn validate_note(
                     da_components.withdrawal_message_hashes,
                     effect,
                 )
-                & validate_signer_registration(da_components.metadata)
-                & validate_anchor_block_hash_in_the_past(da_components.metadata);
+                & validate_signer_registration(da_components.metadata);
 
             if valid_conditions {
                 // Now validate the signature. We do this last because the signature verification can panic if the public key is
@@ -263,7 +256,9 @@ pub unconstrained fn validate_note(
                     siloed_note_hash,
                     da_components,
                 ) {
-                    fetch_unique_note_hash(siloed_note_hash, effect)
+                    fetch_unique_note_hash(siloed_note_hash, effect).map(|unique_note_hash| {
+                        (unique_note_hash, da_components.metadata.anchor_block_hash)
+                    })
                 } else {
                     Option::none()
                 }

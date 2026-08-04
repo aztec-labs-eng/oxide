@@ -68,9 +68,9 @@ impl AssertedNote {
 }
 
 /// Slot under which we record the creation tx hash of a discovered note, keyed by the
-/// note's unique note hash. Written by the recipient's `note_handler` during sync,
-/// read by `emit_nullification_effect` so spending paths can include the creator tx
-/// hash in the offchain effect.
+/// note's unique note hash. Written during recipient sync, read by
+/// `emit_nullification_effect` so spending paths can include the creator tx hash in
+/// the offchain effect.
 pub global OXIDE_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::NOTE_CREATION_TX_HASH".as_bytes());
 
