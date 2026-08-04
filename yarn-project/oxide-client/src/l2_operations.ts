@@ -4,13 +4,14 @@ import {
   BatchCall,
   type Contract,
   type ContractFunctionInteraction,
+  type WaitOpts,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
 import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
@@ -70,12 +71,21 @@ export type Operation =
       authwitNonce?: Fr;
     };
 
+/**
+ * Pipeline phases of {@link submit}, in order. `prove-and-send` re-executes the private calls inside
+ * the wallet before broadcasting; when no block has landed since `simulate`, the PXE serves that
+ * re-execution from cache, so its node traffic is a lower bound of what a moving chain would cost.
+ */
+export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
+
 export interface SubmitResult {
   receipt: TxReceipt;
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
+  /** PXE timings + node-call stats for the simulation pass; populated when `collectStats` is set. */
+  simulationStats?: SimulationStats;
 }
 
 export function getTransferMetaLen(artifact: ContractArtifact): number {
@@ -123,9 +133,24 @@ export async function submit(
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
     resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
+    /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
+    onPhase?: (phase: SubmitPhase) => void;
+    /** Ask the wallet for simulation metadata; exposed as {@link SubmitResult.simulationStats}. */
+    collectStats?: boolean;
+    /** Mining-wait options for the final send (timeout, poll interval). */
+    wait?: WaitOpts;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata, resolveDepositSpendMetadata } = args;
+  const {
+    contract,
+    signer,
+    operations,
+    resolveSpendMetadata,
+    resolveDepositSpendMetadata,
+    onPhase,
+    collectStats,
+    wait,
+  } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
@@ -153,17 +178,22 @@ export async function submit(
   const seedCapsule = buildSeedCapsule(contract.address);
 
   // 1. Build + run simulation.
+  onPhase?.('simulate');
   const simBatchCalls: ContractFunctionInteraction[] = [];
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request();
-  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, additionalScopes }));
+  const simResult = await wallet.simulateTx(
+    simPayload,
+    toSimulateOptions({ from, additionalScopes, includeMetadata: collectStats }),
+  );
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
   const anchorBlockHash = await anchorBlockHeader.hash();
 
   // 2. Effects collection (filters offchain effects by contract address).
+  onPhase?.('hydrate');
   const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: SpentDeposit[] = [];
@@ -273,11 +303,13 @@ export async function submit(
     }),
   );
 
+  onPhase?.('prove-and-send');
   const { receipt } = await new BatchCall(wallet, realBatchCalls).send({
     from,
     additionalScopes,
     fee: ctx.paymentMethod && { paymentMethod: ctx.paymentMethod },
+    wait,
   });
 
-  return { receipt, tokenOperation, signOutput };
+  return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
 }
