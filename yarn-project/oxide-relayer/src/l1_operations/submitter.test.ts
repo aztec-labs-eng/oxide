@@ -213,6 +213,27 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('keeps submitting other operations while one is held on a stuck nonce', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store, {
+        latestNonce: 0,
+        pendingNonce: 1,
+      });
+      await submitter.runOnce();
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+      setStateOutcome(0, TxUtilsState.NOT_MINED);
+
+      const otherId = `0x${'cd'.repeat(32)}` as Hex;
+      await store.upsertPendingL1Operation({ ...OPERATION, operationId: otherId });
+
+      // The stuck operation holds its link; the unrelated one is submitted as usual.
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, dropped: 0 });
+      expect(sendTransaction).toHaveBeenCalledTimes(2);
+      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
+      await expect(store.getL1OperationTxLink(otherId)).resolves.toBeDefined();
+    });
+  });
+
   it('re-sends once a NOT_MINED tx has dropped out of the mempool', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store);
