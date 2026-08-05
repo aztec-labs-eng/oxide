@@ -250,6 +250,8 @@ The user attaches:
 
 The user puts capsules in for the per-note signatures so the contract can include them in the delivered note. The user also creates a multicall that emits the DA components as unencrypted private logs at the end of the tx.
 
+Each transfer also delivers an encrypted event to the recipient naming the sender, recipient, and amount, together with an opaque metadata blob (e.g. a memo and/or payment reference). The blob is sender-asserted: the contract, the circuits, and the enclave neither interpret nor validate it, recipients treat it as untrusted sender input, and its internal format is an application-layer concern. It occupies otherwise-unused padding in the event's private log, so it adds no data-availability cost.
+
 The same contract code runs in both passes, and a strict-mode flag — supplied as a capsule — tells it which pass it is in. The simulation runs with strict mode off: the TEE has not signed anything yet, so the contract substitutes zeros wherever a signature capsule is missing, and the pass serves only to collect the off-chain effects.
 Witness generation for the real transaction runs with strict mode on: a missing signature capsule aborts execution, so a broken signing flow fails loudly instead of producing a transaction whose notes carry zeroed signatures and would only be rejected later, when a recipient syncs them or an enclave is asked to co-sign their spend.
 

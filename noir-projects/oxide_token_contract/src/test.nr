@@ -53,7 +53,8 @@ unconstrained fn setup_with_authwit_account() -> (TestEnvironment, AztecAddress,
 #[test(should_fail_with = "amount exceeds per-tx cap")]
 unconstrained fn transfer_over_cap_is_rejected() {
     let (env, token, alice, bob) = setup();
-    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, OVER_CAP, 0));
+    let _ =
+        env.call_private(alice, OxideToken::at(token).transfer(alice, bob, OVER_CAP, [0; 7], 0));
 }
 
 #[test(should_fail_with = "amount exceeds cap")]
@@ -78,7 +79,8 @@ unconstrained fn withdraw_zero_recipient_is_rejected() {
 #[test(should_fail_with = "Balance too low")]
 unconstrained fn transfer_on_behalf_of_other_with_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).transfer(alice, bob, 100, 1);
+    // Nonzero meta so the authwit hash provably covers it.
+    let call = OxideToken::at(token).transfer(alice, bob, 100, [1, 2, 3, 4, 5, 6, 7], 1);
     add_private_authwit_from_call(env, alice, bob, call);
     // Scope alice in so her account contract can read its signing-key note when validating the authwit.
     let _ =
@@ -88,7 +90,7 @@ unconstrained fn transfer_on_behalf_of_other_with_authwit() {
 #[test(should_fail_with = "Unknown auth witness for message hash")]
 unconstrained fn transfer_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).transfer(alice, bob, 100, 1);
+    let call = OxideToken::at(token).transfer(alice, bob, 100, [0; 7], 1);
     let _ =
         env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
@@ -96,7 +98,7 @@ unconstrained fn transfer_on_behalf_of_other_without_authwit() {
 #[test(should_fail_with = "Invalid authwit nonce")]
 unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
     let (env, token, alice, bob) = setup();
-    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 1, 1));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 1, [0; 7], 1));
 }
 
 #[test(should_fail_with = "Balance too low")]

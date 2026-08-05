@@ -24,6 +24,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import { type TransferMeta, encodeTransferMeta } from '@oxide/oxide-lib/transfer_meta.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -122,8 +123,8 @@ export class Portal {
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
-  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
-    const { receipt } = await this.transferOps(from, to, amount).submit(from);
+  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint, meta?: TransferMeta): Promise<TxReceipt> {
+    const { receipt } = await this.transferOps(from, to, amount, meta).submit(from);
     return receipt;
   }
 
@@ -144,8 +145,14 @@ export class Portal {
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
   /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
-  transferOps(from: AztecAddress, to: AztecAddress, amount: bigint): this {
-    this.pendingOperations.push({ kind: 'transfer', from, to, amount });
+  transferOps(from: AztecAddress, to: AztecAddress, amount: bigint, meta?: TransferMeta): this {
+    this.pendingOperations.push({
+      kind: 'transfer',
+      from,
+      to,
+      amount,
+      meta: meta && encodeTransferMeta(meta),
+    });
     return this;
   }
 

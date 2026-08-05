@@ -1,6 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
+import { getIncomingTransfers } from '@oxide/oxide-client/transfer_events.js';
+
 import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal.js';
@@ -11,7 +13,12 @@ const TIMEOUT = 1_200_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 const TRANSFER_AMOUNT = 400n;
+const META_TRANSFER_AMOUNT = 300n;
+const PLAIN_TRANSFER_AMOUNT = TRANSFER_AMOUNT - META_TRANSFER_AMOUNT;
 const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
+
+const MEMO = 'Encyclopedia Galactica subscription 🌌';
+const REFERENCE = Buffer.alloc(32, 0x2a); // 42
 
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
@@ -43,14 +50,30 @@ describe('delegated (authwit) operations', () => {
   it(
     "Bob transfers Alice's funds to himself with her authwit",
     async () => {
-      const result = await portal.transferOps(alice, bob, TRANSFER_AMOUNT).submit(bob);
+      // Two ops in one tx: one carries meta (covered by Alice's authwit), one doesn't.
+      const result = await portal
+        .transferOps(alice, bob, META_TRANSFER_AMOUNT, { memo: MEMO, reference: REFERENCE })
+        .transferOps(alice, bob, PLAIN_TRANSFER_AMOUNT)
+        .submit(bob);
 
       expect(result.tokenOperation.deposits).toHaveLength(1);
-      // Bob's note plus Alice's change note.
-      expect(result.tokenOperation.createdNotes).toHaveLength(2);
+      // Bob's two notes plus Alice's change note.
+      expect(result.tokenOperation.createdNotes).toHaveLength(3);
 
       expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
+
+      const incoming = await getIncomingTransfers(rollupSetup.context.wallet, portal.contract.address, [bob]);
+      expect(incoming).toHaveLength(2);
+      for (const transfer of incoming) {
+        expect(transfer.from.equals(alice)).toBe(true);
+        expect(transfer.to.equals(bob)).toBe(true);
+      }
+      const withMeta = incoming.find(t => t.amount === META_TRANSFER_AMOUNT)!;
+      expect(withMeta.meta?.memo).toBe(MEMO);
+      expect(withMeta.meta?.reference?.equals(REFERENCE)).toBe(true);
+      const withoutMeta = incoming.find(t => t.amount === PLAIN_TRANSFER_AMOUNT)!;
+      expect(withoutMeta.meta).toBeUndefined();
     },
     TIMEOUT,
   );

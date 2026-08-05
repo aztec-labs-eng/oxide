@@ -74,6 +74,8 @@ pub contract OxideToken {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
+        /// Opaque sender-asserted blob, passed through unparsed; its format is a client concern.
+        pub meta: [Field; 7],
     }
 
     #[storage]
@@ -102,7 +104,13 @@ pub contract OxideToken {
 
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
+    fn transfer(
+        from: AztecAddress,
+        to: AztecAddress,
+        amount: u128,
+        meta: [Field; 7],
+        authwit_nonce: Field,
+    ) {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
@@ -128,7 +136,7 @@ pub contract OxideToken {
         );
 
         // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount }).deliver_to(
+        self.emit(Transfer { from, to, amount, meta }).deliver_to(
             to,
             MessageDelivery::onchain_constrained(),
         );
