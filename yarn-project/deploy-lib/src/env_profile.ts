@@ -20,7 +20,8 @@ export interface EnvProfile {
   doesEns: boolean;
   /** Whether the per-version deploy runs the relayer steps (seeded key, relayer host, resolver cutover). */
   requiresRelayer: boolean;
-  /** TEE fleet sizing. `minCapacity` is applied by 04-register (never before the PCR0 approval);
+  /** TEE fleet sizing. `instanceType` is the enclave host EC2 type (the `OXIDE_FLEET_INSTANCE_TYPE` env var
+   *  overrides it per deploy). `minCapacity` is applied by 04-register (never before the PCR0 approval);
    *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
    *  count. Capacity beyond the minimum is set by hand (`aws autoscaling set-desired-capacity`).
    *  `drainGraceSeconds` is how long a terminating host stays resolvable for sealed calls already
@@ -31,6 +32,7 @@ export interface EnvProfile {
    *  `feeJuiceLowThreshold` is the version's fee-juice-low alarm floor, in whole fee juice (base
    *  units / 1e18). */
   teeFleet: {
+    instanceType: string;
     minCapacity: number;
     maxSize: number;
     routerCount: number;
@@ -50,6 +52,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     teeFleet: {
+      instanceType: 'c5.xlarge',
       minCapacity: 1,
       maxSize: 4,
       routerCount: 1,
@@ -67,6 +70,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     teeFleet: {
+      instanceType: 'c5.xlarge',
       minCapacity: 1,
       maxSize: 4,
       routerCount: 1,
@@ -84,6 +88,7 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
     doesEns: false,
     requiresRelayer: false,
     teeFleet: {
+      instanceType: 'c5.4xlarge',
       minCapacity: 2,
       maxSize: 6,
       routerCount: 2,

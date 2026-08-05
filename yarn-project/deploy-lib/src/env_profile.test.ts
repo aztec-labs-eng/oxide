@@ -24,6 +24,7 @@ describe('profileFor', () => {
         doesEns: true,
         requiresRelayer: true,
         teeFleet: {
+          instanceType: 'c5.xlarge',
           minCapacity: 1,
           maxSize: expect.any(Number),
           routerCount: 1,
@@ -45,6 +46,7 @@ describe('profileFor', () => {
       doesEns: false,
       requiresRelayer: false,
       teeFleet: {
+        instanceType: 'c5.4xlarge',
         minCapacity: 2,
         maxSize: expect.any(Number),
         routerCount: 2,

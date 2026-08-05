@@ -390,6 +390,9 @@ export class VersionState {
   teeHostInstanceProfileArn(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('tee-host/instance-profile-arn'));
   }
+  fleetCloudMapNamespaceName(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name'));
+  }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
   async fleetShared(): Promise<FleetShared> {
@@ -413,7 +416,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
       this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-id')),
-      this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name')),
+      this.fleetCloudMapNamespaceName(),
       this.getRequiredShared(this.sharedParam('fleet/alb-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/router-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/router-task-role-arn')),
