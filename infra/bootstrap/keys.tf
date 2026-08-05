@@ -13,14 +13,11 @@
 # prevent_destroy.
 
 locals {
-  kms_ref = "v0.1.0"
-  kms_src = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules"
-
   keys_manifest = "${path.module}/keys/${var.env_name}.keys.yaml"
 }
 
 module "key_registry" {
-  source = "${local.kms_src}/registry?ref=${local.kms_ref}"
+  source = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/registry?ref=v0.1.0"
   count  = fileexists(local.keys_manifest) ? 1 : 0
 
   registry_path = local.keys_manifest
@@ -60,7 +57,7 @@ resource "terraform_data" "signing_key_inputs" {
 }
 
 module "signing_key" {
-  source   = "${local.kms_src}/kms-signing-key?ref=${local.kms_ref}"
+  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-key?ref=v0.1.0"
   for_each = local.signing_keys
 
   name           = each.value.name
@@ -104,7 +101,7 @@ module "signing_key" {
 }
 
 module "signing_access" {
-  source   = "${local.kms_src}/kms-signing-access?ref=${local.kms_ref}"
+  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-access?ref=v0.1.0"
   for_each = local.signing_keys
 
   key_arn  = module.signing_key[each.key].key_arn
