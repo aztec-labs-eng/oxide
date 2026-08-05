@@ -19,7 +19,7 @@
 #   START          "true" enables+starts the unit now; "false" installs disabled (default true)
 #   HEALTH_PORT    local port to /health-gate against + publish (skipped if START!=true)
 #   HEALTH_RETRIES=60   HEALTH_INTERVAL=5
-set -euxo pipefail
+set -euo pipefail
 
 # Route operational chatter to stderr; reserve stdout for nothing (no sentinel).
 exec 1>&2
