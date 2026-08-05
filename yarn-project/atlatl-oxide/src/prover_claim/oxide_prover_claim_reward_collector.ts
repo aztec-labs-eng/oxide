@@ -10,7 +10,6 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
-import { PriceOracle } from '@atlatl/atlatl-js/price_oracle/index.js';
 import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
@@ -31,7 +30,6 @@ export interface OxideProverClaimRewardCollectorConfig {
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
-  priceOracle: PriceOracle;
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
   claimPolicies?: Partial<ClaimPolicy>[];
   batchGasLimit?: bigint;
@@ -98,7 +96,6 @@ export class OxideProverClaimRewardCollector {
       l1Signer: config.l1Signer,
       node,
       portals,
-      priceOracle: config.priceOracle,
       batchGasLimit: config.batchGasLimit,
       startCheckpoint: config.startCheckpoint,
       trackerOptions: config.trackerOptions,

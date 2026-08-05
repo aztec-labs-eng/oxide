@@ -3,13 +3,12 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 
 import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
-import { PriceOracle } from '../price_oracle/index.js';
+import { selectBatch } from '../batch_selection.js';
 import {
   ClaimPolicy,
   DiscoveredClaim,
   ProverClaimDiscoverer,
   ProverClaimPortalConfig,
-  estimateBatchProfit,
 } from '../prover_claim_lib/index.js';
 import { Binding, portalId } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
@@ -19,7 +18,6 @@ import { ProverClaimStore } from './store.js';
 export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
-  priceOracle: PriceOracle;
   binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
@@ -123,32 +121,27 @@ export class ProverClaimBatchBuilder {
     const account = this.options.senderAddress.toString();
 
     // Real tx gas from simulating the actual `processProverClaims` call for the tentative batch.
-    const estimateGas = (_contexts: unknown, subset: typeof built): Promise<bigint> => {
+    const quote = async (subset: readonly (typeof built)[number][]): Promise<{ totalGas: bigint }> => {
       if (subset.length === 0) {
-        return Promise.resolve(0n);
+        return { totalGas: 0n };
       }
       const args = [
         portal.context.l1Portal.toString(),
         portal.context.subsidyManager.toString(),
         subset.map(c => toProverClaimArgs(c.proverClaim)),
       ] as const;
-      return poolContract.estimateGas.processProverClaims(args, { account });
+      return { totalGas: await poolContract.estimateGas.processProverClaims(args, { account }) };
     };
 
     // A range can hold more claims than the item and tx-gas caps admit in one tx, so publish batch after
-    // batch until the remainder is empty or no longer worth a tx.
-    // The claims were profitable when submitting the partial proof, but the subsidy and the price may have
-    // changed since.
-    // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
+    // batch until the remainder is empty. The floors are asserted by the Pool at submission, so no off-chain
+    // re-pricing happens here.
     let remaining = built;
     while (remaining.length > 0) {
-      const { candidates } = await estimateBatchProfit({
-        portal,
-        claims: remaining,
-        priceOracle: this.options.priceOracle,
-        policy,
-        batchGasLimit: this.options.batchGasLimit,
-        estimateGas,
+      const { batch: candidates } = await selectBatch(remaining, quote, {
+        tipOf: c => c.rewardContext.tip,
+        maxItemsPerBatch: policy.maxItemsPerBatch,
+        maxBatchGas: this.options.batchGasLimit,
       });
 
       if (candidates.length === 0) {

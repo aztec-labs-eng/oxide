@@ -44,7 +44,7 @@ export function createCliProgram(run: (config: RunConfig) => Promise<void> | voi
 /** Build the `run` subcommand from the declarative option table. */
 function createRunCommand(): Command {
   const command = new Command('run')
-    .description('watch Oxide state and submit profitable L1 relayer transactions')
+    .description('watch Oxide state and submit L1 relayer transactions with on-chain payment assertion')
     .allowExcessArguments(false);
 
   addOptions(command, RUN_OPTIONS);
@@ -87,6 +87,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
+    submissionRpcUrl: opts.submissionRpcUrl,
+    submissionTxTimeoutMs: opts.submissionTxTimeoutMs,
     proverNodeUrl: opts.proverNodeUrl,
     earlyProofPolicy: toEarlyProofPolicy(opts),
     modes,
@@ -103,14 +105,13 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     },
     resolverScope,
     resolverAllowlist,
-    workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
-    leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,
     disableSubmission,
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
+    operationExecutor: opts.operationExecutor ? EthAddress.fromString(opts.operationExecutor) : undefined,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     withdrawalSubsidyManager,
@@ -118,8 +119,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
     withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
-    withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }
@@ -158,31 +157,23 @@ function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreene
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `depositSubsidyManager`/`rewardReceiver`/`maxFeePerGas` are unset when the corresponding CLI flags are omitted.
+ * `depositSubsidyManager`/`maxFeePerGas` are unset when the corresponding CLI flags are omitted.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
     depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,
-    rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
-    minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,
   };
 }
 
 function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPolicy'] {
-  const { earlyProofMinProfit, earlyProofMinProfitMarginBps, earlyProofProvingCostPerCheckpoint } = opts;
   return {
-    minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
-    minEpochProfitMarginBps:
-      earlyProofMinProfitMarginBps === undefined ? undefined : BigInt(earlyProofMinProfitMarginBps),
-    provingCostPerCheckpoint:
-      earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
+    minEpochReward: opts.earlyProofMinReward === undefined ? undefined : BigInt(opts.earlyProofMinReward),
   };
 }
 
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
-    executor: opts.operationExecutor ? EthAddress.fromString(opts.operationExecutor) : undefined,
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
     maxRetries: opts.l1OperationsMaxRetries!,
   };

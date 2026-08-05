@@ -1,17 +1,20 @@
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 
-import { ProfitablePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
+import { OxidePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
-import { createPriceOracle } from '../price_oracle.js';
 
 export interface EarlyProofRuntime {
   stop(): Promise<void>;
 }
 
-/** Start Atlatl's profitable partial-epoch publisher for withdrawal prover tips. */
+/**
+ * Start Atlatl's partial-epoch publisher for withdrawal prover tips. It publishes once the epoch's accrued
+ * tips reach the operator's static `--early-proof-min-reward` threshold; the tips themselves are enforced
+ * on-chain when the claims are collected.
+ */
 export async function startEarlyProofPublisher(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
@@ -28,9 +31,8 @@ export async function startEarlyProofPublisher(
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
 
-  const publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
+  const publisher = await OxidePartialEpochPublisher.createWithWithdrawalSubsidyManager({
     nodeUrl: config.aztecNodeUrl,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
@@ -38,7 +40,6 @@ export async function startEarlyProofPublisher(
     portalAddresses: [publicConfig.portal],
     subsidyManagerAddresses: [subsidyManager],
     rewardRecipient: l1TxUtils.getSenderAddress(),
-    priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {
       console.error(`early proof publisher error: ${error}`);

@@ -1,7 +1,7 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -10,9 +10,9 @@ import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_r
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
+import { createRelayerL1Client } from './l1_client.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
-import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
 import { startEarlyProofPublisher } from './prover/early_submit.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -38,13 +38,22 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const deployment = relayerDeploymentFromConfig(registry.publicConfig, chainId, config.modes);
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
+    // The CLI flag overrides the version's published executor; all three rails share the resolution.
+    const operationExecutor = config.operationExecutor ?? registry.publicConfig.operationExecutor;
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
     const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
       ? createQueuedL1TxUtils(
-          createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
+          createRelayerL1Client({
+            l1RpcUrl: config.l1RpcUrl,
+            submissionRpcUrl: config.submissionRpcUrl,
+            account: signer.account,
+            chain: publicClient.chain,
+          }),
           l1TxStore,
           deriveRelayerL1TxUtilsConfig(config),
+          // A privately-pending tx is invisible to the pending nonce, so sends must wait for inclusion.
+          { serializeOnInclusion: !!config.submissionRpcUrl },
         )
       : undefined;
     if (l1TxUtils) {
@@ -62,6 +71,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
+        `submissionRpc=${config.submissionRpcUrl ? 'private' : 'public'}`,
       ].join(' '),
     );
 
@@ -79,16 +89,17 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           chainId,
           l1TxUtils,
           l1TxStore,
+          operationExecutor,
         )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, registry.publicConfig, state, node, publicClient, l1TxUtils, l1TxStore)
+      ? startL1OperationRelayer(config, registry.publicConfig, state, node, l1TxUtils, l1TxStore, operationExecutor)
       : undefined;
 
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
+        ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node, operationExecutor)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -166,13 +177,10 @@ async function startDepositRelayer(
   chainId: bigint,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
+  operationExecutor: EthAddress,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  assertProfitGateSupported(!!config.depositSubmission, config.allowUnprofitable, 'Deposit sweep');
-  const priceOracle = config.depositSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
-    : undefined;
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -184,7 +192,7 @@ async function startDepositRelayer(
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
-    priceOracle,
+    operationExecutor,
     chainId,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
@@ -204,21 +212,12 @@ function startL1OperationRelayer(
   publicConfig: EnvRegistryPublicConfig,
   state: StateStore,
   node: AztecNode,
-  publicClient: ViemPublicClient,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
+  operationExecutor: EthAddress,
 ): L1OperationRelayer {
-  assertProfitGateSupported(!!config.l1OperationsSubmission, config.allowUnprofitable, 'L1 operation');
-  const priceOracle = config.l1OperationsSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
-    : undefined;
-
-  // The CLI flag overrides the version's published executor.
   const l1OperationsSubmission = config.l1OperationsSubmission
-    ? {
-        ...config.l1OperationsSubmission,
-        executor: config.l1OperationsSubmission.executor ?? publicConfig.operationExecutor,
-      }
+    ? { ...config.l1OperationsSubmission, executor: operationExecutor }
     : undefined;
 
   const relayer = L1OperationRelayer.create({
@@ -229,7 +228,6 @@ function startL1OperationRelayer(
     l1OperationsSubmission,
     l1TxUtils,
     l1TxStore,
-    priceOracle,
     allowUnprofitable: config.allowUnprofitable,
     maxFeePerGas: config.maxFeePerGas,
     pollIntervalMs: config.l1OperationsPollIntervalMs,

@@ -36,9 +36,10 @@ NODE_URL_V5="${NODE_URL_V5:-https://v5.testnet.rpc.aztec-labs.com}"
 SEED_FPC_V4="${SEED_FPC_V4:-0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257}"
 SEED_FPC_V5="${SEED_FPC_V5:-0x05b3ff4b43c662bfca919dbffece74edc750514f22f3f6479188dd176f6ef81c}"
 
-# Sweeps and finalizations must land regardless of relayer pricing; the deploy funds both subsidy
-# managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.
-# Inherited by both 06-relayer stagings (relayer-stage.sh forwards it when set).
+# Sweeps and finalizations must land even when they pay nothing; this flag submits them without the
+# on-chain payment guarantee (no OperationExecutor wrapper). The deploy still funds both subsidy
+# managers (08-fund-subsidies). Inherited by both 06-relayer stagings (relayer-stage.sh forwards it
+# when set).
 export OXIDE_RELAYER_ALLOW_UNPROFITABLE="${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
 
 # Slow polls not to overwhelm the L1 RPC.

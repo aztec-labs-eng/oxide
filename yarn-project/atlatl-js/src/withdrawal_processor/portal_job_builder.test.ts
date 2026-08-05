@@ -121,7 +121,6 @@ describe('PortalJobBuilder', () => {
         decodeMessages: (tx, portalCtx) => decodeMessages(tx, portalCtx),
         buildProcessData: (tx, msg, portalCtx) => buildProcessData(tx, msg, portalCtx),
       },
-      subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
     };
 
     builder = new PortalJobBuilder({
@@ -447,7 +446,6 @@ describe('PortalJobBuilder', () => {
         {
           context,
           adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
-          subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
         },
       ],
       store,
@@ -490,7 +488,6 @@ describe('PortalJobBuilder', () => {
         {
           context,
           adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
-          subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
         },
       ],
       store,

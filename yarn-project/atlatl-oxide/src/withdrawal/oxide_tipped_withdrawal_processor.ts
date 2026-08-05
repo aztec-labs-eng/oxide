@@ -9,12 +9,10 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
   BatchingPolicy,
-  CachedUnitPriceOracleOptions,
+  JobManagerOptions,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
-  PriceOracle,
-  ProfitManagerOptions,
   TransactionPolicy,
   TxSourceOptions,
   WithdrawalJobStore,
@@ -23,14 +21,13 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
-import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 
-// Cap withdrawal batches at 100 items unless the operator overrides it. Under this policy every
-// withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
-// that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
-// quotes. A fixed cap keeps the starting batch well inside the gas limit.
+// Cap withdrawal batches at 100 items unless the operator overrides it. Every stored withdrawal is a
+// candidate, so without a cap the batcher would fill all available candidates, quote a batch that overshoots
+// the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted quotes. A fixed cap
+// keeps the starting batch well inside the gas limit.
 const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface OxideTippedWithdrawalProcessorConfig {
@@ -38,19 +35,19 @@ export interface OxideTippedWithdrawalProcessorConfig {
   poolAddress: EthAddress;
   portalAddress: EthAddress;
   subsidyManagerAddress: EthAddress;
+  /** OperationExecutor that wrapped batch submissions execute through. */
+  operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: L1TxUtils;
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
-  profitManagerOptions?: ProfitManagerOptions;
+  jobManagerOptions?: JobManagerOptions;
   // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
   sanctionsScreening?: PredicateScreenerConfig;
   // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
-  // How long an unprofitable batch is held out of re-pricing before the next selection attempt.
+  // How long a declined batch is held out of re-screening before the next selection attempt.
   deferralBackoffMs?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
@@ -83,32 +80,21 @@ export class OxideTippedWithdrawalProcessor {
       adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
     }
 
-    // The submitter is credited the batch reward.
-    const rewardRecipient = config.l1TxUtils.getSenderAddress();
-    const subsidyModel = await WithdrawalSubsidyModel.create(
-      client,
-      config.subsidyManagerAddress,
-      'processor',
-      rewardRecipient,
-    );
-
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      subsidyModel,
       policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...omitUndefined(config.batchingPolicy ?? {}) },
     };
 
     const processor = await WithdrawalProcessor.create({
       node: config.node,
       poolAddress: config.poolAddress,
+      operationExecutor: config.operationExecutor,
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
-      priceOracle: config.priceOracle,
-      priceOracleOptions: config.priceOracleOptions,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,
-      profitManagerOptions: config.profitManagerOptions,
+      jobManagerOptions: config.jobManagerOptions,
       maxRetries: config.maxRetries,
       deferralBackoffMs: config.deferralBackoffMs,
       store: await config.createStore?.(context),

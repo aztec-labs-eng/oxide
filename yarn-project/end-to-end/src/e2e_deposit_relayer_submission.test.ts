@@ -22,6 +22,7 @@ import {
   deployAccountRegistryAndSIPAFactory,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
+  deployOperationExecutor,
   deployOxidePortal,
   deployPool,
 } from '@oxide/l1-contracts';
@@ -90,7 +91,7 @@ describe('e2e_deposit_relayer_submission', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
+    'allowUnprofitable: discovers a SIPA, sweeps it unwrapped through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -150,15 +151,14 @@ describe('e2e_deposit_relayer_submission', () => {
           state: { backend: 'sqlite', sqlitePath: statePath },
           resolverScope: 'allowlist',
           resolverAllowlist: [EthAddress.fromString(l1.resolver)],
-          workerId: 'e2e-deposit-relayer',
-          leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
+          // Unwrapped mode: sweeps go straight to Multicall3/the SIPA with the reward paid to the signer, so
+          // the warm re-sweep below stays in the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS prices.
           allowUnprofitable: true,
           depositSubmission: {
             depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
-            minProfit: 0n,
             retryBackoffMs: 0,
           },
         };
@@ -336,6 +336,177 @@ describe('e2e_deposit_relayer_submission', () => {
     },
     TIMEOUT,
   );
+
+  it(
+    'default mode: wraps the sweep in the OperationExecutor via the submission RPC and pays the signer EOA',
+    async () => {
+      const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
+      const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+      const chainId = BigInt(l1Client.chain.id);
+      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY_WRAPPED';
+      const relayerPrivateKey = getL1PrivateKey(8);
+
+      await deployMulticall3(l1Client, logger);
+      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+
+      const l1 = await deployDepositL1(l1Client, {
+        l1RpcUrl,
+        sipaBroadcaster: broadcaster.address.toField(),
+        aztec: {
+          rollup: l1ContractAddresses.rollupAddress.toString() as Address,
+          registry: l1ContractAddresses.registryAddress.toString() as Address,
+          rollupVersion: BigInt(rollupVersion),
+        },
+      });
+      const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
+
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-wrapped-'));
+      const statePath = path.join(dir, 'state.sqlite');
+      const envRegistryPath = path.join(dir, 'env-registry.json');
+      const store = await openSqliteStateStore(statePath, {
+        chainId,
+        portal: l1.portal,
+        l2Token: AztecAddress.ZERO.toString(),
+        rollupVersion: BigInt(rollupVersion),
+        registry: l1.registry,
+        sipaBroadcaster: broadcaster.address.toString(),
+      });
+      const shutdownRelayer = new AbortController();
+      const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
+      let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let relayerError: unknown;
+      let relayerPromise: Promise<void> | undefined;
+      try {
+        nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
+        await writeRelayerEnvRegistry(envRegistryPath, {
+          portal: l1.portal,
+          rollupVersion: BigInt(rollupVersion),
+          registry: l1.registry,
+          sipaBroadcaster: broadcaster.address.toString(),
+          operationExecutor: executor,
+        });
+
+        const relayerConfig: RunConfig = {
+          envRegistryUrl: envRegistryPath,
+          version: 'local',
+          l1RpcUrl,
+          aztecNodeUrl: nodeHttpServer.url,
+          // Route raw sends through the "submission RPC" (the same anvil node): exercises the routing
+          // transport and the inclusion-serialized send queue on a real chain.
+          submissionRpcUrl: l1RpcUrl,
+          modes: ['deposits'],
+          signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
+          state: { backend: 'sqlite', sqlitePath: statePath },
+          resolverScope: 'allowlist',
+          resolverAllowlist: [EthAddress.fromString(l1.resolver)],
+          depositPollIntervalMs: 10_000,
+          disableSubmission: false,
+          gasSafetyMultiplier: 1.2,
+          // Default mode: the sweep reward routes to the executor, which asserts a positive payout and
+          // sweeps it to the signer.
+          allowUnprofitable: false,
+          depositSubmission: {
+            depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
+            retryBackoffMs: 0,
+          },
+        };
+
+        relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+          relayerError = err;
+        });
+
+        const recipient = accounts[1];
+        const sharedSecretSalt = Fr.random();
+        const recoveryAddress = EthAddress.fromString(l1Client.account.address);
+        await broadcaster.methods
+          .broadcast_sipa(
+            recipient,
+            sharedSecretSalt,
+            recoveryAddress,
+            EthAddress.fromString(l1.depositPool),
+            EthAddress.fromString(l1.depositFeeStore),
+            true,
+          )
+          .send({ from: recipient });
+
+        const known = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const sipas = await store.listKnownSIPAs();
+            return sipas.length === 1 ? sipas[0] : undefined;
+          },
+          'SIPA discovery from SIPABroadcaster private log',
+          120,
+          1,
+        );
+
+        const token = getContract({ address: l1.token, abi: TestERC20Abi, client: l1Client });
+        await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
+
+        // The wrapped deploy+sweep targets the executor, never Multicall3 or the SIPA directly.
+        const receipt = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            for (const account of await store.getAllAccounts()) {
+              for (const state of await store.loadStates(account)) {
+                if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
+                  continue;
+                }
+                const txHash = state.txHashes.at(-1);
+                if (!txHash) {
+                  continue;
+                }
+                try {
+                  const mined = await l1Client.getTransactionReceipt({ hash: txHash });
+                  if (mined.status === 'success') {
+                    return mined;
+                  }
+                } catch {
+                  continue;
+                }
+              }
+            }
+            return undefined;
+          },
+          'wrapped SIPA sweep confirmation',
+          120,
+          1,
+        );
+
+        expect(receipt.to?.toLowerCase()).toBe(executor.toLowerCase());
+        await expectContractCode(l1Client, known.sipa.toString());
+        expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
+
+        const depositFee = await getContract({
+          address: l1.depositFeeStore,
+          abi: DepositFeeStoreAbi,
+          client: l1Client,
+        }).read.depositFee([l1.token]);
+        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
+        // The executor swept the whole payout (fee + subsidy) to the signer EOA and kept nothing.
+        const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
+        const relayerBalance = await token.read.balanceOf([relayerAddress]);
+        expect(relayerBalance).toBeGreaterThanOrEqual(depositFee);
+        expect(await token.read.balanceOf([executor])).toBe(0n);
+      } finally {
+        shutdownRelayer.abort();
+        await relayerPromise;
+        if (previousRelayerPrivateKey === undefined) {
+          delete process.env[relayerPrivateKeyEnvVar];
+        } else {
+          process.env[relayerPrivateKeyEnvVar] = previousRelayerPrivateKey;
+        }
+        if (nodeHttpServer) {
+          await stopAztecNodeRpcServer(nodeHttpServer);
+        }
+        await store.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT,
+  );
 });
 
 async function writeRelayerEnvRegistry(
@@ -345,6 +516,7 @@ async function writeRelayerEnvRegistry(
     rollupVersion: bigint;
     registry: Address;
     sipaBroadcaster: string;
+    operationExecutor?: Address;
   },
 ): Promise<void> {
   await writeFile(
@@ -364,8 +536,8 @@ async function writeRelayerEnvRegistry(
               rollupVersion: String(args.rollupVersion),
               enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
-              // Required by the registry reader; this deposits-only relayer never uses it.
-              operationExecutor: '0x0000000000000000000000000000000000000001',
+              // The registry reader requires an executor entry even when the relayer runs unwrapped.
+              operationExecutor: args.operationExecutor ?? '0x0000000000000000000000000000000000000001',
             },
             history: [],
           },

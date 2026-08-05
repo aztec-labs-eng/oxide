@@ -4,8 +4,6 @@ import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -22,13 +20,13 @@ export interface L1OperationRelayerConfig {
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
   /**
-   * Submission policy; `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it. Undefined runs
-   * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
+   * Submission policy; `l1TxUtils` and `l1TxStore` are required alongside it. Undefined runs sync-only:
+   * operations are still discovered and persisted (the payload window is short-lived) but never executed.
    */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   l1TxUtils?: QueuedL1TxUtils;
   l1TxStore?: IL1TxStore;
-  priceOracle?: PriceOracle;
+  /** Submit with `minPayout = 0`: execute operations even when they pay nothing. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
   maxFeePerGas?: bigint;
@@ -37,7 +35,8 @@ export interface L1OperationRelayerConfig {
 }
 
 /**
- * Syncs broadcast L1 operations from L2 public logs and executes the profitable ones through the OperationExecutor.
+ * Syncs broadcast L1 operations from L2 public logs and executes them through the OperationExecutor with an
+ * on-chain payment assertion.
  */
 export class L1OperationRelayer {
   private readonly runningPromise: RunningPromise;
@@ -65,15 +64,14 @@ export class L1OperationRelayer {
 
     let submitter: L1OperationSubmitter | undefined;
     if (config.l1OperationsSubmission) {
-      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle || !config.l1OperationsSubmission.executor) {
-        throw new Error('L1 operation submission requires l1TxUtils, l1TxStore, a priceOracle, and an executor');
+      if (!config.l1TxUtils || !config.l1TxStore || !config.l1OperationsSubmission.executor) {
+        throw new Error('L1 operation submission requires l1TxUtils, l1TxStore, and an executor');
       }
       submitter = new L1OperationSubmitter({
         executor: config.l1OperationsSubmission.executor,
         l1TxUtils: config.l1TxUtils,
         l1TxStore: config.l1TxStore,
         store: config.store,
-        priceOracle: config.priceOracle,
         allowUnprofitable: config.allowUnprofitable,
         maxFeePerGas: config.maxFeePerGas,
         config: config.l1OperationsSubmission,

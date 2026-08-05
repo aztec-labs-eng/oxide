@@ -123,8 +123,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
     OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
     OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
+    // Test-env relayers submit without the on-chain payment guarantee so zero-payment work still lands.
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
   };
+  if (process.env.OXIDE_RELAYER_SUBMISSION_RPC_URL) {
+    shellEnv.OXIDE_RELAYER_SUBMISSION_RPC_URL = process.env.OXIDE_RELAYER_SUBMISSION_RPC_URL;
+  }
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
   }

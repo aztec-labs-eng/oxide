@@ -191,7 +191,7 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
       await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
-        lastReason: 'unprofitable',
+        lastReason: 'gas_too_high',
       });
 
       // Re-observing the same target from a balance bootstrap must not wipe the backoff.
@@ -199,7 +199,7 @@ describe('SqliteStateStore', () => {
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({
         sipa: KNOWN_SIPA.sipa,
         token: PENDING_SWEEP.token,
-        lastReason: 'unprofitable',
+        lastReason: 'gas_too_high',
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
       });
 
@@ -213,7 +213,7 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
       await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
-        lastReason: 'unprofitable',
+        lastReason: 'gas_too_high',
       });
 
       await store.upsertPendingSIPASweep(PENDING_SWEEP, { wake: true });

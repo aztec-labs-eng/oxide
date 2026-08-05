@@ -11,20 +11,7 @@ import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
 
-// Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
-const priceOracle = {
-  getGasCost: (g: bigint) => Promise.resolve(g),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (c: bigint) => Promise.resolve(c),
-  getTokenPrice: (_t: EthAddress, amt: bigint) => Promise.resolve(amt),
-} as any;
-
-const zeroPolicy: ClaimPolicy = {
-  minClaimProfit: 0n,
-  minClaimProfitMarginBps: 0n,
-  minBatchProfit: 0n,
-  minBatchProfitMarginBps: 0n,
-};
+const zeroPolicy: ClaimPolicy = {};
 
 describe('ProverClaimBatchBuilder', () => {
   let context: PortalContext;
@@ -76,6 +63,7 @@ describe('ProverClaimBatchBuilder', () => {
     onFatal?: (err: unknown) => void,
     // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
     cutOffBlocks: Set<number> = new Set(),
+    batchGasLimit = 10_000_000n,
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -108,13 +96,12 @@ describe('ProverClaimBatchBuilder', () => {
     return new ProverClaimBatchBuilder({
       pool,
       portals: [portal],
-      priceOracle,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve(claims) } as any,
       publisher: { publish } as any,
       store: { setLastProcessedCheckpoint } as any,
       defaultClaimPolicy: zeroPolicy,
-      batchGasLimit: 10_000_000n,
+      batchGasLimit,
       senderAddress: EthAddress.random(),
       onFatal,
     });
@@ -156,17 +143,15 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
-  it('stops the loop when the remainder is unprofitable, still persisting the checkpoint', async () => {
+  it('stops the loop when no claim fits the gas cap, still persisting the checkpoint', async () => {
     const claims = [makeClaim(10_000_000n, 1), makeClaim(100n, 2)];
-    const builder = build(claims, { maxItemsPerBatch: 1 }, 50_000n);
+    // Every batch quotes 50_000 gas, above the 40_000 cap, so even a single claim is unsubmittable.
+    const builder = build(claims, { maxItemsPerBatch: 1 }, 50_000n, undefined, new Set(), 40_000n);
 
     await builder.onRange(range);
 
-    // Big claim published; the 100-tip remainder (profit 100 - 50_000 < 0) is dropped.
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(publishedTips()).toEqual([[10_000_000n]]);
+    expect(publish).not.toHaveBeenCalled();
 
-    confirmedResolvers.forEach(r => r.resolve());
     await builder.stop();
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
@@ -288,7 +273,6 @@ describe('ProverClaimBatchBuilder', () => {
     const builder = new ProverClaimBatchBuilder({
       pool,
       portals: [makePortal(context), makePortal(contextB)],
-      priceOracle,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
       publisher: { publish } as any,

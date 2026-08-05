@@ -4,16 +4,23 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Hex } from 'viem';
+import { PoolAbi } from '@oxide/l1-contracts';
 
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import type { SubsidyModel } from '../subsidy_model.js';
-import { BatchPublisher } from './batch_publisher.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { decodeFunctionData } from 'viem';
+
+import {
+  BatchPublisher,
+  type BatchSubmissionOptions,
+  EXECUTOR_MIN_PAYOUT,
+  buildBatchSubmission,
+  toWithdrawalRequest,
+} from './batch_publisher.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
+const DEFERRAL_BACKOFF_MS = 30_000;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
   checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -25,10 +32,16 @@ describe('BatchPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
   let simulateProcessWithdrawals: jest.Mock<() => Promise<void>>;
-  let sendAndMonitorTransaction: jest.Mock<() => Promise<unknown>>;
+  let sendAndMonitorTransaction: jest.Mock<(...args: any[]) => Promise<unknown>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let onError: jest.Mock<(error: unknown) => void>;
   let publisher: BatchPublisher;
+  let poolAddress: EthAddress;
+  let operationExecutor: EthAddress;
+  let senderAddress: EthAddress;
+
+  const wrapped: BatchSubmissionOptions = { allowUnprofitable: false };
+  const unwrapped: BatchSubmissionOptions = { allowUnprofitable: true };
 
   // A candidate job not backed by the store (for the stale path).
   const detachedCandidate = (leafId: bigint): CandidateWithdrawalJob => ({
@@ -93,7 +106,7 @@ describe('BatchPublisher', () => {
     return job;
   };
 
-  const publish = (batch: CandidateWithdrawalJob[]) => (publisher as any).publishBatch(batch);
+  const publish = (batch: CandidateWithdrawalJob[], opts = wrapped) => (publisher as any).publishBatch(batch, opts);
 
   beforeEach(async () => {
     store = new InMemoryWithdrawalJobStore();
@@ -103,6 +116,9 @@ describe('BatchPublisher', () => {
       token: EthAddress.random(),
       subsidyManager: EthAddress.random(),
     };
+    poolAddress = EthAddress.random();
+    operationExecutor = EthAddress.random();
+    senderAddress = EthAddress.random();
     simulateProcessWithdrawals = jest.fn(() => Promise.resolve());
     sendAndMonitorTransaction = jest.fn(() => Promise.resolve({}));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
@@ -112,83 +128,20 @@ describe('BatchPublisher', () => {
       store,
       pool: {
         getContract: () => ({ simulate: { processWithdrawals: simulateProcessWithdrawals } }),
-        address: EthAddress.random(),
+        address: poolAddress,
       } as any,
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
       portals: [],
+      operationExecutor,
       l1TxUtils: {
-        getSenderAddress: () => EthAddress.random(),
+        getSenderAddress: () => senderAddress,
         sendAndMonitorTransaction: (...args: any[]) => (sendAndMonitorTransaction as any)(...args),
       } as any,
       maxRetries: MAX_RETRIES,
+      deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       onError,
-    });
-  });
-
-  const makePinnedPublisher = (
-    maxGasPriceWei: bigint | undefined,
-    maxPriorityFeeWei: bigint | undefined,
-    network = { maxFeePerGas: 10n, maxPriorityFeePerGas: 5n },
-  ) => {
-    const subsidyModel: SubsidyModel = {
-      quoteBatch: () => ({ subsidy: 0n }),
-      getMaxGasPriceWei: () => Promise.resolve(maxGasPriceWei),
-      getMaxPriorityFeeWei: () => Promise.resolve(maxPriorityFeeWei),
-    };
-    const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    const l1TxUtils = new QueuedL1TxUtils(
-      {} as any,
-      EthAddress.random(),
-      signer,
-      undefined,
-      undefined,
-      {},
-      false,
-      undefined,
-    );
-    jest.spyOn(l1TxUtils, 'getGasPrice').mockResolvedValue(network as any);
-    const sendWithGasPrice = jest
-      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
-      .mockResolvedValue({ receipt: {}, state: {} } as any);
-    const portal: PortalConfig = {
-      context,
-      adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
-      subsidyModel,
-    };
-    const pinnedPublisher = new BatchPublisher({
-      store,
-      pool: { getContract: () => ({}), address: EthAddress.random() } as any,
-      outbox: {} as any,
-      portals: [portal],
-      l1TxUtils,
-      maxRetries: MAX_RETRIES,
-    });
-    return { pinnedPublisher, sendWithGasPrice };
-  };
-
-  it('pins at the model gas ceiling and clamps the tip to its reimbursement cap', async () => {
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(50n, 2n);
-    const request = { to: EthAddress.random().toString(), data: '0x' as Hex };
-
-    await (pinnedPublisher as any).send(request, context.l1Portal);
-
-    expect(sendWithGasPrice).toHaveBeenCalledWith(request, undefined, {
-      maxFeePerGas: 50n,
-      maxPriorityFeePerGas: 2n,
-    });
-  });
-
-  it('never pins below the network estimate', async () => {
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(5n, undefined);
-    const request = { to: EthAddress.random().toString(), data: '0x' as Hex };
-
-    await (pinnedPublisher as any).send(request, context.l1Portal);
-
-    expect(sendWithGasPrice).toHaveBeenCalledWith(request, undefined, {
-      maxFeePerGas: 10n,
-      maxPriorityFeePerGas: 5n,
     });
   });
 
@@ -213,16 +166,86 @@ describe('BatchPublisher', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('simulates and sends a current, profitable batch', async () => {
+  it('submits the default mode through the executor with the payment assertion pinned', async () => {
     const job = await seedCandidate(1n);
-    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true); // the send consumed the message
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
 
     await publish([job]);
 
+    // Pre-flight simulation of the Pool call runs as the executor: the real call's in-Pool msg.sender.
     expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
+    expect((simulateProcessWithdrawals.mock.calls[0] as any)[1]).toEqual({ account: operationExecutor.toString() });
+
+    // The broadcast targets the executor and wraps the Pool call with the portal token and minPayout = 1.
     expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
-    // Reconciliation deletes the consumed job.
-    expect(await store.getJobs()).toHaveLength(0);
+    const request = (sendAndMonitorTransaction.mock.calls[0] as any)[0];
+    expect(request.to.toLowerCase()).toBe(operationExecutor.toString().toLowerCase());
+    const decoded = decodeFunctionData({ abi: [executeAbiEntry], data: request.data });
+    expect((decoded.args[0] as string).toLowerCase()).toBe(poolAddress.toString().toLowerCase());
+    expect((decoded.args[2] as string).toLowerCase()).toBe(context.token.toString().toLowerCase());
+    expect(decoded.args[3]).toBe(EXECUTOR_MIN_PAYOUT);
+    // The wrapped calldata is the Pool call itself.
+    const inner = decodeFunctionData({ abi: PoolAbi, data: decoded.args[1] as `0x${string}` });
+    expect(inner.functionName).toBe('processWithdrawals');
+  });
+
+  it('submits allowUnprofitable batches straight to the Pool with the signer simulating', async () => {
+    const job = await seedCandidate(1n);
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
+
+    await publish([job], unwrapped);
+
+    expect((simulateProcessWithdrawals.mock.calls[0] as any)[1]).toEqual({ account: senderAddress.toString() });
+    const request = (sendAndMonitorTransaction.mock.calls[0] as any)[0];
+    expect(request.to.toLowerCase()).toBe(poolAddress.toString().toLowerCase());
+    const decoded = decodeFunctionData({ abi: PoolAbi, data: request.data });
+    expect(decoded.functionName).toBe('processWithdrawals');
+  });
+
+  it('defers a batch the executor refuses to pay for: the simulated revert costs no gas and no retry budget', async () => {
+    const job = await seedCandidate(1n);
+    // The reward vanished between selection and now, so the wrapper's payment assertion reverts in simulation.
+    simulateProcessWithdrawals.mockRejectedValueOnce(new Error('OperationExecutor__InsufficientPayout()'));
+
+    await publish([job]);
+
+    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+    // An economic decline is a deliberate skip, not a failure: the job returns to 'proven' with its budget intact
+    // and a backoff stamped, so it is re-screened later rather than counted toward the give-up budget.
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeGreaterThan(Date.now());
+  });
+
+  it('defers a batch whose executor payment assertion fires at submission time', async () => {
+    const job = await seedCandidate(1n);
+    // The batch was raced: the Pool call succeeds in simulation but the executor's payout check reverts.
+    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('OperationExecutor__InsufficientPayout(0, 1)'));
+
+    await publish([job]);
+
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
+    expect(reconciled.retries).toBe(0);
+    expect(reconciled.deferredUntil).toBeGreaterThan(Date.now());
+  });
+
+  it('detects a floor revert nested in the error cause chain', async () => {
+    const job = await seedCandidate(1n);
+    // Viem wraps the decoded revert: the name only appears on an inner cause.
+    const inner = Object.assign(new Error('execution reverted'), {
+      data: { errorName: 'OperationExecutor__InsufficientPayout' },
+    });
+    simulateProcessWithdrawals.mockRejectedValueOnce(Object.assign(new Error('simulation failed'), { cause: inner }));
+
+    await publish([job]);
+
+    expect(onError).not.toHaveBeenCalled();
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('proven');
   });
 
   it('still burns retry budget on a non-floor simulation revert', async () => {
@@ -240,7 +263,7 @@ describe('BatchPublisher', () => {
 
   it('tombstones a job that has exhausted its submission retry budget on a genuine send failure', async () => {
     const seeded = await seedCandidate(1n);
-    // At the retry cap; a real send failure (not a profitability skip) is what spends the last of the budget.
+    // At the retry cap; a real send failure (not an economic skip) is what spends the last of the budget.
     const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
     await store.updateJobs([job]);
     sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
@@ -294,12 +317,52 @@ describe('BatchPublisher', () => {
     const a = await seedCandidate(1n);
     const b = await seedCandidate(2n);
 
-    publisher.addBatch([a]);
-    publisher.addBatch([b]);
+    publisher.addBatch([a], wrapped);
+    publisher.addBatch([b], wrapped);
     // Drain by enqueuing a trailing no-op behind both batches.
     await (publisher as any).publishQueue.put(() => {});
 
     expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(2);
     await publisher.stop();
   });
+
+  it('buildBatchSubmission produces the same wrapped call the manager quotes gas on', () => {
+    const job = detachedCandidate(1n);
+    const args = [context.l1Portal.toString(), context.subsidyManager.toString(), [toWithdrawalRequest(job)]] as [
+      `0x${string}`,
+      `0x${string}`,
+      ReturnType<typeof toWithdrawalRequest>[],
+    ];
+    const request = buildBatchSubmission({
+      pool: poolAddress,
+      operationExecutor,
+      payoutToken: context.token,
+      args,
+      allowUnprofitable: false,
+    });
+    expect(request.to.toLowerCase()).toBe(operationExecutor.toString().toLowerCase());
+
+    const direct = buildBatchSubmission({
+      pool: poolAddress,
+      operationExecutor,
+      payoutToken: context.token,
+      args,
+      allowUnprofitable: true,
+    });
+    expect(direct.to.toLowerCase()).toBe(poolAddress.toString().toLowerCase());
+  });
 });
+
+// Minimal `execute` ABI entry for decoding the wrapper calldata in assertions.
+const executeAbiEntry = {
+  type: 'function',
+  name: 'execute',
+  inputs: [
+    { name: '_target', type: 'address' },
+    { name: '_data', type: 'bytes' },
+    { name: '_payoutToken', type: 'address' },
+    { name: '_minPayout', type: 'uint256' },
+  ],
+  outputs: [{ name: 'payout', type: 'uint256' }],
+  stateMutability: 'nonpayable',
+} as const;

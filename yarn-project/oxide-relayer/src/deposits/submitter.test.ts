@@ -3,14 +3,14 @@ import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from 
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Hex } from 'viem';
+import { type Hex, decodeFunctionData } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
@@ -26,6 +26,7 @@ const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
+const EXECUTOR = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 const KNOWN_SIPA: KnownSIPA = {
@@ -49,8 +50,6 @@ const NOW = new Date('2026-06-22T00:00:00.000Z');
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
   return {
     depositSubsidyManager: SUBSIDY_MANAGER,
-    rewardReceiver: undefined,
-    minProfit: 0n,
     retryBackoffMs: 30_000,
     ...overrides,
   };
@@ -199,19 +198,6 @@ function fakeResolver(inScope = true) {
   return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
-function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {}): PriceOracle {
-  const nativePrice = opts.nativePrice ?? 1n;
-  const tokenPrice = opts.tokenPrice ?? 1n;
-  return {
-    getGasCost: (gas: bigint) => Promise.resolve(gas),
-    getBaseFee: () => Promise.resolve(0n),
-    getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
-    getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
-    getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) =>
-      Promise.resolve(nativeValue),
-  };
-}
-
 function makeSubmitter(
   store: StateStore,
   opts: {
@@ -222,7 +208,6 @@ function makeSubmitter(
     allowUnprofitable?: boolean;
     maxFeePerGas?: bigint;
     dateProvider?: ManualDateProvider;
-    priceOracle?: PriceOracle;
     isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
   } = {},
 ): DepositSweepSubmitter {
@@ -236,7 +221,7 @@ function makeSubmitter(
     registry: REGISTRY,
     portal: PORTAL,
     portalToken: TOKEN,
-    priceOracle: opts.priceOracle ?? fakePriceOracle(),
+    operationExecutor: EXECUTOR,
     chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,
     maxFeePerGas: opts.maxFeePerGas,
@@ -300,7 +285,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('sends with the same gas price used for profitability', async () => {
+  it('sends at the network gas price estimate', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const gasPrice = { maxFeePerGas: 42n, maxPriorityFeePerGas: 7n };
@@ -439,160 +424,87 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers an unprofitable sweep with a reason', async () => {
+  it('wraps the sweep through the executor by default: reward to the executor, minPayout pinned to 1', async () => {
     await withStore(async store => {
       await seedTarget(store);
+      const client = fakeClient({ deployed: true });
       const l1 = fakeL1TxUtilsAndStore();
 
-      await makeSubmitter(store, { l1, allowUnprofitable: false }).runOnce();
+      const summary = await makeSubmitter(store, { client, l1, allowUnprofitable: false }).runOnce();
 
-      expect(l1.sendTransaction).not.toHaveBeenCalled();
-      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
-      expect(target?.lastReason).toBe('unprofitable');
-      expect(target?.nextCheckAt).toBeDefined();
+      expect(summary.submitted).toBe(1);
+      const [request] = l1.sendTransaction.mock.calls[0];
+      expect((request.to as string).toLowerCase()).toBe(EXECUTOR.toString().toLowerCase());
+      const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+      // Inner call: the deployed SIPA's sweep, with the reward routed to the executor.
+      expect((decoded.args[0] as string).toLowerCase()).toBe(SIPA.toString().toLowerCase());
+      expect((decoded.args[1] as string).toLowerCase()).toContain(EXECUTOR.toString().slice(2).toLowerCase());
+      // Payout asserted on the portal underlying with a positive floor.
+      expect((decoded.args[2] as string).toLowerCase()).toBe(TOKEN.toString().toLowerCase());
+      expect(decoded.args[3]).toBe(1n);
     });
   });
 
-  it('submits allow-unprofitable sweeps without reward pricing', async () => {
+  it('wraps an undeployed SIPA sweep around the Multicall3 deploy+sweep batch', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const client = fakeClient();
+      const client = fakeClient({ deployed: false });
       const l1 = fakeL1TxUtilsAndStore();
-      const priceOracle = {
-        getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
-        getBaseFee: jest.fn(() => Promise.reject(new Error('unused'))),
-        getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
-        getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
-        getTokenAmountForNative: jest.fn((_token: EthAddress, _value: bigint, _roundUp: boolean) =>
-          Promise.reject(new Error('unused')),
-        ),
-      };
 
-      const summary = await makeSubmitter(store, { client, l1, priceOracle }).runOnce();
+      await makeSubmitter(store, { client, l1, allowUnprofitable: false }).runOnce();
+
+      const [request] = l1.sendTransaction.mock.calls[0];
+      expect((request.to as string).toLowerCase()).toBe(EXECUTOR.toString().toLowerCase());
+      const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+      expect((decoded.args[0] as string).toLowerCase()).toBe(MULTICALL3.toLowerCase());
+    });
+  });
+
+  it('estimates gas on the exact wrapped calldata it broadcasts', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ deployed: true });
+      const l1 = fakeL1TxUtilsAndStore();
+
+      await makeSubmitter(store, { client, l1, allowUnprofitable: false }).runOnce();
+
+      const estimated = (l1.l1TxUtils.estimateGas as jest.Mock).mock.calls[0][1] as { to: string; data: Hex };
+      const [request] = l1.sendTransaction.mock.calls[0];
+      expect(estimated.to).toBe(request.to);
+      expect(estimated.data).toBe(request.data);
+    });
+  });
+
+  it('submits allow-unprofitable sweeps unwrapped, paying the signer directly', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ deployed: true });
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { client, l1, allowUnprofitable: true }).runOnce();
 
       expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      expect(priceOracle.getNativeTokenPrice).not.toHaveBeenCalled();
-      expect(priceOracle.getTokenPrice).not.toHaveBeenCalled();
+      const [request] = l1.sendTransaction.mock.calls[0];
+      // Direct sweep on the SIPA; the sweep reward goes to the signer EOA, not the executor.
+      expect((request.to as string).toLowerCase()).toBe(SIPA.toString().toLowerCase());
+      expect((request.data as string).toLowerCase()).toContain(SENDER.toString().slice(2).toLowerCase());
+      expect((request.data as string).toLowerCase()).not.toContain(EXECUTOR.toString().slice(2).toLowerCase());
+      // No reward pricing anywhere: the fee store is never read.
       expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
     });
   });
 
-  it('still enforces the max fee cap when allow-unprofitable is set', async () => {
+  it('defers when the network gas price exceeds the operator ceiling', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtilsAndStore({ gasPrice: { maxFeePerGas: 100n, maxPriorityFeePerGas: 1n } });
 
-      const summary = await makeSubmitter(store, { l1, allowUnprofitable: true, maxFeePerGas: 50n }).runOnce();
+      const summary = await makeSubmitter(store, { l1, maxFeePerGas: 50n }).runOnce();
 
       expect(summary.deferred).toBe(1);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.lastReason).toBe('gas_too_high');
-    });
-  });
-
-  it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-
-      const summary = await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
-
-      expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('prices the token reward before comparing it with gas cost', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 500_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-      const priceOracle = fakePriceOracle({ tokenPrice: 3n });
-
-      const summary = await makeSubmitter(store, {
-        client,
-        l1,
-        config,
-        priceOracle,
-        allowUnprofitable: false,
-      }).runOnce();
-
-      expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('defers when oracle pricing makes the token reward unprofitable', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const priceOracle = fakePriceOracle({ nativePrice: 3n, tokenPrice: 1n });
-
-      await makeSubmitter(store, { client, l1, priceOracle, allowUnprofitable: false }).runOnce();
-
-      expect(l1.sendTransaction).not.toHaveBeenCalled();
-      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
-      expect(target?.lastReason).toBe('unprofitable');
-    });
-  });
-
-  it('pins a maxFeePerGas above the network estimate when the reward affords more', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      // (2_000_000 fee - 500_000 minProfit) / 100_000 gas = 15, above the network's 10.
-      const client = fakeClient({ depositFee: 2_000_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-
-      await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
-
-      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        maxFeePerGas: 15n,
-        maxPriorityFeePerGas: 1n,
-      });
-    });
-  });
-
-  it('caps the raised maxFeePerGas at the operator ceiling', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-
-      const summary = await makeSubmitter(store, {
-        client,
-        l1,
-        config,
-        allowUnprofitable: false,
-        maxFeePerGas: 12n,
-      }).runOnce();
-
-      expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        maxFeePerGas: 12n,
-        maxPriorityFeePerGas: 1n,
-      });
-    });
-  });
-
-  it('submits when fee plus subsidy clears the profit floor', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
-      const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 100_000n });
-
-      const summary = await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
-
-      expect(summary.submitted).toBe(1);
     });
   });
 

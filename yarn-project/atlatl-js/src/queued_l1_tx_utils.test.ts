@@ -156,4 +156,91 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     await expect(second).resolves.toMatchObject({ state: { nonce: 0 } });
     expect(spy).toHaveBeenCalledTimes(2);
   });
+
+  describe('serializeOnInclusion', () => {
+    function makeSerializedWrapper(): QueuedL1TxUtils {
+      const wrapper = makeWrapper();
+      wrapper.serializeOnInclusion = true;
+      return wrapper;
+    }
+
+    it('holds the next send until the previous tx reaches a terminal state', async () => {
+      let stateId = 0;
+      jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() => {
+        const id = stateId++;
+        return Promise.resolve({ txHash: `0x${id}` as Hex, state: { id, nonce: id } as L1TxState });
+      });
+      const monitorGates: Array<() => void> = [];
+      jest
+        .spyOn(L1TxUtils.prototype, 'monitorTransaction' as any)
+        .mockImplementation(() => new Promise(resolve => monitorGates.push(() => resolve({ status: 'success' }))));
+      const wrapper = makeSerializedWrapper();
+
+      // The first caller's promise resolves right after the raw send, without waiting for inclusion.
+      const first = await wrapper.sendTransaction(request);
+      expect(first.state.id).toBe(0);
+
+      // The second send stays queued behind the first tx's monitor.
+      const second = wrapper.sendTransaction(request);
+      await sleep(10);
+      expect(stateId).toBe(1);
+
+      // Terminal state (mined) releases the queue.
+      monitorGates[0]();
+      await expect(second).resolves.toMatchObject({ state: { id: 1 } });
+    });
+
+    it('releases the queue when the previous tx times out (dropped by the private relay)', async () => {
+      let stateId = 0;
+      jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() => {
+        const id = stateId++;
+        return Promise.resolve({ txHash: `0x${id}` as Hex, state: { id, nonce: id } as L1TxState });
+      });
+      jest
+        .spyOn(L1TxUtils.prototype, 'monitorTransaction' as any)
+        .mockRejectedValueOnce(new Error('tx timed out') as never)
+        .mockResolvedValue({ status: 'success' } as never);
+      const wrapper = makeSerializedWrapper();
+
+      await wrapper.sendTransaction(request);
+      // The timed-out monitor must unblock the queue, not wedge it.
+      await expect(wrapper.sendTransaction(request)).resolves.toMatchObject({ state: { id: 1 } });
+    });
+
+    it('deduplicates concurrent monitors of the same state', async () => {
+      let resolveMonitor!: (r: unknown) => void;
+      const monitorSpy = jest
+        .spyOn(L1TxUtils.prototype, 'monitorTransaction' as any)
+        .mockImplementation(() => new Promise(resolve => (resolveMonitor = resolve)));
+      const wrapper = makeSerializedWrapper();
+      const state = { id: 7, nonce: 7 } as L1TxState;
+
+      const a = wrapper.monitor(state);
+      const b = wrapper.monitor(state);
+      expect(monitorSpy).toHaveBeenCalledTimes(1);
+
+      resolveMonitor({ status: 'success' });
+      await expect(a).resolves.toEqual({ status: 'success' });
+      await expect(b).resolves.toEqual({ status: 'success' });
+    });
+
+    it('drains rehydrated non-terminal states before the first fresh send (startup barrier)', async () => {
+      const wrapper = makeSerializedWrapper();
+      let drained = false;
+      jest.spyOn(L1TxUtils.prototype, 'loadStateAndResumeMonitoring').mockResolvedValue(undefined as never);
+      jest.spyOn(wrapper, 'waitMonitoringStopped').mockImplementation(async () => {
+        await sleep(20);
+        drained = true;
+      });
+      jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() => {
+        // The barrier must complete before any send runs.
+        expect(drained).toBe(true);
+        return Promise.resolve({ txHash: '0x1' as Hex, state: { id: 1, nonce: 1 } as L1TxState });
+      });
+      jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any).mockResolvedValue({ status: 'success' } as never);
+
+      await wrapper.loadStateAndResumeMonitoring();
+      await expect(wrapper.sendTransaction(request)).resolves.toMatchObject({ state: { id: 1 } });
+    });
+  });
 });

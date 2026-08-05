@@ -10,7 +10,6 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { PriceOracle } from '../price_oracle/index.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
@@ -32,7 +31,6 @@ export interface ProverClaimRewardCollectorCreateOptions {
   l1Signer: L1SignerSource;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
-  priceOracle: PriceOracle;
   batchGasLimit?: bigint;
   /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
   startCheckpoint?: CheckpointNumber;
@@ -72,18 +70,12 @@ export class ProverClaimRewardCollector {
     this.builder = new ProverClaimBatchBuilder({
       pool: options.pool,
       portals: options.portals,
-      priceOracle: options.priceOracle,
       binding: options.binding,
       discoverer,
       publisher: this.publisher,
       store,
       senderAddress: options.l1TxUtils.getSenderAddress(),
-      defaultClaimPolicy: {
-        minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
-        minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
-        minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
-        minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-      },
+      defaultClaimPolicy: {},
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       // A background persist failure is unrecoverable: stop so an un-persisted range re-emits on restart.
       onFatal: err => {

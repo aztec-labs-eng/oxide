@@ -76,31 +76,16 @@ describe('createCliProgram', () => {
     expect(config.proverNodeUrl).toBe('https://prover.example');
   });
 
-  it('parses the early-proof profitability policy from CLI flags', async () => {
-    const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS,
-        '--early-proof-min-profit',
-        '1000',
-        '--early-proof-min-profit-margin-bps',
-        '500',
-        '--early-proof-proving-cost-per-checkpoint',
-        '250',
-      ],
-      {},
-    );
+  it('parses the early-proof reward threshold from CLI flags', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--early-proof-min-reward', '1000'], {});
 
-    expect(config.earlyProofPolicy).toEqual({
-      minEpochProfit: 1000n,
-      minEpochProfitMarginBps: 500n,
-      provingCostPerCheckpoint: 250n,
-    });
+    expect(config.earlyProofPolicy).toEqual({ minEpochReward: 1000n });
   });
 
   it('leaves the early-proof policy unset when no knob is given', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
 
-    expect(config.earlyProofPolicy).toEqual({});
+    expect(config.earlyProofPolicy).toEqual({ minEpochReward: undefined });
   });
 
   it('parses false boolean env values as false', async () => {
@@ -204,52 +189,48 @@ describe('createCliProgram', () => {
     expect(config.depositSubmission).toBeUndefined();
   });
 
-  it('parses deposit submission policy overrides', async () => {
+  it('parses submission policy overrides', async () => {
     const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS,
-        '--min-profit',
-        '1000',
-        '--gas-safety-multiplier',
-        '1.5',
-        '--max-fee-per-gas',
-        '42',
-        '--allow-unprofitable',
-      ],
+      [...REQUIRED_ARGS, '--gas-safety-multiplier', '1.5', '--max-fee-per-gas', '42', '--allow-unprofitable'],
       {},
     );
-    expect(config.depositSubmission?.minProfit).toBe(1000n);
     expect(config.gasSafetyMultiplier).toBe(1.5);
     expect(config.maxFeePerGas).toBe(42n);
     expect(config.allowUnprofitable).toBe(true);
   });
 
-  it('parses withdrawal batch policy overrides', async () => {
+  it('rejects the deleted profit flags as unknown options', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--min-profit', '1000'], {})).rejects.toThrow(/unknown option/);
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--reward-receiver', SUBSIDY_MANAGER], {})).rejects.toThrow(
+      /unknown option/,
+    );
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--withdrawal-min-batch-profit', '1000'], {})).rejects.toThrow(
+      /unknown option/,
+    );
+  });
+
+  it('parses the private submission RPC and its timeout', async () => {
     const config = await parseRunConfig(
-      [...REQUIRED_ARGS, '--withdrawal-min-batch-profit', '1000', '--withdrawal-min-batch-profit-margin-bps', '2500'],
+      [...REQUIRED_ARGS, '--submission-rpc-url', 'https://rpc.flashbots.net', '--submission-tx-timeout-ms', '500000'],
       {},
     );
-    expect(config.withdrawalMinBatchProfit).toBe(1000n);
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(2500n);
+    expect(config.submissionRpcUrl).toBe('https://rpc.flashbots.net');
+    expect(config.submissionTxTimeoutMs).toBe(500_000);
+  });
+
+  it('leaves the submission RPC unset by default (public mempool)', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(config.submissionRpcUrl).toBeUndefined();
+  });
+
+  it('parses withdrawal batch policy overrides', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--withdrawal-min-tip', '10'], {});
+    expect(config.withdrawalMinTip).toBe(10n);
   });
 
   it('leaves the withdrawal batch policy unset when its flags are omitted', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(config.withdrawalMinBatchProfit).toBeUndefined();
-    expect(config.withdrawalMinBatchProfitMarginBps).toBeUndefined();
-  });
-
-  it('rejects a profit margin of 100% or more', async () => {
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--withdrawal-min-batch-profit-margin-bps', '10000'], {}),
-    ).rejects.toThrow(/between 0 and 9999/);
-  });
-
-  it('parses withdrawal batch policy overrides from env vars', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS: '100',
-    });
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(100n);
+    expect(config.withdrawalMinTip).toBeUndefined();
   });
 
   it('leaves sanctions screening off when no Predicate options are set', async () => {

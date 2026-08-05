@@ -9,8 +9,8 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
+import { deployOperationExecutor } from '@oxide/l1-contracts';
 
-import { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
 import type { Hex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
@@ -41,16 +41,6 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
 const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
-// A trivial linear oracle: gas is free and token value maps 1:1, so any positive processor tip makes
-// the batch profitable. Keeps the test focused on discovery → finalization rather than pricing.
-const priceOracle: PriceOracle = {
-  getGasCost: () => Promise.resolve(0n),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: value => Promise.resolve(value),
-  getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
-};
-
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
   let aztecNode: AztecNode;
@@ -69,6 +59,9 @@ describe('e2e_atlatl_oxide_processor', () => {
   let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
+  // Shared OperationExecutor every processor submits through: it asserts a positive payout on-chain and
+  // sweeps it to the submitting signer, so a lost race reverts at the executor instead of landing unpaid.
+  let operationExecutor: EthAddress;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -83,12 +76,12 @@ describe('e2e_atlatl_oxide_processor', () => {
       poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
+      operationExecutor,
       teeSigner: portalUnderTest.signer,
       l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
-      priceOracle,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
-      profitManagerOptions: { intervalMs: 500 },
+      jobManagerOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
     });
 
@@ -101,6 +94,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
+    operationExecutor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
 
     // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.

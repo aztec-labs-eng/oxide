@@ -28,13 +28,3 @@ export interface BatchQuote {
   /** Subsidy the manager would pay for this batch, in the portal token. */
   subsidy: bigint;
 }
-
-/**
- * The gas price to quote a batch at, and to pin for its broadcast: at least the network's current estimate (needed
- * for inclusion right now), raised to the subsidy model's own reimbursement ceiling when one is known. Never drops
- * below the network estimate, since that is already the minimum needed for inclusion right now.
- */
-export function computeSafeGasPriceWei(params: { networkGasPriceWei: bigint; maxGasPriceWei?: bigint }): bigint {
-  const { networkGasPriceWei, maxGasPriceWei } = params;
-  return maxGasPriceWei !== undefined && maxGasPriceWei > networkGasPriceWei ? maxGasPriceWei : networkGasPriceWei;
-}

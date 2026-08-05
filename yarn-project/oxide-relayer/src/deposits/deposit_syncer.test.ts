@@ -343,7 +343,7 @@ describe('DepositSyncer', () => {
       await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
       await store.updatePendingSIPASweepRetry(
         { sipa: SIPA, token: TOKEN },
-        { nextCheckAt: new Date('2026-06-16T00:05:00.000Z'), lastReason: 'unprofitable' },
+        { nextCheckAt: new Date('2026-06-16T00:05:00.000Z'), lastReason: 'gas_too_high' },
       );
       await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
 

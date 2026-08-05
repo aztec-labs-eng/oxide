@@ -8,35 +8,33 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { CachedUnitPriceOracle, type CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
+import { BatchJobManager, BatchJobManagerOptions } from './batch_job_manager.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
-import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
 import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
-import { Binding, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
+import { Binding, PortalConfig, TransactionPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
-export type { CachedUnitPriceOracleOptions };
 export type TxSourceOptions = Partial<
   Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
 >;
-export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'intervalMs' | 'log'>>;
+export type JobManagerOptions = Partial<Pick<BatchJobManagerOptions, 'intervalMs' | 'log'>>;
 
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
   poolAddress: EthAddress;
+  /** OperationExecutor that wrapped batch submissions execute through. */
+  operationExecutor: EthAddress;
   portals: PortalConfig[];
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1TxUtils: L1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
-  profitManagerOptions?: ProfitManagerOptions;
+  jobManagerOptions?: JobManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
-  // How long an unprofitable batch is held out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  // How long a declined batch is held out of re-screening. Defaults to config.JOB_MANAGER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -53,7 +51,7 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
 export class WithdrawalProcessor {
   readonly txSource: TxSource;
   readonly jobBuilder: PortalJobBuilder;
-  readonly manager: ProfitableJobManager;
+  readonly manager: BatchJobManager;
   readonly publisher: BatchPublisher;
   private readonly log: Logger;
   private readonly userOnError?: (error: unknown) => void | Promise<void>;
@@ -79,43 +77,34 @@ export class WithdrawalProcessor {
     };
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
-    const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
+    const deferralBackoffMs = options.deferralBackoffMs ?? config.JOB_MANAGER__DEFERRAL_BACKOFF_MS;
 
     this.publisher = new BatchPublisher({
       store,
       pool: options.pool,
       outbox: options.outbox,
       portals: options.portals,
+      operationExecutor: options.operationExecutor,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
+      deferralBackoffMs,
       onError: options.onError,
     });
 
-    const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {
-      gasCostTtlMs: config.PRICE_ORACLE__GAS_COST_TTL_MS,
-      nativeTokenPriceTtlMs: config.PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
-      tokenPriceTtlMs: config.PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
-      ...options.priceOracleOptions,
-    });
-
-    this.manager = new ProfitableJobManager({
-      intervalMs: config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
-      ...options.profitManagerOptions,
+    this.manager = new BatchJobManager({
+      intervalMs: config.JOB_MANAGER__POLLING_INTERVAL_MS,
+      ...options.jobManagerOptions,
       portals: options.portals,
       store,
       outbox: options.outbox,
       pool: options.pool,
       senderAddress: options.l1TxUtils.getSenderAddress(),
+      operationExecutor: options.operationExecutor,
       transactionPolicy,
-      priceOracle,
       deferralBackoffMs,
       maxRetries,
       defaultBatchingPolicy: {
         minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
-        minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
-        minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
-        minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
-        minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
         allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
       publisher: this.publisher,
@@ -127,7 +116,7 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
-      retryIntervalMs: options.profitManagerOptions?.intervalMs ?? config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
+      retryIntervalMs: options.jobManagerOptions?.intervalMs ?? config.JOB_MANAGER__POLLING_INTERVAL_MS,
       maxRetries,
       onError: options.onError,
     });

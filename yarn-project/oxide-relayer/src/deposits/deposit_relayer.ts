@@ -6,7 +6,6 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
@@ -36,13 +35,14 @@ export interface DepositRelayerConfig {
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   /**
-   * Deposit-sweep submission policy; `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it.
-   * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
-   * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
+   * Deposit-sweep submission policy; `l1TxUtils`, `l1TxStore`, and `operationExecutor` are required alongside
+   * it. Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas
+   * estimation or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
-  priceOracle?: PriceOracle;
-  /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
+  /** OperationExecutor the default mode wraps sweeps in for the on-chain payment assertion. */
+  operationExecutor?: EthAddress;
+  /** Submit unwrapped, without the on-chain payment guarantee; shared with the withdrawal batching policy. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
   maxFeePerGas?: bigint;
@@ -118,8 +118,8 @@ export class DepositRelayer {
 
     let submitter: DepositSweepSubmitter | undefined;
     if (config.depositSubmission) {
-      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle) {
-        throw new Error('deposit submission requires l1TxUtils, l1TxStore, and a priceOracle');
+      if (!config.l1TxUtils || !config.l1TxStore || !config.operationExecutor) {
+        throw new Error('deposit submission requires l1TxUtils, l1TxStore, and an operationExecutor');
       }
       const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
       submitter = new DepositSweepSubmitter({
@@ -131,7 +131,7 @@ export class DepositRelayer {
         registry: config.registry,
         portal: config.portal,
         portalToken,
-        priceOracle: config.priceOracle,
+        operationExecutor: config.operationExecutor,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,
         maxFeePerGas: config.maxFeePerGas,

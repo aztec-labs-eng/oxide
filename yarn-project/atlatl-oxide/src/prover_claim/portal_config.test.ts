@@ -8,22 +8,14 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 
-import { ProfitablePartialEpochPolicy } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { TippedPartialEpochPolicy } from '@atlatl/atlatl-js/partial_epoch_policy/index.js';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import { createPortalConfig } from './portal_config.js';
 
-// Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
-const priceOracle = {
-  getGasCost: (g: bigint) => Promise.resolve(g),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (c: bigint) => Promise.resolve(c),
-  getTokenPrice: (_t: EthAddress, amt: bigint) => Promise.resolve(amt),
-} as any;
-
 const binding = { rollupVersion: new Fr(1), chainId: new Fr(31337), epochDuration: 32 };
 
-// Dwarfs the coarse claim-batch + proof-submission gas estimate, so discovery alone decides `submit`.
+// Any positive tip clears the default (zero) reward threshold, so discovery alone decides `submit`.
 const PROVER_TIP = 10n ** 15n;
 
 let l2Portal: AztecAddress;
@@ -100,16 +92,15 @@ const makePolicy = async (portal: any) => {
     subsidyManager: EthAddress.random(),
     subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) } as any,
   });
-  return new ProfitablePartialEpochPolicy({
+  return new TippedPartialEpochPolicy({
     binding,
     pool,
     portals: [config],
-    priceOracle,
   });
 };
 
-describe('ProfitablePartialEpochPolicy.shouldSubmit freeze gating', () => {
-  it('submits for a live portal whose withdrawal tip clears the profit threshold', async () => {
+describe('TippedPartialEpochPolicy.shouldSubmit freeze gating', () => {
+  it('submits for a live portal whose withdrawal tip clears the reward threshold', async () => {
     const portal = livePortal();
     const policy = await makePolicy(portal);
     const decision = await policy.shouldSubmit({

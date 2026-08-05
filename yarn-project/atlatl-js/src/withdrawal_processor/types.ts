@@ -5,11 +5,8 @@ import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import type { Hex } from 'viem';
 
-import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export type { PriceOracle } from '../price_oracle/index.js';
-export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
 export { omitUndefined, portalId } from '../types.js';
 
@@ -51,21 +48,10 @@ export interface PortalAdaptor {
 export interface BatchingPolicy {
   // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
   minWithdrawalTip: bigint;
-  // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
-  minWithdrawalProfit: bigint;
-  // Minimum per-withdrawal profit margin in basis points, measured against reward value.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
-  minWithdrawalProfitMarginBps: bigint;
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
-  minBatchProfit: bigint;
-  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
-  minBatchProfitMarginBps: bigint;
-  // Batch withdrawals even when the reward does not cover gas.
-  // Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
+  // Submit the Pool call directly, without the executor wrapper's on-chain payment assertion. For environments
+  // where zero-payment batches must still land. Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
   allowUnprofitable: boolean;
-  // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
-  // bound the batch.
+  // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap bounds the batch.
   maxItemsPerBatch?: number;
 }
 
@@ -77,7 +63,6 @@ export interface TransactionPolicy {
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  subsidyModel: SubsidyModel;
   policy?: Partial<BatchingPolicy>;
 }
 

@@ -6,9 +6,8 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
-import { ProfitablePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
+import { OxidePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
 
-import { PriceOracle } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -23,25 +22,14 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 1_000n;
 const WITHDRAW_AMOUNT = 400n;
 const PROCESSOR_TIP = 0n;
-// The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
-// factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
-// (the oracle prices gas as free); the publisher still consults the manager on the quoting path under test.
+// The prover tip alone must clear the static early-proof reward threshold below, so accrued-tips tracking
+// (not any pricing engine) is what triggers the partial proof.
 const PROVER_TIP = 50n;
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
 const SUBSIDY_BUDGET = 1_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-
-// A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
-// partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
-const priceOracle: PriceOracle = {
-  getGasCost: () => Promise.resolve(0n),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: value => Promise.resolve(value),
-  getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
-};
 
 describe('e2e_prover_early_submit', () => {
   let rollupSetup: RollupSetup;
@@ -50,7 +38,7 @@ describe('e2e_prover_early_submit', () => {
   let alice: AztecAddress;
 
   let httpServer: Server;
-  let publisher: ProfitablePartialEpochPublisher;
+  let publisher: OxidePartialEpochPublisher;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -103,15 +91,16 @@ describe('e2e_prover_early_submit', () => {
     await new Promise<void>(resolve => httpServer.listen(0, resolve));
     const nodeUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
-    publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
+    publisher = await OxidePartialEpochPublisher.createWithWithdrawalSubsidyManager({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
-      priceOracle,
-      onError: error => logger.error(`Publisher error: ${error}`),
+      // The static early-proof threshold: publish once accrued prover tips reach the single tip below.
+      earlySubmitPolicy: { minEpochReward: PROVER_TIP },
+      onError: (error: unknown) => logger.error(`Publisher error: ${error}`),
     });
   }, TIMEOUT);
 

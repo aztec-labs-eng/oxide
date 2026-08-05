@@ -3,13 +3,11 @@ import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } f
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
-
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
-import { type Hex, encodeFunctionData } from 'viem';
+import type { Hex } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import { EXECUTOR_MIN_PAYOUT, buildExecutorCall } from '../executor_call.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
@@ -18,8 +16,7 @@ export interface L1OperationSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
-  priceOracle: PriceOracle;
-  /** Submit operations even when unprofitable; shared with the other submission policies. */
+  /** Submit with `minPayout = 0`: execute the operation even when it pays nothing. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
   maxFeePerGas?: bigint;
@@ -38,13 +35,13 @@ export interface L1OperationRunSummary {
 }
 
 /**
- * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
+ * Polls due L1 operations and submits them through the executor with an on-chain payment assertion.
  *
- * An `eth_call` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields right
- * now. The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is
- * sent with, converted into the payout token through the price oracle — so it reverts instead of executing at a
- * loss when raced or when the payout shrinks. Pointing the relayer's L1 RPC at a private mempool (e.g. Flashbots
- * Protect) makes those reverts free.
+ * The submitted transaction pins `minPayout = 1`, so it reverts instead of executing unpaid when raced or when
+ * the payout vanishes; submitted via a private mempool (Flashbots Protect) that revert is dropped for free.
+ * `estimateGas` of the exact calldata is the free revert filter: a reverting estimate burns one retry attempt
+ * and the operation is dropped once the budget is spent. With `allowUnprofitable` the floor is pinned to zero
+ * instead, so zero-payout operations still execute; the executor stays as the operation channel itself.
  */
 export class L1OperationSubmitter {
   private readonly log: Logger;
@@ -80,37 +77,30 @@ export class L1OperationSubmitter {
       // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
     }
 
-    let payout: bigint;
+    // The exact calldata that will be broadcast: the payment floor is asserted on-chain, so estimation doubles
+    // as the free revert filter (already executed, invalid, or unpaid under a positive floor).
+    const call = buildExecutorCall({
+      executor: this.deps.executor,
+      target: operation.target,
+      data: `0x${operation.calldata.toString('hex')}`,
+      payoutToken: operation.payoutToken,
+      minPayout: this.deps.allowUnprofitable ? 0n : EXECUTOR_MIN_PAYOUT,
+    });
+
+    let gasLimit: bigint;
     try {
-      payout = await this.quotePayout(operation);
+      gasLimit = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), call);
     } catch (err) {
-      await this.handleQuoteFailure(operation, err, summary);
+      await this.handleEstimateFailure(operation, err, summary);
       return;
     }
 
-    let gasLimit: bigint;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
-    let minPayout = 0n;
     try {
-      // Estimate against a zero floor: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here.
-      gasLimit = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
-        to: this.deps.executor.toString(),
-        data: this.executeCalldata(operation, 0n),
-      });
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
-      if (!this.deps.allowUnprofitable) {
-        // Break-even for the exact tx being sent, in payout-token units, rounded up so the floor is never
-        // underestimated.
-        minPayout = await this.deps.priceOracle.getTokenAmountForNative(
-          operation.payoutToken,
-          gasLimit * gasPrice.maxFeePerGas,
-          true,
-        );
-      }
     } catch (err) {
-      this.log.warn('L1 operation gas/floor evaluation failed; deferring', {
+      this.log.warn('L1 operation gas price lookup failed; deferring', {
         event: 'l1_operation_deferred',
         cause: 'evaluation_error',
         error: errMessage(err),
@@ -131,25 +121,12 @@ export class L1OperationSubmitter {
       return;
     }
 
-    if (payout < minPayout) {
-      this.log.info('L1 operation deferred by payout floor', {
-        event: 'l1_operation_deferred',
-        cause: 'unprofitable',
-        payout: payout.toString(),
-        minPayout: minPayout.toString(),
-        ...operationLogFields(operation),
-      });
-      await this.defer(operation, 'unprofitable', summary);
-      return;
-    }
-
-    await this.broadcast(operation, this.executeCalldata(operation, minPayout), payout, gasLimit, gasPrice, summary);
+    await this.broadcast(operation, call.data, gasLimit, gasPrice, summary);
   }
 
   private async broadcast(
     operation: PendingL1Operation,
     data: Hex,
-    payout: bigint,
     gasLimit: bigint,
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: L1OperationRunSummary,
@@ -172,7 +149,6 @@ export class L1OperationSubmitter {
         event: 'l1_operation_submitted',
         txHash,
         nonce: state.nonce,
-        payout: payout.toString(),
         gasLimit: gasLimit.toString(),
         ...operationLogFields(operation),
       });
@@ -252,10 +228,11 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A reverting quote usually means the operation was executed by someone else or was never valid; either way it
-   * burns one attempt and the operation is dropped once the retry budget is spent.
+   * A reverting estimate usually means the operation was executed by someone else, was never valid, or pays
+   * nothing under a positive floor; either way it burns one attempt and the operation is dropped once the
+   * retry budget is spent.
    */
-  private async handleQuoteFailure(
+  private async handleEstimateFailure(
     operation: PendingL1Operation,
     err: unknown,
     summary: L1OperationRunSummary,
@@ -280,36 +257,6 @@ export class L1OperationSubmitter {
       ...operationLogFields(operation),
     });
     await this.defer(operation, 'simulation_reverted', summary, { incrementAttempts: true });
-  }
-
-  /** `eth_call` the exact execution with a zero floor: the return value is the payout the operation yields now. */
-  private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
-    const { result } = await this.deps.l1TxUtils.client.simulateContract({
-      address: this.deps.executor.toString(),
-      abi: OperationExecutorAbi,
-      functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        0n,
-      ],
-      account: this.deps.l1TxUtils.getSenderAddress().toString(),
-    });
-    return result;
-  }
-
-  private executeCalldata(operation: PendingL1Operation, minPayout: bigint): Hex {
-    return encodeFunctionData({
-      abi: OperationExecutorAbi,
-      functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        minPayout,
-      ],
-    });
   }
 
   private async defer(
@@ -340,7 +287,7 @@ function isMinedSuccess(state: L1TxState): boolean {
     return false;
   }
   // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (re-evaluate) to be safe --
-  // a real success makes the next quote revert and the operation is dropped through the retry budget.
+  // a real success makes the next estimate revert and the operation is dropped through the retry budget.
   return state.receipt?.status === 'success';
 }
 

@@ -12,6 +12,13 @@ export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
 };
 
 /**
+ * Flashbots Protect drops an unincluded tx after ~25 blocks (~6 minutes); wait out the whole drop window plus
+ * margin before declaring NOT_MINED, so a timeout genuinely means "dropped, safe to re-evaluate".
+ * Overridable with --submission-tx-timeout-ms.
+ */
+export const DEFAULT_SUBMISSION_TX_TIMEOUT_MS = 8 * 60_000;
+
+/**
  * A cancellation must be allowed to price above the operator's fee cap -- with `maxGwei` at the cap exactly,
  * a sweep sent at the cap could never be cancelled. 2.5x covers the 150% bump L1TxUtils puts on cancellations.
  */
@@ -22,6 +29,18 @@ export function deriveRelayerL1TxUtilsConfig(config: RunConfig): Partial<L1TxUti
     ...RELAYER_V1_L1_TX_UTILS_CONFIG,
     gasLimitBufferPercentage: Math.max(0, Math.round((config.gasSafetyMultiplier - 1) * 100)),
   };
+  if (config.submissionRpcUrl) {
+    // Private submission profile. No cancellations: a cancel would broadcast publicly, burning the nonce in
+    // the open and racing the (still privately pending) original. A timed-out tx is simply dropped by the
+    // relay, so the existing NOT_MINED reconcile path re-evaluates the work item.
+    out.cancelTxOnTimeout = false;
+    out.txTimeoutMs = config.submissionTxTimeoutMs ?? DEFAULT_SUBMISSION_TX_TIMEOUT_MS;
+    if (config.maxFeePerGas !== undefined) {
+      // No cancellation fee headroom needed above the operator's cap.
+      out.maxGwei = Number(config.maxFeePerGas) / 1e9;
+    }
+    return out;
+  }
   if (config.maxFeePerGas !== undefined) {
     out.maxGwei = (Number(config.maxFeePerGas) / 1e9) * CANCELLATION_FEE_HEADROOM;
   }

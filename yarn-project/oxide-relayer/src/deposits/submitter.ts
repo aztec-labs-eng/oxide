@@ -5,20 +5,14 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import { buildExecutorCall } from '../executor_call.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
-import {
-  type ProfitEvaluation,
-  computeProfitAwareMaxFeePerGas,
-  estimateDepositReward,
-  evaluateProfit,
-} from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
@@ -40,9 +34,10 @@ export interface DepositSweepSubmitterDeps {
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
-  priceOracle: PriceOracle;
+  /** OperationExecutor the default mode wraps sweeps in for the on-chain payment assertion. */
+  operationExecutor: EthAddress;
   chainId: bigint;
-  /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
+  /** Submit unwrapped, without the on-chain payment guarantee; the sweep reward goes straight to the signer. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
   maxFeePerGas?: bigint;
@@ -62,8 +57,10 @@ export interface SweepRunSummary {
 }
 
 /**
- * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
- * SIPAs go through Multicall3; deployed ones are swept directly.
+ * Polls due sweep targets, revalidates, and submits sweeps with an on-chain payment assertion: the sweep is
+ * wrapped in `OperationExecutor.execute` with the sweep reward routed to the executor and `minPayout = 1`, so
+ * an unpaid sweep reverts instead of landing. Undeployed SIPAs go through Multicall3; deployed ones are swept
+ * directly. With `allowUnprofitable` the sweep is submitted unwrapped and pays the signer directly.
  */
 export class DepositSweepSubmitter {
   private readonly log: Logger;
@@ -238,66 +235,27 @@ export class DepositSweepSubmitter {
     }
 
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
-    let profit: ProfitEvaluation;
     try {
       gasPrice = await this.gasPrice();
-      if (this.deps.allowUnprofitable) {
-        profit = evaluateProfit({
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          allowUnprofitable: true,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
-      } else {
-        const reward = await estimateDepositReward(
-          {
-            publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
-            depositSubsidyManager: this.deps.config.depositSubsidyManager,
-          },
-          { sentToken: target.token, portalToken: this.deps.portalToken },
-          known.depositFeeStore,
-        );
-        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.portalToken, reward);
-        const nativeUnitPrice = await this.deps.priceOracle.getNativeTokenPrice(1n);
-        gasPrice = {
-          ...gasPrice,
-          maxFeePerGas: computeProfitAwareMaxFeePerGas({
-            rewardValue,
-            minProfit: this.deps.config.minProfit,
-            gasLimit,
-            nativeUnitPrice,
-            networkMaxFeePerGas: gasPrice.maxFeePerGas,
-            maxFeePerGasCap: this.deps.maxFeePerGas,
-          }),
-        };
-        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
-        profit = evaluateProfit({
-          rewardValue,
-          gasCostValue,
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          minProfit: this.deps.config.minProfit,
-          allowUnprofitable: false,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
-      }
     } catch (err) {
-      this.log.warn('Profitability check failed; deferring sweep', {
+      this.log.warn('Gas price lookup failed; deferring sweep', {
         event: 'deposit_sweep_deferred',
-        cause: 'profitability_error',
+        cause: 'gas_price_error',
         error: errMessage(err),
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
       return;
     }
-    if (!profit.ok) {
-      this.log.info('Sweep deferred by profitability gate', {
+    if (this.deps.maxFeePerGas !== undefined && gasPrice.maxFeePerGas > this.deps.maxFeePerGas) {
+      this.log.info('Sweep deferred by gas price cap', {
         event: 'deposit_sweep_deferred',
-        cause: profit.reason,
+        cause: 'gas_too_high',
+        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
         balance: balance.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, profit.reason, summary);
+      await this.defer(target, 'gas_too_high', summary);
       return;
     }
 
@@ -461,8 +419,14 @@ export class DepositSweepSubmitter {
     return latest <= nonce && pending > nonce;
   }
 
+  /**
+   * Default mode routes the sweep reward to the executor (`sweepArgs.relayer` = executor) and wraps the call
+   * so the executor asserts a positive payout and sweeps it to the signer. `allowUnprofitable` submits the
+   * plain sweep with the reward paid straight to the signer.
+   */
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
-    return buildSweepCall({
+    const wrapped = !this.deps.allowUnprofitable;
+    const inner = buildSweepCall({
       deployed,
       registry: this.deps.registry,
       sipa: target.sipa,
@@ -477,9 +441,18 @@ export class DepositSweepSubmitter {
       },
       sweepArgs: {
         token: target.token.toString(),
-        relayer: this.relayerAddress().toString(),
+        relayer: (wrapped ? this.deps.operationExecutor : this.txSenderAddress()).toString(),
         subsidyManager: this.depositSubsidyManagerAddress().toString(),
       },
+    });
+    if (!wrapped) {
+      return inner;
+    }
+    return buildExecutorCall({
+      executor: this.deps.operationExecutor,
+      target: inner.to,
+      data: inner.data,
+      payoutToken: this.deps.portalToken,
     });
   }
 
@@ -540,10 +513,6 @@ export class DepositSweepSubmitter {
 
   private txSenderAddress(): EthAddress {
     return this.deps.l1TxUtils.getSenderAddress();
-  }
-
-  private relayerAddress(): EthAddress {
-    return this.deps.config.rewardReceiver ?? this.deps.l1TxUtils.getSenderAddress();
   }
 
   private depositSubsidyManagerAddress(): EthAddress {

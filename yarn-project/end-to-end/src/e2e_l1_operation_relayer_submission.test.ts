@@ -100,14 +100,15 @@ describe('e2e_l1_operation_relayer_submission', () => {
           state: { backend: 'sqlite', sqlitePath: statePath },
           resolverScope: 'all',
           resolverAllowlist: [],
-          workerId: 'e2e-l1-operation-relayer',
-          leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
-          // Profit-gating needs a real price oracle (only the identity placeholder exists); run with the
-          // profit check off, matching the deploy default, so the guard in main.ts admits startup.
-          allowUnprofitable: true,
+          // Default mode: the submitted tx pins `minPayout = 1`, so the reward-paying operation must pay out
+          // on-chain for the execution to land.
+          allowUnprofitable: false,
+          // Route raw sends through the "submission RPC" (the same anvil node): exercises the routing
+          // transport and the inclusion-serialized send queue on a real chain.
+          submissionRpcUrl: l1RpcUrl,
           l1OperationsPollIntervalMs: 5_000,
           // No executor override: the relayer defaults to the registry entry's operationExecutor.
           l1OperationsSubmission: {
@@ -166,6 +167,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
           1,
         );
 
+        // The executor swept the full payout to the signer EOA and kept nothing.
         const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
         expect(await tokenContract.read.balanceOf([relayerAddress])).toBe(REWARD);
         expect(await tokenContract.read.balanceOf([executor])).toBe(0n);

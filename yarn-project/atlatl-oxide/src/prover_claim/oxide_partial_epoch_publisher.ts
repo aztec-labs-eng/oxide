@@ -6,21 +6,15 @@ import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interf
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
+import { EarlySubmitPolicy, TippedPartialEpochPolicy } from '@atlatl/atlatl-js/partial_epoch_policy/index.js';
 import { PartialEpochPublisher } from '@atlatl/atlatl-js/partial_epoch_publisher/index.js';
-import {
-  CachedUnitPriceOracleOptions,
-  ClaimPolicy,
-  EarlySubmitPolicy,
-  PriceOracle,
-  ProfitablePartialEpochPolicy,
-} from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
 import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.js';
 import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
 import { createPortalConfig } from './portal_config.js';
 
-export interface ProfitablePartialEpochPublisherConfig {
+export interface OxidePartialEpochPublisherConfig {
   nodeUrl: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
@@ -30,35 +24,35 @@ export interface ProfitablePartialEpochPublisherConfig {
   subsidyManagerAddresses: EthAddress[];
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
-  /** Subsidy economics the estimator prices prover claims against, one per portal, aligned with `portalAddresses`. */
+  /** Subsidy models, one per portal, aligned with `portalAddresses`; each validated against its portal. */
   subsidyModels: SubsidyModel[];
   l1Client: ViemClient;
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
-  /** Epoch-level early-submit thresholds for the whole partial epoch. */
+  /** Static early-submit threshold: accrued prover tips at which the partial proof is published. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
-  /** Per-portal claim thresholds, aligned with `portalAddresses`. */
-  claimPolicies?: Partial<ClaimPolicy>[];
-  rollupSubmitEpochProofGas?: bigint;
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
   onError?: (error: unknown) => void | Promise<void>;
 }
 
-export class ProfitablePartialEpochPublisher {
+/**
+ * Publishes a partial epoch proof once the epoch's accrued prover tips reach the operator's static
+ * threshold. Prover rails submit directly — `msg.sender` is protocol-relevant for first-prover capture — so
+ * the payment guarantee comes from the Pool's on-chain reward floors, not the executor wrapper.
+ */
+export class OxidePartialEpochPublisher {
   private constructor(
-    readonly policy: ProfitablePartialEpochPolicy,
+    readonly policy: TippedPartialEpochPolicy,
     readonly publisher: PartialEpochPublisher,
     private readonly adaptors: ProverClaimDiscoveryAdaptor[],
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
-   * `subsidyManagerAddresses`, each validated against its paired portal.
+   * Build a publisher whose portals are validated against the deployed `WithdrawalSubsidyManager`s at
+   * `subsidyManagerAddresses`.
    */
   static async createWithWithdrawalSubsidyManager(
-    config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModels'>,
-  ): Promise<ProfitablePartialEpochPublisher> {
+    config: Omit<OxidePartialEpochPublisherConfig, 'subsidyModels'>,
+  ): Promise<OxidePartialEpochPublisher> {
     const subsidyModels = await createAlignedWithdrawalSubsidyModels(
       config.l1Client,
       config.portalAddresses,
@@ -69,7 +63,7 @@ export class ProfitablePartialEpochPublisher {
     return this.create({ ...config, subsidyModels });
   }
 
-  static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
+  static async create(config: OxidePartialEpochPublisherConfig): Promise<OxidePartialEpochPublisher> {
     if (
       config.subsidyManagerAddresses.length !== config.portalAddresses.length ||
       config.subsidyModels.length !== config.portalAddresses.length
@@ -93,19 +87,15 @@ export class ProfitablePartialEpochPublisher {
           portal: new OxidePortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddresses[i],
           subsidyModel: config.subsidyModels[i],
-          policy: config.claimPolicies?.[i],
         }),
       ),
     );
 
-    const policy = await ProfitablePartialEpochPolicy.create({
+    const policy = await TippedPartialEpochPolicy.create({
       poolAddress: config.poolAddress,
       l1Client: config.l1Client,
       portals,
-      priceOracle: config.priceOracle,
-      priceOracleOptions: config.priceOracleOptions,
       earlySubmitPolicy: config.earlySubmitPolicy,
-      rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
     });
 
     const publisher = await PartialEpochPublisher.create({
@@ -118,7 +108,7 @@ export class ProfitablePartialEpochPublisher {
       onError: config.onError,
     });
 
-    return new ProfitablePartialEpochPublisher(
+    return new OxidePartialEpochPublisher(
       policy,
       publisher,
       portals.map(portal => portal.adaptor),

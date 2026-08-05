@@ -16,10 +16,10 @@ This was driven by the need to cheaply publish refund proofs (honk).
 
 ## OperationExecutor
 
-Relayers execute operations through the `OperationExecutor`, a small permissionless L1 contract: it calls `target` with the calldata, requires its resulting `payoutToken` balance to be at least the relayer-supplied `minPayout`, and transfers the full balance to `msg.sender`. Relayers pass their break even point as `minPayout`, so a lost race or a smaller than expected payout reverts. If they submit this via something like flashbots protect, they can be sure they never pay for the reverting tx.
+Relayers execute operations through the `OperationExecutor`, a small permissionless L1 contract: it calls `target` with the calldata, requires its resulting `payoutToken` balance to be at least the relayer-supplied `minPayout`, and transfers the full balance to `msg.sender`. The deployed relayer pins `minPayout = 1`: any positive payout satisfies it, and an operation that would pay nothing — a lost race, a drained reward source — reverts instead of landing. The relayer does not value the payout token; the system's economics (tips plus funded subsidy managers) make any paying operation worth executing. Submission through Flashbots Protect (`--submission-rpc-url`) is the deployed mechanism, so the reverting tx is dropped by the relay and never paid for. With `--allow-unprofitable` the relayer pins `minPayout = 0` so zero-payout operations (migration flows) still execute.
 
 ## Trust model
 
-- A broadcast is unauthenticated data, so relayers need to make sure they'll break even by relaying the l1 operation.
-- Spam is bounded: a garbage operation costs a relayer one `eth_call` per retry, capped by its retry budget, while costing real fee juice to senders.
-- The payout token is broadcaster-chosen; correctly valuing it is relayer-side policy.
+- A broadcast is unauthenticated data; the executor's `minPayout` assertion is what protects the relayer from executing unpaid.
+- Spam is bounded: a garbage operation costs a relayer one `eth_estimateGas` per retry, capped by its retry budget, while costing real fee juice to senders.
+- The payout token is broadcaster-chosen; the relayer never values it — it only requires the payout to be positive.

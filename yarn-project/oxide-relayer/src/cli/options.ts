@@ -9,7 +9,6 @@ import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_oper
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
-const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
@@ -22,10 +21,10 @@ export const RELAYER_ENV_VARS = [
   'ETHEREUM_HOST',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
+  'OXIDE_RELAYER_SUBMISSION_RPC_URL',
+  'OXIDE_RELAYER_SUBMISSION_TX_TIMEOUT_MS',
   'OXIDE_RELAYER_PROVER_NODE_URL',
-  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
-  'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
-  'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
+  'OXIDE_RELAYER_EARLY_PROOF_MIN_REWARD',
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
   'OXIDE_RELAYER_PRIVATE_KEY_ENV',
@@ -37,8 +36,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_SQLITE_PATH',
   'OXIDE_RELAYER_RESOLVER_SCOPE',
   'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
-  'OXIDE_RELAYER_WORKER_ID',
-  'OXIDE_RELAYER_LEASE_TTL_MS',
   'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
@@ -47,14 +44,10 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_OPERATION_EXECUTOR',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
-  'OXIDE_RELAYER_REWARD_RECEIVER',
-  'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
   'OXIDE_RELAYER_MAX_FEE_PER_GAS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
@@ -88,27 +81,30 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     fallback: ['OXIDE_AZTEC_NODE_URL'],
   },
   {
+    flags: '--submission-rpc-url <url>',
+    description: 'private submission RPC (e.g. Flashbots Protect); raw sends go here, all other calls use --l1-rpc',
+    env: 'OXIDE_RELAYER_SUBMISSION_RPC_URL',
+  },
+  {
+    flags: '--submission-tx-timeout-ms <ms>',
+    description:
+      'how long a privately-submitted tx may stay pending before it is treated as dropped (defaults to the ' +
+      'Flashbots Protect drop window plus margin)',
+    env: 'OXIDE_RELAYER_SUBMISSION_TX_TIMEOUT_MS',
+    parseVal: value => parsePositiveInteger(value, 'submission tx timeout'),
+  },
+  {
     flags: '--prover-node-url <url>',
     description: 'ProverNode RPC URL used to request early withdrawal proofs',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
   },
   {
-    flags: '--early-proof-min-profit <amount>',
-    description: "minimum partial-epoch proof profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit'),
-  },
-  {
-    flags: '--early-proof-min-profit-margin-bps <bps>',
-    description: 'minimum partial-epoch proof profit margin in basis points of the reward value',
-    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof min profit margin'),
-  },
-  {
-    flags: '--early-proof-proving-cost-per-checkpoint <amount>',
-    description: "off-chain proving cost per checkpoint in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
-    parseVal: value => parseNonNegativeIntString(value, 'early proof proving cost per checkpoint'),
+    flags: '--early-proof-min-reward <amount>',
+    description:
+      'accrued prover tips, in portal token base units, at which a partial epoch proof is published; ' +
+      'calibrate it to cover proving compute plus typical claim gas',
+    env: 'OXIDE_RELAYER_EARLY_PROOF_MIN_REWARD',
+    parseVal: value => parseNonNegativeIntString(value, 'early proof min reward'),
   },
   {
     flags: '--modes <list>',
@@ -165,14 +161,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'comma-separated resolver allowlist',
     env: 'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
   },
-  { flags: '--worker-id <id>', description: 'worker id for state-store leases', env: 'OXIDE_RELAYER_WORKER_ID' },
-  {
-    flags: '--lease-ttl-ms <ms>',
-    description: 'work lease TTL in milliseconds',
-    env: 'OXIDE_RELAYER_LEASE_TTL_MS',
-    defaultValue: DEFAULT_LEASE_TTL_MS,
-    parseVal: value => parsePositiveInteger(value, 'lease TTL'),
-  },
   {
     flags: '--deposit-poll-interval-ms <ms>',
     description: 'interval between deposit relayer poll cycles',
@@ -217,7 +205,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--withdrawal-deferral-backoff-ms <ms>',
-    description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
+    description: 'how long a declined withdrawal batch is held out of re-screening before the next attempt',
     env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
   },
@@ -227,18 +215,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
       'minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart',
     env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
     parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
-  },
-  {
-    flags: '--withdrawal-min-batch-profit <amount>',
-    description: "minimum withdrawal batch profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch profit'),
-  },
-  {
-    flags: '--withdrawal-min-batch-profit-margin-bps <bps>',
-    description: 'minimum withdrawal batch profit margin in basis points of the reward value (0-9999)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
-    parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
   },
   {
     flags: '--operation-executor <address>',
@@ -268,21 +244,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parsePositiveInteger(value, 'L1 operations max retries'),
   },
   {
-    flags: '--reward-receiver <address>',
-    description: 'address credited the sweep reward (defaults to the signer address)',
-    env: 'OXIDE_RELAYER_REWARD_RECEIVER',
-    parseVal: value => parseAddress(value, 'reward receiver'),
-  },
-  {
-    flags: '--min-profit <amount>',
-    description: "minimum sweep profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_MIN_PROFIT',
-    defaultValue: '0',
-    parseVal: value => parseNonNegativeIntString(value, 'min profit'),
-  },
-  {
     flags: '--gas-safety-multiplier <number>',
-    description: 'multiplier applied to the simulated gas estimate',
+    description: 'buffer multiplier applied to the estimated gas limit before submission',
     env: 'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
     defaultValue: DEFAULT_GAS_SAFETY_MULTIPLIER,
     parseVal: value => parseMultiplier(value, 'gas safety multiplier'),
@@ -295,7 +258,9 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--allow-unprofitable [value]',
-    description: 'submit sweeps and withdrawal batches even when unprofitable',
+    description:
+      'submit without the on-chain payment guarantee: sweeps and withdrawal batches go unwrapped, L1 ' +
+      'operations pin a zero payout floor (migration flows, test environments)',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
@@ -385,15 +350,6 @@ function parseNonNegativeInteger(value: string | boolean, label: string): number
   const result = schemas.Integer.safeParse(value);
   if (!result.success || result.data < 0) {
     throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
-  }
-  return result.data;
-}
-
-/** A profit margin of 100% or more can never be met (profit is always below the reward), so cap bps below 10000. */
-function parseBps(value: string | boolean, label: string): number {
-  const result = schemas.Integer.safeParse(value);
-  if (!result.success || result.data < 0 || result.data >= 10_000) {
-    throw new InvalidArgumentError(`${label} must be an integer between 0 and 9999.`);
   }
   return result.data;
 }
