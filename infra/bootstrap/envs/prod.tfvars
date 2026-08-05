@@ -20,3 +20,19 @@ l1_chain_id  = "1"              # Ethereum mainnet
 
 svc_host_instance_type = "t3.2xlarge"
 
+
+# ---------- Signing keys (keys/prod.keys.yaml) ----------
+#
+# Prod is the only env under KMS custody, so these are required here and nowhere else. The plan
+# fails with a named error if the first two are unset while the manifest provisions a key.
+#
+# key_provisioning_role_arn must keep kms:PutKeyPolicy — AWS's lockout safety check requires the
+# principal calling it to be able to call it again. key_admin_role_arns is the list of people who
+# could make themselves signers, so keep it short.
+
+key_provisioning_role_arn = "" # REPLACE: the SSO Admin role this root is applied as
+key_admin_role_arns       = [] # REPLACE: roles permitted to administer signing keys
+human_signer_role_arns    = [] # REPLACE: SSO roles allowed to sign; empty means no human path
+
+# organization_id            = "o-xxxxxxxxxx"   # denies kms:Sign outside the org
+# grant_retiring_principal_arn = ""             # revoke a grant during an incident without an apply

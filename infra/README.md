@@ -10,7 +10,7 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 
 | Stage                         | What                                                                                                     | Where                                        | Cadence                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
-| Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, TEE fleet substrate, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
+| Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, signing keys (prod), TEE host launch template, TEE fleet substrate, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
 | Shared L1 deploy              | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                        | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
 | Per-version tuple deploy      | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                 | `deploy/deploy`, version branch              | Per version                                |
 
@@ -29,8 +29,10 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
                            #   static sites, secrets, host launch template, tee-fleet substrate, shared SSM
+  keys.tf                  # signing keys under KMS custody, from the kms platform repo's modules
+  keys/<env>.keys.yaml     # the signing-key inventory that drives it. prod only — see keys/README.md
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
-  envs/<env>.tfvars        # per-env inputs (account id, key pair name)
+  envs/<env>.tfvars        # per-env inputs (account id, key pair name, signing-key roles)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key

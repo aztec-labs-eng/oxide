@@ -22,6 +22,8 @@ on:
         options:
           - dev
           - staging
+          # Prod is the only env with signing keys, so it is the only dispatch that plans them.
+          - prod
         default: dev
 
 permissions:
@@ -70,6 +72,29 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
+
+      # keys.tf sources the signing-key modules from the private kms repo, and `terraform init`
+      # installs them whatever the env — the count that disables them for dev and staging is
+      # evaluated later. GITHUB_TOKEN is scoped to this repo and cannot read another, so this mints
+      # an installation token for kms alone, good for an hour.
+      - name: Mint a read token for the kms module source
+        id: kms-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.KMS_MODULE_APP_ID }}
+          private-key: ${{ secrets.KMS_MODULE_APP_PRIVATE_KEY }}
+          owner: aztec-labs-eng
+          repositories: kms
+
+      # The module source is an ssh:// URL and the runner has no SSH key, so send it over HTTPS
+      # carrying the token. The rewrite must match keys.tf's source string exactly.
+      - name: Point the kms module source at HTTPS
+        env:
+          KMS_TOKEN: ${{ steps.kms-token.outputs.token }}
+        run: |
+          git config --global \
+            "url.https://x-access-token:${KMS_TOKEN}@github.com/aztec-labs-eng/kms.git.insteadOf" \
+            "ssh://git@github.com/aztec-labs-eng/kms.git"
 
       - name: Enable S3 backend
         run: mv backend.s3.tf.disabled backend.s3.tf

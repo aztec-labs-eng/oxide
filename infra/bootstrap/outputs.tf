@@ -156,3 +156,34 @@ output "ssm_param_name_prefix" {
   description = "Prefix every shared SSM parameter shares (/oxide/<env>/). Use in IAM wildcards."
   value       = module.shared_config.name_prefix
 }
+
+# ---------- Signing keys ----------
+
+output "signing_keys" {
+  description = "Provisioned signing keys: ARN, alias, derived address and public key. Empty on any env with no keys/<env>.keys.yaml."
+  value = {
+    for id, k in module.signing_key : id => {
+      arn                   = k.key_arn
+      alias                 = k.alias
+      address               = k.ethereum_address
+      public_key            = k.public_key
+      public_key_compressed = k.public_key_compressed
+      byok                  = k.byok
+    }
+  }
+}
+
+output "signing_key_ci_role_arns" {
+  description = "CI roles created for keys carrying a github block. Empty on prod by design — prod deploys run from a laptop."
+  value       = { for id, a in module.signing_access : id => a.github_role_arn if a.github_role_arn != null }
+}
+
+output "key_inventory" {
+  description = "Every manifest entry including the keys this root does not create — the declared inventory, not the built one."
+  value       = merge([for r in module.key_registry : r.keys]...)
+}
+
+output "key_secrets_inventory" {
+  description = "Declared non-key credentials. Inventory only: nothing provisions or wraps one at kms v0.1.0."
+  value       = merge([for r in module.key_registry : r.secrets]...)
+}

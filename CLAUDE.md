@@ -14,13 +14,15 @@ Any change to:
 
 MUST be reflected in engineering-design-docs/oxide.md in the same change. Changes to `yarn-project/oxide-relayer/**` (relayer watchers, submitter, CLI/config) MUST instead be reflected in engineering-design-docs/relayer.md. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 
-## Workflow rule: `infra/keys` is the key inventory — keep it complete
+## Workflow rule: `infra/bootstrap/keys` is the key inventory — keep it complete
 
-`infra/keys/envs/<env>.keys.yaml` is the authoritative list of every piece of signing or derivation material oxide holds, per environment; `infra/keys/README.md` is its human summary. Read both before touching anything that handles a private key, and treat them a 'soon-to-be' authoritative source of truth.
+`infra/bootstrap/keys/prod.keys.yaml` is the authoritative list of every piece of signing or derivation material oxide's mainnet protocol depends on; `infra/bootstrap/keys/README.md` is its human summary. Read both before touching anything that handles a private key, and treat them a 'soon-to-be' authoritative source of truth.
 
-Any change that adds, removes, moves or re-scopes key material MUST update the manifests for the environments it affects, and the README table, in the same change. If you find material that exists in code but is missing from a manifest, flag it, then add the declaration — a gap in the inventory is a bug in the inventory. For new keys you add, implement them in code, then add the declaration to the manifest for each environment that holds it (and the README). Do not provision a new key with the kms module - that pipeline does not exist yet.
+Prod is the only environment under KMS custody — dev and staging have no manifest and manage no KMS keys, because their material is testnet throwaway that stays in Secrets Manager. Declare mainnet material only.
 
-A declaration is `id`, `owner`, `tier`, `signs`, `rotatable` and `blast_radius`, plus `use_case` (A1–A5) for anything that signs, plus `scheme`, `wrap_reason`, `justification` and `expiry` for `kms-wrapped`.
+Any change that adds, removes, moves or re-scopes mainnet key material MUST update the manifest and the README table in the same change. If you find material that exists in code but is missing from the manifest, flag it, then add the declaration — a gap in the inventory is a bug in the inventory. Adding a `provision:` block provisions a real KMS key on the next apply, so add one only when the consumer can actually use a KMS-backed signer; otherwise declare the entry without it.
+
+A declaration is `id`, `owner`, `tier`, `signs`, `rotatable` and `blast_radius`, plus `use_case` (A1–A5) for anything that signs, plus `scheme`, `wrap_reason`, `justification` and `expiry` for `kms-wrapped`. `blast_radius` is one sentence — the plan fails past 200 characters. A credential that is not a key (an API key, a URL embedding one) goes in `secrets:` instead, with `what`, `leak_cost` and `rotation`.
 
 ## Design-doc style
 

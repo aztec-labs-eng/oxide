@@ -10,6 +10,13 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 5.40, < 7.0"
     }
+    # kms-signing-key derives each key's Ethereum address by shelling out. It runs on every plan
+    # once a key exists, so the planning principal needs kms:GetPublicKey and the runner needs
+    # `cast` or `python3`.
+    external = {
+      source  = "hashicorp/external"
+      version = ">= 2.3"
+    }
   }
 
   # Backend is intentionally omitted here. The first apply runs against LOCAL

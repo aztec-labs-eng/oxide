@@ -82,3 +82,78 @@ variable "state_kms_alias" {
   type        = string
   default     = "alias/oxide-infra-tfstate"
 }
+
+# ---------- Signing keys (prod only; see keys.tf) ----------
+#
+# All default to "no signing keys managed here", which is the state of every env whose
+# keys/<env>.keys.yaml does not exist. keys.tf fails the plan if a manifest provisions keys while
+# the first two are still unset.
+
+variable "key_provisioning_role_arn" {
+  description = <<-EOT
+    The role Terraform assumes in this account. The only principal permitted to issue a grant that
+    carries kms:Sign, so signing authority is conferred through a reviewed plan and not by hand.
+
+    It must retain kms:PutKeyPolicy: AWS's lockout safety check requires the principal calling
+    PutKeyPolicy to be able to call it again.
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "key_admin_role_arns" {
+  description = <<-EOT
+    Roles permitted to administer signing keys — policy changes, grants, deletion scheduling,
+    material import. Every other principal in the account is denied those actions by the key policy.
+
+    This is the list of people who could become signers if they chose to; AWS documents that a key
+    administrator can grant itself use of the key. Keep it short.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
+variable "human_signer_role_arns" {
+  description = "SSO permission-set role ARNs allowed to sign, via an AllowSignByHumans statement carrying the step-up condition. Empty means no human path at all."
+  type        = list(string)
+  default     = []
+}
+
+variable "key_step_up_mechanism" {
+  description = <<-EOT
+    How a human proves step-up authentication: `iam-mfa`, `principal-tag`, or `none`.
+
+    Our SSO is IAM Identity Center, and AWS does not populate aws:MultiFactorAuthPresent for
+    Identity Center principals — `iam-mfa` emits a statement that never matches, so the human path
+    fails closed. `principal-tag` reads an attribute mapped from the IdP onto a session tag, which
+    is the documented Identity Center route.
+
+    UNVERIFIED against the live tenant. Confirm the attribute is actually set before a key that
+    matters depends on it; a tag that is never populated also fails closed.
+  EOT
+  type        = string
+  default     = "principal-tag"
+
+  validation {
+    condition     = contains(["iam-mfa", "principal-tag", "none"], var.key_step_up_mechanism)
+    error_message = "key_step_up_mechanism must be iam-mfa, principal-tag or none."
+  }
+}
+
+variable "key_step_up_principal_tag" {
+  description = "Session tag proving step-up authentication, when the mechanism is principal-tag."
+  type        = object({ key = string, value = string })
+  default     = { key = "authnContext", value = "mfa" }
+}
+
+variable "organization_id" {
+  description = "AWS Organizations id. When set, kms:Sign is denied outside the organization, containing the grant path."
+  type        = string
+  default     = null
+}
+
+variable "grant_retiring_principal_arn" {
+  description = "Principal permitted to retire signing grants, i.e. revoke access during an incident without an apply."
+  type        = string
+  default     = null
+}
