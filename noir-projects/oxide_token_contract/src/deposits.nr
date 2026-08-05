@@ -162,10 +162,14 @@ pub unconstrained fn next_deposits(
 /// actually make it to a block.
 unconstrained fn prune_spent(contract_address: AztecAddress, owner: AztecAddress) {
     let deposits = deposits(contract_address, owner);
-    // Removing the current element from inside `for_each` is documented-safe for CapsuleArray.
-    deposits.for_each(|index, deposit: Deposit| {
-        if check_nullifier_exists(deposit.nullifier) {
-            deposits.remove(index);
+    // Iterate backward: `CapsuleArray.for_each` reads the length once and does not support `remove` from inside the
+    // callback -- removing mid-iteration makes the trailing `get` calls read past the shortened array. Backward
+    // indexing keeps every index still to be visited valid after a removal.
+    let mut i = deposits.len();
+    while i > 0 {
+        i -= 1;
+        if check_nullifier_exists(deposits.get(i).nullifier) {
+            deposits.remove(i);
         }
-    });
+    }
 }
