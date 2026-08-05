@@ -140,6 +140,8 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterAccount.secret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterAccount.salt.toString();
     process.env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = sponsoredFpc.toString();
+    // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
+    process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
 
     await registerResolverAndUser({

@@ -24,6 +24,13 @@ export interface ResolverSipaBroadcasterBlock {
   sponsoredFpcAddress?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
+  /**
+   * `all` (default) runs the single-process service on local state; `watcher` runs only the deposit
+   * watcher/broadcaster against the shared SQL store, with CCIP served by the elastic gateway fleet.
+   */
+  mode?: 'all' | 'watcher';
+  /** Shared SQL store URL. Required in watcher mode. */
+  dbUrl?: string;
 }
 
 /**
@@ -103,6 +110,15 @@ export async function stageServices(
       env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;
     }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
+    if (opts.resolver.mode) {
+      env.OXIDE_RESOLVER_MODE = opts.resolver.mode;
+    }
+    if (opts.resolver.dbUrl) {
+      env.OXIDE_RESOLVER_DB_URL = opts.resolver.dbUrl;
+    }
+    if (opts.resolver.mode === 'watcher' && !opts.resolver.dbUrl) {
+      throw new Error('watcher mode requires a shared SQL store URL — run the infra bootstrap apply for this env.');
+    }
   }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'env-services-stage.sh')], { stdio: 'inherit', env });

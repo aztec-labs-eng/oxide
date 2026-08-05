@@ -17,9 +17,9 @@ export async function resolveInstancePrivateIp(ec2: EC2Client, instanceId: strin
 
 /**
  * Wait until the enclave behind `url` answers, and return its attestation. The host's user-data
- * installs packages and pulls the EIF before the proxy is even listening, so first boot takes
- * minutes. `getAttestation` is the liveness probe: it is the one plaintext RPC, and an answer proves
- * the whole path (proxy, vsock bridge, enclave) rather than just the proxy being up.
+ * pulls the EIF + boot bundle and starts the enclave before the proxy is even listening, so first
+ * boot takes minutes. `getAttestation` is the liveness probe: it is the one plaintext RPC, and an
+ * answer proves the whole path (proxy, vsock bridge, enclave) rather than just the proxy being up.
  */
 export async function waitForEnclave(url: string, timeoutMs: number, probeTimeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;

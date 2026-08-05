@@ -112,8 +112,14 @@ jobs:
 
       # -lock=false: ci-readonly has no DynamoDB write, and a read-only plan
       # never needs the state lock.
+      #
+      # -refresh=false: this job validates the configuration diff a PR proposes, against the state as recorded.
+      # Refreshing would additionally read every managed resource's live value, including the composed
+      # connection-URL secrets — data-plane reads that ci-readonly deliberately lacks, and that would mean handing a
+      # PR-assumable role the resolver store's credential. Drift detection belongs to the hand-run apply, which
+      # refreshes under SSO admin.
       - name: terraform plan
-        run: terraform plan -input=false -lock=false -var-file="envs/${TF_ENV}.tfvars" -out=tfplan
+        run: terraform plan -input=false -lock=false -refresh=false -var-file="envs/${TF_ENV}.tfvars" -out=tfplan
 
       - name: Render plan to job summary
         run: |

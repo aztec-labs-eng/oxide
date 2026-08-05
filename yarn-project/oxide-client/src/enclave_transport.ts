@@ -12,8 +12,8 @@ import { EnclaveUnavailable, type RouterErrorCode } from './errors.js';
 
 /**
  * Names the enclave a request is addressed to. The fleet router resolves it to the host holding that
- * enclave; a bare per-host proxy ignores it. A request *without* it is routed to the least-loaded
- * healthy enclave — which is how the fleet makes its load-balancing decision, so attestation fetches
+ * enclave; a bare per-host proxy ignores it. A request *without* it is routed round-robin over the
+ * healthy enclaves — which is how the fleet makes its load-balancing decision, so attestation fetches
  * deliberately omit it and sealed calls deliberately carry it.
  */
 export const TEE_ID_HEADER = 'x-oxide-tee';

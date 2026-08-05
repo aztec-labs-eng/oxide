@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env is one of `local` / `dev` / `staging` / `prod`):
+ * Layout (env is one of `dev` / `staging` / `prod`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev' | 'staging' | 'prod';
+export type DeployEnv = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -57,6 +57,10 @@ export interface FleetShared {
   registrarSecurityGroupId: string;
   /** Fleet hosts' security group: ingress only from the router and the registrar. */
   hostSecurityGroupId: string;
+  /** Baked TEE host AMI (Image Builder): the whole host toolchain, so a booting host installs nothing. */
+  teeHostAmiId: string;
+  /** SNS topic the per-version fleet alarms publish to. */
+  alarmsTopicArn: string;
   /** Public subnets: the ALB and the router tasks. */
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
@@ -371,9 +375,6 @@ export class VersionState {
   ecrProxyUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-proxy-uri'));
   }
-  launchTemplateId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('host/launch-template-id'));
-  }
   envRegistryBucket(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
   }
@@ -386,8 +387,8 @@ export class VersionState {
   ecrRegistrarUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-registrar-uri'));
   }
-  hostInstanceProfileArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('host/instance-profile-arn'));
+  teeHostInstanceProfileArn(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('tee-host/instance-profile-arn'));
   }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
@@ -404,6 +405,8 @@ export class VersionState {
       registrarRoleArn,
       registrarSecurityGroupId,
       hostSecurityGroupId,
+      teeHostAmiId,
+      alarmsTopicArn,
       subnetIds,
       privateSubnetIds,
     ] = await Promise.all([
@@ -418,6 +421,8 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/registrar-role-arn')),
       this.getRequiredShared(this.sharedParam('fleet/registrar-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
+      this.getRequiredShared(this.sharedParam('tee-host/ami')),
+      this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
     ]);
@@ -433,6 +438,8 @@ export class VersionState {
       registrarRoleArn,
       registrarSecurityGroupId,
       hostSecurityGroupId,
+      teeHostAmiId,
+      alarmsTopicArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
     };
@@ -759,12 +766,6 @@ export class VersionState {
   }
   async hasL2Token(): Promise<boolean> {
     return Boolean(await this.getL2Token());
-  }
-  async hasEnclave(): Promise<boolean> {
-    return Boolean(await this.getEnclaveUrl());
-  }
-  async hasL2Account(role: L2AccountRole): Promise<boolean> {
-    return Boolean(await this.getL2AccountAddress(role));
   }
 
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────

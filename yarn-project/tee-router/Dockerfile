@@ -58,8 +58,9 @@ COPY --from=builder /repo/yarn-project/node_modules /app/node_modules
 COPY --from=builder /repo/yarn-project/tee-router/package.json /app/tee-router/package.json
 COPY --from=builder /repo/yarn-project/tee-router/dest /app/tee-router/dest
 
-# Runtime config is env-driven: OXIDE_ROUTER_CLOUDMAP_NAMESPACE / _SERVICE (required),
-# OXIDE_ROUTER_HTTP_PORT, _DISCOVERY_TTL_MS, _TIMEOUT_MS, _METRIC_ENV, _METRIC_VERSION.
+# Runtime config is env-driven: OXIDE_ROUTER_CLOUDMAP_NAMESPACE / _SERVICE and AWS_REGION (required),
+# OXIDE_ROUTER_HTTP_PORT, _DISCOVERY_INTERVAL_MS, _TIMEOUT_MS, _CONNECT_TIMEOUT_MS, _METRIC_ENV,
+# _METRIC_VERSION.
 EXPOSE 8080
 
 CMD ["node", "/app/tee-router/dest/router.js"]

@@ -20,54 +20,92 @@ export interface TeeTarget {
 }
 
 /**
- * TTL-cached DiscoverInstances. Selection pools ask for the routable subset; identity resolution
- * searches every known instance (draining or unhealthy included — a stale client retrying against
- * a dying enclave gets a real connection error, not a router 404) and force-refreshes once on a
- * miss so a just-registered enclave is resolvable before the TTL lapses.
+ * Polled snapshot of the fleet. Reads are synchronous and never call AWS, so a discovery outage or
+ * throttle cannot reach request handling, and no request can trigger an API call.
+ *
+ * The cost is that an enclave registered less than one interval ago is still invisible. Clients
+ * recover unaided: an unknown identity answers 404 tee-unknown, which drives a re-pin against a
+ * fresh attestation.
  */
 export class TargetRegistry {
-  private cache: TeeTarget[] = [];
-  private fetchedAt = 0;
-  private refreshing?: Promise<TeeTarget[]>;
+  private targets: TeeTarget[] = [];
+  private lastSuccessAt = 0;
+  private readonly createdAt = Date.now();
+  private failures = 0;
+  private timer?: NodeJS.Timeout;
+  private stopped = false;
 
   constructor(
     private readonly client: ServiceDiscoveryClient,
     private readonly namespace: string,
     private readonly service: string,
-    private readonly ttlMs: number,
+    private readonly intervalMs: number,
   ) {}
 
-  all(): Promise<TeeTarget[]> {
-    if (Date.now() - this.fetchedAt < this.ttlMs) {
-      return Promise.resolve(this.cache);
-    }
-    return this.refresh();
+  /** Fetches once, then polls. Never rejects: a failed first fetch leaves the registry unready. */
+  async start(): Promise<void> {
+    await this.tick();
   }
 
-  async routable(): Promise<TeeTarget[]> {
-    return (await this.all()).filter(t => t.healthy && !t.draining);
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
   }
 
-  async resolve(teeAddress: string): Promise<TeeTarget | undefined> {
+  /** True once a fetch has succeeded. Stays true through later failures — serving a stale view beats
+   *  refusing to route over a Cloud Map blip. */
+  ready(): boolean {
+    return this.lastSuccessAt > 0;
+  }
+
+  /** How long since the view was last good, measured from startup if it never was. The only symptom
+   *  of stuck discovery, so alarm on it. */
+  ageMs(): number {
+    return Date.now() - (this.lastSuccessAt || this.createdAt);
+  }
+
+  all(): TeeTarget[] {
+    return this.targets;
+  }
+
+  routable(): TeeTarget[] {
+    return this.targets.filter(t => t.healthy && !t.draining);
+  }
+
+  /** Finds draining and unhealthy instances too: a sealed request only decrypts on the enclave it was
+   *  sealed for, so a dying one stays addressable for its grace window. */
+  resolve(teeAddress: string): TeeTarget | undefined {
     const want = teeAddress.toLowerCase();
-    const hit = (targets: TeeTarget[]): TeeTarget | undefined => targets.find(t => t.teeAddress === want);
-    return hit(await this.all()) ?? hit(await this.refresh());
+    return this.targets.find(t => t.teeAddress === want);
   }
 
-  /** Routable-target count from the last fetch, for the metrics publisher (no extra API call). */
-  lastRoutableCount(): number {
-    return this.cache.filter(t => t.healthy && !t.draining).length;
+  private async tick(): Promise<void> {
+    try {
+      await this.fetchTargets();
+      if (this.failures > 0) {
+        console.log(`[oxide-tee router] discovery recovered after ${this.failures} failure(s)`);
+        this.failures = 0;
+      }
+    } catch (err) {
+      this.failures++;
+      // Every failure until the first success (nothing is served yet), then only the start of a streak.
+      if (!this.ready() || this.failures === 1) {
+        console.error(`[oxide-tee router] discovery failed (${this.failures}):`, err);
+      }
+    }
+    this.schedule();
   }
 
-  /** In-flight refreshes are shared, so a burst of requests costs one DiscoverInstances call. */
-  private refresh(): Promise<TeeTarget[]> {
-    this.refreshing ??= this.fetchTargets().finally(() => {
-      this.refreshing = undefined;
-    });
-    return this.refreshing;
+  private schedule(): void {
+    if (this.stopped) {
+      return;
+    }
+    // setTimeout rather than setInterval: a fetch slower than the interval must not overlap the next.
+    this.timer = setTimeout(() => void this.tick(), this.intervalMs);
+    this.timer.unref();
   }
 
-  private async fetchTargets(): Promise<TeeTarget[]> {
+  private async fetchTargets(): Promise<void> {
     const { Instances } = await this.client.send(
       new DiscoverInstancesCommand({
         NamespaceName: this.namespace,
@@ -76,10 +114,9 @@ export class TargetRegistry {
         MaxResults: 1000,
       }),
     );
-    // Only reached on success, so a failed call leaves the previous cache and its age intact.
-    this.cache = (Instances ?? []).flatMap(instance => toTarget(instance) ?? []);
-    this.fetchedAt = Date.now();
-    return this.cache;
+    // Assigned only on success, so a failed fetch keeps the previous snapshot and its age.
+    this.targets = (Instances ?? []).flatMap(instance => toTarget(instance) ?? []);
+    this.lastSuccessAt = Date.now();
   }
 }
 

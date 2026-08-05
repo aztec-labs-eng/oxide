@@ -26,7 +26,7 @@ const DEFAULT_REGION = 'us-east-1';
  * keys died with enclave memory. The version's relayer key + address are seed inputs and survive
  * teardown, so a redeploy reuses the same funded signer.
  *
- * Also clears the version's L2 operator (SSM params + the local `.accounts` file) so the next deploy
+ * Also clears the version's L2 operator (SSM params + the on-disk `.accounts` file) so the next deploy
  * redeploys a fresh one. This is required, not just tidy: the deploy uses an ephemeral PXE, which
  * cannot recover a prior-run account's signing_public_key note from chain, so reusing the operator
  * would fail register with "Failed to get a note". A fresh operator is deployed in-run.
@@ -72,7 +72,7 @@ export async function teardown(args: readonly string[]): Promise<void> {
     console.log(`cleared ${name}`);
   }
 
-  // The local account files would shadow the fresh deploy the same way the SSM params do.
+  // The on-disk .accounts/ files would shadow the fresh deploy the same way the SSM params do.
   for (const alias of [`operator-${a.version}`, `resolver-${a.version}`]) {
     if (accountStore.remove(alias)) {
       console.log(`cleared .accounts/${alias}.json`);

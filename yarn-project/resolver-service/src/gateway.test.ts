@@ -1,0 +1,277 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
+import { describe, expect, it } from '@jest/globals';
+import type { IncomingMessage } from 'node:http';
+import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
+
+import type { ResolverConfig, ResolverMode } from './config.js';
+import { type GatewayDeps, type RunningGateway, decodeNameHash, parseRequest, startGateway } from './gateway.js';
+import type { RateLimiter } from './rate_limiter.js';
+import type { ResolverStore } from './resolver_store.js';
+
+const REGISTRY = '0x00000000000000000000000000000000000000aa';
+const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
+const RESOLVE_RESPONSE = '0x1234' as Hex;
+
+/** A well-formed CCIP `resolve(name, addr(node))` calldata blob for NAME_HASH. */
+function resolveCallData(): Hex {
+  const inner = encodeFunctionData({
+    abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
+    functionName: 'addr',
+    args: [NAME_HASH],
+  });
+  return encodeFunctionData({
+    abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+    functionName: 'resolve',
+    args: ['0x6f78696465' as Hex, inner],
+  });
+}
+
+function fakeGet(url: string): IncomingMessage {
+  return { method: 'GET', url } as IncomingMessage;
+}
+
+function fakePost(body: string): IncomingMessage {
+  const req = {
+    method: 'POST',
+    url: '/',
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(body, 'utf8');
+    },
+  };
+  return req as unknown as IncomingMessage;
+}
+
+describe('parseRequest', () => {
+  it('parses the EIP-3668 GET form and strips the .json suffix', async () => {
+    const parsed = await parseRequest(fakeGet(`/${REGISTRY}/0xdata.json`));
+    expect(parsed).toEqual({ sender: REGISTRY, data: '0xdata' });
+  });
+
+  it('rejects GETs without exactly {sender}/{data}', async () => {
+    await expect(parseRequest(fakeGet('/only-one'))).rejects.toMatchObject({ status: 400 });
+    await expect(parseRequest(fakeGet('/a/b/c'))).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('parses the POST form and rejects malformed bodies', async () => {
+    const parsed = await parseRequest(fakePost(JSON.stringify({ sender: REGISTRY, data: '0xdata' })));
+    expect(parsed).toEqual({ sender: REGISTRY, data: '0xdata' });
+    await expect(parseRequest(fakePost(JSON.stringify({ sender: REGISTRY })))).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('rejects other methods', async () => {
+    await expect(parseRequest({ method: 'PUT', url: '/' } as IncomingMessage)).rejects.toMatchObject({ status: 405 });
+  });
+});
+
+describe('decodeNameHash', () => {
+  it('recovers the nameHash from the wrapped addr(node) call', () => {
+    expect(decodeNameHash(resolveCallData())).toBe(NAME_HASH);
+  });
+
+  it('throws on junk calldata', () => {
+    expect(() => decodeNameHash('0xdeadbeef')).toThrow();
+  });
+});
+
+type RoundTrip = {
+  gateway: RunningGateway;
+  limiterCalls: { ip: string; nameHash: string }[];
+  url: string;
+};
+
+async function startStubbedGateway(opts: {
+  mode?: ResolverMode;
+  trustProxy?: boolean;
+  allow?: (ip: string, nameHash: string) => boolean | Promise<boolean>;
+  cursor?: { block: bigint; hash: Hex };
+  cursorReads?: { count: number };
+  resolve?: GatewayDeps['resolve'];
+}): Promise<RoundTrip> {
+  const limiterCalls: RoundTrip['limiterCalls'] = [];
+  const rateLimiter: RateLimiter = {
+    allow: (ip, nameHash) => {
+      limiterCalls.push({ ip, nameHash });
+      return opts.allow ? opts.allow(ip, nameHash) : true;
+    },
+  };
+  const store = {
+    getLastScannedBlock: () => {
+      if (opts.cursorReads) {
+        opts.cursorReads.count++;
+      }
+      return Promise.resolve(opts.cursor);
+    },
+  } as unknown as ResolverStore;
+  const config = {
+    mode: opts.mode ?? 'gateway',
+    trustProxy: opts.trustProxy ?? (opts.mode ?? 'gateway') === 'gateway',
+    accountRegistryAddress: EthAddress.fromString(REGISTRY),
+    httpHost: '127.0.0.1',
+    httpPort: 0,
+  } as ResolverConfig;
+
+  const gateway = await startGateway(config, store, rateLimiter, {} as PublicClient, {
+    resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
+  });
+  return { gateway, limiterCalls, url: `http://127.0.0.1:${gateway.port}` };
+}
+
+const CURSOR = { block: 1n, hash: '0xabc' as Hex };
+
+describe('gateway HTTP round-trip', () => {
+  it('serves /health without touching the limiter or store', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR });
+    try {
+      const res = await fetch(`${t.url}/health`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ status: 'ok' });
+      expect(t.limiterCalls).toEqual([]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('answers the GET and POST forms with the resolve response', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR });
+    try {
+      const get = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(get.status).toBe(200);
+      expect(await get.json()).toEqual({ data: RESOLVE_RESPONSE });
+
+      const post = await fetch(t.url, {
+        method: 'POST',
+        body: JSON.stringify({ sender: REGISTRY, data: resolveCallData() }),
+      });
+      expect(post.status).toBe(200);
+      expect(await post.json()).toEqual({ data: RESOLVE_RESPONSE });
+      expect(t.limiterCalls.map(c => c.nameHash)).toEqual([NAME_HASH, NAME_HASH]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('rejects an unexpected sender with 400 and other methods with 405', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR });
+    try {
+      const badSender = '0x00000000000000000000000000000000000000bb';
+      const res = await fetch(`${t.url}/${badSender}/${resolveCallData()}.json`);
+      expect(res.status).toBe(400);
+
+      const put = await fetch(t.url, { method: 'PUT' });
+      expect(put.status).toBe(405);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('returns 429 when the limit is exceeded', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR, allow: () => false });
+    try {
+      const res = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(res.status).toBe(429);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('fails closed with 503 when the limiter is unavailable', async () => {
+    const t = await startStubbedGateway({
+      cursor: CURSOR,
+      allow: () => Promise.reject(new Error('connection refused')),
+    });
+    try {
+      const res = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ message: 'rate limiter unavailable' });
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('503s until the watcher cursor exists, then latches and stops re-reading it', async () => {
+    const cursorReads = { count: 0 };
+    let cursor: { block: bigint; hash: Hex } | undefined = undefined;
+    const t = await startStubbedGateway({
+      cursorReads,
+      get cursor() {
+        return cursor;
+      },
+    });
+    try {
+      const before = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(before.status).toBe(503);
+      expect(await before.json()).toEqual({ message: 'watcher not initialized' });
+
+      cursor = CURSOR;
+      const after = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(after.status).toBe(200);
+      const readsAfterLatch = cursorReads.count;
+
+      const again = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(again.status).toBe(200);
+      expect(cursorReads.count).toBe(readsAfterLatch);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('rate-limits by the proxy-appended (last) X-Forwarded-For entry when a proxy is trusted', async () => {
+    const t = await startStubbedGateway({ mode: 'gateway', cursor: CURSOR });
+    try {
+      // A spoofer controls every entry but the last one, which the trusted proxy hop appended. Both requests must
+      // therefore land in the same bucket rather than minting a fresh allowance each time.
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '6.6.6.6, 9.9.9.9' },
+      });
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '7.7.7.7, 9.9.9.9' },
+      });
+      expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '9.9.9.9']);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('tolerates odd X-Forwarded-For shapes without falling back to a spoofable entry', async () => {
+    const t = await startStubbedGateway({ mode: 'gateway', cursor: CURSOR });
+    try {
+      // Whitespace and a trailing empty entry must not shift which entry is authoritative...
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '6.6.6.6 ,  9.9.9.9 , ' },
+      });
+      // ...and an empty header falls back to the socket address, never to nothing.
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, { headers: { 'x-forwarded-for': '' } });
+      expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '127.0.0.1']);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('all mode behind a CDN still buckets by the real client, not the edge', async () => {
+    // The single-process deployment is fronted by a CDN that appends the viewer IP, so it trusts that hop too;
+    // without this every client would share one bucket per edge address.
+    const t = await startStubbedGateway({ mode: 'all', trustProxy: true, cursor: CURSOR });
+    try {
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
+      });
+      expect(t.limiterCalls[0].ip).toBe('203.0.113.9');
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('ignores X-Forwarded-For entirely with no trusted proxy', async () => {
+    const t = await startStubbedGateway({ mode: 'all', trustProxy: false, cursor: CURSOR });
+    try {
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '6.6.6.6' },
+      });
+      expect(t.limiterCalls).toHaveLength(1);
+      expect(t.limiterCalls[0].ip).toBe('127.0.0.1');
+    } finally {
+      await t.gateway.close();
+    }
+  });
+});

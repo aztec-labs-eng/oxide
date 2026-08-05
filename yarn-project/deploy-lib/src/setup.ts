@@ -165,8 +165,8 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 /**
  * Deploy a Schnorr account on the live rollup, but only when it is not already
  * initialized there. The `.accounts/` store and SSM cache hold key material — a persisted keypair does
- * not imply the account contract is live on the rollup the node currently serves. A clean-room run
- * rebuilds anvil and the rollup while those caches survive, so an account deployed against the prior
+ * not imply the account contract is live on the rollup the node currently serves. A testnet reset
+ * redeploys the rollup while those caches survive, so an account deployed against the prior
  * rollup is a stale handle: its constructor (which emits the Schnorr signing-key note the entrypoint
  * reads) never ran on the fresh rollup. Sending any tx from it then fails private execution with
  * `Failed to get a note`. Gating on `getContractMetadata().initializationStatus` keeps provisioning

@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -14,6 +14,7 @@ import {
   ensureAlb,
   ensureAsg,
   ensureCloudMapService,
+  ensureFleetAlarms,
   ensureLaunchTemplate,
   ensureLifecycleRule,
   ensureRegistrarLambda,
@@ -21,7 +22,6 @@ import {
   fleetClients,
   fleetNames,
   hostUserData,
-  resolveAl2023Ami,
 } from '../../fleet/fleet_infra.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
@@ -59,9 +59,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
 
-  if (!isAwsEnv(env)) {
-    throw new Error(`03-enclave-fleet: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
@@ -123,9 +120,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const cloudMapServiceId = await ensureCloudMapService(clients, shared.namespaceId, names.cloudMapService);
   console.log(`Cloud Map service: ${names.cloudMapService} (${cloudMapServiceId})`);
 
-  const [amiId, hostProfileArn] = await Promise.all([resolveAl2023Ami(clients), state.hostInstanceProfileArn()]);
+  const hostProfileArn = await state.teeHostInstanceProfileArn();
   const launchTemplateId = await ensureLaunchTemplate(clients, names.asg, {
-    amiId,
+    amiId: shared.teeHostAmiId,
     instanceType: INSTANCE_TYPE,
     securityGroupId: shared.hostSecurityGroupId,
     instanceProfileArn: hostProfileArn,
@@ -143,6 +140,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       cloudMapServiceId,
       asgName: names.asg,
       drainGraceSeconds: profile.teeFleet.drainGraceSeconds,
+      deregisterSettleSeconds: profile.teeFleet.deregisterSettleSeconds,
     }),
   });
   console.log(`Launch template: ${names.asg} (${launchTemplateId})`);
@@ -193,6 +191,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     version,
   });
   console.log(`ASG: ${names.asg} (capacity 0 until 04-register approves the PCR0)`);
+
+  await ensureFleetAlarms(clients, {
+    envName: env,
+    version,
+    registrarName: names.registrar,
+    albArn: alb.albArn,
+    topicArn: shared.alarmsTopicArn,
+    feeJuiceLowThreshold: profile.teeFleet.feeJuiceLowThreshold,
+  });
+  console.log('Alarms: unroutable / stale-discovery / registrar-errors / alb-5xx / fee-juice-low');
 
   await state.setPcr0(staged.pcr0);
   await state.setEnclaveUrl(`http://${alb.albDns}/rpc`);

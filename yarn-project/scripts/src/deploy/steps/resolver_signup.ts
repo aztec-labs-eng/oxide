@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import {
   EnvState,
   PLACEHOLDER_DEPOSIT_POOL,
@@ -34,9 +34,6 @@ import type { StepOpts } from '../cli_args.js';
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`resolver-signup: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const state = EnvState.forEnv(env);
 
   const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);

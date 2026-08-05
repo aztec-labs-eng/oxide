@@ -4,7 +4,7 @@ The shared-infra subsystem of the oxide monorepo: the version-independent AWS su
 
 This directory owns the **run-once-per-account** concerns so that the per-version deploy (the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only per-version work and reads shared handles from SSM.
 
-Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one env-registry, one TEE host launch template, one TEE fleet substrate (private subnets + NAT, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
+Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one env-registry, one TEE host role, one TEE fleet substrate (private subnets + NAT, baked host AMI, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
 
 ## Deploy stages
 
@@ -36,9 +36,10 @@ bootstrap/                 # the account bootstrap (Terraform root)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
-  tee-host-template        # launch template + SG + host role (no running instance)
-  tee-fleet                # fleet substrate: private subnets + NAT, EIF bucket, ECS cluster,
-                           #   Cloud Map namespace, fleet IAM, SGs (incl. the TEE hosts' only ingress)
+  tee-host-role            # host IAM role + instance profile every fleet host runs under
+  tee-fleet                # fleet substrate: private subnets + NAT, baked host AMI (Image Builder),
+                           #   EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM,
+                           #   SGs (incl. the TEE hosts' only ingress)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
   bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)

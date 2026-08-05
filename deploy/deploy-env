@@ -5,7 +5,7 @@
 # (portal, enclave, relayer) is deploy/deploy's job. Execs yarn-project/scripts/dest/deploy/env_cli.js, which
 # documents the steps and flags. Needs admin creds (not the deploy role).
 #
-# Usage: deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
+# Usage: deploy/deploy-env --env <env> [--from <step>] [--to <step>] [--only <step>] [--force]
 
 set -euo pipefail
 

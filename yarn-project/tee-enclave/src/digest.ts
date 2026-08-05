@@ -1,7 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
@@ -49,9 +48,9 @@ async function buildOperationDigest(
     input.anchorBlockHash,
     input.tokenAddress,
     input.signedCommitment,
-    padArrayEnd(input.requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
-    padArrayEnd(input.siloedNoteHashes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-    padArrayEnd(input.withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
+    input.requiredNullifiers,
+    input.siloedNoteHashes,
+    input.withdrawalMessageHashes,
   );
   return await poseidon2Hash(data.toFields());
 }

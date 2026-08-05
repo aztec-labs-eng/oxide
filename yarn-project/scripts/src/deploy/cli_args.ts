@@ -32,6 +32,17 @@ export const STEPS = [
 ] as const;
 export type Step = (typeof STEPS)[number];
 
+/** Steps with a real dry-run. `--plan` drops the rest from the selection: they have no dry-run path and would
+ *  broadcast, stage or publish for real. */
+const PLAN_CAPABLE: readonly Step[] = [
+  'build',
+  '01-l1',
+  '02-l2',
+  '06-relayer',
+  '07-resolver-cutover',
+  '08-fund-subsidies',
+];
+
 /** The step sequence an env's profile runs: envs without first-party services skip the relayer
  *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc).
  *  Subsidy funding mints the TestERC20, so it only runs where the deploy owns the token. */
@@ -113,16 +124,16 @@ export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
   check(a.only, 'only');
   check(a.from, 'from');
   check(a.to, 'to');
-  if (a.plan) {
-    // --plan only covers the steps with a real dry-run (build + L1 + L2).
-    return ['build', '01-l1', '02-l2'];
-  }
-  if (a.only) {
-    return [a.only];
-  }
   const start = a.from ? steps.indexOf(a.from) : 0;
   const end = a.to ? steps.indexOf(a.to) : steps.length - 1;
-  return steps.slice(start, end + 1);
+  const selected = a.only ? [a.only] : steps.slice(start, end + 1);
+  if (!a.plan) {
+    return selected;
+  }
+  if (a.only && !PLAN_CAPABLE.includes(a.only)) {
+    throw new Error(`--only '${a.only}' has no dry-run; --plan covers: ${PLAN_CAPABLE.join(', ')}.`);
+  }
+  return selected.filter(s => PLAN_CAPABLE.includes(s));
 }
 
 // ── seed ────────────────────────────────────────────────────────────────────

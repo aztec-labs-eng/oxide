@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, EnvState } from '@oxide/deploy-lib/env_state.js';
 import {
@@ -43,9 +43,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const force = opts?.force ?? process.argv.includes('--force');
   const verify = process.argv.includes('--verify');
-  if (!isAwsEnv(env)) {
-    throw new Error(`env-contracts: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const profile = profileFor(env);
   const state = EnvState.forEnv(env);
 

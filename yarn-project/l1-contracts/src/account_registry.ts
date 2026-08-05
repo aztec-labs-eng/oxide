@@ -270,6 +270,22 @@ export async function updateResolverL2Address(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Set the caller's resolver record `url` — the EIP-3668 CCIP gateway template senders are sent to.
+export async function updateResolverUrl(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  url: string,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'updateResolverURL',
+    args: [url],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
 /// Re-point the caller's resolver record at `depositPool`.
 export async function updateResolverDepositPool(
   walletClient: WalletClient,
