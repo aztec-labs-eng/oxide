@@ -181,10 +181,7 @@ pub unconstrained fn note_handler(
     }
 }
 
-/// The contract's `sync_state` body (via `AztecConfig::custom_sync_state`): standard discovery
-/// parks candidates instead of validating them per note, then the parked set is validated with one
-/// batched tx-effect fetch and one batched anchor-ancestry check — two node round trips per sync
-/// instead of two per note.
+/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
 pub unconstrained fn sync_state_batched(
     contract_address: AztecAddress,
     compute_note_hash: ComputeNoteHash,
@@ -205,9 +202,7 @@ pub unconstrained fn sync_state_batched(
     );
     let pending_count = pending.len();
     if pending_count != 0 {
-        // Warms the PXE's per-execution tx-effect cache in one batched fetch; the return value is
-        // unusable from Noir (TxEffect is not Deserialize), but each candidate's `get_tx_effect`
-        // inside `validate_note` is then a PXE-local cache hit instead of a node round trip.
+        // Caches all tx-effects for the pending notes in one batched fetch in the PXE.
         let _ = get_tx_effects(pending.map(|request: NoteValidationRequest| {
             DiscoveredNote::deserialize(request.serialize()).tx_hash
         }));

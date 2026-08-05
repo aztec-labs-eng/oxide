@@ -195,9 +195,8 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     approved_signers.at(signer_key).read()
 }
 
-// Returns the unique note hash and the TEE-signed anchor block hash if valid. The anchor's
-// presence in the chain is NOT checked here: the caller batches that check across all notes of
-// the sync (see delivery.nr), turning a per-note node round trip into one per sync.
+// Returns the unique note hash and the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT
+// checked here; the caller batches that check (see delivery.nr).
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
