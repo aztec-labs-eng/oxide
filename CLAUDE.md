@@ -1,6 +1,6 @@
 # Oxide
 
-Design documentation lives in [engineering-design-docs/oxide.md](./engineering-design-docs/oxide.md).
+Design documentation lives in [engineering-design-docs/](./engineering-design-docs)
 
 ## Workflow rule
 
