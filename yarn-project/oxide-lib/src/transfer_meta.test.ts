@@ -58,9 +58,7 @@ describe('transfer meta codec', () => {
   it('rejects payloads that do not fit', () => {
     expect(() => encodeTransferMeta({ memo: 'z'.repeat(MAX_SINGLE_VALUE + 1) })).toThrow(/overflows/);
     expect(() => encodeTransferMeta({ reference: Buffer.alloc(300) })).toThrow(/max 255/);
-    expect(() =>
-      encodeTransferMeta({ memo: 'a'.repeat(150), reference: Buffer.alloc(100) }),
-    ).toThrow(/overflows/);
+    expect(() => encodeTransferMeta({ memo: 'a'.repeat(150), reference: Buffer.alloc(100) })).toThrow(/overflows/);
   });
 
   it('returns undefined for unknown versions', () => {
