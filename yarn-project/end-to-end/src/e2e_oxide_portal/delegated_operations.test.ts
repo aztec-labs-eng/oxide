@@ -18,7 +18,7 @@ const PLAIN_TRANSFER_AMOUNT = TRANSFER_AMOUNT - META_TRANSFER_AMOUNT;
 const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
 
 const MEMO = 'Encyclopedia Galactica subscription 🌌';
-const REFERENCE = Buffer.alloc(32, 0x2a); // 42
+const REFERENCE = Fr.fromBuffer(Buffer.alloc(32, 0x2a)); // 42
 
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
