@@ -6,18 +6,14 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 /// @notice Guards the deposit-subsidy config committed in `deploy/pricing/*.json` against the self-deposit farm.
 ///
-///         `Pool.relayedDeposit` is a public entrypoint: a relayer can deposit into its own recipient commitment
-///         and name itself relayer, so fee and deposit are a wash and its per-op P&L is `subsidy − real gas`. The
-///         subsidy is priced on the SIPA sweep (gas `C = CHEAPEST_SIPA_SWEEP_GAS`), but a direct `relayedDeposit`
-///         skips the SIPA wrapper and spends `d` gas less. Peak farmer profit over basefee is at the
-///         uncapped→capped kink; it is negative for every basefee iff
+///             The deposit subsidy manager measures the gas subsidized as the minimum SIPA sweep. 
+///             But a relayer can call directly the pool, avoiding the sweep call entirely, and saving on gas. 
+///             This attack is unprofitable iff:
 ///
-///             d · (max + minFee − approximateMinProfit)  <  (minFee − approximateMinProfit) · C
+///             d · (max + minFee − approximateMinProfit)  <  (minFee − approximateMinProfit) · CHEAPEST_SIPA_SWEEP_GAS
+///             where d is (CHEAPEST_SIPA_SWEEP_GAS - direct_deposit_gas)
 contract DepositSubsidyFarmSafetyTest is Test {
-  /// @dev Measured extra gas a real SIPA sweep pays over a direct `relayedDeposit` (proxy delegatecall, clone-arg
-  ///      decode, rollupVersion/balanceOf reads, the exact-balance approve the pool zeroes each sweep, the Sweep
-  ///      event). ~31k measured against the real Pool/Portal/manager/SIPA; rounded up as a conservative upper bound.
-  ///      Recalibrate if the sweep path changes.
+  /// @dev Measured extra gas a real SIPA sweep pays over a direct `relayedDeposit`
   uint256 internal constant SIPA_WRAPPER_GAS_OVERHEAD = 32_000;
 
   function test_prodPricingIsFarmSafe() external view {
