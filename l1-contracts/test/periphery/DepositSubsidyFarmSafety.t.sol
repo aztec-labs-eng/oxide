@@ -6,12 +6,14 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 /// @notice Guards the deposit-subsidy config committed in `deploy/pricing/*.json` against the self-deposit farm.
 ///
-///             The deposit subsidy manager measures the gas subsidized as the minimum SIPA sweep. 
-///             But a relayer can call directly the pool, avoiding the sweep call entirely, and saving on gas. 
+///             The deposit subsidy manager measures the gas subsidized as the minimum SIPA sweep.
+///             But a relayer can call directly the pool, avoiding the sweep call entirely, and saving on gas.
 ///             This attack is unprofitable iff:
 ///
-///             d · (max + minFee − approximateMinProfit)  <  (minFee − approximateMinProfit) · CHEAPEST_SIPA_SWEEP_GAS
-///             where d is (CHEAPEST_SIPA_SWEEP_GAS - direct_deposit_gas)
+///             d · (max + minFee − approximateMinProfit)  <  (minFee − approximateMinProfit) · C
+///             where:
+///             - d is (CHEAPEST_SIPA_SWEEP_GAS - direct_deposit_gas)
+///             - C is CHEAPEST_SIPA_SWEEP_GAS
 contract DepositSubsidyFarmSafetyTest is Test {
   /// @dev Measured extra gas a real SIPA sweep pays over a direct `relayedDeposit`
   uint256 internal constant SIPA_WRAPPER_GAS_OVERHEAD = 32_000;
