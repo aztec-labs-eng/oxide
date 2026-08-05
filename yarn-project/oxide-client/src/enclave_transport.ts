@@ -13,8 +13,8 @@ import { EnclaveUnavailable, type RouterErrorCode } from './errors.js';
 /**
  * Names the enclave a request is addressed to. The fleet router resolves it to the host holding that
  * enclave; a bare per-host proxy ignores it. A request *without* it is routed round-robin over the
- * healthy enclaves — which is how the fleet makes its load-balancing decision, so attestation fetches
- * deliberately omit it and sealed calls deliberately carry it.
+ * healthy enclaves — which is how the fleet makes its load-balancing decision, so a client's initial
+ * attestation fetch omits it and sealed calls deliberately carry it.
  */
 export const TEE_ID_HEADER = 'x-oxide-tee';
 
@@ -102,12 +102,14 @@ export async function postFrame(
  * are untrusted. Two callers legitimately want that: bootstrap registration, where no binding exists
  * yet, and liveness probing, which only cares that the enclave answers. Anything that will seal a
  * request to these keys must go through `FleetSigner.connect`, which verifies the binding first.
+ * `teeAddress` pins the fetch to a named fleet member; without it the router assigns one.
  */
 export async function fetchUnverifiedAttestation(
   url: string,
   timeoutMs = DEFAULT_TIMEOUTS.attestationMs,
+  teeAddress?: string,
 ): Promise<AttestationData> {
-  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs);
+  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs, teeAddress);
   return await decodeResponse('getAttestation', replyJson);
 }
 

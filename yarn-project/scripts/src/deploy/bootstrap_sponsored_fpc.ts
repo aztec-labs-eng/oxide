@@ -50,15 +50,15 @@ const L1_TO_L2_TIMEOUT_SECONDS = 30 * 60;
  * After this the FPC resolves via `node.getContract` with the pinned class id and holds a fee-juice balance,
  * satisfying `setup.ts` and every downstream sponsored flow.
  *
- * Each step is skipped when already done (account initialized / FPC published with matching class / FPC funded),
- * so a crashed run is safe to re-run. Caveat: a crash between a bridge and its claim leaves the bridged juice in
+ * Steps 1 and 2 are skipped when already done (account initialized / FPC published with matching class), so a
+ * crashed run is safe to re-run. Caveat: a crash between a bridge and its claim leaves the bridged juice in
  * an unclaimed L1->L2 message; the claim details are logged so it can be recovered, and re-running bridges afresh.
  *
  * Args (both in fee-juice base units; neither sweeps the L1 balance):
  *   --deployer-bridge-amount <n>  bridged to the deployer to cover its deploy + the FPC publish + the FPC claim
  *       (3 real-proof txs).
- *   --fpc-bridge-amount <n>       bridged to the pinned FPC to seed its sponsoring balance. Required only when the
- *       FPC still needs funding; an already-funded FPC skips this step.
+ *   --fpc-bridge-amount <n>       always bridged in full to the pinned FPC to seed its sponsoring balance. When
+ *       absent, the FPC must already hold a balance (>= MIN_FEE_JUICE when set).
  *
  * Env:
  *   AZTEC_NODE_URL           node to bootstrap against (defaults to the public testnet rpc)
@@ -66,7 +66,7 @@ const L1_TO_L2_TIMEOUT_SECONDS = 30 * 60;
  *   L1_PRIVATE_KEY           L1 key holding the fee-juice ERC20 that funds the bridges
  *   PINNED_SPONSORED_FPC     target pinned FPC address (defaults to the canonical testnet address)
  *   DEPLOYER_ACCOUNT_SECRET  optional Fr secret pinning the deployer account; generated + logged if unset
- *   MIN_FEE_JUICE            optional floor; skip funding if the FPC balance already meets it
+ *   MIN_FEE_JUICE            floor the FPC balance must meet when --fpc-bridge-amount is absent
  */
 async function main() {
   const logger = createLogger('bootstrap-sponsored-fpc');
@@ -181,12 +181,12 @@ async function main() {
   // --- Step 3: fund the pinned FPC by bridging exactly --fpc-bridge-amount from L1 ---
   const fpcBalance = await getFeeJuiceBalance(pinnedFpcAddress, node);
   console.log(`Pinned FPC fee-juice balance: ${fpcBalance}`);
-  if (fpcBalance > 0n && fpcBalance >= minFeeJuice) {
-    console.log('Pinned SponsoredFPC already funded — nothing to do.');
-  } else {
-    if (fpcBridgeAmount === undefined) {
+  if (fpcBridgeAmount === undefined) {
+    if (fpcBalance === 0n || fpcBalance < minFeeJuice) {
       throw new Error('Pinned FPC needs funding but --fpc-bridge-amount <fee-juice base units> was not provided.');
     }
+    console.log('No --fpc-bridge-amount given — FPC balance left as is.');
+  } else {
     const l1Remaining = await portal.getTokenManager().getL1TokenBalance(l1Client.account.address);
     if (l1Remaining < fpcBridgeAmount) {
       throw new Error(

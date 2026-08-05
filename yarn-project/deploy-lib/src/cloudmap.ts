@@ -63,12 +63,12 @@ export async function removeAllInstances(client: ServiceDiscoveryClient, service
   return Instances?.length ?? 0;
 }
 
-/** Healthy (registered + admitted) enclave count, as the router sees it. */
-export async function healthyInstanceCount(
+/** Healthy (registered + admitted) enclave identities, as the router sees them. */
+export async function routableTeeAddresses(
   client: ServiceDiscoveryClient,
   namespaceName: string,
   serviceName: string,
-): Promise<number> {
+): Promise<string[]> {
   const { Instances } = await client.send(
     new DiscoverInstancesCommand({
       NamespaceName: namespaceName,
@@ -77,7 +77,18 @@ export async function healthyInstanceCount(
       MaxResults: 1000,
     }),
   );
-  return Instances?.length ?? 0;
+  return (Instances ?? [])
+    .filter(i => i.Attributes?.DRAINING !== 'true')
+    .flatMap(i => i.Attributes?.TEE_ADDRESS?.toLowerCase() ?? []);
+}
+
+/** Routable enclave count, as the router sees it. */
+export async function routableInstanceCount(
+  client: ServiceDiscoveryClient,
+  namespaceName: string,
+  serviceName: string,
+): Promise<number> {
+  return (await routableTeeAddresses(client, namespaceName, serviceName)).length;
 }
 
 async function waitForOperation(client: ServiceDiscoveryClient, operationId: string | undefined): Promise<void> {

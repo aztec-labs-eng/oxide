@@ -5,10 +5,10 @@ track enclave performance over time; `git log -p` on this file is the series.
 
 | | |
 |---|---|
-| generated | 2026-07-29T08:29:15Z |
-| commit | `8e43a952` on `arv/enclave_multicore_scaling` (tree dirty) |
-| target | dev/load — host i-015db24a3880d4a14 c5.4xlarge |
-| endpoint | http://35.173.247.89:8080/rpc |
+| generated | 2026-08-05T13:28:52Z |
+| commit | `938018e8` on `arv/update_tee_scorecard` (tree dirty) |
+| target | dev/load — host i-039ae60d061d714c9 c5.4xlarge |
+| endpoint | http://oxide-tee-dev-load-1397013387.us-east-1.elb.amazonaws.com/rpc: |
 
 Latency is measured client-side per request (send → sealed response decrypted), so it includes network,
 HPKE, and the enclave's own work. `err` counts non-ok verdicts; `shed` counts arrivals the driver dropped
@@ -29,25 +29,25 @@ Everyday request shapes.
 
 | class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms | late p99 ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| noop |  | 2 | 1 | 10 | 0 | 0 | 84 | 88 | 88 | 88 | 1 |
-| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 8 | 240 | 0 | 0 | 262 | 276 | 316 | 350 | 0 |
-| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 16 | 480 | 0 | 0 | 227 | 242 | 682 | 860 | 1 |
-| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 24 | 720 | 0 | 0 | 198 | 237 | 644 | 777 | 1 |
-| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 8 | 240 | 0 | 0 | 98 | 99 | 101 | 102 | 1 |
-| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 16 | 480 | 0 | 0 | 97 | 99 | 103 | 247 | 1 |
-| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 24 | 720 | 0 | 0 | 97 | 98 | 103 | 248 | 1 |
-| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 8 | 240 | 0 | 0 | 447 | 553 | 599 | 777 | 1 |
-| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 16 | 480 | 0 | 0 | 451 | 511 | 1126 | 1204 | 1 |
-| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 24 | 720 | 0 | 0 | 645 | 813 | 1373 | 1721 | 1 |
-| frozen-deposit-refund |  | 10 | 8 | 240 | 0 | 0 | 92 | 93 | 95 | 98 | 1 |
-| frozen-deposit-refund |  | 10 | 16 | 480 | 0 | 0 | 90 | 91 | 95 | 171 | 1 |
-| frozen-deposit-refund |  | 10 | 24 | 720 | 0 | 0 | 90 | 91 | 95 | 164 | 1 |
-| unprocessed-deposit-refund |  | 5 | 8 | 240 | 0 | 0 | 87 | 88 | 89 | 96 | 0 |
-| unprocessed-deposit-refund |  | 5 | 16 | 480 | 0 | 0 | 86 | 87 | 89 | 163 | 1 |
-| unprocessed-deposit-refund |  | 5 | 24 | 720 | 0 | 0 | 86 | 87 | 92 | 164 | 1 |
-| withdrawal-finalization | blob-fields=2048 | 197 | 8 | 240 | 0 | 0 | 164 | 207 | 543 | 555 | 1 |
-| withdrawal-finalization | blob-fields=2048 | 197 | 16 | 480 | 0 | 0 | 165 | 213 | 543 | 550 | 1 |
-| withdrawal-finalization | blob-fields=2048 | 197 | 24 | 720 | 0 | 0 | 131 | 182 | 397 | 589 | 1 |
+| noop |  | 2 | 1 | 10 | 0 | 0 | 88 | 93 | 93 | 93 | 0 |
+| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 8 | 240 | 0 | 0 | 266 | 286 | 311 | 315 | 1 |
+| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 16 | 480 | 0 | 0 | 241 | 312 | 594 | 658 | 1 |
+| spend | spends=2 blob-fields=2048 out-notes=2 out-withdrawals=0 | 395 | 24 | 720 | 0 | 0 | 241 | 284 | 549 | 650 | 3 |
+| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 8 | 240 | 0 | 0 | 104 | 106 | 109 | 112 | 0 |
+| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 16 | 480 | 0 | 0 | 103 | 105 | 184 | 287 | 1 |
+| deposit | deposits=4 out-notes=0 out-withdrawals=1 | 20 | 24 | 720 | 0 | 0 | 103 | 104 | 112 | 267 | 1 |
+| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 8 | 240 | 0 | 0 | 467 | 523 | 910 | 974 | 2 |
+| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 16 | 480 | 0 | 0 | 475 | 518 | 980 | 1076 | 11 |
+| frozen-notes-refund | spends=5 blob-fields=2048 | 1002 | 24 | 720 | 0 | 0 | 485 | 548 | 959 | 1078 | 18 |
+| frozen-deposit-refund |  | 10 | 8 | 240 | 0 | 0 | 94 | 95 | 97 | 100 | 1 |
+| frozen-deposit-refund |  | 10 | 16 | 480 | 0 | 0 | 96 | 98 | 124 | 185 | 1 |
+| frozen-deposit-refund |  | 10 | 24 | 720 | 0 | 0 | 95 | 96 | 102 | 181 | 1 |
+| unprocessed-deposit-refund |  | 5 | 8 | 240 | 0 | 0 | 92 | 93 | 95 | 97 | 1 |
+| unprocessed-deposit-refund |  | 5 | 16 | 480 | 0 | 0 | 92 | 94 | 104 | 180 | 1 |
+| unprocessed-deposit-refund |  | 5 | 24 | 720 | 0 | 0 | 91 | 92 | 103 | 186 | 1 |
+| withdrawal-finalization | blob-fields=2048 | 197 | 8 | 240 | 0 | 0 | 133 | 135 | 178 | 183 | 0 |
+| withdrawal-finalization | blob-fields=2048 | 197 | 16 | 480 | 0 | 0 | 133 | 155 | 437 | 505 | 1 |
+| withdrawal-finalization | blob-fields=2048 | 197 | 24 | 720 | 0 | 0 | 132 | 177 | 365 | 476 | 5 |
 
 ## heavy
 
@@ -55,15 +55,15 @@ Heavy request shapes.
 
 | class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms | late p99 ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 8 | 240 | 0 | 0 | 665 | 813 | 841 | 1222 | 1 |
-| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 16 | 480 | 0 | 0 | 995 | 1220 | 1711 | 1805 | 1 |
-| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 24 | 720 | 0 | 0 | 7857 | 12391 | 13659 | 14850 | 3 |
-| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 8 | 240 | 0 | 0 | 394 | 408 | 437 | 473 | 1 |
-| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 16 | 480 | 0 | 0 | 399 | 415 | 782 | 944 | 1 |
-| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 24 | 720 | 0 | 0 | 411 | 498 | 840 | 952 | 1 |
-| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 8 | 240 | 0 | 0 | 805 | 830 | 989 | 1313 | 1 |
-| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 16 | 480 | 0 | 0 | 4956 | 7488 | 8270 | 9293 | 1 |
-| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 24 | 605 | 0 | 115 | 13452 | 18312 | 19594 | 21026 | 4 |
+| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 8 | 240 | 0 | 0 | 699 | 825 | 946 | 1123 | 1 |
+| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 16 | 480 | 0 | 0 | 712 | 772 | 1188 | 1247 | 9 |
+| spend | spends=8 blob-fields=2048 out-notes=4 out-withdrawals=0 | 1574 | 24 | 720 | 0 | 0 | 761 | 920 | 1388 | 1609 | 31 |
+| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 8 | 240 | 0 | 0 | 424 | 454 | 767 | 773 | 1 |
+| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 16 | 480 | 0 | 0 | 422 | 488 | 774 | 844 | 3 |
+| deposit | deposits=64 out-notes=0 out-withdrawals=1 | 287 | 24 | 720 | 0 | 0 | 424 | 457 | 734 | 817 | 3 |
+| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 8 | 240 | 0 | 0 | 848 | 937 | 1194 | 1359 | 2 |
+| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 16 | 480 | 0 | 0 | 895 | 1104 | 1916 | 2503 | 25 |
+| frozen-notes-refund | spends=10 blob-fields=2048 | 2000 | 24 | 720 | 0 | 0 | 987 | 1321 | 1736 | 1870 | 6794 |
 
 ## bigblock
 
@@ -71,15 +71,15 @@ Heavy requests affected by big blocks (two blobs each) in history
 
 | class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms | late p99 ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 4 | 120 | 0 | 0 | 1857 | 1908 | 2243 | 2437 | 0 |
-| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 8 | 240 | 0 | 0 | 10453 | 15261 | 17817 | 18997 | 0 |
-| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 16 | 388 | 0 | 92 | 34222 | 42473 | 44928 | 45619 | 3097 |
-| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 4 | 120 | 0 | 0 | 2733 | 3067 | 3328 | 3399 | 1 |
-| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 8 | 240 | 0 | 0 | 18429 | 26946 | 28515 | 29165 | 15 |
-| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 16 | 391 | 0 | 89 | 35644 | 51263 | 54949 | 56678 | 15577 |
-| withdrawal-finalization | blob-fields=8192 | 749 | 8 | 240 | 0 | 0 | 320 | 328 | 351 | 357 | 0 |
-| withdrawal-finalization | blob-fields=8192 | 749 | 16 | 480 | 0 | 0 | 279 | 318 | 880 | 1006 | 1 |
-| withdrawal-finalization | blob-fields=8192 | 749 | 24 | 720 | 0 | 0 | 279 | 307 | 820 | 925 | 1 |
+| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 4 | 120 | 0 | 0 | 1912 | 2179 | 2333 | 2335 | 1 |
+| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 8 | 240 | 0 | 0 | 2164 | 2447 | 2924 | 2964 | 105 |
+| spend | spends=8 blob-fields=8192 out-notes=4 out-withdrawals=0 | 5990 | 16 | 480 | 0 | 0 | 2584 | 3415 | 4477 | 10484 | 21923 |
+| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 4 | 120 | 0 | 0 | 2495 | 2622 | 2870 | 2909 | 1 |
+| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 8 | 240 | 0 | 0 | 2764 | 3199 | 5289 | 9841 | 7520 |
+| frozen-notes-refund | spends=10 blob-fields=8192 | 7519 | 16 | 480 | 0 | 0 | 2714 | 3077 | 4134 | 4467 | 50726 |
+| withdrawal-finalization | blob-fields=8192 | 749 | 8 | 240 | 0 | 0 | 333 | 361 | 404 | 770 | 1 |
+| withdrawal-finalization | blob-fields=8192 | 749 | 16 | 480 | 0 | 0 | 339 | 392 | 759 | 856 | 6 |
+| withdrawal-finalization | blob-fields=8192 | 749 | 24 | 720 | 0 | 0 | 321 | 371 | 737 | 804 | 11 |
 
 ## worst
 
@@ -87,4 +87,4 @@ Worst case, 64 notes all referring to txs whose blocks use all the blobs
 
 | class | corpus | req KB | rate | ok | err | shed | p50 ms | p90 ms | p99 ms | max ms | late p99 ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| spend | spends=64 blob-fields=24576 out-notes=1 out-withdrawals=0 | 142086 | 1 | 1 | 0 | 0 | 35536 | 35536 | 35536 | 35536 | 0 |
+| spend | spends=64 blob-fields=24576 out-notes=1 out-withdrawals=0 | 142086 | 1 | 1 | 0 | 0 | 40296 | 40296 | 40296 | 40296 | 0 |

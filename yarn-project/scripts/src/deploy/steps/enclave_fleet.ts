@@ -41,7 +41,6 @@ import type { StepOpts } from '../cli_args.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const STAGE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'fleet-stage.sh');
 const ROUTER_PORT = 8080;
-const INSTANCE_TYPE = process.env.OXIDE_FLEET_INSTANCE_TYPE ?? 'c5.xlarge';
 
 interface StageResult {
   pcr0: string;
@@ -123,7 +122,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const hostProfileArn = await state.teeHostInstanceProfileArn();
   const launchTemplateId = await ensureLaunchTemplate(clients, names.asg, {
     amiId: shared.teeHostAmiId,
-    instanceType: INSTANCE_TYPE,
+    instanceType: process.env.OXIDE_FLEET_INSTANCE_TYPE ?? profile.teeFleet.instanceType,
     securityGroupId: shared.hostSecurityGroupId,
     instanceProfileArn: hostProfileArn,
     envName: env,
