@@ -15,6 +15,8 @@ Hosts hold no public address and their security group admits exactly two sources
 
 Each host runs one enclave. The enclave's keys exist only in its memory, so every request sealed for enclave K must reach the host holding K — the router resolves the `x-oxide-tee` header against Cloud Map (`TEE_ADDRESS` attribute). Requests without the header (`getAttestation`) rotate round-robin over the healthy enclaves; that choice is the fleet's load-balancing decision, because it determines which enclave the client's sealed calls will name. The router, like the host proxy, only ever moves ciphertext.
 
+Each client IP also gets an ingress byte budget, metered fleet-wide in the `oxide-tee-ip-budget-<env>` DynamoDB table: the router reserves a request's Content-Length before it forwards, settles with the bytes it actually streamed, and answers 429 + `retry-after` once the window's budget is spent. This is the fleet's DoS knob for request size: bytes-per-IP bounds host and enclave memory, and a max-size frame also costs tens of seconds of enclave CPU. The ceiling is the SSM parameter `/oxide/<env>/shared/fleet/ip-budget-mb` (default 2048 per hour), re-read each minute — `aws ssm put-parameter --name ... --overwrite --value <mb>` tunes the live fleet without a deploy. An unreachable table fails open: the budget must never couple fleet availability to DynamoDB.
+
 ## Host lifecycle
 
 There is no standing host and no host-side build. The 03-enclave-fleet step builds the EIF **locally** (`nitro-cli build-enclave` in Docker — measuring PCR0 needs the Docker daemon, not Nitro hardware), uploads it plus this directory's boot bundle to the fleet EIF bucket, and creates the version's launch template + ASG (capacity 0).
@@ -25,7 +27,7 @@ There is no standing host and no host-side build. The 03-enclave-fleet step buil
 
 **Scale-in.** `fleet_drain.sh` polls the IMDS target-lifecycle-state; on `Terminated` it flips the Cloud Map record to `DRAINING=true` (routers stop handing out this identity but keep resolving sealed calls already addressed to it), waits `DRAIN_GRACE_SECONDS`, deregisters, lingers past the routers' discovery-cache TTL, and only then releases the termination hook — so no router still resolves the IP when the instance dies. Clients that race the drain recover by re-fetching an attestation and re-sealing.
 
-Capacity is manual: 04-register sets the env profile's floor; anything above it is `aws autoscaling set-desired-capacity`. The router publishes `Oxide/TeeFleet` `InFlightRequests` + `RoutableTargets` + `TargetsAgeSeconds` (dimensions Env/Version) to CloudWatch for scaling decisions.
+Capacity is manual: 04-register sets the env profile's floor; anything above it is `aws autoscaling set-desired-capacity`. The router publishes `Oxide/TeeFleet` `InFlightRequests` + `RoutableTargets` + `TargetsAgeSeconds` (dimensions Env/Version) to CloudWatch for scaling decisions, plus `IpBudgetDenied` (SUM = fleet-wide 429s; sustained non-zero means an attack or a budget set too low).
 
 **Alarms.** All fire into the env SNS topic `oxide-tee-fleet-alarms-<env>` (subscribe it or nothing pages). Env-level, Terraform-owned: registrar ETH low (the registrar key is shared env-wide). Per-version, created by the deploy (03: `unroutable`, `stale-discovery`, `registrar-errors`, `alb-5xx`, `fee-juice-low`; 04-register: `below-floor` once it raises the capacity floor) and deleted by teardown. Expected noise: a 04-register re-run drains the fleet to zero, so `unroutable` fires and recovers during it.
 

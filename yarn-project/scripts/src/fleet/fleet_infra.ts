@@ -403,6 +403,9 @@ export async function ensureRouterService(
             { name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE', value: fleetNames(opts.envName, opts.version).cloudMapService },
             { name: 'OXIDE_ROUTER_METRIC_ENV', value: opts.envName },
             { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            // Bootstrap-created substrate (modules/tee-fleet); names by convention, like l1LockTable().
+            { name: 'OXIDE_ROUTER_IP_BUDGET_TABLE', value: `oxide-tee-ip-budget-${opts.envName}` },
+            { name: 'OXIDE_ROUTER_IP_BUDGET_MB_PARAM', value: `/oxide/${opts.envName}/shared/fleet/ip-budget-mb` },
             { name: 'AWS_REGION', value: opts.region },
           ],
           logConfiguration: {

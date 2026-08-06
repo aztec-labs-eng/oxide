@@ -63,4 +63,4 @@ COPY --from=builder /repo/yarn-project/tee-router/dest /app/tee-router/dest
 # _METRIC_VERSION.
 EXPOSE 8080
 
-CMD ["node", "/app/tee-router/dest/router.js"]
+CMD ["node", "/app/tee-router/dest/main.js"]
