@@ -1,8 +1,6 @@
 import { ConditionalCheckFailedException, type DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 
-export type ReserveResult =
-  | { allowed: true; settle: (actualBytes: number) => void }
-  | { allowed: false; retryAfterSeconds: number };
+export type ReserveResult = { allowed: true; settle: (actualBytes: number) => void } | { allowed: false };
 
 /**
  * Fleet-wide per-IP ingress byte budget: one DynamoDB item per (IP, window), debited with a
@@ -33,13 +31,11 @@ export class ByteBudget {
     this.limitBytes = bytes;
   }
 
-  /** Spends `bytes` from `ip`'s current window, or refuses with the seconds until a full window. */
+  /** Spends `bytes` from `ip`'s current window, or refuses. */
   async reserve(ip: string, bytes: number): Promise<ReserveResult> {
     const budget = this.limitBytes;
-    const now = this.now();
-    const window = Math.floor(now / this.windowMs);
-    const retryAfterSeconds = Math.max(1, Math.ceil(((window + 1) * this.windowMs - now) / 1000));
-    const denied = { allowed: false as const, retryAfterSeconds };
+    const window = Math.floor(this.now() / this.windowMs);
+    const denied = { allowed: false as const };
 
     // The condition admits any size onto a fresh item, so oversize is refused here.
     if (bytes > budget) {

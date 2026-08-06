@@ -8,7 +8,7 @@ const WINDOW_MS = 3_600_000;
 const BUDGET = 1000;
 const IP = '203.0.113.7';
 
-/** now = start of window 300000 plus 15 minutes, so retry-after math has a non-trivial remainder. */
+/** now = start of window 300000 plus 15 minutes, so tests run against a mid-window clock. */
 const NOW_MS = 300_000 * WINDOW_MS + 900_000;
 const WINDOW = 300_000;
 const KEY = `${IP}#${WINDOW}`;
@@ -69,7 +69,7 @@ describe('reserve', () => {
     const fake = new FakeDynamo();
     const result = await budgetOver(fake).reserve(IP, BUDGET + 1);
 
-    expect(result).toEqual({ allowed: false, retryAfterSeconds: 2700 });
+    expect(result).toEqual({ allowed: false });
     expect(fake.inputs).toHaveLength(0);
   });
 
@@ -82,12 +82,11 @@ describe('reserve', () => {
     expect((await b.reserve(IP, 200)).allowed).toBe(true);
   });
 
-  it('refuses on a conditional failure with the seconds until the window turns', async () => {
+  it('refuses on a conditional failure', async () => {
     const fake = new FakeDynamo([conditionalFailure(BUDGET)]);
     const result = await budgetOver(fake).reserve(IP, 300);
 
-    // 45 minutes of the hour window remain.
-    expect(result).toEqual({ allowed: false, retryAfterSeconds: 2700 });
+    expect(result).toEqual({ allowed: false });
   });
 
   it('fails open on any store error that is not a conditional failure', async () => {

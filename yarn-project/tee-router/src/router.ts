@@ -15,7 +15,7 @@
 // enclave registered within the last interval is not yet routable.
 //
 // Every routable /rpc request spends its size from a per-client-IP ingress byte allowance
-// (byte_budget.ts): no Content-Length → 411, over the frame cap → 413, exhausted → 429 + retry-after.
+// (byte_budget.ts): no Content-Length → 411, over the frame cap → 413, exhausted → 429.
 //
 // Routing errors carry an `x-oxide-router-error` header (tee-unknown | no-tee-routable |
 // tee-unreachable); clients treat any of them as "re-fetch attestation, re-seal, retry". Budget
@@ -136,8 +136,8 @@ export class Router {
     const result = await this.options.budget.reserve(clientIpOf(req), declared);
     if (!result.allowed) {
       this.budgetDenied++;
-      res.setHeader('retry-after', String(result.retryAfterSeconds));
-      send(res, 429, `ip byte budget exhausted; retry after ${result.retryAfterSeconds}s\n`);
+      // Deliberately terse: the mechanism and the window timing are nobody's business but ours.
+      send(res, 429, 'too many requests\n');
       return undefined;
     }
     return result.settle;

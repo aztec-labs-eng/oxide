@@ -10,7 +10,7 @@ export const MAX_BODY_BYTES = 160 * 1024 * 1024 + 4;
 
 export function setCors(res: ServerResponse): void {
   res.setHeader('access-control-allow-origin', '*');
-  res.setHeader('access-control-expose-headers', `${TEE_HEADER}, ${ERROR_HEADER}, retry-after`);
+  res.setHeader('access-control-expose-headers', `${TEE_HEADER}, ${ERROR_HEADER}`);
 }
 
 export function send(res: ServerResponse, status: number, body: string | Buffer): void {
