@@ -6,7 +6,7 @@ import {console2} from "forge-std/console2.sol";
 import {GasModelBase} from "@test/GasModelBase.t.sol";
 
 /// @notice The subsidy-manager slice of the Oxide gas model: the `WithdrawalSubsidyManager`'s
-///         own quote gas (per rail × strict/skip batch base + per-op), the once-per-batch subsidy
+///         own quote gas (per rail: batch base + per-op), the once-per-batch subsidy
 ///         `release`, and the heavier per-context quote branches for refund selectors. Emits the
 ///         `withdrawal_subsidy_gas_model.json` config. The full measurement lives in `GasModelBase`; this
 ///         contract runs it and reports + asserts only the subsidy-manager fields.
@@ -24,33 +24,15 @@ contract WithdrawalSubsidyManagerGasTest is GasModelBase {
   function _reportSubsidyManager() internal view {
     console2.log("=== WithdrawalSubsidyManager gas model ===");
     console2.log(
-      string.concat(
-        "GASJSON subsidyManagerProcessorStrictBatchBaseGas ", vm.toString(subsidyManagerProcessorStrictBatchBaseGas)
-      )
+      string.concat("GASJSON subsidyManagerProcessorBatchBaseGas ", vm.toString(subsidyManagerProcessorBatchBaseGas))
     );
     console2.log(
-      string.concat(
-        "GASJSON subsidyManagerProcessorSkipBatchBaseGas ", vm.toString(subsidyManagerProcessorSkipBatchBaseGas)
-      )
+      string.concat("GASJSON subsidyManagerProverBatchBaseGas ", vm.toString(subsidyManagerProverBatchBaseGas))
     );
     console2.log(
-      string.concat(
-        "GASJSON subsidyManagerProverStrictBatchBaseGas ", vm.toString(subsidyManagerProverStrictBatchBaseGas)
-      )
+      string.concat("GASJSON subsidyManagerProcessorPerItemGas ", vm.toString(subsidyManagerProcessorPerItemGas))
     );
-    console2.log(
-      string.concat(
-        "GASJSON subsidyManagerProcessorStrictPerItemGas ", vm.toString(subsidyManagerProcessorStrictPerItemGas)
-      )
-    );
-    console2.log(
-      string.concat(
-        "GASJSON subsidyManagerProcessorSkipPerItemGas ", vm.toString(subsidyManagerProcessorSkipPerItemGas)
-      )
-    );
-    console2.log(
-      string.concat("GASJSON subsidyManagerProverStrictPerItemGas ", vm.toString(subsidyManagerProverStrictPerItemGas))
-    );
+    console2.log(string.concat("GASJSON subsidyManagerProverPerItemGas ", vm.toString(subsidyManagerProverPerItemGas)));
     console2.log(string.concat("GASJSON releaseSubsidyGas ", vm.toString(releaseSubsidyGas)));
     console2.log(string.concat("GASJSON zeroBalanceRecipientGasPremium ", vm.toString(zeroBalanceRecipientGasPremium)));
     console2.log(string.concat("GASJSON processorColdStartGasPremium ", vm.toString(processorColdStartGasPremium)));
@@ -58,12 +40,10 @@ contract WithdrawalSubsidyManagerGasTest is GasModelBase {
   }
 
   function _assertSubsidyManager() internal view {
-    assertGt(subsidyManagerProcessorStrictBatchBaseGas, 0, "subsidyManagerProcessorStrictBatchBaseGas");
-    assertGt(subsidyManagerProcessorSkipBatchBaseGas, 0, "subsidyManagerProcessorSkipBatchBaseGas");
-    assertGt(subsidyManagerProverStrictBatchBaseGas, 0, "subsidyManagerProverStrictBatchBaseGas");
-    assertGt(subsidyManagerProcessorStrictPerItemGas, 0, "subsidyManagerProcessorStrictPerItemGas");
-    assertGt(subsidyManagerProcessorSkipPerItemGas, 0, "subsidyManagerProcessorSkipPerItemGas");
-    assertGt(subsidyManagerProverStrictPerItemGas, 0, "subsidyManagerProverStrictPerItemGas");
+    assertGt(subsidyManagerProcessorBatchBaseGas, 0, "subsidyManagerProcessorBatchBaseGas");
+    assertGt(subsidyManagerProverBatchBaseGas, 0, "subsidyManagerProverBatchBaseGas");
+    assertGt(subsidyManagerProcessorPerItemGas, 0, "subsidyManagerProcessorPerItemGas");
+    assertGt(subsidyManagerProverPerItemGas, 0, "subsidyManagerProverPerItemGas");
     assertGt(releaseSubsidyGas, 0, "releaseSubsidyGas");
     assertGt(zeroBalanceRecipientGasPremium, 0, "zeroBalanceRecipientGasPremium");
     assertGt(processorColdStartGasPremium, 0, "processorColdStartGasPremium");
@@ -73,37 +53,16 @@ contract WithdrawalSubsidyManagerGasTest is GasModelBase {
     assertEq(processorColdStartGasPremium, proverColdStartGasPremium, "processor cold-start == prover cold-start");
 
     // The batch-base and per-item sums the on-chain manager consumes decompose exactly into their Pool
-    // and subsidy-manager parts, for both rails and both entrypoints (verified here since this test holds
-    // all three slices).
+    // and subsidy-manager parts, for both rails (verified here since this test holds all three slices).
     assertEq(
-      processorStrictBatchBaseGas,
-      poolProcessorStrictBatchBaseGas + subsidyManagerProcessorStrictBatchBaseGas,
-      "processorStrictBatchBaseGas split"
+      processorBatchBaseGas,
+      poolProcessorBatchBaseGas + subsidyManagerProcessorBatchBaseGas,
+      "processorBatchBaseGas split"
     );
+    assertEq(proverBatchBaseGas, poolProverBatchBaseGas + subsidyManagerProverBatchBaseGas, "proverBatchBaseGas split");
     assertEq(
-      processorSkipBatchBaseGas,
-      poolProcessorSkipBatchBaseGas + subsidyManagerProcessorSkipBatchBaseGas,
-      "processorSkipBatchBaseGas split"
+      processorPerItemGas, poolProcessorPerItemGas + subsidyManagerProcessorPerItemGas, "processorPerItemGas split"
     );
-    assertEq(
-      proverStrictBatchBaseGas,
-      poolProverStrictBatchBaseGas + subsidyManagerProverStrictBatchBaseGas,
-      "proverStrictBatchBaseGas split"
-    );
-    assertEq(
-      processorStrictPerItemGas,
-      poolProcessorStrictPerItemGas + subsidyManagerProcessorStrictPerItemGas,
-      "processorStrictPerItemGas split"
-    );
-    assertEq(
-      processorSkipPerItemGas,
-      poolProcessorSkipPerItemGas + subsidyManagerProcessorSkipPerItemGas,
-      "processorSkipPerItemGas split"
-    );
-    assertEq(
-      proverStrictPerItemGas,
-      poolProverStrictPerItemGas + subsidyManagerProverStrictPerItemGas,
-      "proverStrictPerItemGas split"
-    );
+    assertEq(proverPerItemGas, poolProverPerItemGas + subsidyManagerProverPerItemGas, "proverPerItemGas split");
   }
 }

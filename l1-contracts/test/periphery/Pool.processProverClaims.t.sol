@@ -168,7 +168,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
@@ -197,11 +197,11 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
     );
     vm.prank(relayer);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
     assertFalse(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
 
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(relayer), 0);
@@ -225,13 +225,13 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
 
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenNonCapturedProver_WhenProcessProverClaims_ThenReverts()
@@ -250,7 +250,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
     );
     vm.prank(rando);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenProofCheckpointOutsideEpoch_WhenProcessProverClaims_ThenReverts()
@@ -274,7 +274,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenProofLengthBelowMessageCheckpoint_WhenProcessProverClaims_ThenReverts()
@@ -299,7 +299,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenOutboxPathTooShort_WhenProcessProverClaims_ThenReverts()
@@ -318,7 +318,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
         PeripheryErrors.ProverClaim__PathTooShort.selector, claim.path.length, ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT
       )
     );
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenUnprovenEpoch_WhenProcessProverClaims_ThenReverts()
@@ -335,7 +335,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenRootOnlyAtOtherDepth_WhenProcessProverClaims_ThenReverts()
@@ -355,7 +355,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenProofLongerThanMessagePosition_WhenProcessProverClaims_ThenProverCollects()
@@ -382,7 +382,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
@@ -403,7 +403,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenCheckpointEpochMismatch_WhenProcessProverClaims_ThenReverts()
@@ -425,7 +425,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenCheckpointNotAtBoundary_WhenProcessProverClaims_ThenReverts()
@@ -447,7 +447,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenWrongRecipient_WhenProcessProverClaims_ThenReverts()
@@ -464,25 +464,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROVER);
-    fresh.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-  }
-
-  function test_GivenRewardBelowMin_WhenProcessProverClaims_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-min-reward")
-  {
-    // The prover demands a higher floor than the tip + subsidy stub-zero can satisfy. This fires
-    // before the Portal call, so the rest of the eligibility plumbing isn't exercised.
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xA);
-    underlying.mint(address(portal), 1 ether);
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    vm.expectRevert(PeripheryErrors.Pool__ProverRewardBelowFloor.selector);
-    vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0}));
+    fresh.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenSubsidyContextTipMismatch_WhenProcessProverClaims_ThenReverts()
@@ -502,7 +484,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 
   function test_GivenSubsidyContextSelectorMismatch_WhenProcessProverClaims_ThenReverts()
@@ -521,7 +503,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(portal, withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
 }
 

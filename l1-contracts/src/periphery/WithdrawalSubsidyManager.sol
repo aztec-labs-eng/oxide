@@ -179,7 +179,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     return 0;
   }
 
-  function batchWithdrawalSubsidy(address _portal, ITippedPortal.RewardContext[] memory _contexts, bool, address)
+  function batchWithdrawalSubsidy(address _portal, ITippedPortal.RewardContext[] memory _contexts, address)
     external
     view
     override

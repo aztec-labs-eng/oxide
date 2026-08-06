@@ -21,7 +21,7 @@ contract NoopSubsidyManager is IWithdrawalSubsidyManager {
     return 0;
   }
 
-  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, address)
     external
     pure
     returns (uint256)

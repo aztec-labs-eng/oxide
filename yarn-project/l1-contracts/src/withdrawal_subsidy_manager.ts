@@ -80,14 +80,13 @@ export class WithdrawalSubsidyManagerContract {
   batchWithdrawalSubsidy(
     portal: EthAddress,
     contexts: RewardContext[],
-    allowingSkip: boolean,
     rewardRecipient: EthAddress,
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
     const data = encodeFunctionData({
       abi: WithdrawalSubsidyManagerAbi,
       functionName: 'batchWithdrawalSubsidy',
-      args: [portal.toString(), contexts.map(toRewardContextArgs), allowingSkip, rewardRecipient.toString()],
+      args: [portal.toString(), contexts.map(toRewardContextArgs), rewardRecipient.toString()],
     });
     return this.quoteSubsidy('batchWithdrawalSubsidy', data, options);
   }

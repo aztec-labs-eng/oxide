@@ -20,8 +20,6 @@ const priceOracle = {
 } as any;
 
 const zeroPolicy: ClaimPolicy = {
-  minClaimReward: 0n,
-  minBatchReward: 0n,
   minClaimProfit: 0n,
   minClaimProfitMarginBps: 0n,
   minBatchProfit: 0n,
