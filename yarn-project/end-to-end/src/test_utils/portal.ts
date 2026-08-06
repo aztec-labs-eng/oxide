@@ -60,6 +60,12 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
   };
 }
 
+/**
+ * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
+ * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
+ */
+const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
+
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
   checkpointNumber: CheckpointNumber;
@@ -405,13 +411,17 @@ export class Portal {
   /**
    * Send a one-entry batch through the Pool and assert the entry actually landed. The Pool skips a withdrawal whose
    * Portal call reverts and still succeeds, so the tx receipt alone says nothing about the entry's outcome.
+   *
+   * The gas limit is pinned rather than estimated: `eth_estimateGas` converges on the smallest limit at which the tx
+   * succeeds, and a best-effort batch succeeds even when the inner Portal call runs out of gas and is skipped. The
+   * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
    */
   private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
     const { receipt } = await this.pool.processWithdrawals(
       this.portal.address,
       this.withdrawalSubsidyManagerAddress,
       [request],
-      { waitForReceipt: true },
+      { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
     );
     const processed = receipt!.logs
       .filter(log => log.address.toLowerCase() === this.pool.address.toString().toLowerCase())

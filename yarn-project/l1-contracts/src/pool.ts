@@ -106,6 +106,14 @@ export class PoolContract {
     return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
+  /**
+   * Best-effort batch: a withdrawal whose Portal call reverts is skipped and the tx still succeeds.
+   *
+   * That makes `eth_estimateGas` unsound here. The node binary-searches for the smallest limit at which the tx
+   * succeeds, and a limit too small for the Portal call still "succeeds" — the inner call runs out of gas, the Pool
+   * catches it, and the batch settles nothing. Pass an explicit `options.gas` whenever the entries must actually
+   * land, sized for the real per-op cost rather than for whatever estimation returns.
+   */
   async processWithdrawals(
     portal: EthAddress,
     subsidyManager: EthAddress,
@@ -113,12 +121,11 @@ export class PoolContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw =>
-        cw.processWithdrawals([
-          portal.toString(),
-          subsidyManager.toString(),
-          withdrawals.map(toProcessWithdrawalRequestArgs),
-        ]),
+      (cw, txOptions) =>
+        cw.processWithdrawals(
+          [portal.toString(), subsidyManager.toString(), withdrawals.map(toProcessWithdrawalRequestArgs)],
+          txOptions,
+        ),
       options,
     );
   }
@@ -145,12 +152,15 @@ export class PoolContract {
   }
 
   private async _writeToPool(
-    func: (contractWrite: GetContractReturnType<typeof PoolAbi, ExtendedViemWalletClient>['write']) => Promise<Hex>,
+    func: (
+      contractWrite: GetContractReturnType<typeof PoolAbi, ExtendedViemWalletClient>['write'],
+      txOptions: { gas?: bigint },
+    ) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
     const client = this.writeClient();
     const writeContract = getContract({ address: this.address.toString(), abi: PoolAbi, client });
-    const txHash = await func(writeContract.write);
+    const txHash = await func(writeContract.write, { gas: options.gas });
     return maybeWaitForReceipt(client, txHash, options);
   }
 }
