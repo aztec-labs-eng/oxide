@@ -12,6 +12,7 @@ import {
 } from '@oxide/oxide-lib/encryption.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
+import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
 import { LocalTeeSigner } from './signer.js';
 
 /**
@@ -57,11 +58,17 @@ export interface EnclaveWorkerData {
   signerPubKeyY: Uint8Array;
   attestationDoc: Uint8Array;
   portal: { l1Portal: string; l1ChainId: string; l2Portal: string; rollupVersion: string };
+  signatureBudget: SignatureBudgetWorkerData;
 }
 
-export function toWorkerData(material: EnclaveKeyMaterial, portalContext: PortalContext): EnclaveWorkerData {
+export function toWorkerData(
+  material: EnclaveKeyMaterial,
+  portalContext: PortalContext,
+  budget: SignatureBudget,
+): EnclaveWorkerData {
   const { userData } = material.attestation;
   return {
+    signatureBudget: budget.toWorkerData(),
     signingKey: material.signingKey.toBuffer(),
     encPrivateKey: material.encryptionKeypair.privateKey,
     encPubKeyX: userData.encPubKeyX.toBuffer(),
@@ -78,9 +85,13 @@ export function toWorkerData(material: EnclaveKeyMaterial, portalContext: Portal
   };
 }
 
-export function fromWorkerData(data: EnclaveWorkerData): {
+export function fromWorkerData(
+  data: EnclaveWorkerData,
+  onSignatureBudgetExhausted?: () => void,
+): {
   material: EnclaveKeyMaterial;
   portalContext: PortalContext;
+  budget: SignatureBudget;
 } {
   const userData = {
     publicKeyX: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyX)),
@@ -103,5 +114,6 @@ export function fromWorkerData(data: EnclaveWorkerData): {
       l2Portal: AztecAddress.fromStringUnsafe(data.portal.l2Portal),
       rollupVersion: BigInt(data.portal.rollupVersion),
     },
+    budget: SignatureBudget.fromWorkerData(data.signatureBudget, onSignatureBudgetExhausted),
   };
 }

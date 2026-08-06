@@ -10,6 +10,7 @@ import type { PortalContext } from '@oxide/oxide-lib/types.js';
 import { availableParallelism } from 'node:os';
 
 import { startRpcServer } from './rpc.js';
+import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial, toWorkerData } from './worker_data.js';
 import { WorkerPool } from './worker_pool.js';
 
@@ -52,8 +53,11 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
       `secp256k1Pub=(${userData.publicKeyX.toString()}, ${userData.publicKeyY.toString()})`,
   );
 
+  const budget = SignatureBudget.create();
+  console.log(`[oxide-tee enclave] signature budget: ${budget.effectiveLimit}`);
+
   const workerCount = availableParallelism();
-  const pool = new WorkerPool(workerCount, toWorkerData(material, portalContext));
+  const pool = new WorkerPool(workerCount, toWorkerData(material, portalContext, budget));
   await pool.start();
   console.log(`[oxide-tee enclave] ${workerCount} request workers ready`);
 
