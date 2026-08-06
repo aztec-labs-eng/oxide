@@ -2,6 +2,7 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
+import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
 
 /**
  * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
@@ -110,32 +111,18 @@ export const L1_L2_OUTPUT_KEYS = [
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. The env profile decides which fee input applies (`sponsoredFpc`
- * vs the optional `feeJuiceBridgeAmount`); `rollupVersion` is the optional drift pin. `relayerKey`
- * is the version's L1 relayer signer (funded by hand; its derived `relayerAddress` is published in
- * the env registry). Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
+ * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
+ * signer (funded by hand; its derived `relayerAddress` is published in the env registry). Keyed by role
+ * so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
-  sponsoredFpc: 'sponsored-fpc-address',
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
 } as const;
-
-/** A fee-juice bridge broadcast on L1 but not yet claimed on L2. Persisted to version SSM right
- *  after the bridge tx so a crash before the claim never strands the funds. */
-export interface FeeJuicePendingClaim {
-  /** Decimal string (bigint). */
-  claimAmount: string;
-  /** Hex-encoded Fr. */
-  claimSecret: string;
-  /** Hex-encoded message hash. */
-  messageHash: string;
-  /** Decimal string (bigint). */
-  messageLeafIndex: string;
-}
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
@@ -457,34 +444,24 @@ export class VersionState {
   aztecNodeUrl(): Promise<string> {
     return this.getRequired(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
   }
-  sponsoredFpc(): Promise<string> {
-    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
-  }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
     return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
-  /** Optional fee-juice bridge amount (base units, decimal string) for fee-juice envs. */
+  /** Optional fee-juice bridge amount (base units, decimal string). */
   getFeeJuiceBridgeAmount(): Promise<string | undefined> {
     return this.getOptional(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount));
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
-    const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
-      this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
-      this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
-    ]);
-    return { aztecNodeUrl, sponsoredFpc };
+  async seedInputs(): Promise<{ aztecNodeUrl?: string }> {
+    const aztecNodeUrl = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
+    return { aztecNodeUrl };
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
-    sponsoredFpc?: string;
     rollupVersion?: string;
     feeJuiceBridgeAmount?: string;
   }): Promise<void> {
     await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
-    if (input.sponsoredFpc) {
-      await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
-    }
     if (input.rollupVersion) {
       await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
@@ -500,26 +477,35 @@ export class VersionState {
   private feeJuicePendingClaimKey(role: L2AccountRole): string {
     return role === 'operator' ? 'fee-juice-pending-claim' : `${role}-fee-juice-pending-claim`;
   }
-  feeJuicePendingClaimParam(role: L2AccountRole): string {
-    return this.versionParam(this.feeJuicePendingClaimKey(role));
-  }
-  async getFeeJuicePendingClaim(role: L2AccountRole): Promise<FeeJuicePendingClaim | undefined> {
-    const raw = await this.getOptional(this.feeJuicePendingClaimParam(role));
-    if (!raw) {
-      return undefined;
-    }
-    const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
-    if (!parsed.claimAmount || !parsed.claimSecret || !parsed.messageHash || parsed.messageLeafIndex === undefined) {
-      throw new Error(`SSM ${this.feeJuicePendingClaimParam(role)} JSON is missing claim fields`);
-    }
-    return parsed as FeeJuicePendingClaim;
-  }
-  /** SecureString: the claim secret is spend authority over the bridged funds until claimed. */
-  setFeeJuicePendingClaim(role: L2AccountRole, claim: FeeJuicePendingClaim): Promise<void> {
-    return this.put(this.feeJuicePendingClaimParam(role), JSON.stringify(claim), true);
-  }
-  async clearFeeJuicePendingClaim(role: L2AccountRole): Promise<void> {
-    await this.deleteVersionParam(this.feeJuicePendingClaimKey(role));
+
+  /** The role's fee-juice claim slot, held as a SecureString: the claim secret is spend authority
+   *  over the bridged funds until claimed. */
+  claimStore(role: L2AccountRole): ClaimStore {
+    const key = this.feeJuicePendingClaimKey(role);
+    const param = this.versionParam(key);
+    return {
+      location: param,
+      get: async () => {
+        const raw = await this.getOptional(param);
+        if (!raw) {
+          return undefined;
+        }
+        const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
+        if (
+          !parsed.claimAmount ||
+          !parsed.claimSecret ||
+          !parsed.messageHash ||
+          parsed.messageLeafIndex === undefined
+        ) {
+          throw new Error(`SSM ${param} JSON is missing claim fields`);
+        }
+        return parsed as FeeJuicePendingClaim;
+      },
+      set: claim => this.put(param, JSON.stringify(claim), true),
+      clear: async () => {
+        await this.deleteVersionParam(key);
+      },
+    };
   }
 
   // ── Relayer key (version-scoped L1 signer, seeded by `seed --relayer-key`) ───

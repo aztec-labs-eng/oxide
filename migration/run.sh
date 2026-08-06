@@ -194,7 +194,7 @@ do_freeze_v4() {
 do_deploy_v5() {
   step "5  deploy v5 (label v5, real Nitro EC2, resolver cutover → v5 = the migration pivot)"
   # v5 builds with the ambient (current) toolchain; no cross-version pin needed.
-  deploy_version "$OXIDE_V5_DIR" v5 "$NODE_URL_V5" "$SEED_FPC_V5"
+  deploy_version "$OXIDE_V5_DIR" v5 "$NODE_URL_V5" ""
   log "v5 deployed: 01→08 green, env deposits now resolve to v5"
 }
 

@@ -9,7 +9,7 @@ name: deploy
 # (yarn-project/scripts/dest/deploy/cli.js) behind deploy/deploy.
 #
 # Prerequisite: the version must already be seeded once via
-#   deploy/deploy seed --version <v> --aztec-node-url … --sponsored-fpc … --relayer-key 0x…
+#   deploy/deploy seed --version <v> --aztec-node-url … [--relayer-key 0x…]
 
 on:
   workflow_dispatch:

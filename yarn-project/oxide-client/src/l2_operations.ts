@@ -6,7 +6,6 @@ import {
   type ContractFunctionInteraction,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
-import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
@@ -33,13 +32,12 @@ import {
 } from './token_operations_collector.js';
 
 /**
- * Wallet + node + fee context shared across submissions.
+ * Wallet + node context shared across submissions. Every tx is paid by its sender from its own
+ * fee-juice balance, so there is no payment method to thread.
  */
 export interface L2SubmitContext {
   wallet: Wallet;
   node: AztecNode;
-  /** Absent → the sender pays from its own fee-juice balance. */
-  paymentMethod?: FeePaymentMethod;
 }
 
 /**
@@ -108,8 +106,7 @@ export async function submit(
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
-  const { wallet, node, paymentMethod } = ctx;
-  const fee = paymentMethod ? { paymentMethod } : undefined;
+  const { wallet, node } = ctx;
 
   // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
   // passes must share them.
@@ -138,8 +135,8 @@ export async function submit(
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
 
-  const simPayload = await new BatchCall(wallet, simBatchCalls).request({ fee });
-  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, fee, additionalScopes }));
+  const simPayload = await new BatchCall(wallet, simBatchCalls).request();
+  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, additionalScopes }));
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
   const anchorBlockHash = await anchorBlockHeader.hash();
 
@@ -253,7 +250,7 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee, additionalScopes });
+  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, additionalScopes });
 
   return { receipt, tokenOperation, signOutput };
 }

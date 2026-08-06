@@ -141,10 +141,9 @@ export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
 export interface SeedArgs {
   version: string;
   aztecNodeUrl?: string;
-  sponsoredFpc?: string;
   rollupVersion?: string;
   relayerKey?: string;
-  /** Fee-juice bridge amount (base units) for fee-juice envs. */
+  /** Fee-juice bridge amount (base units). */
   feeJuiceAmount?: string;
   plan: boolean;
   force: boolean;
@@ -154,7 +153,6 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
   return {
     version: requireVersionLabel(requireFlag(args, 'version')),
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
-    sponsoredFpc: parseStringFlag(args, 'sponsored-fpc'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     relayerKey: parseStringFlag(args, 'relayer-key'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),

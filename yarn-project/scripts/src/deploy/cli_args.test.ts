@@ -176,14 +176,13 @@ describe('selectSteps', () => {
 describe('parseSeedArgs', () => {
   it('collects the seed inputs', () => {
     expect(
-      parseSeedArgs(['--version', 'v4', '--aztec-node-url', 'https://n/', '--sponsored-fpc', '0xabc', '--force']),
+      parseSeedArgs(['--version', 'v4', '--aztec-node-url', 'https://n/', '--fee-juice-amount', '42', '--force']),
     ).toEqual({
       version: 'v4',
       aztecNodeUrl: 'https://n/',
-      sponsoredFpc: '0xabc',
       rollupVersion: undefined,
       relayerKey: undefined,
-      feeJuiceAmount: undefined,
+      feeJuiceAmount: '42',
       plan: false,
       force: true,
     });

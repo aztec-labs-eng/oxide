@@ -228,31 +228,32 @@ describe('VersionState shared L1 token + price feed', () => {
   });
 });
 
-describe('VersionState fee-juice pending claim', () => {
+describe('VersionState fee-juice claim store', () => {
   const claim = { claimAmount: '100', claimSecret: '0x' + '1'.repeat(64), messageHash: '0xmsg', messageLeafIndex: '7' };
 
   it('round-trips as a SecureString and clears', async () => {
     const { st, ssm } = newState();
-    expect(await st.getFeeJuicePendingClaim('operator')).toBeUndefined();
-    await st.setFeeJuicePendingClaim('operator', claim);
+    const store = st.claimStore('operator');
+    expect(await store.get()).toBeUndefined();
+    await store.set(claim);
     expect(ssm.puts.find(p => p.name.endsWith('/fee-juice-pending-claim'))).toMatchObject({ type: 'SecureString' });
-    expect(await st.getFeeJuicePendingClaim('operator')).toEqual(claim);
-    await st.clearFeeJuicePendingClaim('operator');
-    expect(await st.getFeeJuicePendingClaim('operator')).toBeUndefined();
+    expect(await store.get()).toEqual(claim);
+    await store.clear();
+    expect(await store.get()).toBeUndefined();
   });
 
   it("scopes the claim per role so one role never resumes another's bridge", async () => {
     const { st } = newState();
-    expect(st.feeJuicePendingClaimParam('operator')).toBe('/oxide/dev/versions/v9/fee-juice-pending-claim');
-    expect(st.feeJuicePendingClaimParam('resolver')).toBe('/oxide/dev/versions/v9/resolver-fee-juice-pending-claim');
-    await st.setFeeJuicePendingClaim('operator', claim);
-    expect(await st.getFeeJuicePendingClaim('resolver')).toBeUndefined();
+    expect(st.claimStore('operator').location).toBe('/oxide/dev/versions/v9/fee-juice-pending-claim');
+    expect(st.claimStore('resolver').location).toBe('/oxide/dev/versions/v9/resolver-fee-juice-pending-claim');
+    await st.claimStore('operator').set(claim);
+    expect(await st.claimStore('resolver').get()).toBeUndefined();
   });
 
   it('rejects a stored blob missing claim fields', async () => {
     const { st, ssm } = newState();
-    ssm.seed(st.feeJuicePendingClaimParam('operator'), JSON.stringify({ claimAmount: '100' }));
-    await expect(st.getFeeJuicePendingClaim('operator')).rejects.toThrow(/missing claim fields/);
+    ssm.seed(st.claimStore('operator').location, JSON.stringify({ claimAmount: '100' }));
+    await expect(st.claimStore('operator').get()).rejects.toThrow(/missing claim fields/);
   });
 });
 

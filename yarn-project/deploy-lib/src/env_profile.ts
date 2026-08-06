@@ -9,8 +9,6 @@ export interface EnvProfile {
   env: DeployEnv;
   /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: Liquity BOLD). */
   l1Token: 'deploy-test' | 'seeded';
-  /** How L2 txs pay: a SponsoredFPC, or fee juice bridged from L1. */
-  feePayment: 'sponsored' | 'fee-juice';
   /** Whether the env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
   deploysAccountAbstraction: boolean;
   /** Whether the env deploy stages the off-chain services and the version deploy cuts the resolver
@@ -46,7 +44,6 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
   dev: {
     env: 'dev',
     l1Token: 'deploy-test',
-    feePayment: 'sponsored',
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
@@ -64,7 +61,6 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
   staging: {
     env: 'staging',
     l1Token: 'deploy-test',
-    feePayment: 'sponsored',
     deploysAccountAbstraction: true,
     stagesServices: true,
     doesEns: true,
@@ -82,7 +78,6 @@ const PROFILES: Record<DeployEnv, EnvProfile> = {
   prod: {
     env: 'prod',
     l1Token: 'seeded',
-    feePayment: 'fee-juice',
     deploysAccountAbstraction: false,
     stagesServices: true,
     doesEns: false,

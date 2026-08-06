@@ -31,10 +31,10 @@ export AWS_PAGER=""
 NODE_URL_V4="${NODE_URL_V4:-https://v4.testnet.rpc.aztec-labs.com}"
 NODE_URL_V5="${NODE_URL_V5:-https://v5.testnet.rpc.aztec-labs.com}"
 
-# Each tree's pinned SponsoredFPC, already published + funded on its rollup (the pin's artifact + salt
-# are baked into the tree's deploy code; the address is only a seed input).
+# The v4 tree still pays L2 fees through a SponsoredFPC, already published + funded on its rollup (the
+# pin's artifact + salt are baked into that tree's deploy code; the address is only a seed input). The
+# v5 tree bridges fee juice from L1 instead and takes no FPC seed input.
 SEED_FPC_V4="${SEED_FPC_V4:-0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257}"
-SEED_FPC_V5="${SEED_FPC_V5:-0x05b3ff4b43c662bfca919dbffece74edc750514f22f3f6479188dd176f6ef81c}"
 
 # Sweeps and finalizations must land regardless of relayer pricing; the deploy funds both subsidy
 # managers (08-fund-subsidies), and this flag removes profitability from the equation entirely.
@@ -233,21 +233,25 @@ mark_refunded() { jset ".drain[\"$1\"].refunded" 1; }
 
 # ── Version deploy: rebuild a label from scratch against its live rollup ───────
 # teardown --complete terminates the label's stale hosts and clears every deploy output (the prior
-# portal is frozen or superseded); the seed inputs — node URL, pinned FPC, relayer key — survive, and
-# the seed re-asserts them (--force) with the rollup version pinned from the live node. The L1 shared
+# portal is frozen or superseded); the seed inputs — node URL, relayer key, and on the v4 tree the
+# pinned FPC — survive, and the seed re-asserts them (--force) with the rollup version pinned from the
+# live node. The L1 shared
 # handles (token, price feed, cert manager, nitro validator) come from the env's standing shared-l1
 # deploy; preflight verifies them. The deploy stops at 08-fund-subsidies: 09-smoke's direct operator
 # deposit would sit in the portal escrow forever and break the drain's escrow-0 reconciliation (the
 # use-v4/use-v5 steps are the smoke). Trailing KEY=VAL args become an env prefix on the seed + deploy
 # (v4 pins its nargo/bb toolchain).
+# An empty <seed_fpc> omits --sponsored-fpc, which the v5 tree no longer accepts.
 deploy_version() { # deploy_version <dir> <label> <node_url> <seed_fpc> [KEY=VAL ...]
   local dir="$1" label="$2" node_url="$3" fpc="$4"; shift 4
   require_aws
   run_in "$dir" deploy/deploy teardown --env "$ENV_NAME" --version "$label" --complete --yes
   local rollup_ver; rollup_ver="$(rollup_version_of "$node_url")"
   [[ -n "$rollup_ver" ]] || die "node $node_url unreachable (rollup version unknown)"
+  local fpc_flag=()
+  if [[ -n "$fpc" ]]; then fpc_flag=(--sponsored-fpc "$fpc"); fi
   run_in "$dir" env "$@" deploy/deploy seed --env "$ENV_NAME" --version "$label" \
-    --aztec-node-url "$node_url" --sponsored-fpc "$fpc" \
+    --aztec-node-url "$node_url" "${fpc_flag[@]}" \
     --rollup-version "$rollup_ver" --force
   run_in "$dir" env "$@" deploy/deploy --env "$ENV_NAME" --version "$label" --to 08-fund-subsidies --yes
 }

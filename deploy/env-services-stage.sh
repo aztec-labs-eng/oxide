@@ -43,7 +43,6 @@
 #     (requires OXIDE_RESOLVER_DB_URL); the CCIP gateway half is staged by resolver-gateway-stage.sh.
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
-#     [OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS]  (absent → the L2 account pays from its fee-juice balance)
 
 set -euo pipefail
 
@@ -306,11 +305,6 @@ OXIDE_RESOLVER_L2_ACCOUNT_SECRET=${OXIDE_RESOLVER_L2_ACCOUNT_SECRET:?OXIDE_RESOL
 OXIDE_RESOLVER_L2_ACCOUNT_SALT=${OXIDE_RESOLVER_L2_ACCOUNT_SALT:?OXIDE_RESOLVER_L2_ACCOUNT_SALT required to start}
 EOF
 )"
-  # Absent → the resolver's L2 account pays broadcast fees from its own fee-juice balance.
-  if [ -n "${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS:-}" ]; then
-    resolver_env="${resolver_env}
-OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS=${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS}"
-  fi
 fi
 
 # ---------- Stage each service over SSM ----------

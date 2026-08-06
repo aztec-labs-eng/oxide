@@ -7,14 +7,13 @@ import { createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { readDevL2AccountAddress } from './aws_env.js';
-import { ethereumHost, l1PrivateKey, nodeUrl, sponsoredFpcAddress } from './env.js';
-import { profileFor } from './env_profile.js';
+import { ethereumHost, l1PrivateKey, nodeUrl } from './env.js';
 import type { DeployEnv } from './state.js';
 
 /**
  * Registration gas gauges, published at the start of each registrar run. The registrar key is
- * shared env-wide, so its ETH gauge is per [Env]; the fee payer — the version operator on fee-juice
- * envs, the version's pinned sponsored FPC otherwise — is per [Env, Version].
+ * shared env-wide, so its ETH gauge is per [Env]; the fee payer — the version's operator account —
+ * is per [Env, Version].
  */
 export async function publishFleetBalanceMetrics(env: DeployEnv, version: string, region: string): Promise<void> {
   const envDim = { Name: 'Env', Value: env };
@@ -24,10 +23,8 @@ export async function publishFleetBalanceMetrics(env: DeployEnv, version: string
   const wei = await l1.getBalance({ address: privateKeyToAccount(l1PrivateKey()).address });
   data.push({ MetricName: 'RegistrarEthBalance', Value: Number(wei) / 1e18, Dimensions: [envDim] });
 
-  const feePayer =
-    profileFor(env).feePayment === 'fee-juice'
-      ? await readDevL2AccountAddress(env, version, 'operator').then(a => a && AztecAddress.fromStringUnsafe(a))
-      : sponsoredFpcAddress();
+  const operator = await readDevL2AccountAddress(env, version, 'operator');
+  const feePayer = operator && AztecAddress.fromStringUnsafe(operator);
   if (feePayer) {
     const balance = await getFeeJuiceBalance(feePayer, createAztecNodeClient(nodeUrl()));
     data.push({

@@ -31,14 +31,12 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
  *   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
- *     [--relayer-key 0x…]
- *   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
- *     [--fee-juice-amount <base-units>]   (fee-juice envs: no sponsored FPC, no relayer key)
+ *   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> [--rollup-version N]
+ *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]   (no relayer key on envs that run none)
  *   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
  *
- * Step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts).
+ * Step sequence and relayer behavior follow the env profile (lib/env_profile.ts).
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -67,9 +65,9 @@ async function runStep(step: Step, a: DeployArgs, env: DeployEnv): Promise<void>
       await l1Step(opts);
       break;
     case '02-l2':
-      // Fee-juice envs send every L2 tx from the version's operator account; provision it before
-      // the token deploy it pays for.
-      if (profileFor(env).feePayment === 'fee-juice' && !a.plan) {
+      // Every L2 tx is sent from the version's operator account; provision and fund it before the
+      // token deploy it pays for.
+      if (!a.plan) {
         await ensureL2Account(opts);
       }
       await deployL2Token(opts);

@@ -1,13 +1,9 @@
-import { generateSchnorrAccounts } from '@aztec/accounts/testing';
+import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { ContractDeployer } from '@aztec/aztec.js/deployment';
-import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
-import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
-import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
 import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
@@ -82,17 +78,35 @@ describe('resolver service e2e', () => {
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
     userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
-    // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the broadcast leg, deploy the
-    // sponsored FPC the resolver pays with, and the SIPABroadcaster.
-    rollupSetup = await RollupSetup.create({ setupOptions: { fundSponsoredFPC: true } });
+    // The resolver pays for every broadcast from its own L2 account, so that account needs fee juice before it can
+    // send anything. On a real chain the deploy bridges it from L1; here genesis credits it directly, which needs its
+    // address up front — hence the keys are derived (with the same `deriveSchnorrSigningKey` the service uses) before
+    // the sandbox boots rather than after.
+    const broadcasterSecret = Fr.random();
+    const broadcasterSalt = Fr.random();
+    const broadcasterSigningKey = deriveSchnorrSigningKey(broadcasterSecret);
+    const broadcasterAccountAddress = await getSchnorrAccountContractAddress(
+      broadcasterSigningKey,
+      broadcasterSalt,
+      broadcasterSecret,
+    );
+
+    // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the broadcast leg and deploy
+    // the SIPABroadcaster.
+    rollupSetup = await RollupSetup.create({
+      setupOptions: {
+        additionallyFundedAccounts: [
+          {
+            secret: broadcasterSecret,
+            signingKey: broadcasterSigningKey,
+            salt: broadcasterSalt,
+            address: broadcasterAccountAddress,
+            type: 'schnorr',
+          },
+        ],
+      },
+    });
     const ctx = rollupSetup.context;
-    // `setup` only credits the canonical SponsoredFPC's fee-juice balance; the contract itself is never deployed.
-    // Deploy it (salt 0, universal) from a funded account so it resolves on-chain and can sponsor the resolver's
-    // broadcast l2 txs.
-    const sponsoredFpc = await getSponsoredFPCAddress();
-    await new ContractDeployer(SponsoredFPCContract.artifact, ctx.wallet)
-      .deploy([], { salt: Fr.ZERO, universalDeploy: true })
-      .send({ from: ctx.accounts[0], skipInitialization: true });
     const { contract: broadcaster } = await SIPABroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
     broadcasterAddress = broadcaster.address;
 
@@ -115,15 +129,11 @@ describe('resolver service e2e', () => {
       deployer.address,
     ]);
 
-    // Deploy the broadcaster account the service will use
-    const [broadcasterAccount] = await generateSchnorrAccounts(1);
-    const account = await ctx.wallet.createSchnorrAccount(
-      broadcasterAccount.secret,
-      broadcasterAccount.salt,
-      deriveSchnorrSigningKey(broadcasterAccount.secret),
-    );
+    // Deploy the broadcaster account the service will use, paid from the fee juice genesis credited it above.
+    const account = await ctx.wallet.createSchnorrAccount(broadcasterSecret, broadcasterSalt, broadcasterSigningKey);
+    expect(account.address).toEqual(broadcasterAccountAddress);
     const deployMethod = await account.getDeployMethod();
-    await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: new SponsoredFeePaymentMethod(sponsoredFpc) } });
+    await deployMethod.send({ from: NO_FROM });
 
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
@@ -137,9 +147,8 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = '500';
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
     process.env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = broadcaster.address.toString();
-    process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterAccount.secret.toString();
-    process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterAccount.salt.toString();
-    process.env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = sponsoredFpc.toString();
+    process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
+    process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
     // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());

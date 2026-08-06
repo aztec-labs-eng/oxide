@@ -7,10 +7,8 @@
 #
 # Usage:
 #   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
-#   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
-#     [--relayer-key 0x…]
-#   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
-#     [--fee-juice-amount <base-units>]
+#   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> [--rollup-version N]
+#     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
 #   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
 #   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
 #

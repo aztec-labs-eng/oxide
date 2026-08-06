@@ -87,7 +87,7 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
       l1LockTable(env),
       `${detail.EC2InstanceId}#${randomUUID()}`,
     );
-    const { ethAddress } = await registerTeeInstance(url, { env, version, state, l1Lock });
+    const { ethAddress } = await registerTeeInstance(url, { version, state, l1Lock });
 
     await admitInstance(cloudMap, cloudMapServiceId, detail.EC2InstanceId, {
       ip,
