@@ -3,7 +3,7 @@ Description=Oxide TEE fleet enclave watchdog timer
 
 [Timer]
 OnBootSec=120
-OnUnitActiveSec=30
+OnUnitActiveSec=10
 AccuracySec=5
 
 [Install]
