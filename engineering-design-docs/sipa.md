@@ -51,7 +51,7 @@ struct User {
     nameHash: NameHash,
     l2Address: L2Address,
     rollupVersion: uint256, // To be updated in tandem with l2Address
-    publicKey: K1Point, // used for stealth address derivation
+    publicKey: K1Point,
     resolver: address,
 }
 

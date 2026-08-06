@@ -117,58 +117,58 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
-  // updateUserStealthPublicKey / updateUserResolver
+  // updateUserPublicKey / updateUserResolver
   // ---------------------------------------------------------------------------
 
-  function test_updateStealthPublicKey_updatesStateAndEmits() public {
-    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
+  function test_updatePublicKey_updatesStateAndEmits() public {
+    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserStealthPublicKeyChange(userAddr, oldKey, newKey);
+    emit AccountRegistry.UserPublicKeyChange(userAddr, oldKey, newKey);
     vm.prank(userAddr);
-    registry.updateUserStealthPublicKey(newKey);
+    registry.updateUserPublicKey(newKey);
 
-    assertEq(registry.getUser(userAddr).stealthPublicKey.x, newKey.x);
-    assertEq(registry.getUser(userAddr).stealthPublicKey.y, newKey.y);
+    assertEq(registry.getUser(userAddr).publicKey.x, newKey.x);
+    assertEq(registry.getUser(userAddr).publicKey.y, newKey.y);
   }
 
-  function test_updateStealthPublicKey_revertsWhenNotOwner() public {
+  function test_updatePublicKey_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.updateUserStealthPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+    registry.updateUserPublicKey(AccountRegistry.K1Point(G_X, G_Y));
   }
 
   // ---------------------------------------------------------------------------
-  // Stealth-key validation (rationale on `_isValidPublicKey`)
+  // Public-key validation (rationale on `_isValidPublicKey`)
   // ---------------------------------------------------------------------------
 
   function _expectInvalidKey(uint256 x, uint256 y) internal {
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
-    registry.updateUserStealthPublicKey(AccountRegistry.K1Point(x, y));
+    registry.updateUserPublicKey(AccountRegistry.K1Point(x, y));
   }
 
-  function test_updateStealthPublicKey_revertsOnZeroX() public {
+  function test_updatePublicKey_revertsOnZeroX() public {
     _expectInvalidKey(0, G_Y);
   }
 
-  function test_updateStealthPublicKey_revertsOnXAtGroupOrder() public {
+  function test_updatePublicKey_revertsOnXAtGroupOrder() public {
     _expectInvalidKey(SECP256K1_N, G_Y);
   }
 
   // x = 5 is in range but no curve point has it: 5^3 + 7 is not a quadratic residue mod p.
-  function test_updateStealthPublicKey_revertsOnOffCurveX() public {
+  function test_updatePublicKey_revertsOnOffCurveX() public {
     _expectInvalidKey(5, G_Y);
   }
 
-  function test_updateStealthPublicKey_revertsOnYAtFieldOrder() public {
+  function test_updatePublicKey_revertsOnYAtFieldOrder() public {
     _expectInvalidKey(G_X, SECP256K1_P);
   }
 
   // The right x with the wrong y
-  function test_updateStealthPublicKey_revertsOnMismatchedY() public {
-    _expectInvalidKey(G_X, USER_STEALTH_Y);
+  function test_updatePublicKey_revertsOnMismatchedY() public {
+    _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
 
   function test_updateResolver_updatesStateAndEmits() public {

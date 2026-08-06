@@ -17,8 +17,8 @@ contract UserSignupTest is AccountRegistryTestBase {
     assertEq(stored.nameHash, NAME_HASH);
     assertEq(stored.l2Address, USER_L2_ADDRESS);
     assertEq(stored.rollupVersion, ROLLUP_VERSION);
-    assertEq(stored.stealthPublicKey.x, USER_STEALTH_X);
-    assertEq(stored.stealthPublicKey.y, USER_STEALTH_Y);
+    assertEq(stored.publicKey.x, USER_PUBLIC_KEY_X);
+    assertEq(stored.publicKey.y, USER_PUBLIC_KEY_Y);
     assertEq(stored.resolver, resolverAddr);
 
     assertEq(registry.userByNameHash(NAME_HASH), userAddr);
@@ -40,7 +40,7 @@ contract UserSignupTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserL2AddressChange(userAddr, 0, USER_L2_ADDRESS, 0, ROLLUP_VERSION);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserStealthPublicKeyChange(userAddr, AccountRegistry.K1Point(0, 0), user.stealthPublicKey);
+    emit AccountRegistry.UserPublicKeyChange(userAddr, AccountRegistry.K1Point(0, 0), user.publicKey);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserResolverChange(userAddr, address(0), resolverAddr);
 
@@ -71,10 +71,10 @@ contract UserSignupTest is AccountRegistryTestBase {
     registry.userSignup(user, _emptyDomainAuth());
   }
 
-  // Full coverage of the stealth-key constraint lives in UserUpdates.t.sol; signup shares the same validator.
-  function test_signup_revertsOnOffCurveStealthKey() public {
+  // Full coverage of the public-key constraint lives in UserUpdates.t.sol; signup shares the same validator.
+  function test_signup_revertsOnOffCurvePublicKey() public {
     AccountRegistry.User memory user = _userFixture();
-    user.stealthPublicKey = AccountRegistry.K1Point(5, G_Y);
+    user.publicKey = AccountRegistry.K1Point(5, G_Y);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);

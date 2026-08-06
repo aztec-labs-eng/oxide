@@ -66,9 +66,9 @@ contract ResolutionTest is AccountRegistryTestBase {
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
     resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
-    resolution.userPublicKey = AccountRegistry.K1Point(USER_STEALTH_X, USER_STEALTH_Y);
+    resolution.userPublicKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     resolution.userL2Address = USER_L2_ADDRESS;
-    resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
+    resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
     // The warped test timestamp keeps the day count well inside uint32.
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
@@ -319,7 +319,7 @@ contract ResolutionTest is AccountRegistryTestBase {
   // collapses to the well-known address of 2G.
   function test_recoveryAddressMatchesGeneratorMultiples() public {
     AccountRegistry.User memory user2 = _userFixture2();
-    user2.stealthPublicKey = AccountRegistry.K1Point(G_X, G_Y);
+    user2.publicKey = AccountRegistry.K1Point(G_X, G_Y);
     _signupUser(userAddr2, user2);
 
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();

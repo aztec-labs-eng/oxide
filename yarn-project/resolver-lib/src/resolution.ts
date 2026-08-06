@@ -11,14 +11,14 @@ import { secp256k1 } from './libsecp256k1.js';
 import { Secp256k1Point } from './secp256k1_point.js';
 
 /**
- * Computes the scalar `k = H(DOM_SEP_STEALTH_K, day, nonce)` used to tweak the private key
+ * Computes the scalar `k = H(DOM_SEP__STEALTH_K, day, nonce)` used to tweak the private key
  * (via `privateKeyTweakMul`) before the ECDH step in {@link computeSharedSecretSalt}. "Tweak" is
  * libsecp256k1's term for a public, deterministic scalar that modifies an existing key — this
  * value is not itself a key or a secret.
  *
  * A BN254 digest fits the secp256k1 scalar field, so the reinterpretation never reduces.
  */
-function computeStealthTweak(day: number, nonce: number): Buffer {
+function computeSharedSecretTweak(day: number, nonce: number): Buffer {
   assertU32(day, 'day');
   assertU32(nonce, 'nonce');
   if (nonce >= MAX_NONCE) {
@@ -38,7 +38,7 @@ export function computeSharedSecretSalt(
   day: number,
   nonce: number,
 ): Fr {
-  const k = computeStealthTweak(day, nonce);
+  const k = computeSharedSecretTweak(day, nonce);
   userPublicKey.assertOnCurve();
   if (resolverPrivateKey.length !== 32 || !secp256k1.privateKeyVerify(resolverPrivateKey)) {
     throw new Error('private key not in field');

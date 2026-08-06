@@ -42,11 +42,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint256 newRollupVersion
   );
 
-  /// TODO(benesjan): Drop the "stealth" from the names in this contract. Everywhere else it's just user public key
-  /// and resolver public key.
-  event UserStealthPublicKeyChange(
-    address indexed userAddress, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
-  );
+  event UserPublicKeyChange(address indexed userAddress, K1Point oldPublicKey, K1Point newPublicKey);
   event UserResolverChange(address indexed userAddress, address oldResolver, address newResolver);
 
   // Resolver records are keyed by the resolver's own address (`msg.sender`); same granular,
@@ -59,9 +55,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   event ResolverDepositFeeStoreChange(
     address indexed resolver, IDepositFeeStore oldDepositFeeStore, IDepositFeeStore newDepositFeeStore
   );
-  event ResolverStealthPublicKeyChange(
-    address indexed resolver, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
-  );
+  event ResolverPublicKeyChange(address indexed resolver, K1Point oldPublicKey, K1Point newPublicKey);
 
   // ---------------------------------------------------------------------------
   // Types and constants
@@ -94,12 +88,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bytes32 nameHash;
     bytes32 l2Address;
     uint256 rollupVersion; // updated in tandem with l2Address
-    K1Point stealthPublicKey; // used for stealth address derivation
+    K1Point publicKey;
     address resolver;
   }
 
   struct Resolver {
-    K1Point stealthPublicKey; // used for stealth address derivation
+    K1Point publicKey;
     bytes32 l2Address; // L2 account the resolver broadcasts SIPA notes from
     string url;
     IDepositPool depositPool;
@@ -227,17 +221,17 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     // Values used as public inputs must match the ones stored in registry.
-    if (!_samePoint(resolution.userPublicKey, user.stealthPublicKey) || resolution.userL2Address != user.l2Address) {
+    if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
       revert Errors.AccountRegistry__UserRecordMismatch();
     }
-    if (!_samePoint(resolution.resolverPublicKey, resolver.stealthPublicKey)) {
+    if (!_samePoint(resolution.resolverPublicKey, resolver.publicKey)) {
       revert Errors.AccountRegistry__ResolverRecordMismatch();
     }
 
     address sipa = SIPAFactory.computeSIPA(
       sipaImplementation,
       resolution.recipientCommitment,
-      _deriveRecoveryAddress(user.stealthPublicKey, uint256(resolution.sharedSecretSalt)),
+      _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
       address(resolver.depositFeeStore),
@@ -369,7 +363,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
     if (users[msg.sender].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
     if (userByNameHash[user.nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
-    _isValidPublicKey(user.stealthPublicKey);
+    _isValidPublicKey(user.publicKey);
 
     _consumeDomainAuth(user.nameHash, msg.sender, domainAuth);
 
@@ -379,7 +373,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     emit UserSignup(msg.sender);
     emit UserNameHashChange(msg.sender, 0, user.nameHash);
     emit UserL2AddressChange(msg.sender, 0, user.l2Address, 0, user.rollupVersion);
-    emit UserStealthPublicKeyChange(msg.sender, K1Point(0, 0), user.stealthPublicKey);
+    emit UserPublicKeyChange(msg.sender, K1Point(0, 0), user.publicKey);
     emit UserResolverChange(msg.sender, address(0), user.resolver);
   }
 
@@ -414,13 +408,13 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     user.nameHash = nameHash;
   }
 
-  /// @notice Updates the caller's stealth-derivation public key.
-  function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external {
+  /// @notice Updates the caller's public key.
+  function updateUserPublicKey(K1Point calldata publicKey) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
-    _isValidPublicKey(stealthPublicKey);
-    emit UserStealthPublicKeyChange(msg.sender, user.stealthPublicKey, stealthPublicKey);
-    user.stealthPublicKey = stealthPublicKey;
+    _isValidPublicKey(publicKey);
+    emit UserPublicKeyChange(msg.sender, user.publicKey, publicKey);
+    user.publicKey = publicKey;
   }
 
   /// @notice Updates the caller's resolver.
@@ -456,7 +450,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.AccountRegistry__EmptyResolverL2Address();
     }
 
-    _isValidPublicKey(resolver.stealthPublicKey);
+    _isValidPublicKey(resolver.publicKey);
 
     resolvers[msg.sender] = resolver;
     resolverAddresses.push(msg.sender);
@@ -466,7 +460,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     emit ResolverURLChange(msg.sender, "", resolver.url);
     emit ResolverDepositPoolChange(msg.sender, IDepositPool(address(0)), resolver.depositPool);
     emit ResolverDepositFeeStoreChange(msg.sender, IDepositFeeStore(address(0)), resolver.depositFeeStore);
-    emit ResolverStealthPublicKeyChange(msg.sender, K1Point(0, 0), resolver.stealthPublicKey);
+    emit ResolverPublicKeyChange(msg.sender, K1Point(0, 0), resolver.publicKey);
   }
 
   function getResolver(address resolver) external view returns (Resolver memory) {
@@ -530,11 +524,11 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver.depositFeeStore = depositFeeStore;
   }
 
-  /// @notice Updates the calling resolver's stealth-derivation public key.
-  function updateResolverStealthPublicKey(K1Point calldata stealthPublicKey) external onlyRegisteredResolver {
-    _isValidPublicKey(stealthPublicKey);
+  /// @notice Updates the calling resolver's public key.
+  function updateResolverPublicKey(K1Point calldata publicKey) external onlyRegisteredResolver {
+    _isValidPublicKey(publicKey);
     Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverStealthPublicKeyChange(msg.sender, resolver.stealthPublicKey, stealthPublicKey);
-    resolver.stealthPublicKey = stealthPublicKey;
+    emit ResolverPublicKeyChange(msg.sender, resolver.publicKey, publicKey);
+    resolver.publicKey = publicKey;
   }
 }
