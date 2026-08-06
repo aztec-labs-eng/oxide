@@ -15,6 +15,7 @@
     "deploy:ensure-l2-account": "yarn build && node ./dest/deploy/ensure_l2_account.js",
     "deploy:update-env-registry": "yarn build && node ./dest/deploy/update_env_registry.js",
     "deploy:env": "yarn build && node ./dest/deploy/env_cli.js",
+    "deploy:dump-env": "yarn build && node ./dest/deploy/dump_env.js",
     "deploy:seed-env-keys": "yarn build && node ./dest/deploy/seed_env_keys.js",
     "deploy:fund-paymaster": "yarn build && node ./dest/deploy/fund_paymaster.js",
     "smoke": "yarn build && node ./dest/post_deploy/smoke.js",
