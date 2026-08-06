@@ -69,8 +69,6 @@ describe('EpochProfitTracker', () => {
       portals: [portal],
       priceOracle,
       defaultClaimPolicy: {
-        minClaimReward: 0n,
-        minBatchReward: 0n,
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,
         minBatchProfit: 0n,
@@ -202,8 +200,6 @@ describe('EpochProfitTracker', () => {
       portals: [healthy, broken],
       priceOracle,
       defaultClaimPolicy: {
-        minClaimReward: 0n,
-        minBatchReward: 0n,
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,
         minBatchProfit: 0n,

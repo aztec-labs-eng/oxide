@@ -119,7 +119,6 @@ export class ProverClaimBatchBuilder {
     const built = assembled.filter((claim): claim is NonNullable<typeof claim> => claim !== undefined);
 
     const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
-    const floors = { perOp: policy.minClaimReward, batch: policy.minBatchReward };
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
 
@@ -132,7 +131,6 @@ export class ProverClaimBatchBuilder {
         portal.context.l1Portal.toString(),
         portal.context.subsidyManager.toString(),
         subset.map(c => toProverClaimArgs(c.proverClaim)),
-        floors,
       ] as const;
       return poolContract.estimateGas.processProverClaims(args, { account });
     };
@@ -160,7 +158,6 @@ export class ProverClaimBatchBuilder {
       const published = await this.options.publisher.publish(
         portal,
         candidates.map(c => c.proverClaim),
-        floors,
       );
       confirmed.push(published.confirmed);
 

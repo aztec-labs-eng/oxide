@@ -8,23 +8,23 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
+import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
-import {Errors} from "@core/lib/Errors.sol";
 import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
-/// @notice Coverage for `Pool.processWithdrawals` and `Pool.processWithdrawalsAllowingSkip`.
-///         Each test stages 1-3 withdrawals, signs the finalisation digests, calls the Pool from
-///         a processor address, and checks the recipient + escrow + processor balances after.
+/// @notice Coverage for `Pool.processWithdrawals`. Each test stages 1-3 withdrawals, signs the finalisation
+///         digests, calls the Pool from a processor address, and checks the recipient + escrow + processor
+///         balances after.
 contract PoolProcessWithdrawalsTest is OxidePortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT_A = address(0xA1);
   address internal constant RECIPIENT_B = address(0xB2);
   address internal constant RECIPIENT_C = address(0xC3);
 
-  function test_GivenAllSucceed_WhenStrictProcess_ThenRecipientsNetTipsAndProcessorPaid()
+  function test_GivenAllSucceed_WhenProcess_ThenRecipientsNetTipsAndProcessorPaid()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-strict")
+    givenTeeIsRegistered("tee-pool-ok")
   {
     // Two withdrawals through the Pool: processor receives the sum of tips, each recipient
     // receives the net.
@@ -39,7 +39,11 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+
+    assertEq(results.length, 2);
+    assertTrue(results[0].success);
+    assertTrue(results[1].success);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 200 ether - 10 ether - 3 ether);
@@ -48,28 +52,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), 3 ether);
   }
 
-  function test_GivenProcessorRewardBelowMin_WhenStrictProcess_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-min")
-  {
-    // Tip is 1 ether, but processor demands >= 5. Strict path must revert with
-    // `ProcessorRewardBelowFloor`.
-    Pool.ProcessWithdrawalRequest memory w =
-      _buildWithdrawal(RECIPIENT_A, 100 ether, 1 ether, 0, bytes32(uint256(0xA1A)), 1);
-    underlying.mint(address(portal), 100 ether);
-
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](1);
-    batch[0] = w;
-
-    vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
-    vm.prank(PROCESSOR);
-    pool.processWithdrawals(
-      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
-    );
-  }
-
-  function test_GivenUnregisteredPortal_WhenStrictProcess_ThenReverts()
+  function test_GivenUnregisteredPortal_WhenProcess_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-unreg")
@@ -81,10 +64,22 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    fresh.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
   }
 
-  function test_GivenEmptyBatch_WhenStrictProcess_ThenNoopAndNoSettlement()
+  function test_GivenMissingSubsidyManager_WhenProcess_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-nosm")
+  {
+    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
+
+    vm.expectRevert(PeripheryErrors.Pool__MissingSubsidyManager.selector);
+    vm.prank(PROCESSOR);
+    pool.processWithdrawals(address(portal), IWithdrawalSubsidyManager(address(0)), batch);
+  }
+
+  function test_GivenEmptyBatch_WhenProcess_ThenNoopAndNoSettlement()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-empty")
@@ -97,35 +92,64 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
+    assertEq(results.length, 0);
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
     assertEq(underlying.balanceOf(PROCESSOR), processorBefore);
   }
 
-  function test_GivenOneWithdrawalFails_WhenStrictProcess_ThenWholeBatchReverts()
+  function test_GivenOneWithdrawalFails_WhenProcess_ThenOnlySuccessfulSettled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-strict-fail")
+    givenTeeIsRegistered("tee-pool-skip")
   {
-    // Two withdrawals: A would succeed, B reuses A's withdrawalId and reverts at the Portal with
-    // `WithdrawalAlreadyClaimed`. Strict path must bubble the Portal revert and roll the whole
-    // batch back — no recipient or processor balance changes, escrow untouched.
+    // A passes; B reuses A's withdrawalId, so once A finalises B reverts at the Portal with
+    // `WithdrawalAlreadyClaimed`. B is skipped and A still settles.
     Pool.ProcessWithdrawalRequest memory wA =
       _buildWithdrawal(RECIPIENT_A, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
     Pool.ProcessWithdrawalRequest memory wB =
       _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 2);
 
     underlying.mint(address(portal), 200 ether);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
 
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](2);
     batch[0] = wA;
     batch[1] = wB;
 
-    vm.expectRevert(Errors.OxidePortal__WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+
+    assertEq(results.length, 2);
+    assertTrue(results[0].success);
+    assertFalse(results[1].success);
+
+    assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
+    assertEq(underlying.balanceOf(RECIPIENT_B), 0);
+    // Only A's tip drained to the processor.
+    assertEq(underlying.balanceOf(PROCESSOR), 5 ether);
+  }
+
+  function test_GivenEveryWithdrawalFails_WhenProcess_ThenNoSettlement()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-allfail")
+  {
+    // The escrow cannot cover either withdrawal, so every Portal call reverts: the batch settles nothing
+    // and skips the batch subsidy quote.
+    underlying.mint(address(portal), 1 ether);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](2);
+    batch[0] = _buildWithdrawal(RECIPIENT_A, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
+    batch[1] = _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xB1B)), 2);
+
+    vm.prank(PROCESSOR);
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+
+    assertEq(results.length, 2);
+    assertFalse(results[0].success);
+    assertFalse(results[1].success);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -133,17 +157,18 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
   }
 
-  function test_GivenOneWithdrawalBelowMin_WhenStrictProcess_ThenWholeBatchReverts()
+  function test_GivenContextMismatch_WhenProcess_ThenWholeBatchReverts()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-strict-min-mixed")
+    givenTeeIsRegistered("tee-pool-mismatch")
   {
-    // Two withdrawals: A's tip clears the 5 ether floor, B's 1 ether tip does not. Strict path
-    // must revert with `ProcessorRewardBelowFloor` before A's settlement lands.
+    // A's advertised tip disagrees with what the Portal reports. That is a structural error, not a
+    // per-withdrawal failure: the whole batch reverts and B — which would have succeeded — never lands.
     Pool.ProcessWithdrawalRequest memory wA =
       _buildWithdrawal(RECIPIENT_A, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
     Pool.ProcessWithdrawalRequest memory wB =
-      _buildWithdrawal(RECIPIENT_B, 100 ether, 1 ether, 0, bytes32(uint256(0xB1B)), 2);
+      _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xB1B)), 2);
+    wA.subsidyContext.tip = 4 ether;
 
     underlying.mint(address(portal), 200 ether);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -152,57 +177,14 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[0] = wA;
     batch[1] = wB;
 
-    vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
+    vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(
-      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
-    );
+    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
     assertEq(underlying.balanceOf(PROCESSOR), 0);
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
-  }
-
-  function test_GivenMixedOutcomes_WhenAllowSkipProcess_ThenOnlySuccessfulSettled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-skip")
-  {
-    // Three withdrawals: A passes, B fails the min-reward gate (tip below floor), C reverts at
-    // the portal (re-used withdrawalId — already spent). Allow-skip path: A settles, B+C are
-    // marked failed, only A's tip is released.
-    Pool.ProcessWithdrawalRequest memory wA =
-      _buildWithdrawal(RECIPIENT_A, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
-    Pool.ProcessWithdrawalRequest memory wB =
-      _buildWithdrawal(RECIPIENT_B, 100 ether, 1 ether, 0, bytes32(uint256(0xB1B)), 2);
-    // Reuse A's withdrawalId for C: after A finalises, C will hit `WithdrawalAlreadyClaimed`.
-    Pool.ProcessWithdrawalRequest memory wC =
-      _buildWithdrawal(RECIPIENT_C, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 3);
-
-    underlying.mint(address(portal), 300 ether);
-
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](3);
-    batch[0] = wA;
-    batch[1] = wB;
-    batch[2] = wC;
-
-    vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawalsAllowingSkip(
-      address(portal), withdrawalSubsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
-    );
-
-    assertEq(results.length, 3);
-    assertTrue(results[0].success);
-    assertFalse(results[1].success);
-    assertFalse(results[2].success);
-
-    assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
-    // B and C never released funds.
-    assertEq(underlying.balanceOf(RECIPIENT_B), 0);
-    assertEq(underlying.balanceOf(RECIPIENT_C), 0);
-    // Only A's tip drained to the processor.
-    assertEq(underlying.balanceOf(PROCESSOR), 5 ether);
   }
 
   /// Build a `Pool.ProcessWithdrawalRequest` for the default test portal: encodes a `withdraw`

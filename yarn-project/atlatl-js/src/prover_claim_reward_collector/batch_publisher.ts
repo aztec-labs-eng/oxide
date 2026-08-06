@@ -4,7 +4,7 @@ import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, ProverClaim, RewardFloors, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -46,12 +46,8 @@ export class BatchPublisher {
 
   // Resolves once the tx is MINED; submission stays serial so batch N+1 estimates against the state batch N left.
   // The returned `confirmed` resolves once the tx is `confirmations` deep.
-  async publish(
-    portal: ProverPortalConfig,
-    claims: ProverClaim[],
-    floors: RewardFloors,
-  ): Promise<{ confirmed: Promise<void> }> {
-    const receipt = await this.queue.put(() => this.submit(portal, claims, floors));
+  async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
+    const receipt = await this.queue.put(() => this.submit(portal, claims));
     this.confirmationChain = this.confirmationChain.then(() => this.awaitConfirmations(receipt));
     const confirmed = this.confirmationChain;
     // Keep an abandoned chain from surfacing as an unhandled rejection; the returned promise still rejects for callers.
@@ -59,12 +55,11 @@ export class BatchPublisher {
     return { confirmed };
   }
 
-  private async submit(portal: ProverPortalConfig, claims: ProverClaim[], floors: RewardFloors): Promise<MinedReceipt> {
+  private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
     const args = [
       portal.context.l1Portal.toString(),
       portal.context.subsidyManager.toString(),
       claims.map(toProverClaimArgs),
-      floors,
     ] as const;
 
     const contract = this.options.pool.getContract();

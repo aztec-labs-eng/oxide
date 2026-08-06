@@ -49,10 +49,6 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
 }
 
 export interface ClaimPolicy {
-  // Minimum reward for a claim, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_CLAIM_REWARD.
-  minClaimReward: bigint;
-  // Minimum reward for the batch, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_BATCH_REWARD.
-  minBatchReward: bigint;
   // Minimum profit of a single claim, in the oracle's common quote currency. A claim below this is excluded.
   // Default to config.CLAIM_POLICY__MIN_CLAIM_PROFIT.
   minClaimProfit: bigint;

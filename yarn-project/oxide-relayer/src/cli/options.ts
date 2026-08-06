@@ -47,7 +47,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_OPERATION_EXECUTOR',
@@ -228,12 +227,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
       'minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart',
     env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
     parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
-  },
-  {
-    flags: '--withdrawal-min-batch-reward <amount>',
-    description: 'minimum batch reward in portal token base units, pinned as the Pool batch floor',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD',
-    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch reward'),
   },
   {
     flags: '--withdrawal-min-batch-profit <amount>',

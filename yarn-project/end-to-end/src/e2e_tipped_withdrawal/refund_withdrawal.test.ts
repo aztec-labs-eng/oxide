@@ -76,15 +76,9 @@ describe('Refund withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.processWithdrawals(
-        portal.portal.address,
-        portal.withdrawalSubsidyManagerAddress,
-        [request],
-        { perOp: 0n, batch: 0n },
-        {
-          waitForReceipt: true,
-        },
-      );
+      await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
+        waitForReceipt: true,
+      });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
@@ -115,7 +109,6 @@ describe('Refund withdrawal', () => {
         portal.portal.address,
         portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
-        { perOp: 0n, batch: 0n },
         { waitForReceipt: true },
       );
 

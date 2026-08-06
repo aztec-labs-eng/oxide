@@ -140,7 +140,7 @@ The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStor
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
 - Deposit watcher reads SIPA broadcaster logs into a list of known SIPAs, matches L1 `Transfer` logs against them, and periodically checks each one's balance directly.
-- Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawalsAllowingSkip`.
+- Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawals`.
 - L1 operation watcher reads `L1Operation` public logs from the SIPA broadcaster and recovers each operation's payload from the broadcast tx's public call arguments (fetched from the node, which holds the tx until finalization).
 
 ### Submitter
@@ -416,7 +416,7 @@ For each published withdrawal log, the relayer:
 6. Builds the TEE finalization witness: tx effects, archive membership hints, the original withdrawal signature, anchor-block membership proof, and signer-approval proof.
 7. Requests a TEE finalization signature from the configured enclave endpoint.
 8. Validates the returned signature against the Portal's registered enclave key and the expected withdrawal message.
-9. Builds a `Pool.processWithdrawalsAllowingSkip` request using that signature.
+9. Builds a `Pool.processWithdrawals` request using that signature.
 10. Batches compatible withdrawals and submits when profitable.
 
 The current client code already has most of the builder surface:
@@ -478,15 +478,7 @@ The batch is profitable when:
 expectedProfit >= minBatchProfit(token)
 ```
 
-The batch thresholds are operator flags: `--withdrawal-min-batch-profit` (absolute, in the oracle's quote currency), `--withdrawal-min-batch-profit-margin-bps` (profit as a share of reward value), and `--withdrawal-min-batch-reward` (an absolute token-denominated reward floor passed to the Pool). `--withdrawal-min-tip` sets a per-withdrawal tip floor checked off-chain before selection; withdrawals tipping less are parked terminally — only a restart can requalify them. With the deployed WithdrawalSubsidyManager all subsidy is batch-level (per-op subsidy is always zero), so this plain tip bound is the per-withdrawal dust guard.
-
-The relayer passes:
-
-```
-minProcessorReward = min per-withdrawal acceptable reward
-```
-
-so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
+The batch thresholds are operator flags: `--withdrawal-min-batch-profit` (absolute, in the oracle's quote currency) and `--withdrawal-min-batch-profit-margin-bps` (profit as a share of reward value). Both are enforced off-chain at selection; the Pool itself enforces no reward minimum. `--withdrawal-min-tip` sets a per-withdrawal tip floor checked off-chain before selection; withdrawals tipping less are parked terminally — only a restart can requalify them. With the deployed WithdrawalSubsidyManager all subsidy is batch-level (per-op subsidy is always zero), so this plain tip bound is the per-withdrawal dust guard.
 
 `maxFeePerGas` is set to the SubsidyManager's gas-price ceiling whenever that exceeds the network estimate. Subsidy reimburses gas 1:1 up to that ceiling, so profit is the same anywhere in the range; a high cap lets the batch survive a basefee spike.
 
@@ -509,9 +501,9 @@ Batch size is bounded by:
 - per-batch max value at risk
 - maximum time a profitable withdrawal should wait before submission
 
-`processWithdrawalsAllowingSkip` is the default because another relayer may process some entries first. The relayer should cap stale entries per batch so skipped work does not dominate gas.
+`processWithdrawals` is best-effort — an entry another relayer already consumed is skipped rather than reverting the batch — so the relayer should cap stale entries per batch to keep skipped work from dominating gas.
 
-When selection finds a batch unprofitable, the jobs are held in the proven pool under a short backoff (default set above the price-oracle TTLs, tunable with `--withdrawal-deferral-backoff-ms`); a batch that cleared at selection but not at the submission-time re-price is deferred the same way. The backoff only throttles how often an unchanged set is re-priced; it never removes jobs from selection. The backoff applies only to price declines; a batch declined because it went stale (a re-org dropped one of its entries) returns to the pool with no backoff and is reselected on the next poll.
+When selection finds a batch unprofitable, the jobs are held in the proven pool under a short backoff (default set above the price-oracle TTLs, tunable with `--withdrawal-deferral-backoff-ms`). The backoff only throttles how often an unchanged set is re-priced; it never removes jobs from selection. The backoff applies only to price declines; a batch declined because it went stale (a re-org dropped one of its entries) returns to the pool with no backoff and is reselected on the next poll.
 
 ### TEE Dependency
 

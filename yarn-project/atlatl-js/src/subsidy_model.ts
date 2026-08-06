@@ -22,11 +22,6 @@ export interface SubsidyModel {
 export interface QuoteInputs {
   /** The per-gas price (wei) the batch tx will submit at. */
   gasPriceWei: bigint;
-  /**
-   * Processor rail only: whether the batch runs through the best-effort (`…AllowingSkip`) Pool entrypoint vs the
-   * strict one. The prover rail has a single entrypoint and ignores this.
-   */
-  allowingSkip?: boolean;
 }
 
 export interface BatchQuote {

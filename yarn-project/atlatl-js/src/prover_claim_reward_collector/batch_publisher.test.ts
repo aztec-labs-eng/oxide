@@ -2,7 +2,7 @@ import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { ProverClaim, RewardFloors } from '@oxide/l1-contracts/pool.js';
+import { ProverClaim } from '@oxide/l1-contracts/pool.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -26,8 +26,6 @@ const claim: ProverClaim = {
     policyData: '0x',
   },
 };
-
-const floors: RewardFloors = { perOp: 0n, batch: 0n };
 
 const portal = {
   context: { l1Portal: EthAddress.random(), subsidyManager: EthAddress.random() },
@@ -87,7 +85,7 @@ describe('BatchPublisher', () => {
 
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {
     const publisher = build();
-    const { confirmed } = await publisher.publish(portal, [claim], floors); // resolves at mined
+    const { confirmed } = await publisher.publish(portal, [claim]); // resolves at mined
 
     expect(await settle(confirmed)).toBe('pending'); // head 100, mined at 100 => 1 block deep < 3
 
@@ -101,7 +99,7 @@ describe('BatchPublisher', () => {
     const publisher = build();
     head = 102n;
 
-    const { confirmed } = await publisher.publish(portal, [claim], floors);
+    const { confirmed } = await publisher.publish(portal, [claim]);
     await expect(confirmed).rejects.toThrow(/reorged out or reverted/);
   });
 
@@ -110,7 +108,7 @@ describe('BatchPublisher', () => {
     const publisher = build();
     head = 102n;
 
-    const { confirmed } = await publisher.publish(portal, [claim], floors);
+    const { confirmed } = await publisher.publish(portal, [claim]);
     await expect(confirmed).rejects.toThrow(/reorged out or reverted/);
   });
 
@@ -118,7 +116,7 @@ describe('BatchPublisher', () => {
     getTransactionReceipt.mockResolvedValue({ ...minedReceipt, blockNumber: 105n });
     const publisher = build();
     head = 102n; // first depth check passes (100..102) but fresh receipt is at 105
-    const { confirmed } = await publisher.publish(portal, [claim], floors);
+    const { confirmed } = await publisher.publish(portal, [claim]);
 
     expect(await settle(confirmed)).toBe('pending'); // now measuring from 105; head 102 < 105
 
@@ -129,7 +127,7 @@ describe('BatchPublisher', () => {
   it('confirmed resolves immediately at the mined receipt when confirmations is 0n', async () => {
     const publisher = build({ confirmations: 0n });
 
-    const { confirmed } = await publisher.publish(portal, [claim], floors);
+    const { confirmed } = await publisher.publish(portal, [claim]);
     await expect(confirmed).resolves.toBeUndefined();
     expect(getBlockNumber).not.toHaveBeenCalled();
     expect(getTransactionReceipt).not.toHaveBeenCalled();
@@ -140,8 +138,8 @@ describe('BatchPublisher', () => {
     const publisher = build();
     head = 102n;
 
-    const first = await publisher.publish(portal, [claim], floors);
-    const second = await publisher.publish(portal, [claim], floors);
+    const first = await publisher.publish(portal, [claim]);
+    const second = await publisher.publish(portal, [claim]);
 
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
     // The chain is fail-stop: the second's confirmation never runs, it inherits the earlier rejection.

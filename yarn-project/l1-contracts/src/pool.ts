@@ -34,11 +34,6 @@ export interface FirstProverRecordedEvent {
   l1BlockNumber: bigint;
 }
 
-export interface RewardFloors {
-  perOp: bigint;
-  batch: bigint;
-}
-
 /** TS wrapper around Pool.sol */
 export class PoolContract {
   public readonly address: EthAddress;
@@ -115,7 +110,6 @@ export class PoolContract {
     portal: EthAddress,
     subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
-    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
@@ -124,26 +118,6 @@ export class PoolContract {
           portal.toString(),
           subsidyManager.toString(),
           withdrawals.map(toProcessWithdrawalRequestArgs),
-          floors,
-        ]),
-      options,
-    );
-  }
-
-  async processWithdrawalsAllowingSkip(
-    portal: EthAddress,
-    subsidyManager: EthAddress,
-    withdrawals: ProcessWithdrawalRequest[],
-    floors: RewardFloors,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      cw =>
-        cw.processWithdrawalsAllowingSkip([
-          portal.toString(),
-          subsidyManager.toString(),
-          withdrawals.map(toProcessWithdrawalRequestArgs),
-          floors,
         ]),
       options,
     );
@@ -153,12 +127,10 @@ export class PoolContract {
     portal: EthAddress,
     subsidyManager: EthAddress,
     claims: ProverClaim[],
-    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw =>
-        cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs), floors]),
+      cw => cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs)]),
       options,
     );
   }

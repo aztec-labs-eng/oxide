@@ -52,7 +52,6 @@ export async function startWithdrawals(
     priceOracle,
     batchingPolicy: {
       minWithdrawalTip: config.withdrawalMinTip,
-      minBatchReward: config.withdrawalMinBatchReward,
       minBatchProfit: config.withdrawalMinBatchProfit,
       minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
       allowUnprofitable: config.allowUnprofitable,
