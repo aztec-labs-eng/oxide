@@ -3,7 +3,7 @@
 #
 # Multi-stage: stage 1 compiles TS via the workspace's yarn install (matches
 # the lockfile pin), stage 2 ships the compiled JS plus the pruned production
-# node_modules (@aws-sdk clients for Cloud Map + CloudWatch).
+# node_modules (@aws-sdk clients for Cloud Map, CloudWatch, DynamoDB, SSM).
 
 # ---------- Stage 1: builder ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
@@ -58,9 +58,9 @@ COPY --from=builder /repo/yarn-project/node_modules /app/node_modules
 COPY --from=builder /repo/yarn-project/tee-router/package.json /app/tee-router/package.json
 COPY --from=builder /repo/yarn-project/tee-router/dest /app/tee-router/dest
 
-# Runtime config is env-driven: OXIDE_ROUTER_CLOUDMAP_NAMESPACE / _SERVICE and AWS_REGION (required),
-# OXIDE_ROUTER_HTTP_PORT, _DISCOVERY_INTERVAL_MS, _TIMEOUT_MS, _CONNECT_TIMEOUT_MS, _METRIC_ENV,
-# _METRIC_VERSION.
+# Runtime config is env-driven. Required: OXIDE_ROUTER_CLOUDMAP_NAMESPACE / _SERVICE, _METRIC_ENV,
+# _METRIC_VERSION, _IP_BUDGET_TABLE, _IP_BUDGET_MB_PARAM, AWS_REGION. Defaulted: OXIDE_ROUTER_HTTP_PORT,
+# _DISCOVERY_INTERVAL_MS, _TIMEOUT_MS, _CONNECT_TIMEOUT_MS, _IP_BUDGET_WINDOW_MS.
 EXPOSE 8080
 
 CMD ["node", "/app/tee-router/dest/main.js"]

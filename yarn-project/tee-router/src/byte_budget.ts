@@ -54,6 +54,7 @@ export class ByteBudget {
     }
 
     const key = `${ip}#${window}`;
+    const expiry = Math.ceil(((window + 2) * this.windowMs) / 1000);
     try {
       await this.client.send(
         new UpdateItemCommand({
@@ -65,14 +66,14 @@ export class ByteBudget {
           ExpressionAttributeValues: {
             ':bytes': { N: String(bytes) },
             ':headroom': { N: String(budget - bytes) },
-            ':expiry': { N: String(Math.ceil(((window + 2) * this.windowMs) / 1000)) },
+            ':expiry': { N: String(expiry) },
           },
           // The old item rides back on the refusal, so the deny cache learns the headroom for free.
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         }),
       );
       this.failures = 0;
-      return { allowed: true, settle: actualBytes => this.settle(key, bytes, actualBytes) };
+      return { allowed: true, settle: actualBytes => this.settle(key, expiry, bytes, actualBytes) };
     } catch (err) {
       if (err instanceof ConditionalCheckFailedException) {
         this.failures = 0;
@@ -89,7 +90,7 @@ export class ByteBudget {
 
   /** Fire-and-forget correction, targeting the window the reserve debited even if the clock has since
    *  crossed into the next one. A lost refund over-counts — the conservative direction. */
-  private settle(key: string, reservedBytes: number, actualBytes: number): void {
+  private settle(key: string, expiry: number, reservedBytes: number, actualBytes: number): void {
     const delta = actualBytes - reservedBytes;
     if (delta === 0) {
       return;
@@ -99,8 +100,9 @@ export class ByteBudget {
         new UpdateItemCommand({
           TableName: this.table,
           Key: { IpWindow: { S: key } },
-          UpdateExpression: 'ADD UsedBytes :delta',
-          ExpressionAttributeValues: { ':delta': { N: String(delta) } },
+          // Re-assert the TTL: an ADD after TTL deletion would otherwise recreate the item immortal.
+          UpdateExpression: 'ADD UsedBytes :delta SET ExpiresAt = if_not_exists(ExpiresAt, :expiry)',
+          ExpressionAttributeValues: { ':delta': { N: String(delta) }, ':expiry': { N: String(expiry) } },
         }),
       )
       .catch(err => this.logFailure('settle', err));

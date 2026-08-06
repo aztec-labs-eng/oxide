@@ -154,7 +154,12 @@ describe('settle', () => {
 
     expect(fake.inputs).toHaveLength(2);
     expect(fake.inputs[1].Key).toEqual({ IpWindow: { S: KEY } });
-    expect(fake.inputs[1].UpdateExpression).toBe('ADD UsedBytes :delta');
-    expect(fake.inputs[1].ExpressionAttributeValues).toEqual({ ':delta': { N: '-180' } });
+    expect(fake.inputs[1].UpdateExpression).toBe(
+      'ADD UsedBytes :delta SET ExpiresAt = if_not_exists(ExpiresAt, :expiry)',
+    );
+    expect(fake.inputs[1].ExpressionAttributeValues).toEqual({
+      ':delta': { N: '-180' },
+      ':expiry': { N: String(((WINDOW + 2) * WINDOW_MS) / 1000) },
+    });
   });
 });
