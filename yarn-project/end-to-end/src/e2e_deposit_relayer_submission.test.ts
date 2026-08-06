@@ -443,7 +443,12 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
+  const depositPool = await deployPool(
+    l1Client,
+    EthAddress.fromString(args.aztec.rollup),
+    owner,
+    EthAddress.fromString(registry),
+  );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;

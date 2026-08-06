@@ -101,18 +101,29 @@ export async function run(opts?: StepOpts): Promise<void> {
   ensureBuilt();
 
   // Resolve every input from version + shared SSM and Secrets Manager.
-  const [token, certManager, nitroValidator, priceFeed, chainId, aztecNodeUrl, pin, l1RpcUrl, etherscanKey] =
-    await Promise.all([
-      state.token(),
-      state.certManager(),
-      state.nitroValidator(),
-      state.priceFeed(),
-      state.chainId(),
-      state.aztecNodeUrl(),
-      state.rollupVersionPin(),
-      state.l1RpcUrl(),
-      state.etherscanApiKey(),
-    ]);
+  const [
+    token,
+    certManager,
+    nitroValidator,
+    priceFeed,
+    accountRegistry,
+    chainId,
+    aztecNodeUrl,
+    pin,
+    l1RpcUrl,
+    etherscanKey,
+  ] = await Promise.all([
+    state.token(),
+    state.certManager(),
+    state.nitroValidator(),
+    state.priceFeed(),
+    state.accountRegistry(),
+    state.chainId(),
+    state.aztecNodeUrl(),
+    state.rollupVersionPin(),
+    state.l1RpcUrl(),
+    state.etherscanApiKey(),
+  ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
@@ -135,6 +146,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_PRICE_FEED: priceFeed,
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
+    OXIDE_ACCOUNT_REGISTRY: accountRegistry,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {

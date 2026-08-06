@@ -4,6 +4,8 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
@@ -34,6 +36,7 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
+  AccountRegistry internal accountRegistry;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -132,7 +135,8 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    pool = new Pool(IRollup(address(rollup)), OWNER);
+    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER);
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
       address(pool),
