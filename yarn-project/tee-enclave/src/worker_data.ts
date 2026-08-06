@@ -12,8 +12,8 @@ import {
 } from '@oxide/oxide-lib/encryption.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
+import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
-import { LocalTeeSigner } from './signer.js';
 
 /**
  * The enclave's long-lived secrets plus the boot attestation binding them. Generated once at boot
@@ -27,16 +27,13 @@ export interface EnclaveKeyMaterial {
 }
 
 /** Generate fresh enclave keys and fetch the attestation committing to them. */
-export async function createEnclaveKeyMaterial(
-  portalContext: PortalContext,
-  attestationProvider: AttestationProvider,
-): Promise<EnclaveKeyMaterial> {
+export async function createEnclaveKeyMaterial(attestationProvider: AttestationProvider): Promise<EnclaveKeyMaterial> {
   const signingKey = Buffer32.random();
-  const signer = new LocalTeeSigner(signingKey, portalContext);
+  const publicKey = secpPublicKeyFromPrivateKey(signingKey);
   const encryptionKeypair = await generateEncryptionKeypair();
   const userData = {
-    publicKeyX: signer.publicKey.x,
-    publicKeyY: signer.publicKey.y,
+    publicKeyX: publicKey.x,
+    publicKeyY: publicKey.y,
     encPubKeyX: encryptionKeypair.publicKey.x,
     encPubKeyY: encryptionKeypair.publicKey.y,
   };

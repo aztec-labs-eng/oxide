@@ -25,7 +25,7 @@ describe('enclave key material worker round trip', () => {
   // `workerData` crosses thread boundaries via the structured clone algorithm; `structuredClone`
   // applies the same one, so this covers what workers actually receive.
   it('survives the workerData structured clone', async () => {
-    const material = await createEnclaveKeyMaterial(PORTAL_CONTEXT, STUB_ATTESTATION_PROVIDER);
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
     const { material: cloned, portalContext } = fromWorkerData(
       structuredClone(toWorkerData(material, PORTAL_CONTEXT, new SignatureBudget(10))),
     );
@@ -41,7 +41,7 @@ describe('enclave key material worker round trip', () => {
   });
 
   it('opens requests sealed to the original public key with the cloned CryptoKey, and seals readable responses', async () => {
-    const material = await createEnclaveKeyMaterial(PORTAL_CONTEXT, STUB_ATTESTATION_PROVIDER);
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
     const workerData = structuredClone(toWorkerData(material, PORTAL_CONTEXT, new SignatureBudget(10)));
     const { material: cloned, portalContext, budget } = fromWorkerData(workerData);
     const session = EnclaveSession.fromKeyMaterial(cloned, portalContext, budget);

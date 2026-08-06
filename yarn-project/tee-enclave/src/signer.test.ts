@@ -145,10 +145,4 @@ describe('LocalTeeSigner signature budget', () => {
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);
   });
-
-  it('signs without limit when no budget is given', async () => {
-    const signer = LocalTeeSigner.random(portalContext);
-    const output = await signer.signTokenOperation(zeroSumOperation(2));
-    expect(output.signatures).toHaveLength(2);
-  });
 });

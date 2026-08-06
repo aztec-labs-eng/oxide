@@ -3,7 +3,6 @@ import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } fr
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { Signature } from '@aztec/foundation/eth-signature';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
@@ -75,8 +74,9 @@ import {
   buildWithdrawalFinalDigest,
   buildWithdrawalOperationDigest,
 } from './digest.js';
-import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
-import type { SignatureBudget } from './signature_budget.js';
+import { Secp256k1Signer, secpPublicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { SignatureBudget } from './signature_budget.js';
+import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
@@ -103,15 +103,6 @@ function joinHalves(hi: Fr, lo: Fr): Buffer32 {
   return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }
 
-function splitPubKeyBytes(privateKey: Buffer32): SecpPublicKey {
-  // `publicKeyFromPrivateKey` returns the 65-byte uncompressed pubkey (`0x04 || X(32) || Y(32)`).
-  const full = publicKeyFromPrivateKey(privateKey.buffer);
-  return {
-    x: Buffer32.fromBuffer(full.subarray(1, 33)),
-    y: Buffer32.fromBuffer(full.subarray(33, 65)),
-  };
-}
-
 /** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
  *  pubkey. The equivalent constrained check happens inside Noir via
  *  `k1_verify::safe_verify_signature`. */
@@ -124,15 +115,15 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
 
 export class LocalTeeSigner implements TeeSigner {
   public readonly publicKey: SecpPublicKey;
-  private readonly ecdsaSigner: Secp256k1Signer;
+  private readonly ecdsaSigner: SignerWithBudget;
 
   constructor(
     private readonly privateKey: Buffer32,
     private readonly portalContext: PortalContext,
-    private readonly budget?: SignatureBudget,
+    private readonly budget: SignatureBudget,
   ) {
-    this.ecdsaSigner = new Secp256k1Signer(privateKey);
-    this.publicKey = splitPubKeyBytes(privateKey);
+    this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
+    this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
   }
 
   get ethAddress(): EthAddress {
@@ -152,7 +143,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   static random(portalContext: PortalContext): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), portalContext);
+    return new LocalTeeSigner(Buffer32.random(), portalContext, SignatureBudget.create());
   }
 
   /**
@@ -162,12 +153,6 @@ export class LocalTeeSigner implements TeeSigner {
    */
   withPortalContext(portalContext: PortalContext): LocalTeeSigner {
     return new LocalTeeSigner(this.privateKey, portalContext, this.budget);
-  }
-
-  /** Budget-gated chokepoint: every ECDSA signature goes through here. */
-  private signEcdsa(digest: Buffer32): Signature {
-    this.budget?.consume();
-    return this.ecdsaSigner.sign(digest);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -555,7 +540,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   // Sign a digest. The signature will be verified on L2.
   private signForL2(digest: Fr): K1NoteSignature {
-    const ethSig = this.signEcdsa(Buffer32.fromBuffer(digest.toBuffer()));
+    const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
     return k1SignatureToK1NoteSignature(ethSig);
   }
 
@@ -668,7 +653,7 @@ export class LocalTeeSigner implements TeeSigner {
       messageHash,
     });
 
-    const signature = this.signEcdsa(finalDigest);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { withdrawalId, messageHash, finalDigest, signature };
   }
@@ -733,7 +718,7 @@ export class LocalTeeSigner implements TeeSigner {
       l1Recipient: input.l1Recipient,
       nullifiers,
     });
-    const signature = this.signEcdsa(finalDigest);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { nullifiers, publicInputs, finalDigest, signature };
   }
@@ -794,7 +779,7 @@ export class LocalTeeSigner implements TeeSigner {
       l1Recipient: input.l1Recipient,
       siloedNullifier,
     });
-    const signature = this.signEcdsa(finalDigest);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { siloedNullifier, publicInputs, finalDigest, signature };
   }
@@ -884,7 +869,7 @@ export class LocalTeeSigner implements TeeSigner {
       siloedNullifier,
     });
 
-    const signature = this.signEcdsa(finalDigest);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
   }

@@ -46,7 +46,7 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
       `l2Portal=${portalContext.l2Portal} rollupVersion=${portalContext.rollupVersion}`,
   );
 
-  const material = await createEnclaveKeyMaterial(portalContext, attestationProvider);
+  const material = await createEnclaveKeyMaterial(attestationProvider);
   const { userData } = material.attestation;
   console.log(
     `[oxide-tee enclave] generated keys ` +
