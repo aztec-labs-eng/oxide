@@ -16,8 +16,9 @@
 # 04-register (approve PCR0, renounce, bring the fleet to its floor), 05-registry, 06-relayer
 # (per-version relayer host), 07-resolver-cutover, 08-fund-subsidies (mint TestERC20 to the subsidy
 # managers), 09-smoke.
-# The env profile (@oxide/deploy-lib env_profile.ts) trims the sequence and picks the fee path; prod skips the
-# subsidy-funding, relayer and cutover steps and pays L2 txs with fee juice bridged from L1.
+# The env profile (@oxide/deploy-lib env_profile.ts) trims the sequence; prod skips the subsidy-funding,
+# relayer and cutover steps. Every env pays L2 txs with fee juice bridged from L1, so the deployer key
+# must hold the L1 fee asset before 02-l2.
 
 set -euo pipefail
 
