@@ -147,6 +147,11 @@ module "eif_bucket" {
 
 resource "aws_ecs_cluster" "fleet" {
   name = "oxide-tee-fleet-${var.env_name}"
+
+  setting {
+    name  = "containerInsights"
+    value = var.container_insights ? "enabled" : "disabled"
+  }
 }
 
 # ---------- Cloud Map namespace ----------
