@@ -13,7 +13,7 @@ import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
-import { deriveBootstrapKey, deriveStealthKey } from './account_keys.js';
+import { deriveBootstrapKey, deriveUserKey } from './account_keys.js';
 
 /**
  * Rebuild `alias`'s unspent-deposit capsules from chain state. The wallet's PXE is ephemeral, so the deposit hints
@@ -60,9 +60,9 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     return;
   }
 
-  // The recovery address is the recipient's stealth key tweaked by the message secret — both known here.
-  const stealthKey = deriveStealthKey(secret);
-  const stealthPublicKey = new Secp256k1Point(stealthKey.publicKey.x, stealthKey.publicKey.y);
+  // The recovery address is the recipient's public key tweaked by the message secret — both known here.
+  const userKey = deriveUserKey(secret);
+  const publicKey = new Secp256k1Point(userKey.publicKey.x, userKey.publicKey.y);
   const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan each SIPA's Sweep over only the last N blocks.
@@ -73,7 +73,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
-    const recoveryAddress = deriveRecoveryAddress(stealthPublicKey, note.sharedSecretSalt);
+    const recoveryAddress = deriveRecoveryAddress(publicKey, note.sharedSecretSalt);
     const sipa = await predictSIPA(
       publicClient,
       registry,
