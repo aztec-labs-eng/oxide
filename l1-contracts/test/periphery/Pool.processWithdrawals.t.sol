@@ -76,7 +76,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
   {
     // Build a sibling Pool that never registered the default portal. Calling its
     // processWithdrawals must reject.
-    Pool fresh = new Pool(IRollup(address(rollup)), OWNER);
+    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);

@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
@@ -127,7 +129,7 @@ contract OxidePortalRegisterTEETest is Test {
 
     portal = new OxidePortal(
       OWNER,
-      address(new Pool(IRollup(address(rollup)), OWNER)),
+      address(new Pool(IRollup(address(rollup)), OWNER, address(new AccountRegistry(new MockVerifier(), OWNER)))),
       testCertManager,
       INitroValidator(address(nitroValidator)),
       IERC20(address(underlying)),

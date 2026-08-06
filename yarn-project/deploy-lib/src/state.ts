@@ -353,6 +353,10 @@ export class VersionState {
     }
     return value;
   }
+  /** The env-level AccountRegistry the Pool binds to as the sole issuer of depositing SIPAs. */
+  accountRegistry(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('account-registry'));
+  }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
   }

@@ -8,6 +8,7 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
@@ -19,6 +20,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC swaps to BOLD through the Curve
 // BOLD/USDC stableswap-ng pool; USDT hops through the Curve 3pool into USDC first (no BOLD/USDT pool exists).
@@ -51,6 +53,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
+
+  /// The following 2 values are here such that we can check a caller is a SIPA contract.
+  address public immutable ACCOUNT_REGISTRY;
+  address public immutable SIPA_IMPLEMENTATION;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurveStableSwapNg public constant BOLD_USDC_POOL = ICurveStableSwapNg(0xEFc6516323FbD28e80B85A497B65A86243a54B3E);
@@ -130,10 +136,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 successCount;
   }
 
-  constructor(IRollup _rollup, address _owner) Ownable(_owner) {
+  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
+    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
+    ACCOUNT_REGISTRY = _accountRegistry;
+    SIPA_IMPLEMENTATION = AccountRegistry(_accountRegistry).sipaImplementation();
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(BOLD_USDC_POOL), type(uint256).max);
@@ -179,6 +188,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
+    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
+    // for more details).
+    _requireSIPACaller();
     require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
@@ -197,6 +209,20 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
 
     _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
+  }
+
+  /**
+   * Rejects any caller other than a registry-deployed SIPA contract.
+   */
+  function _requireSIPACaller() private view {
+    uint256 codeLength = msg.sender.code.length;
+    require(codeLength >= 45 && codeLength <= 24_576, Errors.Pool__CallerNotSIPA(msg.sender));
+    bytes memory args = Clones.fetchCloneArgs(msg.sender);
+    require(
+      msg.sender
+        == Clones.predictDeterministicAddressWithImmutableArgs(SIPA_IMPLEMENTATION, args, bytes32(0), ACCOUNT_REGISTRY),
+      Errors.Pool__CallerNotSIPA(msg.sender)
+    );
   }
 
   /**

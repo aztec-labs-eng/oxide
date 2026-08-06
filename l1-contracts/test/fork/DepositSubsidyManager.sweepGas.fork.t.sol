@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
-import {Clones} from "@oz/proxy/Clones.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -12,7 +11,6 @@ import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Pool, BOLD, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPA} from "@periphery/SIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -90,18 +88,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     vm.fee(50 gwei);
 
     sipa = SIPA(
-      Clones.cloneWithImmutableArgs(
-        address(new SIPA()),
-        abi.encode(
-          SIPA.Args({
-            recipientCommitment: keccak256("recipient"),
-            recoveryAddress: makeAddr("recovery"),
-            rollupVersion: ROLLUP_VERSION,
-            depositPool: IDepositPool(address(pool)),
-            depositFeeStore: address(feeStore),
-            resweepable: true
-          })
-        )
+      accountRegistry.deploySIPAContract(
+        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true
       )
     );
     // Fund in setUp (a separate tx) so the SIPA balance slots' EIP-2200 original values are non-zero in the test
