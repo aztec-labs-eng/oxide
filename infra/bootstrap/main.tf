@@ -701,14 +701,15 @@ module "relayer_host" {
 # version.
 
 module "tee_fleet" {
-  source          = "../modules/tee-fleet"
-  env_name        = var.env_name
-  account_id      = var.account_id
-  region          = var.region
-  kms_key_arn     = module.app_kms.arn
-  vpc_id          = data.aws_vpc.default.id
-  host_role_name  = module.tee_host.host_role_name
-  deploy_role_arn = local.deploy_role_arn
+  source             = "../modules/tee-fleet"
+  env_name           = var.env_name
+  account_id         = var.account_id
+  region             = var.region
+  kms_key_arn        = module.app_kms.arn
+  vpc_id             = data.aws_vpc.default.id
+  host_role_name     = module.tee_host.host_role_name
+  deploy_role_arn    = local.deploy_role_arn
+  container_insights = var.tee_fleet_container_insights
 }
 
 # =============================================================================

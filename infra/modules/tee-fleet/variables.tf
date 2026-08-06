@@ -71,6 +71,12 @@ variable "host_proxy_port" {
   default     = 8080
 }
 
+variable "container_insights" {
+  description = "Enable Container Insights on the fleet ECS cluster: per-task router CPU/memory/network metrics. Costs ~10-15 custom metrics per live version service."
+  type        = bool
+  default     = false
+}
+
 variable "registrar_eth_low_threshold" {
   description = "RegistrarEthBalance alarm threshold, in ETH."
   type        = number

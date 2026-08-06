@@ -388,8 +388,8 @@ export async function ensureRouterService(
       family: opts.serviceName,
       requiresCompatibilities: ['FARGATE'],
       networkMode: 'awsvpc',
-      cpu: '512',
-      memory: '1024',
+      cpu: '1024',
+      memory: '2048',
       executionRoleArn: shared.routerExecutionRoleArn,
       taskRoleArn: shared.routerTaskRoleArn,
       containerDefinitions: [

@@ -53,6 +53,12 @@ variable "svc_host_instance_type" {
   }
 }
 
+variable "tee_fleet_container_insights" {
+  description = "Enable Container Insights on the TEE fleet ECS cluster. On in prod for always-on router metrics; off in dev/staging, where it is toggled by hand around load tests."
+  type        = bool
+  default     = false
+}
+
 variable "vpc_cidr" {
   description = "CIDR for the resolver VPC (data stores + gateway ENIs). Must not overlap the default VPC it peers with."
   type        = string
