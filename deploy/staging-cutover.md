@@ -64,12 +64,12 @@ Validate from the wallet side before any flip: point a dev build of the wallet a
 
 ## 5 — Repurpose dev to anvil, retire mitch
 
-dev becomes the anvil-based env the migration harness drives (what `mitch` does until this lands):
+**Done:** `mitch` is gone from `DeployEnv` (`dev | staging | prod`), and the v4→v5 migration harness this step's step 3 exercised has been removed along with the deprecated v4 tree. Kept for the record:
 
 1. `infra/bootstrap/envs/dev.tfvars`: set `l1_chain_id = "31337"`; re-apply the bootstrap. Note the apply also renames the deployer-key secret slot to `oxide/dev/portal-deployer-key` (replacing the old `oxide/dev/bridge-deployer-key` slot) — copy the secret value to the new name in the same window, or re-seed it.
 2. Re-seed `/oxide/dev/l1/*` against a harness anvil via the shared-l1 local mode: `ENV_NAME=dev L1_RPC=<anvil-url> infra/scripts/shared-l1.sh --no-verify --force` (the stale Sepolia handles must be overwritten). Repoint the `oxide/dev/l1-rpc-url` secret at the harness anvil.
-3. Run the migration harness end-to-end with `ENV_NAME=dev` (`migration/run.sh`) to prove the env works.
-4. Retire mitch: tear down its live versions first (`deploy/deploy teardown --env mitch --version <v> …`), then `terraform destroy -var-file=envs/mitch.tfvars` against state key `oxide-infra/mitch/terraform.tfstate` (mitch's tfvars is destroy-only — the destroy removes exactly what its state holds, all `-mitch`-suffixed resources, nothing dev-owned), then delete `envs/mitch.tfvars`, the `mitch` GitHub Environment, and drop `'mitch'` from `DeployEnv` / `SUPPORTED_ENVS` (`yarn-project/scripts/src/lib/{state,aws_env}.ts`) and the `ENV_NAME` default in `migration/lib.sh`.
+3. Prove the env works end-to-end against it.
+4. Retire mitch: tear down its live versions first (`deploy/deploy teardown --env mitch --version <v> …`), then `terraform destroy -var-file=envs/mitch.tfvars` against state key `oxide-infra/mitch/terraform.tfstate` (mitch's tfvars is destroy-only — the destroy removes exactly what its state holds, all `-mitch`-suffixed resources, nothing dev-owned), then delete `envs/mitch.tfvars`, the `mitch` GitHub Environment, and drop `'mitch'` from `DeployEnv` / `SUPPORTED_ENVS`.
 
 ## Shared-account safety rules
 

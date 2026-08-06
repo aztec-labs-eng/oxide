@@ -24,8 +24,6 @@ deploy/deploy seed --env prod --version v5 \
 
 The deployer EOA needs to hold >= 200 $AZTEC for Fee Juice.
 
-Every env works this way, not just prod: the deploy bridges fee juice from L1 to each L2 account it provisions, and each account then pays its own txs. On `dev` and `staging` the fee asset is the mintable Sepolia $AZTEC at `0x762C132040fdA6183066Fa3B14d985ee55aA3C18` — mint a bulk balance to that env's deployer EOA once, by hand. `ops:fund-l2-account` tops an account back up when the `FeeJuiceLow` alarm fires.
-
 ## 3. The version deploy (stops before go-live)
 
 ```bash
