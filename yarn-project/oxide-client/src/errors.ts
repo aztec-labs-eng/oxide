@@ -1,8 +1,6 @@
-/**
- * A failure that is deterministic for the same inputs: retrying with identical inputs yields the
- * same refusal. Callers should not retry these; they should surface them.
- */
-export class PermanentError extends Error {}
+import { PermanentError } from '@oxide/oxide-lib/errors.js';
+
+export { PermanentError };
 
 /** Verdicts the fleet router reports in its `x-oxide-router-error` header when it answers instead of
  *  an enclave. `tee-unknown`: nothing in the fleet holds the named identity. `no-tee-routable`: the

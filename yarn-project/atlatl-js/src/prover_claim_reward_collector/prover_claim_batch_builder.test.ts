@@ -260,7 +260,7 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
   });
 
-  it('isolates a failing portal: the healthy portal publishes and the checkpoint persists', async () => {
+  it('isolates a failing portal: the healthy portal publishes but the checkpoint stays parked', async () => {
     const contextB = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() };
     const claimA = makeClaim(3_000_000n, 1);
     const claimB = { ...makeClaim(2_000_000n, 2), portalId: portalId(contextB.l1Portal) };
@@ -324,7 +324,9 @@ describe('ProverClaimBatchBuilder', () => {
 
     confirmedResolvers.forEach(r => r.resolve());
     await builder.stop();
-    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+    // Portal B's throw is unclassified, so the range stays retryable — the checkpoint does NOT advance,
+    // otherwise a permanent config problem (or a transient RPC hiccup) would silently strand portal B's tips.
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
   });
 
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {

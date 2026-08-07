@@ -20,6 +20,7 @@
     "@aztec/ethereum": "5.1.0",
     "@aztec/foundation": "5.1.0",
     "@aztec/stdlib": "5.1.0",
+    "@noble/curves": "^1.9.0",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",

@@ -9,6 +9,7 @@ import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash'
 import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
 import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
+import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from '@oxide/oxide-lib/digest.js';
 import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import {
   TEE_METADATA_DA_TAG,
@@ -22,7 +23,6 @@ import {
   type SecpPublicKey,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
-import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from '@oxide/tee-enclave/digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey } from '@oxide/tee-enclave/libsecp256k1_signer.js';
 import { k1SignatureToK1NoteSignature } from '@oxide/tee-enclave/signer.js';
 

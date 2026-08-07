@@ -30,11 +30,17 @@ export interface ProverClaimDiscoveryPortalAdaptor {
   buildProverClaims(tx: ObservedTx, portal: PortalContext): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
-/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
- *  cut off by a freeze). */
+/** Outcome of assembling a single claim.
+ *  - `success`: submit it.
+ *  - `error`: **permanent** — exclude from the batch and advance past it (e.g. the burn is cut off by a freeze,
+ *    or its withdrawal signature is bogus and no TEE will ever sign the finalization).
+ *  - `retry`: **transient** — a deterministic re-attempt with the same inputs might succeed (e.g. an RPC hiccup,
+ *    a temporarily unreachable enclave). Exclude from this batch AND keep the range retryable so the collector
+ *    doesn't silently advance its cursor past a still-claimable tip. */
 export type BuildProverClaimResult =
   | { status: 'success'; proverClaim: ProverClaim }
-  | { status: 'error'; reason: string };
+  | { status: 'error'; reason: string }
+  | { status: 'retry'; reason: string };
 
 /** Extends discovery with claim assembly. Required by the reward collector to submit claims. */
 export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdaptor {

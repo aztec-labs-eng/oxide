@@ -24,6 +24,15 @@ import {
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import {
+  buildFrozenDepositRefundFinalDigest,
+  buildFrozenNotesRefundFinalDigest,
+  buildNoteOperationDigest,
+  buildUnprocessedDepositRefundFinalDigest,
+  buildWithdrawalFinalDigest,
+  buildWithdrawalOperationDigest,
+} from '@oxide/oxide-lib/digest.js';
+import { PermanentError } from '@oxide/oxide-lib/errors.js';
+import {
   computeNoteNullifier,
   computeSignerApprovalLeafSlot,
   computeSiloedNoteHash,
@@ -66,14 +75,6 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
-import {
-  buildFrozenDepositRefundFinalDigest,
-  buildFrozenNotesRefundFinalDigest,
-  buildNoteOperationDigest,
-  buildUnprocessedDepositRefundFinalDigest,
-  buildWithdrawalFinalDigest,
-  buildWithdrawalOperationDigest,
-} from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
@@ -428,7 +429,7 @@ export class LocalTeeSigner implements TeeSigner {
       });
       const publicKey = creationMetadata.publicKey();
       if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
-        throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
+        throw new PermanentError(`Signature verification failed for note ${siloedNoteHash}`);
       }
 
       const nullifier = await computeNoteNullifier(uniqueNoteHash, this.tokenAddress, spend.masterNullifierHidingKey);
@@ -645,7 +646,7 @@ export class LocalTeeSigner implements TeeSigner {
     });
     const publicKey = creationMetadata.publicKey();
     if (!verifyK1NoteSignature(input.signature, digest, publicKey)) {
-      throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
+      throw new PermanentError(`Signature verification failed for withdrawal ${messageHash}`);
     }
 
     // L1 stores this opaque id in `$isWithdrawalSpent` to prevent replay of the same withdrawal.
