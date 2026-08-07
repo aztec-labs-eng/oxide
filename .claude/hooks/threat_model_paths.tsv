@@ -1,0 +1,37 @@
+# threat_model_paths.tsv
+#
+# Used by `.claude/hooks/check_threat_model.sh` (Stop hook).
+#
+# Format: <path-prefix-regex>\t<area of engineering-design-docs/threat-model.md>
+#  - Regex is anchored at the start of the repo-relative path.
+#  - First match wins; order is significant, so specific entries precede general ones.
+#
+# Scope: code whose behaviour the threat model makes claims about. Editing any of
+# these can invalidate a threat entry, a status tag, or an invariant, so the hook
+# asks whether the document still describes reality.
+#
+# Deliberately NOT listed: build tooling, CI config, formatting, docs other than
+# the threat model, and anything with no protocol or deployment consequence.
+
+^l1-contracts/src/core/lib/(CertManager|NitroValidator|TEERegistration)	TEE registration and attestation verification (R-1..R-6)
+^l1-contracts/src/core/Caps	deposit caps and the absence of an outflow limit (D-5, K-5)
+^l1-contracts/src/core/	L1 portal: withdrawal and refund verification, freeze (W-*, F-*, UD-*, FD-*, FN-*)
+^l1-contracts/src/(generated|pinned)/	refund and resolution verifiers (UD-*, FD-*, FN-*, S-10)
+^l1-contracts/src/periphery/Pool	Pool reward accounting, the one single-break drain (RL-*, §15)
+^l1-contracts/src/periphery/AccountRegistry	name resolution and the mutable deposit pool (S-1, S-5, S-7)
+^l1-contracts/src/periphery/SIPA	stealth deposit addresses and recovery (S-*)
+^l1-contracts/src/periphery/	subsidies, prover claims, operation executor (RL-*, OP-*)
+^noir-projects/oxide_token	L2 token, note validation and DA components (T-*)
+^noir-projects/(frozen|unprocessed)	refund circuits (UD-*, FD-*, FN-*)
+^noir-projects/resolver_circuit	resolution proof (S-1, S-10)
+^noir-projects/	L2 contracts and circuits (T-*, UD-*, FD-*, FN-*)
+^yarn-project/tee-enclave/	enclave runtime: crash surface, timing, validation (C-*, DoS-E*)
+^yarn-project/tee-proxy/	sealed channel exposure and admission control (C-*, DoS-E*)
+^yarn-project/oxide-lib/src/attestation	attestation verification (R-*)
+^yarn-project/oxide-lib/src/(encryption|codec|framing)	sealed channel and request decoding (C-*, DoS-E*)
+^yarn-project/oxide-lib/	shared hashing, DA extraction, layouts (SY-2, SY-8, T-*)
+^yarn-project/oxide-client/	client note sync and validation (T-13, T-17, T-18)
+^yarn-project/oxide-relayer/	relayer economics and denial of service (RL-*, DoS-R*)
+^yarn-project/resolver-(service|lib|proof)/	resolver denial of service and key handling (S-*, DoS-S*)
+^enclave/	enclave image and boot posture (DoS-E2, K-3)
+^(deploy|infra)/	deployment posture: secrets, limits, edge protection (DoS-S*, §15)
