@@ -752,6 +752,11 @@ export class VersionState {
     );
   }
 
+  /** Re-point the address pin at what the secret derives today; the secret is untouched. */
+  async repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void> {
+    await this.put(this.l2AccountParam(role), address);
+  }
+
   // ── Predicates (the idempotency model) ──────────────────────────────────────
 
   async hasPortal(): Promise<boolean> {
