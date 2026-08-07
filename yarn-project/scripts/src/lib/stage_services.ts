@@ -100,6 +100,17 @@ export async function stageServices(
       env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = bundlerKey;
     }
   }
+  // The deployment env deploy stages the resolver disabled and carries no version-specific resolver block, but
+  // the stage script still needs the resolver's posture: deployment envs whose bootstrap has provisioned the
+  // elastic gateway stage the split watcher (shared SQL store), the rest the single-process service. The cutover
+  // passes the posture explicitly through `opts.resolver` below.
+  if (!opts.resolver) {
+    const elastic = Boolean(await state.getResolverGatewayFunctionName());
+    env.OXIDE_RESOLVER_MODE = elastic ? 'watcher' : 'all';
+    if (elastic) {
+      env.OXIDE_RESOLVER_DB_URL = await state.resolverDbUrl();
+    }
+  }
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;

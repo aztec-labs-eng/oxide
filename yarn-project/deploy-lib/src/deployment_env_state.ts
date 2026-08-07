@@ -259,7 +259,7 @@ export class DeploymentEnvState {
     const id = this.secretId('resolver-redis-url');
     const value = (await this.getSecret(id))?.trim();
     if (!value || !value.startsWith('redis')) {
-      throw new Error(`Secret ${id} is not a redis:// URL — run the infra bootstrap apply for this env.`);
+      throw new Error(`Secret ${id} is not a redis:// URL — run the infra bootstrap apply for this deployment env.`);
     }
     return value;
   }

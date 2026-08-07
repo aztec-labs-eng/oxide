@@ -51,7 +51,7 @@ sudo docker pull "$IMAGE_URI"
 sudo systemctl stop "$SVC" 2>/dev/null || true
 sudo docker rm -f "$SVC" 2>/dev/null || true
 
-# App env — passed into the container via --deployment-env-file. 0600: it carries signer keys.
+# App env — passed into the container via --env-file. 0600: it carries signer keys.
 printf '%s' "$ENV_B64" | base64 -d | sudo tee "/etc/default/${SVC}" >/dev/null
 sudo chmod 0600 "/etc/default/${SVC}"
 

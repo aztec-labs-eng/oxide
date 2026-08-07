@@ -115,19 +115,19 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
     st.optionalL1('nitro-validator'),
   ]);
   if (portal) {
-    setIfUnset('PORTAL_ADDRESS', portal);
+    exportOutput('PORTAL_ADDRESS', portal);
   }
   if (l2Token) {
-    setIfUnset('L2_TOKEN_ADDRESS', l2Token);
+    exportOutput('L2_TOKEN_ADDRESS', l2Token);
   }
   if (enclaveUrl) {
-    setIfUnset('TEE_ENCLAVE_HTTP_URL', enclaveUrl);
+    exportOutput('TEE_ENCLAVE_HTTP_URL', enclaveUrl);
   }
   if (token) {
-    setIfUnset('TOKEN_ADDRESS', token);
+    exportOutput('TOKEN_ADDRESS', token);
   }
   if (nitroValidator) {
-    setIfUnset('NITRO_VALIDATOR_ADDRESS', nitroValidator);
+    exportOutput('NITRO_VALIDATOR_ADDRESS', nitroValidator);
   }
 
   return config;
@@ -136,6 +136,20 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
 function setIfUnset(name: string, value: string): void {
   if (!process.env[name]) {
     process.env[name] = value;
+  }
+}
+
+// The orchestrator hydrates once per step inside one process, and a forced redeploy changes the
+// version's outputs between steps — a later hydrate must refresh what an earlier hydrate exported,
+// or the smoke runs against the pre-redeploy stack. Only keys a hydrate itself wrote are refreshed;
+// a value the caller exported before the first hydrate stays pinned (local testing against staged
+// AWS state).
+const hydratedOutputs = new Set<string>();
+
+function exportOutput(name: string, value: string): void {
+  if (!process.env[name] || hydratedOutputs.has(name)) {
+    process.env[name] = value;
+    hydratedOutputs.add(name);
   }
 }
 

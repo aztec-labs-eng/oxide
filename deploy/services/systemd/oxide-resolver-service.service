@@ -9,13 +9,13 @@ Type=simple
 # Run the pushed image as a container (host_stage already pulled it) so the
 # service uses the image's own glibc + native addons. IMAGE_URI / HTTP_PORT /
 # DATA_DIR come from the run-config host_stage writes; the app env + signer keys
-# ride in via --deployment-env-file. The SIPA-watcher kv-store is bind-mounted so its state
+# ride in via --env-file. The SIPA-watcher kv-store is bind-mounted so its state
 # survives restarts and version cutovers.
 EnvironmentFile=/etc/default/oxide-resolver-service.run
 ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-service
 ExecStart=/usr/bin/docker run --rm --name oxide-resolver-service \
   -p ${HTTP_PORT}:${HTTP_PORT} \
-  --deployment-env-file /etc/default/oxide-resolver-service \
+  --env-file /etc/default/oxide-resolver-service \
   -v ${DATA_DIR}:${DATA_DIR} \
   ${IMAGE_URI}
 # `docker stop` forwards SIGTERM so the service drains in-flight publishes before

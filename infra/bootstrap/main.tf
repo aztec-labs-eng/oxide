@@ -427,11 +427,25 @@ moved {
 # pins all four public-access toggles to true, and CloudFront-with-OAC is the only reader. The name
 # no longer needs to match a whitelist, so the prefix assertion that guarded it is gone.
 #
-# Renaming the bucket REPLACES it (S3 bucket names are immutable). Copy `<deployment-env>.json`
-# across before destroying the old bucket, or the deploy history in `versions.*.history` is lost:
-#   aws s3 cp s3://oxide-env-registry-<deployment-env>/<deployment-env>.json \
-#             s3://oxide-deployment-env-manifest-<deployment-env>/<deployment-env>.json \
-#             --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
+# Renaming the bucket REPLACES it (S3 bucket names are immutable), and secure-bucket's
+# prevent_destroy makes that plan fail outright. The migration (verified on dev) instead removes the
+# old bucket from state — the apply then creates the new bucket and leaves the old one intact in AWS:
+#   1. Back up the manifest, or the deploy history in `versions.*.history` is lost:
+#        aws s3 cp s3://oxide-env-registry-<deployment-env>/<deployment-env>.json /tmp/<deployment-env>.json
+#   2. terraform state rm \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_ownership_controls.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_public_access_block.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_server_side_encryption_configuration.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_versioning.this \
+#        module.env_registry_bucket.aws_s3_bucket_policy.this \
+#        'module.env_registry_bucket.aws_s3_bucket_cors_configuration.this[0]'
+#      (keep the CloudFront distribution + OAC — they update in place to the new origin)
+#   3. terraform apply, then copy the manifest into the new bucket:
+#        aws s3 cp /tmp/<deployment-env>.json \
+#          s3://oxide-deployment-env-manifest-<deployment-env>/<deployment-env>.json \
+#          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
+#   4. Delete the orphaned oxide-env-registry-<deployment-env> bucket by hand once the new URL serves.
 
 # =============================================================================
 #  Static sites

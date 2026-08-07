@@ -9,12 +9,12 @@ Type=simple
 # Run the pushed image as a container (host_stage already pulled it) so the
 # service uses the image's own glibc + native addons. IMAGE_URI / HTTP_PORT come
 # from the run-config host_stage writes; the app env + signer keys ride in via
-# --deployment-env-file. Stateless, so no volume.
+# --env-file. Stateless, so no volume.
 EnvironmentFile=/etc/default/oxide-account-service.run
 ExecStartPre=-/usr/bin/docker rm -f oxide-account-service
 ExecStart=/usr/bin/docker run --rm --name oxide-account-service \
   -p ${HTTP_PORT}:${HTTP_PORT} \
-  --deployment-env-file /etc/default/oxide-account-service \
+  --env-file /etc/default/oxide-account-service \
   ${IMAGE_URI}
 ExecStop=/usr/bin/docker stop oxide-account-service
 Restart=on-failure
