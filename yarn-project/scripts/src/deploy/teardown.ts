@@ -19,8 +19,8 @@ const DEFAULT_REGION = 'us-east-1';
 /**
  * Tear down a version's fleet + hosts for a clean rebuild. Deletes the per-version fleet resources
  * (ASG + launch template, ALB, router service, registrar Lambda + rule, Cloud Map service), then
- * terminates any straggler instances tagged `Name=oxide-tee-<env>-<version>-host` and the
- * `Name=oxide-relayer-<env>-<version>-host` relayer (whose SQLite state dies with it), and clears
+ * terminates any straggler instances tagged `Name=oxide-tee-<deployment-env>-<version>-host` and the
+ * `Name=oxide-relayer-<deployment-env>-<version>-host` relayer (whose SQLite state dies with it), and clears
  * the fleet-derived version SSM outputs (enclave-url, pcr0, fleet) so the next deploy re-creates the
  * fleet instead of treating the dead one as live. Orphaned L1 TEE registrations are harmless — their
  * keys died with enclave memory. The version's relayer key + address are seed inputs and survive
@@ -39,11 +39,15 @@ export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
   const state = await withVersionState(args, {
     version: a.version,
-    banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
+    banner: deploymentEnv =>
+      `oxide teardown: deploymentEnv=${deploymentEnv} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
   const fleet = await state.getFleet();
-  const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
+  const nameTags = [
+    `oxide-tee-${state.deploymentEnv}-${a.version}-host`,
+    `oxide-relayer-${state.deploymentEnv}-${a.version}-host`,
+  ];
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
   const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
 
@@ -58,7 +62,13 @@ export async function teardown(args: readonly string[]): Promise<void> {
   // Fleet resources first: the ASG force-delete terminates its own instances; the tag-based
   // terminate below only catches strays (or pre-fleet hosts).
   if (fleet) {
-    await deleteFleet(fleetClients(DEFAULT_REGION), state.env, a.version, await state.fleetShared(), console.log);
+    await deleteFleet(
+      fleetClients(DEFAULT_REGION),
+      state.deploymentEnv,
+      a.version,
+      await state.fleetShared(),
+      console.log,
+    );
   }
   await terminateHosts(ec2, ids);
 

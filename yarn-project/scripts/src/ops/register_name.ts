@@ -1,8 +1,8 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
   DUMMY_K1_SIGNATURE,
   type DomainAuthArg,
@@ -42,28 +42,28 @@ import { webAuthnSign } from '../lib/webauthn.js';
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
  * if the name already resolves to this account).
  *
- *   ops:register-name --env dev --alias alice
+ *   ops:register-name --deployment-env dev --alias alice
  */
 export async function run(): Promise<void> {
-  const env = parseEnvFlag(process.argv);
+  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
   const alias = parseStringFlag(process.argv, 'alias') ?? positional;
   if (!alias) {
-    throw new Error('usage: ops:register-name --env <env> --alias <alias>');
+    throw new Error('usage: ops:register-name --deployment-env <name> --alias <alias>');
   }
 
   const stored = accountStore.load(alias);
-  const state = EnvState.forEnv(env);
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env deploy first.');
+    throw new Error('no deployment-env contracts recorded — run the deployment-env deploy first.');
   }
   const registry = getAddress(contracts.accountRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
-    throw new Error('no account-service URL recorded — run the env 04-services step first.');
+    throw new Error('no account-service URL recorded — run the deployment-env 04-services step first.');
   }
   const [ensDomain, chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
     state.ensDomain(),

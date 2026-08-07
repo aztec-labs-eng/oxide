@@ -1,6 +1,6 @@
-import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
-import { type DeployEnv, VersionState } from '@oxide/deploy-lib/state.js';
+import { parseDeploymentEnvFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { type DeploymentEnv, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
@@ -13,18 +13,18 @@ import { createPublicClient, http } from 'viem';
  */
 
 /**
- * Shared subcommand preamble: resolve `--env`, build the version's {@link VersionState}, print the
+ * Shared subcommand preamble: resolve `--deployment-env`, build the version's {@link VersionState}, print the
  * banner, and run {@link accountGuard}. Each subcommand (seed / teardown / import) passes its
- * already-parsed version and a banner builder (handed the resolved env) and gets back the guarded
+ * already-parsed version and a banner builder (handed the resolved deployment env) and gets back the guarded
  * state. Command-specific `--plan` handling stays in the caller — each prints different intent.
  */
 export async function withVersionState(
   args: readonly string[],
-  opts: { version: string; banner: (env: DeployEnv) => string },
+  opts: { version: string; banner: (deploymentEnv: DeploymentEnv) => string },
 ): Promise<VersionState> {
-  const env = parseEnvFlag(args);
-  const state = VersionState.forEnv(env, opts.version);
-  process.stderr.write(`\n${opts.banner(env)}\n`);
+  const deploymentEnv = parseDeploymentEnvFlag(args);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, opts.version);
+  process.stderr.write(`\n${opts.banner(deploymentEnv)}\n`);
   await accountGuard(state);
   return state;
 }
@@ -38,9 +38,9 @@ export function requireTools(tools: readonly string[]): void {
 }
 
 /**
- * Confirm the ambient AWS credentials target the same account the env's shared handles live in. The
+ * Confirm the ambient AWS credentials target the same account the deployment env's shared handles live in. The
  * `deploy-role-arn` handle embeds that account id, so a present handle also proves the bootstrap ran
- * for this env. Returns the caller's account id.
+ * for this deployment env. Returns the caller's account id.
  */
 export async function accountGuard(state: VersionState, region = 'us-east-1'): Promise<string> {
   const sts = new STSClient({ region, credentials: cliCredentialProvider() });
@@ -60,14 +60,14 @@ export async function accountGuard(state: VersionState, region = 'us-east-1'): P
   }
   if (caller !== expected) {
     throw new Error(
-      `account guard: credentials are for ${caller}, but ${state.env} shared handles target ${expected}.`,
+      `account guard: credentials are for ${caller}, but ${state.deploymentEnv} shared handles target ${expected}.`,
     );
   }
   return caller;
 }
 
 /**
- * Confirm the L1 RPC the deploy will broadcast to is the chain the env expects (its shared
+ * Confirm the L1 RPC the deploy will broadcast to is the chain the deployment env expects (its shared
  * `l1/chain-id`). Reads the chain id straight off the RPC. Returns it as a string.
  */
 export async function chainGuard(state: VersionState, rpcUrl: string): Promise<string> {
@@ -75,7 +75,9 @@ export async function chainGuard(state: VersionState, rpcUrl: string): Promise<s
   const actual = String(await client.getChainId());
   const expected = await state.chainId();
   if (actual !== expected) {
-    throw new Error(`chain-id guard: RPC reports ${actual}, but ${state.env} expects ${expected}. Wrong RPC.`);
+    throw new Error(
+      `chain-id guard: RPC reports ${actual}, but ${state.deploymentEnv} expects ${expected}. Wrong RPC.`,
+    );
   }
   return actual;
 }

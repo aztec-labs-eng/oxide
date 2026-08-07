@@ -9,8 +9,8 @@ const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
 
 const REQUIRED_ARGS = [
-  '--env-registry',
-  'https://registry.example/prod.json',
+  '--deployment-env-manifest',
+  'https://manifest.example/prod.json',
   '--version',
   'v4',
   '--l1-rpc',
@@ -52,7 +52,7 @@ describe('createCliProgram', () => {
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_ENV_REGISTRY_URL: 'https://registry.example/dev.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
       L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -61,7 +61,7 @@ describe('createCliProgram', () => {
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.envRegistryUrl).toBe('https://registry.example/dev.json');
+    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
     expect(config.version).toBe('v4');
     expect(config.l1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
@@ -105,7 +105,7 @@ describe('createCliProgram', () => {
 
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_ENV_REGISTRY_URL: 'https://registry.example/dev.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
       L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
@@ -141,10 +141,10 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('leaves the deposit subsidy manager unset when omitted, to default from the env registry', async () => {
+  it('leaves the deposit subsidy manager unset when omitted, to default from the env manifest', async () => {
     const args = [
-      '--env-registry',
-      'https://registry.example/prod.json',
+      '--deployment-env-manifest',
+      'https://manifest.example/prod.json',
       '--version',
       'v4',
       '--l1-rpc',
@@ -158,10 +158,10 @@ describe('createCliProgram', () => {
     expect(config.depositSubmission?.depositSubsidyManager).toBeUndefined();
   });
 
-  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env registry', async () => {
+  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env manifest', async () => {
     const args = [
-      '--env-registry',
-      'https://registry.example/prod.json',
+      '--deployment-env-manifest',
+      'https://manifest.example/prod.json',
       '--version',
       'v4',
       '--l1-rpc',

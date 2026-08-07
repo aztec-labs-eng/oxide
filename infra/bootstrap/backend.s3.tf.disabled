@@ -4,11 +4,11 @@
 # `bucket`, `key` and `region` are deliberately absent. They differ per account and
 # per env, and a backend block cannot read Terraform variables — hardcoding them
 # points every env at whichever one was written last. scripts/bootstrap.sh derives
-# all three from the selected envs/<env>.tfvars and passes them with -backend-config.
+# all three from the selected deployment-envs/<deployment-env>.tfvars and passes them with -backend-config.
 # By hand:
 #
 #   terraform init -backend-config="bucket=oxide-infra-tfstate-<account-id>" \
-#                  -backend-config="key=oxide-infra/<env>/terraform.tfstate" \
+#                  -backend-config="key=oxide-infra/<deployment-env>/terraform.tfstate" \
 #                  -backend-config="region=<region>"
 #
 # The lock table and KMS alias below carry the same names in every account this

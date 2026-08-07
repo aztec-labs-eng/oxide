@@ -1,8 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -28,28 +28,30 @@ import type { StepOpts } from './cli_args.js';
  *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
  *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
  *   2. Check the registrar EOA is funded — it pays every per-instance registration.
- *   3. Raise the ASG minimum to the env profile's floor. New instances freeze in Pending:Wait until
+ *   3. Raise the ASG minimum to the deployment env profile's floor. New instances freeze in Pending:Wait until
  *      the per-version registrar Lambda registers them and releases the launch hook.
  *   4. Wait until the floor is InService and Cloud Map-healthy.
  */
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const portalAddressOverride = parseStringFlag(process.argv, 'portal');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-  await hydrateProcessEnvFor(env, version);
+  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+  await hydrateProcessEnvFor(deploymentEnv, version);
   if (portalAddressOverride) {
     process.env.PORTAL_ADDRESS = portalAddressOverride;
     console.log(`Using portal address from --portal: ${portalAddressOverride}`);
   }
 
-  const profile = profileFor(env);
-  const state = VersionState.forEnv(env, version);
+  const profile = profileFor(deploymentEnv);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
   const { l1Client, portal } = ctx;
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
@@ -103,7 +105,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // nothing to retire and this is a no-op.
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const clients = fleetClients(region);
-  const names = fleetNames(env, version);
+  const names = fleetNames(deploymentEnv, version);
   const retired = await drainFleetToZero(clients, names.asg, 20 * 60, console.log);
   if (retired > 0) {
     console.log(`Retired ${retired} host(s); the fleet will come back on the current launch template.`);
@@ -116,7 +118,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // From here the floor is a promise worth alarming on; 03 leaves the fleet at 0 deliberately.
   await ensureFleetFloorAlarm(clients, {
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
     asgName: names.asg,
     minCapacity: min,

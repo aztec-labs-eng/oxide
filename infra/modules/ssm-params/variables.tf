@@ -1,15 +1,15 @@
-variable "env" {
-  description = "Environment slug. Parameter names are forced to `/oxide/<env>/<key>` so the IAM wildcard `arn:aws:ssm:*:*:parameter/oxide/<env>/*` always matches everything in one place."
+variable "deployment_env_name" {
+  description = "Environment slug. Parameter names are forced to `/oxide/<deployment-env>/<key>` so the IAM wildcard `arn:aws:ssm:*:*:parameter/oxide/<deployment-env>/*` always matches everything in one place."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env))
-    error_message = "env must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.deployment_env_name))
+    error_message = "deployment_env_name must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
   }
 }
 
 variable "parameters" {
   description = <<-EOT
-    Map of parameter-key → spec. The full SSM name is `/oxide/<env>/<key>`;
+    Map of parameter-key → spec. The full SSM name is `/oxide/<deployment-env>/<key>`;
     don't include the prefix in the key.
 
     `type` is `String` or `StringList`. `SecureString` is refused — secrets

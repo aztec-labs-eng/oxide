@@ -212,7 +212,7 @@ export interface L1OperationTxLink {
   submittedAt: Date;
 }
 
-/** Env-registry Oxide deployment coordinates persisted with relayer state. */
+/** Deployment-env manifest Oxide deployment coordinates persisted with relayer state. */
 export interface RelayerDeployment {
   chainId: bigint;
   portal: string;

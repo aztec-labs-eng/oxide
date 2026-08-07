@@ -1,9 +1,9 @@
-variable "env_name" {
+variable "deployment_env_name" {
   description = "Environment name (dev/staging/prod)."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.env_name))
-    error_message = "env_name must be a short lowercase slug."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
+    error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
 

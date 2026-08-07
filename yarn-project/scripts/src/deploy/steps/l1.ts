@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -40,7 +40,7 @@ import { readPricingConfigEnv } from './config.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-/** Pricing preset test envs deploy with when no --pricing-config is passed. */
+/** Pricing preset test deployment envs deploy with when no --pricing-config is passed. */
 const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
@@ -67,24 +67,28 @@ interface DeployManifest {
 type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  const profile = profileFor(env);
+  const profile = profileFor(deploymentEnv);
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
-    throw new Error(`01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`);
+    throw new Error(
+      `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
+    );
   }
   const pricingConfigEnv = readPricingConfigEnv(
     process.argv,
     profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
   );
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   if (process.argv.includes('--verify')) {
     ensureBuilt();
@@ -354,7 +358,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     return;
   }
   if (!etherscanKey) {
-    throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
+    throw new Error('no Etherscan API key (secret oxide/<deployment-env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   verifyContracts(forgeEnv, chainId, {

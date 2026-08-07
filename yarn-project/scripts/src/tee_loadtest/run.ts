@@ -1,5 +1,5 @@
-import { type DeployEnv, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
 import { routableTeeAddresses } from '@oxide/deploy-lib/cloudmap.js';
+import { type DeploymentEnv, requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
@@ -54,23 +54,24 @@ async function fetchSealTarget(url: string, teeAddress?: string): Promise<SealTa
 }
 
 /** Enumerate the version's routable enclaves from Cloud Map and fetch each one's keys through the router. */
-async function fleetSealTargets(url: string, env: DeployEnv, version: string): Promise<SealTarget[]> {
-  const namespaceName = await VersionState.forEnv(env, version).fleetCloudMapNamespaceName();
+async function fleetSealTargets(url: string, deploymentEnv: DeploymentEnv, version: string): Promise<SealTarget[]> {
+  const namespaceName = await VersionState.forDeploymentEnv(deploymentEnv, version).fleetCloudMapNamespaceName();
   const addresses = await routableTeeAddresses(
     fleetClients().cloudMap,
     namespaceName,
-    fleetNames(env, version).cloudMapService,
+    fleetNames(deploymentEnv, version).cloudMapService,
   );
   if (addresses.length === 0) {
-    throw new Error(`no routable enclave in the ${env}/${version} fleet`);
+    throw new Error(`no routable enclave in the ${deploymentEnv}/${version} fleet`);
   }
   return await Promise.all(addresses.map(address => fetchSealTarget(url, address)));
 }
 
 /**
  * Replays a fabricated corpus against a TEE fleet at fixed arrival rates and reports latency + verdict breakdown
- * per step. Rotates through histories, variants and enclaves (the fleet from Cloud Map with --env, else whichever
- * enclave answered the attestation fetch), sealing each request fresh for the enclave it is pinned to.
+ * per step. Rotates through histories, variants and enclaves (the fleet from Cloud Map with
+ * --deployment-env, else whichever enclave answered the attestation fetch), sealing each request fresh for
+ * the enclave it is pinned to.
  */
 async function main() {
   const { values } = parseArgs({
@@ -83,29 +84,29 @@ async function main() {
       'max-in-flight': { type: 'string', default: '256' },
       'prepare-depth': { type: 'string', default: '16' },
       out: { type: 'string' },
-      env: { type: 'string' },
+      'deployment-env': { type: 'string' },
       version: { type: 'string' },
     },
   });
-  if ((values.env !== undefined) !== (values.version !== undefined)) {
-    throw new Error('--env and --version must be passed together');
+  if ((values['deployment-env'] !== undefined) !== (values.version !== undefined)) {
+    throw new Error('--deployment-env and --version must be passed together');
   }
-  const deployEnv = values.env ? requireDeployEnv(values.env) : undefined;
-  if (deployEnv) {
-    await hydratePortalEnvFromAws(deployEnv, values.version!);
+  const deploymentEnv = values['deployment-env'] ? requireDeploymentEnv(values['deployment-env']) : undefined;
+  if (deploymentEnv) {
+    await hydratePortalEnvFromAws(deploymentEnv, values.version!);
   }
   const url = values.url ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!values.corpus || !url) {
     throw new Error(
       'Usage: tee-loadtest:run --corpus <dir> [--url http://host:8080/rpc] [--steps 5x60,10x60] [--warmup s] ' +
-        '[--timeout ms] [--max-in-flight n] [--prepare-depth n] [--out report.json] [--env dev --version vN] ' +
-        '(url falls back to TEE_ENCLAVE_HTTP_URL, which --env resolves from SSM)',
+        '[--timeout ms] [--max-in-flight n] [--prepare-depth n] [--out report.json] [--deployment-env dev --version vN] ' +
+        '(url falls back to TEE_ENCLAVE_HTTP_URL, which --deployment-env resolves from SSM)',
     );
   }
 
   const corpus = await loadCorpus(values.corpus);
   // A corpus fabricated for a different portal context would only produce sealed inner-errors; fail fast instead.
-  if (values.env) {
+  if (values['deployment-env']) {
     const { portalContext } = portalContextFromEnv();
     const m = corpus.manifest.portalContext;
     const mismatches = [
@@ -116,7 +117,7 @@ async function main() {
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
       throw new Error(
-        `corpus portal context does not match ${values.env}/${values.version}: ` +
+        `corpus portal context does not match ${values['deployment-env']}/${values.version}: ` +
           mismatches.map(([k, a, b]) => `${k} corpus=${a} env=${b}`).join(', '),
       );
     }
@@ -126,7 +127,9 @@ async function main() {
       `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
   );
 
-  const targets = deployEnv ? await fleetSealTargets(url, deployEnv, values.version!) : [await fetchSealTarget(url)];
+  const targets = deploymentEnv
+    ? await fleetSealTargets(url, deploymentEnv, values.version!)
+    : [await fetchSealTarget(url)];
   console.log(`target ${url}: sealing for ${targets.length} enclave(s): ${targets.map(t => t.teeAddress).join(', ')}`);
 
   let cursor = 0;

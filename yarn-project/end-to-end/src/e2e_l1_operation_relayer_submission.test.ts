@@ -28,7 +28,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const REWARD = 10n ** 18n;
-/** The l1-operations mode never touches the portal; the env registry just needs a syntactically valid address. */
+/** The l1-operations mode never touches the portal; the deployment env manifest just needs a syntactically valid address. */
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 
 describe('e2e_l1_operation_relayer_submission', () => {
@@ -68,7 +68,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
-      const envRegistryPath = path.join(dir, 'env-registry.json');
+      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: DUMMY_PORTAL,
@@ -84,14 +84,14 @@ describe('e2e_l1_operation_relayer_submission', () => {
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerEnvRegistry(envRegistryPath, {
+        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
         });
 
         const relayerConfig: RunConfig = {
-          envRegistryUrl: envRegistryPath,
+          deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
           l1RpcUrl,
           aztecNodeUrl: nodeHttpServer.url,
@@ -109,7 +109,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
           // profit check off, matching the deploy default, so the guard in main.ts admits startup.
           allowUnprofitable: true,
           l1OperationsPollIntervalMs: 5_000,
-          // No executor override: the relayer defaults to the registry entry's operationExecutor.
+          // No executor override: the relayer defaults to the manifest entry's operationExecutor.
           l1OperationsSubmission: {
             retryBackoffMs: 0,
             maxRetries: 10,
@@ -196,12 +196,12 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 });
 
-async function writeRelayerEnvRegistry(
-  envRegistryPath: string,
+async function writeRelayerDeploymentEnvManifest(
+  deploymentEnvManifestPath: string,
   args: { rollupVersion: bigint; sipaBroadcaster: string; operationExecutor: Address },
 ): Promise<void> {
   await writeFile(
-    envRegistryPath,
+    deploymentEnvManifestPath,
     JSON.stringify(
       {
         schemaVersion: '3',

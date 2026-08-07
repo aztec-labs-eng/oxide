@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { resolveEnvRegistry } from './env_registry.js';
+import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const PORTAL = '0x0000000000000000000000000000000000000001';
 const L2_TOKEN = '0x' + '11'.repeat(32);
@@ -37,14 +37,14 @@ function document(): string {
 
 function resolve(body: string) {
   const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
-  return resolveEnvRegistry({
-    envRegistryUrl: 'https://registry.example/prod.json',
+  return resolveDeploymentEnvManifest({
+    deploymentEnvManifestUrl: 'https://manifest.example/prod.json',
     version: 'v4',
     fetch: fetchImpl as typeof fetch,
   });
 }
 
-describe('resolveEnvRegistry', () => {
+describe('resolveDeploymentEnvManifest', () => {
   it('reads the fields the relayer uses for the selected version', async () => {
     const { selectedVersion, publicConfig } = await resolve(document());
 

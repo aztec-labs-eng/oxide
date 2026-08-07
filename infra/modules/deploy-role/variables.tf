@@ -52,7 +52,7 @@ variable "ssm_path_prefix" {
   type        = string
   validation {
     condition     = can(regex("^/oxide/[a-z][a-z0-9-]{1,30}$", var.ssm_path_prefix))
-    error_message = "ssm_path_prefix must look like /oxide/<env> (no trailing slash)."
+    error_message = "ssm_path_prefix must look like /oxide/<deployment-env> (no trailing slash)."
   }
 }
 
@@ -61,7 +61,7 @@ variable "secrets_name_prefix" {
   type        = string
   validation {
     condition     = can(regex("^oxide/[a-z][a-z0-9-]{1,30}$", var.secrets_name_prefix))
-    error_message = "secrets_name_prefix must look like oxide/<env> (no trailing slash)."
+    error_message = "secrets_name_prefix must look like oxide/<deployment-env> (no trailing slash)."
   }
 }
 
@@ -70,8 +70,8 @@ variable "ecr_repository_arns" {
   type        = list(string)
 }
 
-variable "registry_bucket_arn" {
-  description = "ARN of the env-registry S3 bucket."
+variable "manifest_bucket_arn" {
+  description = "ARN of the deployment-env manifest S3 bucket."
   type        = string
 }
 

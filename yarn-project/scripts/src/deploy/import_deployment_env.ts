@@ -1,25 +1,26 @@
-import { parseEnvFlag, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
+import { parseDeploymentEnvFlag, requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { SEED_INPUT_KEYS, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { parseImportArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
 /**
- * Copy a deployed version's chain-bound state from another env — possibly in another AWS account —
- * into this one, so an env can serve contracts it did not deploy itself. This is the re-homing
+ * Copy a deployed version's chain-bound state from another deployment env — possibly in another AWS account —
+ * into this one, so a deployment env can serve contracts it did not deploy itself. This is the re-homing
  * primitive: the L1/L2 contracts live on their chains, not in an AWS account, so moving a live
  * deployment between accounts is a state copy plus a fresh enclave, never a redeploy.
  *
- *   deploy/deploy import --env staging --version v4 --from-env dev --from-profile oxide [--plan] [--force]
+ *   deploy/deploy import --deployment-env staging --version v4 --from-deployment-env dev --from-profile oxide
+ *     [--plan] [--force]
  *
  * What is copied: the shared L1 handles (cert-manager, nitro-validator, the token address, price-feed) and the
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
  * aztec-node-url, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * 03-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
- * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
+ * --relayer-key`), because both deployment envs' relayers can run at once and sharing a signer would race on
  * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
- * mismatch means the envs are on different L1s.
+ * mismatch means the deployment envs are on different L1s.
  *
  * The source is read with `--from-profile` credentials (`aws configure export-credentials`); the
  * target uses the ambient credentials like every other subcommand, and the usual account guard
@@ -56,7 +57,7 @@ const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 export interface ImportItem {
-  /** 'l1' params land under /oxide/<env>/l1/, 'version' params under /oxide/<env>/versions/<v>/. */
+  /** 'l1' params land under /oxide/<deployment-env>/l1/, 'version' params under /oxide/<deployment-env>/versions/<v>/. */
   scope: 'l1' | 'version';
   key: string;
   value: string;
@@ -71,14 +72,14 @@ function toItem(scope: 'l1' | 'version', key: string, value: string, current?: s
 
 /**
  * Read every importable key from the source and diff it against the target. Throws when the two
- * envs disagree on chain-id or when a required source key is missing (a partial source is not a
+ * deployment envs disagree on chain-id or when a required source key is missing (a partial source is not a
  * deployment worth re-homing).
  */
 export async function planImport(source: VersionState, target: VersionState): Promise<ImportItem[]> {
   const [sourceChain, targetChain] = await Promise.all([source.chainId(), target.chainId()]);
   if (sourceChain !== targetChain) {
     throw new Error(
-      `chain-id mismatch: ${source.env} is on ${sourceChain} but ${target.env} is on ${targetChain} — ` +
+      `chain-id mismatch: ${source.deploymentEnv} is on ${sourceChain} but ${target.deploymentEnv} is on ${targetChain} — ` +
         'these envs are on different L1s, refusing to import.',
     );
   }
@@ -113,7 +114,7 @@ export async function planImport(source: VersionState, target: VersionState): Pr
 
   if (missing.length > 0) {
     throw new Error(
-      `source env '${source.env}' is missing required state:\n  ${missing.join('\n  ')}\n` +
+      `source deployment env '${source.deploymentEnv}' is missing required state:\n  ${missing.join('\n  ')}\n` +
         'Is the version label right, and is --from-profile pointed at the source account?',
     );
   }
@@ -143,12 +144,14 @@ export async function applyImport(target: VersionState, items: readonly ImportIt
   }
 }
 
-export async function importEnv(args: readonly string[]): Promise<void> {
+export async function importDeploymentEnv(args: readonly string[]): Promise<void> {
   const a = parseImportArgs(args);
-  const env = parseEnvFlag(args);
-  const fromEnv = requireDeployEnv(a.fromEnv);
-  if (fromEnv === env && !a.fromProfile) {
-    throw new Error('--from-env equals --env with no --from-profile — there is nothing to import.');
+  const deploymentEnv = parseDeploymentEnvFlag(args);
+  const fromEnv = requireDeploymentEnv(a.fromEnv);
+  if (fromEnv === deploymentEnv && !a.fromProfile) {
+    throw new Error(
+      '--from-deployment-env equals --deployment-env with no --from-profile — there is nothing to import.',
+    );
   }
 
   const target = await withVersionState(args, {
@@ -156,7 +159,7 @@ export async function importEnv(args: readonly string[]): Promise<void> {
     banner: e =>
       `oxide import: ${fromEnv}${a.fromProfile ? ` (profile ${a.fromProfile})` : ''} → ${e}, version=${a.version}`,
   });
-  const source = VersionState.forEnv(fromEnv, a.version, a.fromProfile);
+  const source = VersionState.forDeploymentEnv(fromEnv, a.version, a.fromProfile);
 
   const items = await planImport(source, target);
   for (const item of items) {
@@ -172,6 +175,6 @@ export async function importEnv(args: readonly string[]): Promise<void> {
 
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
-  console.log(`\nImported ${written} parameter(s) into '${env}' (${items.length - written} already equal).`);
-  console.log(`Next: deploy/deploy --env ${env} --version ${a.version} --from 03-enclave-fleet`);
+  console.log(`\nImported ${written} parameter(s) into '${deploymentEnv}' (${items.length - written} already equal).`);
+  console.log(`Next: deploy/deploy --deployment-env ${deploymentEnv} --version ${a.version} --from 03-enclave-fleet`);
 }

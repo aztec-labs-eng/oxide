@@ -1,6 +1,6 @@
 import {
   type CachedL2Account,
-  type DeployEnv,
+  type DeploymentEnv,
   type L2AccountRole,
   type VersionDeployment,
   VersionState,
@@ -12,36 +12,37 @@ import {
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * Every env pulls its inputs from AWS under its own `/oxide/<env>/…` scope. Behavior differences
- * between the envs live in the `env_profile.ts` capability table, not in env literals here.
+ * Every deployment env pulls its inputs from AWS under its own `/oxide/<deployment-env>/…` scope. Behavior
+ * differences between the deployment envs live in the `deployment_env_profile.ts` capability table, not in
+ * deployment env literals here.
  */
 
-export type { CachedL2Account, DeployEnv, L2AccountRole, VersionDeployment };
+export type { CachedL2Account, DeploymentEnv, L2AccountRole, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['dev', 'staging', 'prod'];
+const SUPPORTED_DEPLOYMENT_ENVS: readonly DeploymentEnv[] = ['dev', 'staging', 'prod'];
 
-/** Validate a bare env value against the supported whitelist. Throws on any unknown value. */
-export function requireDeployEnv(value: string): DeployEnv {
-  if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
-    throw new Error(`env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}.`);
+/** Validate a bare deployment env value against the supported whitelist. Throws on any unknown value. */
+export function requireDeploymentEnv(value: string): DeploymentEnv {
+  if (!SUPPORTED_DEPLOYMENT_ENVS.includes(value as DeploymentEnv)) {
+    throw new Error(`deployment env '${value}' not supported. Supported: ${SUPPORTED_DEPLOYMENT_ENVS.join(', ')}.`);
   }
-  return value as DeployEnv;
+  return value as DeploymentEnv;
 }
 
 /**
- * Read `--env <value>` from argv and validate it. Throws when the flag is absent or the value is
- * unknown — an env is never inferred.
+ * Read `--deployment-env <value>` from argv and validate it. Throws when the flag is absent or the value is
+ * unknown — a deployment env is never inferred.
  */
-export function parseEnvFlag(argv: readonly string[]): DeployEnv {
-  const idx = argv.indexOf('--env');
+export function parseDeploymentEnvFlag(argv: readonly string[]): DeploymentEnv {
+  const idx = argv.indexOf('--deployment-env');
   if (idx === -1) {
-    throw new Error('--env is required (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
+    throw new Error('--deployment-env is required (one of: ' + SUPPORTED_DEPLOYMENT_ENVS.join(', ') + ')');
   }
   const value = argv[idx + 1];
   if (!value) {
-    throw new Error('--env requires a value (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
+    throw new Error('--deployment-env requires a value (one of: ' + SUPPORTED_DEPLOYMENT_ENVS.join(', ') + ')');
   }
-  return requireDeployEnv(value);
+  return requireDeploymentEnv(value);
 }
 
 /**
@@ -60,7 +61,7 @@ export function parseStringFlag(argv: readonly string[], name: string): string |
 }
 
 /**
- * Per-env config resolved for the hydrate. `l1RpcUrl` comes from Secrets Manager (it embeds an API
+ * Per-deployment-env config resolved for the hydrate. `l1RpcUrl` comes from Secrets Manager (it embeds an API
  * key); the rest come from version-scoped SSM. The rollup-version pin gets refreshed when Aztec
  * testnet resets (an empty string means "track live").
  */
@@ -74,8 +75,8 @@ export interface DevConfig {
 /**
  * Inject a version's config into `process.env` so the `env.ts` getters (`ethereumHost()`,
  * `l1PrivateKey()`, `nodeUrl()`, `portalAddress()`, …) resolve without
- * threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*` plus the shared
- * `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
+ * threading addresses on argv. Inputs come from `/oxide/<deployment-env>/versions/<version>/*` plus the shared
+ * `/oxide/<deployment-env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
  * exported too. The deployer key is fetched only when the caller has not already pinned
  * `L1_PRIVATE_KEY` — a caller with its own signer (the registrar) must not pull a higher-authority
  * key into memory just to discard it.
@@ -83,8 +84,8 @@ export interface DevConfig {
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
  */
-export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Promise<DevConfig> {
-  const st = VersionState.forEnv(env, version);
+export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version: string): Promise<DevConfig> {
+  const st = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
@@ -114,19 +115,19 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
     st.optionalL1('nitro-validator'),
   ]);
   if (portal) {
-    setIfUnset('PORTAL_ADDRESS', portal);
+    exportOutput('PORTAL_ADDRESS', portal);
   }
   if (l2Token) {
-    setIfUnset('L2_TOKEN_ADDRESS', l2Token);
+    exportOutput('L2_TOKEN_ADDRESS', l2Token);
   }
   if (enclaveUrl) {
-    setIfUnset('TEE_ENCLAVE_HTTP_URL', enclaveUrl);
+    exportOutput('TEE_ENCLAVE_HTTP_URL', enclaveUrl);
   }
   if (token) {
-    setIfUnset('TOKEN_ADDRESS', token);
+    exportOutput('TOKEN_ADDRESS', token);
   }
   if (nitroValidator) {
-    setIfUnset('NITRO_VALIDATOR_ADDRESS', nitroValidator);
+    exportOutput('NITRO_VALIDATOR_ADDRESS', nitroValidator);
   }
 
   return config;
@@ -138,51 +139,65 @@ function setIfUnset(name: string, value: string): void {
   }
 }
 
+// The orchestrator hydrates once per step inside one process, and a forced redeploy changes the
+// version's outputs between steps — a later hydrate must refresh what an earlier hydrate exported,
+// or the smoke runs against the pre-redeploy stack. Only keys a hydrate itself wrote are refreshed;
+// a value the caller exported before the first hydrate stays pinned (local testing against staged
+// AWS state).
+const hydratedOutputs = new Set<string>();
+
+function exportOutput(name: string, value: string): void {
+  if (!process.env[name] || hydratedOutputs.has(name)) {
+    process.env[name] = value;
+    hydratedOutputs.add(name);
+  }
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function devL2AccountParam(env: DeployEnv, version: string, role: L2AccountRole): string {
-  return VersionState.forEnv(env, version).l2AccountParam(role);
+export function devL2AccountParam(deploymentEnv: DeploymentEnv, version: string, role: L2AccountRole): string {
+  return VersionState.forDeploymentEnv(deploymentEnv, version).l2AccountParam(role);
 }
-export function devL2AccountSecretParam(env: DeployEnv, version: string, role: L2AccountRole): string {
-  return VersionState.forEnv(env, version).l2AccountSecretParam(role);
+export function devL2AccountSecretParam(deploymentEnv: DeploymentEnv, version: string, role: L2AccountRole): string {
+  return VersionState.forDeploymentEnv(deploymentEnv, version).l2AccountSecretParam(role);
 }
 
 export function readDevL2AccountAddress(
-  env: DeployEnv,
+  deploymentEnv: DeploymentEnv,
   version: string,
   role: L2AccountRole,
 ): Promise<string | undefined> {
-  return VersionState.forEnv(env, version).getL2AccountAddress(role);
+  return VersionState.forDeploymentEnv(deploymentEnv, version).getL2AccountAddress(role);
 }
 
 export function readDevL2AccountSecret(
-  env: DeployEnv,
+  deploymentEnv: DeploymentEnv,
   version: string,
   role: L2AccountRole,
 ): Promise<{ secret: string; salt: string } | undefined> {
-  return VersionState.forEnv(env, version).getL2AccountSecret(role);
+  return VersionState.forDeploymentEnv(deploymentEnv, version).getL2AccountSecret(role);
 }
 
 export function writeDevL2Account(
-  env: DeployEnv,
+  deploymentEnv: DeploymentEnv,
   version: string,
   role: L2AccountRole,
   account: CachedL2Account,
 ): Promise<void> {
-  return VersionState.forEnv(env, version).writeL2Account(role, account);
+  return VersionState.forDeploymentEnv(deploymentEnv, version).writeL2Account(role, account);
 }
 
 export function repinDevL2AccountAddress(
-  env: DeployEnv,
+  deploymentEnv: DeploymentEnv,
   version: string,
   role: L2AccountRole,
   address: string,
 ): Promise<void> {
-  return VersionState.forEnv(env, version).repinL2AccountAddress(role, address);
+  return VersionState.forDeploymentEnv(deploymentEnv, version).repinL2AccountAddress(role, address);
 }
 
-export function readVersionDeployment(env: DeployEnv, version: string): Promise<VersionDeployment> {
-  return VersionState.forEnv(env, version).readDeployment();
+export function readVersionDeployment(deploymentEnv: DeploymentEnv, version: string): Promise<VersionDeployment> {
+  return VersionState.forDeploymentEnv(deploymentEnv, version).readDeployment();
 }

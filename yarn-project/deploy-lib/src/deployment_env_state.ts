@@ -2,13 +2,13 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
-import { type DeployEnv, isParameterNotFound, isSecretNotFound } from './state.js';
+import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './state.js';
 
 /**
- * SSM-backed state for the ENV-level deploy (the shared, version-independent layer), the sibling of
- * {@link VersionState}. Everything lives under `/oxide/<env>/shared/*` (params) and `oxide/<env>/*`
- * (secrets). The env deploy OWNS the contract-address handles it writes here; the infra bootstrap
- * owns the host/ECR/CloudFront handles it reads.
+ * SSM-backed state for the deployment-env-level deploy (the shared, version-independent layer), the sibling
+ * of {@link VersionState}. Everything lives under `/oxide/<deployment-env>/shared/*` (params) and
+ * `oxide/<deployment-env>/*` (secrets). The deployment env deploy OWNS the contract-address handles it writes
+ * here; the infra bootstrap owns the host/ECR/CloudFront handles it reads.
  */
 
 /** Canonical ERC-4337 v0.8 EntryPoint */
@@ -28,8 +28,9 @@ export function ccipGatewayUrl(base: string): string {
 
 const DEFAULT_REGION = 'us-east-1';
 
-/** The env-level contract addresses the env deploy writes, read back by the publish + resolver steps. */
-export interface EnvContracts {
+/** The deployment-env-level contract addresses the deployment env deploy writes, read back by the publish
+ * + resolver steps. */
+export interface DeploymentEnvContracts {
   accountRegistry: string;
   paymaster: string;
   accountFactory: string;
@@ -37,27 +38,27 @@ export interface EnvContracts {
   depositFeeStore: string;
   entryPoint: string;
   /** Linked libraries (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
-   *  source verification can pass `--libraries`. Optional: envs deployed before this was captured
+   *  source verification can pass `--libraries`. Optional: deployment envs deployed before this was captured
    *  won't have them until re-deployed (or backfilled). */
   sipaFactory?: string;
   zkTranscriptLib?: string;
 }
 
-export class EnvState {
-  readonly env: DeployEnv;
+export class DeploymentEnvState {
+  readonly deploymentEnv: DeploymentEnv;
   private readonly ssm: SSMClient;
   private readonly secrets: SecretsManagerClient;
 
-  constructor(env: DeployEnv, ssm: SSMClient, secrets: SecretsManagerClient) {
-    this.env = env;
+  constructor(deploymentEnv: DeploymentEnv, ssm: SSMClient, secrets: SecretsManagerClient) {
+    this.deploymentEnv = deploymentEnv;
     this.ssm = ssm;
     this.secrets = secrets;
   }
 
-  static forEnv(env: DeployEnv, profile?: string): EnvState {
+  static forDeploymentEnv(deploymentEnv: DeploymentEnv, profile?: string): DeploymentEnvState {
     const credentials = cliCredentialProvider(profile);
-    return new EnvState(
-      env,
+    return new DeploymentEnvState(
+      deploymentEnv,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
     );
@@ -66,13 +67,13 @@ export class EnvState {
   // ── param-name helpers ──────────────────────────────────────────────────────
 
   private sharedParam(key: string): string {
-    return `/oxide/${this.env}/shared/${key}`;
+    return `/oxide/${this.deploymentEnv}/shared/${key}`;
   }
   private l1Param(key: string): string {
-    return `/oxide/${this.env}/l1/${key}`;
+    return `/oxide/${this.deploymentEnv}/l1/${key}`;
   }
   private secretId(key: string): string {
-    return `oxide/${this.env}/${key}`;
+    return `oxide/${this.deploymentEnv}/${key}`;
   }
 
   // ── SSM primitives ──────────────────────────────────────────────────────────
@@ -127,7 +128,7 @@ export class EnvState {
     return this.getRequiredShared(this.l1Param('chain-id'));
   }
   /** Shared bridge underlying, the default SIPA deposit asset the resolver watches. `token-address`
-   *  is the canonical key; `test-token-address` is the legacy fallback older envs still carry. */
+   *  is the canonical key; `test-token-address` is the legacy fallback older deployment envs still carry. */
   async token(): Promise<string> {
     const value =
       (await this.getOptional(this.l1Param('token-address'))) ??
@@ -165,14 +166,15 @@ export class EnvState {
   svcHostEipAllocationId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/eip-allocation-id'));
   }
-  envRegistryBucket(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
+  /** The deployment-env manifest handles, written by the infra bootstrap. */
+  deploymentEnvManifestBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deployment-env-manifest-bucket'));
   }
-  envRegistryCloudfrontId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  deploymentEnvManifestCloudfrontId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deployment-env-manifest-cloudfront-id'));
   }
-  envRegistryUrl(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('env-registry-url'));
+  deploymentEnvManifestUrl(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deployment-env-manifest-url'));
   }
   /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
   resolverServiceUrl(): Promise<string> {
@@ -189,12 +191,14 @@ export class EnvState {
 
   // ── elastic resolver gateway substrate (written by infra bootstrap) ───────────
 
-  /** Present once this env's bootstrap has provisioned the elastic gateway; absent envs stay single-process. */
+  /** Present once this deployment env's bootstrap has provisioned the elastic gateway; absent ones stay
+   *  single-process. */
   getResolverGatewayFunctionName(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('resolver-gateway/function-name'));
   }
 
-  /** The env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is granted decrypt on. */
+  /** The deployment env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is
+   *  granted decrypt on. */
   kmsKeyArn(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('kms-key-arn'));
   }
@@ -244,7 +248,7 @@ export class EnvState {
     const id = this.secretId('resolver-db-url');
     const value = (await this.getSecret(id))?.trim();
     if (!value || !value.startsWith('postgres://')) {
-      throw new Error(`Secret ${id} is not a postgres:// URL — run the infra bootstrap apply for this env.`);
+      throw new Error(`Secret ${id} is not a postgres:// URL — run the infra bootstrap apply for this deployment env.`);
     }
     return value;
   }
@@ -255,12 +259,12 @@ export class EnvState {
     const id = this.secretId('resolver-redis-url');
     const value = (await this.getSecret(id))?.trim();
     if (!value || !value.startsWith('redis')) {
-      throw new Error(`Secret ${id} is not a redis:// URL — run the infra bootstrap apply for this env.`);
+      throw new Error(`Secret ${id} is not a redis:// URL — run the infra bootstrap apply for this deployment env.`);
     }
     return value;
   }
   /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
-   *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
+   *  manually on deployment envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
   }
@@ -283,7 +287,7 @@ export class EnvState {
   setEnsNode(node: string): Promise<unknown> {
     return this.put(this.sharedParam('ens-node'), node);
   }
-  /** ENS generation the env's name lives in: `v1` (classic registry/NameWrapper) or `v2` (per-name registry). */
+  /** ENS generation the deployment env's name lives in: `v1` (classic registry/NameWrapper) or `v2` (per-name registry). */
   getEnsVersion(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('ens-version'));
   }
@@ -295,7 +299,7 @@ export class EnvState {
     }
   }
 
-  // ── env contract addresses (read/write) ───────────────────────────────────────
+  // ── deployment env contract addresses (read/write) ───────────────────────────────────────
 
   getAccountRegistry(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-registry'));
@@ -304,7 +308,7 @@ export class EnvState {
     return this.getOptional(this.sharedParam('deposit-fee-store'));
   }
 
-  async getContracts(): Promise<EnvContracts | undefined> {
+  async getContracts(): Promise<DeploymentEnvContracts | undefined> {
     const [
       accountRegistry,
       paymaster,
@@ -346,7 +350,7 @@ export class EnvState {
     };
   }
 
-  async writeContracts(c: EnvContracts): Promise<void> {
+  async writeContracts(c: DeploymentEnvContracts): Promise<void> {
     await this.put(this.sharedParam('account-registry'), c.accountRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
@@ -383,8 +387,8 @@ export class EnvState {
     return this.requireHexKey('bundler-key');
   }
 
-  /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
-   * Owns the ENS name (sets the resolver) and broadcasts the env contract deploys. */
+  /** The deployment env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
+   * Owns the ENS name (sets the resolver) and broadcasts the deployment env contract deploys. */
   deployerKey(): Promise<string> {
     return this.requireHexKey('portal-deployer-key');
   }

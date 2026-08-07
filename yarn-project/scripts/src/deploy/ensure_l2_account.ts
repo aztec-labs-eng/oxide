@@ -6,13 +6,13 @@ import {
   type L2AccountRole,
   devL2AccountParam,
   hydrateProcessEnvFor,
-  parseEnvFlag,
+  parseDeploymentEnvFlag,
   parseStringFlag,
   readDevL2AccountAddress,
   readDevL2AccountSecret,
   repinDevL2AccountAddress,
   writeDevL2Account,
-} from '@oxide/deploy-lib/aws_env.js';
+} from '@oxide/deploy-lib/deployment_env.js';
 import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -28,8 +28,8 @@ import type { StepOpts } from './cli_args.js';
  * minting a fresh one each run would drift the L2-side note-tag index and complicate reconciliation.
  *
  * The keypair lives in two version-scoped SSM parameters, the only place consumers read it from:
- *   - `/oxide/<env>/versions/<version>/l2-<role>-account` (String): the AztecAddress.
- *   - `/oxide/<env>/versions/<version>/l2-<role>-account-secret` (SecureString): JSON
+ *   - `/oxide/<deployment-env>/versions/<version>/l2-<role>-account` (String): the AztecAddress.
+ *   - `/oxide/<deployment-env>/versions/<version>/l2-<role>-account-secret` (SecureString): JSON
  *     `{secret, salt}` for re-deriving the schnorr account on a fresh runner. KMS-encrypted.
  *
  * A cached keypair is re-deployed when the live rollup doesn't have it initialized (a testnet reset
@@ -40,25 +40,27 @@ import type { StepOpts } from './cli_args.js';
  */
 
 export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
   const role = opts?.role ?? (parseStringFlag(process.argv, 'role') as L2AccountRole | undefined) ?? 'operator';
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }
   const alias = `${role}-${version}`;
-  const accountParam = devL2AccountParam(env, version, role);
+  const accountParam = devL2AccountParam(deploymentEnv, version, role);
 
-  console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
-  await hydrateProcessEnvFor(env, version);
+  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM...`);
+  await hydrateProcessEnvFor(deploymentEnv, version);
 
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const [cachedAddress, cachedSecret] = await Promise.all([
-    readDevL2AccountAddress(env, version, role),
-    readDevL2AccountSecret(env, version, role),
+    readDevL2AccountAddress(deploymentEnv, version, role),
+    readDevL2AccountSecret(deploymentEnv, version, role),
   ]);
 
   if (cachedAddress && cachedSecret) {
@@ -78,7 +80,7 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
     // Consumers (resolver record, balance gauge) read the pin — follow the derivation.
     if (!account.address.equals(pinned)) {
       console.log(`Pinned address is stale (artifact drift); re-pinning ${accountParam} → ${account.address}`);
-      await repinDevL2AccountAddress(env, version, role, account.address.toString());
+      await repinDevL2AccountAddress(deploymentEnv, version, role, account.address.toString());
     }
 
     await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
@@ -113,7 +115,7 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   // is the only spend path for the funds it moves. SSM PutParameter with Overwrite=false means a
   // concurrent runner that already pinned a different account surfaces the race here, before any
   // L1 funds move, instead of after.
-  await writeDevL2Account(env, version, role, cached);
+  await writeDevL2Account(deploymentEnv, version, role, cached);
   console.log(`Pinned new L2 ${role} to SSM (${accountParam} + -secret).`);
 
   await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {

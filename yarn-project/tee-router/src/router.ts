@@ -35,7 +35,7 @@ export interface RouterOptions {
   timeoutMs: number;
   connectTimeoutMs: number;
   budget: ByteBudget;
-  metrics: { client: CloudWatchClient; envName: string; version: string };
+  metrics: { client: CloudWatchClient; deploymentEnvName: string; version: string };
 }
 
 export class Router {
@@ -232,7 +232,7 @@ export class Router {
   private startMetrics(): void {
     const metrics = this.options.metrics;
     const dims = [
-      { Name: 'Env', Value: metrics.envName },
+      { Name: 'DeploymentEnv', Value: metrics.deploymentEnvName },
       { Name: 'Version', Value: metrics.version },
     ];
     const publish = async (): Promise<void> => {

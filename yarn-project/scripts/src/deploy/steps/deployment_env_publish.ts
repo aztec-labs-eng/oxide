@@ -1,20 +1,20 @@
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState, ccipGatewayUrl } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 
+import { type SharedConfig, ZERO_ADDRESS, publishDeploymentEnvManifest } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { type SharedConfig, ZERO_ADDRESS, publishEnvRegistry } from '../../lib/env_registry.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Assemble the published `shared` block from env SSM: env contracts, shared L1 handles (chain id,
+ * Assemble the published `shared` block from env SSM: deployment env contracts, shared L1 handles (chain id,
  * token, certManager, nitroValidator), and the ENS + service endpoints. Linked-lib addresses fall
- * back to the zero address on envs deployed before they were captured; ENS/URL fields are empty
+ * back to the zero address on deployment envs deployed before they were captured; ENS/URL fields are empty
  * until provisioned.
  */
-async function buildSharedConfig(state: EnvState): Promise<SharedConfig> {
+async function buildSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env-contracts step first.');
+    throw new Error('no deployment-env contracts recorded — run the deployment-env contracts step first.');
   }
   const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
     [
@@ -49,27 +49,27 @@ async function buildSharedConfig(state: EnvState): Promise<SharedConfig> {
 }
 
 /**
- * Publishes the env's `shared` block to `<env>.json`, preserving every `versions.*` entry. Run after
- * the env contracts (and, for a complete block, after ENS + service hosting).
+ * Publishes the deployment env's `shared` block to `<deployment-env>.json`, preserving every `versions.*`
+ * entry. Run after the deployment env contracts (and, for a complete block, after ENS + service hosting).
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
-  const state = EnvState.forEnv(env);
-  const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const key = parseStringFlag(process.argv, 'key') ?? `${deploymentEnv}.json`;
 
   const [shared, bucket, distributionId] = await Promise.all([
     buildSharedConfig(state),
-    state.envRegistryBucket(),
-    state.envRegistryCloudfrontId(),
+    state.deploymentEnvManifestBucket(),
+    state.deploymentEnvManifestCloudfrontId(),
   ]);
 
-  await publishEnvRegistry({
+  await publishDeploymentEnvManifest({
     bucket,
     distributionId,
     key,
-    label: 'env-shared',
-    mutate: registry => {
-      registry.shared = shared;
+    label: 'deployment-env-shared',
+    mutate: manifest => {
+      manifest.shared = shared;
     },
   });
 

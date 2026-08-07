@@ -1,6 +1,6 @@
-import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import type { DeployEnv } from '@oxide/deploy-lib/state.js';
+import { parseDeploymentEnvFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import type { DeploymentEnv } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { spawnSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_
 import { run as deployL2Token } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
-import { importEnv } from './import_env.js';
+import { importDeploymentEnv } from './import_deployment_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
@@ -22,7 +22,7 @@ import { run as l1Step } from './steps/l1.js';
 import { run as relayerStep } from './steps/relayer.js';
 import { run as resolverCutover } from './steps/resolver_cutover.js';
 import { teardown } from './teardown.js';
-import { run as updateEnvRegistry } from './update_env_registry.js';
+import { run as updateDeploymentEnvManifest } from './update_deployment_env_manifest.js';
 
 /**
  * The per-version deploy orchestrator. Owns the step sequence, the idempotency checks, and the
@@ -30,13 +30,15 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * genuinely-shell steps (build, forge broadcast, enclave/service host staging) are spawned from
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
- *   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> [--rollup-version N]
- *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]   (no relayer key on envs that run none)
- *   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
- *   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
+ *   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
+ *     [--force] [--yes]
+ *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
+ *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]   (no relayer key on deployment envs that run none)
+ *   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>]
+ *     [--plan] [--force]
+ *   deploy/deploy teardown --deployment-env <name> --version v4 [--complete] [--yes]
  *
- * Step sequence and relayer behavior follow the env profile (lib/env_profile.ts).
+ * Step sequence and relayer behavior follow the deployment env profile (lib/deployment_env_profile.ts).
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -55,8 +57,8 @@ function runShellStep(script: string, args: readonly string[]): void {
   }
 }
 
-async function runStep(step: Step, a: DeployArgs, env: DeployEnv): Promise<void> {
-  const opts = { env, version: a.version, force: a.force, plan: a.plan };
+async function runStep(step: Step, a: DeployArgs, deploymentEnv: DeploymentEnv): Promise<void> {
+  const opts = { deploymentEnv, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
     case 'build':
       runShellStep('build.sh', []);
@@ -79,8 +81,8 @@ async function runStep(step: Step, a: DeployArgs, env: DeployEnv): Promise<void>
       await ensureL2Account(opts);
       await registerEnclave(opts);
       break;
-    case '05-registry':
-      await updateEnvRegistry(opts);
+    case '05-manifest':
+      await updateDeploymentEnvManifest(opts);
       break;
     case '06-relayer':
       await relayerStep(opts);
@@ -103,9 +105,9 @@ function toolsFor(steps: readonly Step[]): string[] {
   const has = (s: Step): boolean => steps.includes(s);
   const shellsOut = has('build') || has('03-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover');
   if (shellsOut) {
-    tools.add('bash'); // build.sh / fleet-stage.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
+    tools.add('bash'); // build.sh / fleet-stage.sh / relayer-stage.sh / deployment-env-services-stage.sh are spawned via bash
   }
-  if (shellsOut || has('01-l1') || has('05-registry')) {
+  if (shellsOut || has('01-l1') || has('05-manifest')) {
     tools.add('git');
   }
   if (has('01-l1')) {
@@ -125,11 +127,13 @@ function toolsFor(steps: readonly Step[]): string[] {
 
 async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
-  const env = parseEnvFlag(args);
-  const state = VersionState.forEnv(env, a.version);
-  const steps = selectSteps(a, profileFor(env));
+  const deploymentEnv = parseDeploymentEnvFlag(args);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, a.version);
+  const steps = selectSteps(a, profileFor(deploymentEnv));
 
-  log(`\noxide per-version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
+  log(
+    `\noxide per-version deploy: deploymentEnv=${deploymentEnv} version=${a.version} region=${region()} steps=${steps.join(',')}`,
+  );
 
   requireTools(toolsFor(steps));
   // The account guard needs AWS; a build-only run doesn't.
@@ -140,7 +144,7 @@ async function deploy(args: readonly string[]): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, a, env);
+    await runStep(step, a, deploymentEnv);
   }
 
   if (!a.plan && !a.only) {
@@ -168,7 +172,7 @@ async function main(): Promise<void> {
   if (command === 'seed') {
     await seed(argv.slice(1));
   } else if (command === 'import') {
-    await importEnv(argv.slice(1));
+    await importDeploymentEnv(argv.slice(1));
   } else if (command === 'teardown') {
     await teardown(argv.slice(1));
   } else {

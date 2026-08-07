@@ -13,22 +13,22 @@ locals {
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
   # Naming.
-  host_name         = "tee-${var.env_name}"     # → oxide-tee-<env>-host
-  svc_host_name     = "svc-${var.env_name}"     # → oxide-svc-<env>-host
-  relayer_host_name = "relayer-${var.env_name}" # → oxide-relayer-<env>-host
-  app_kms_alias     = "alias/oxide-${var.env_name}"
-  ssm_path_prefix   = "/oxide/${var.env_name}"
-  secrets_prefix    = "oxide/${var.env_name}"
+  host_name         = "tee-${var.deployment_env_name}"     # → oxide-tee-<deployment-env>-host
+  svc_host_name     = "svc-${var.deployment_env_name}"     # → oxide-svc-<deployment-env>-host
+  relayer_host_name = "relayer-${var.deployment_env_name}" # → oxide-relayer-<deployment-env>-host
+  app_kms_alias     = "alias/oxide-${var.deployment_env_name}"
+  ssm_path_prefix   = "/oxide/${var.deployment_env_name}"
+  secrets_prefix    = "oxide/${var.deployment_env_name}"
 
   # ARN of the GitHub OIDC provider this account's deploy/ci roles trust. The provider is
-  # account-level provisioning owned outside oxide-infra; every env just reads it.
+  # account-level provisioning owned outside oxide-infra; every deployment env just reads it.
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  # ECR repository names. The env's per-version deploys push the EIF wrapper + proxy here.
+  # ECR repository names. The deployment env's per-version deploys push the EIF wrapper + proxy here.
   ecr_tee_repo       = "oxide-tee"
   ecr_tee_proxy_repo = "oxide-tee-proxy"
 
-  # ECR repos for the off-chain services. The per-env service deploy pushes here.
+  # ECR repos for the off-chain services. The per-deployment-env service deploy pushes here.
   ecr_account_service_repo  = "oxide-account-service"
   ecr_resolver_service_repo = "oxide-resolver-service"
   ecr_relayer_repo          = "oxide-relayer"
@@ -42,10 +42,10 @@ locals {
   resolver_service_port = 8081
 
   # Resolver substrate naming.
-  resolver_vpc_name     = "resolver-${var.env_name}"
-  resolver_db_name      = "resolver-db-${var.env_name}"
-  resolver_cache_name   = "resolver-cache-${var.env_name}"
-  resolver_gateway_name = "resolver-gateway-${var.env_name}"
+  resolver_vpc_name     = "resolver-${var.deployment_env_name}"
+  resolver_db_name      = "resolver-db-${var.deployment_env_name}"
+  resolver_cache_name   = "resolver-cache-${var.deployment_env_name}"
+  resolver_gateway_name = "resolver-gateway-${var.deployment_env_name}"
 
   # Wall-clock a warm resolve, measured on dev at the gateway's memory setting: 4.0s p50, 4.2s p99, ~96% of it proving.
   # The throttle and concurrency knobs are sized against the worst case, rounded up from p99 — sizing against the
@@ -53,7 +53,7 @@ locals {
   resolve_time_typical_s = 4
   resolve_time_worst_s   = 5
 
-  # Shared L1 chain id, set per env in envs/<env>.tfvars (Sepolia by default).
+  # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
   # The scoped deploy role's ARN is constructable from account + name, so the
@@ -68,11 +68,11 @@ locals {
   # AdministratorAccess role is the exact blast radius this design removes. CI
   # only ever plans (read-only), via ci-readonly.
 
-  # The oxide repo's per-version deploy workflow references the `<env>` GitHub
+  # The oxide repo's per-version deploy workflow references the `<deployment-env>` GitHub
   # Environment, which mints this sub for any triggering ref — what lets a deploy
   # run from a version branch.
   deploy_subjects = [
-    "repo:${local.oxide_repo_full}:environment:${var.env_name}",
+    "repo:${local.oxide_repo_full}:environment:${var.deployment_env_name}",
   ]
 
   # Plan-only infra CI (.github/workflows/infra-bootstrap.yml): PR validation,
@@ -95,9 +95,9 @@ locals {
 # account, or out-of-band in an oxide-dedicated one.
 
 module "account" {
-  source     = "../modules/oxide-account"
-  account_id = var.account_id
-  env_name   = var.env_name
+  source              = "../modules/oxide-account"
+  account_id          = var.account_id
+  deployment_env_name = var.deployment_env_name
 }
 
 # =============================================================================
@@ -130,7 +130,7 @@ data "aws_iam_policy_document" "tfstate_kms" {
   }
 }
 
-# One oxide env per account, so the env owns its account's state backend
+# One oxide env per account, so the deployment env owns its account's state backend
 # (KMS key, S3 bucket, DynamoDB lock table) outright. The root-only policy is
 # simple enough to attach inline via the module's policy_json.
 module "tfstate_kms" {
@@ -151,7 +151,7 @@ moved {
 
 # ---------- S3 state bucket ----------
 
-# Dedicated bucket for this env's Terraform state. secure-bucket supplies
+# Dedicated bucket for this deployment env's Terraform state. secure-bucket supplies
 # versioning, SSE with the tfstate CMK, the full public-access block,
 # BucketOwnerEnforced, and prevent_destroy. No access logging by design: a log
 # bucket would itself need a log bucket (turtles all the way down), and
@@ -216,7 +216,7 @@ resource "aws_dynamodb_table" "tfstate_locks" {
 # =============================================================================
 #
 # App-level customer-managed KMS key. Distinct from the tfstate key. Encrypts:
-#   - env-registry + static-site S3 buckets
+#   - deployment-env manifest + static-site S3 buckets
 #   - ECR repos (CMK upgrade from the default alias/aws/ecr)
 #   - Secrets Manager secrets
 #   - the TEE host root EBS volume
@@ -226,7 +226,7 @@ resource "aws_dynamodb_table" "tfstate_locks" {
 # (a standalone resource) to avoid a create-time cycle.
 module "app_kms" {
   source      = "../modules/kms-key"
-  description = "Customer-managed KMS key for oxide ${var.env_name} workloads (S3, ECR, Secrets Manager, EBS)."
+  description = "Customer-managed KMS key for oxide ${var.deployment_env_name} workloads (S3, ECR, Secrets Manager, EBS)."
   alias       = local.app_kms_alias
 }
 
@@ -239,7 +239,7 @@ moved {
   to   = module.app_kms.aws_kms_alias.this
 }
 
-# CloudFront serves the static-site + env-registry objects, which are SSE-KMS
+# CloudFront serves the static-site + deployment-env manifest objects, which are SSE-KMS
 # encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
 # service principal, which the default root-only key policy doesn't cover — so
 # every KMS-encrypted object would 403 at the edge. Grant Decrypt to CloudFront,
@@ -275,7 +275,7 @@ data "aws_iam_policy_document" "app_kms" {
       variable = "AWS:SourceArn"
       values = [
         module.registration_ui.cloudfront_distribution_arn,
-        module.env_registry_bucket.cloudfront_distribution_arn,
+        module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
       ]
     }
   }
@@ -395,21 +395,21 @@ module "ecr" {
 }
 
 # =============================================================================
-#  Env-registry bucket
+#  Deployment-env manifest bucket
 # =============================================================================
 #
-# Env-registry bucket + CloudFront. Hosts `<env>.json` — the version→addresses
-# map the upstream app resolves. The scoped deploy role (constructed ARN) is the
+# Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.json` — the
+# version→addresses map the upstream app resolves. The scoped deploy role (constructed ARN) is the
 # writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
 # path-served mode: a single well-known file fetched by explicit path, no SPA
 # fallback, no default root object, and an overwrite-only (never-delete) writer.
-module "env_registry_bucket" {
-  source          = "../modules/static-site"
-  env             = var.env_name
-  purpose         = "env-registry"
-  bucket_name     = "oxide-env-registry-${var.env_name}"
-  kms_key_arn     = module.app_kms.arn
-  writer_role_arn = local.deploy_role_arn
+module "deployment_env_manifest_bucket" {
+  source              = "../modules/static-site"
+  deployment_env_name = var.deployment_env_name
+  purpose             = "deployment-env-manifest"
+  bucket_name         = "oxide-deployment-env-manifest-${var.deployment_env_name}"
+  kms_key_arn         = module.app_kms.arn
+  writer_role_arn     = local.deploy_role_arn
 
   spa_fallback        = false
   default_root_object = ""
@@ -417,15 +417,35 @@ module "env_registry_bucket" {
   cors                = true
 }
 
-# static-site's bucket-name validation is generic; the OPA s3.rego whitelist only
-# treats `oxide-env-registry-*` buckets as eligible to be public, so assert the
-# env-registry bucket keeps that prefix here (it does, by construction).
-check "env_registry_bucket_name" {
-  assert {
-    condition     = can(regex("^oxide-env-registry-[a-z][a-z0-9-]{0,40}$", module.env_registry_bucket.bucket_id))
-    error_message = "env-registry bucket name must match the OPA s3.rego whitelist `oxide-env-registry-*`."
-  }
+moved {
+  from = module.env_registry_bucket
+  to   = module.deployment_env_manifest_bucket
 }
+
+# This bucket used to be named `oxide-env-registry-<deployment-env>`, which kept it on the OPA
+# s3.rego whitelist of buckets allowed to be public. That escape hatch was never used: secure-bucket
+# pins all four public-access toggles to true, and CloudFront-with-OAC is the only reader. The name
+# no longer needs to match a whitelist, so the prefix assertion that guarded it is gone.
+#
+# Renaming the bucket REPLACES it (S3 bucket names are immutable), and secure-bucket's
+# prevent_destroy makes that plan fail outright. The migration (verified on dev) instead removes the
+# old bucket from state — the apply then creates the new bucket and leaves the old one intact in AWS:
+#   1. Back up the manifest, or the deploy history in `versions.*.history` is lost:
+#        aws s3 cp s3://oxide-env-registry-<deployment-env>/<deployment-env>.json /tmp/<deployment-env>.json
+#   2. terraform state rm \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_ownership_controls.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_public_access_block.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_server_side_encryption_configuration.this \
+#        module.env_registry_bucket.module.bucket.aws_s3_bucket_versioning.this \
+#        module.env_registry_bucket.aws_s3_bucket_policy.this \
+#        'module.env_registry_bucket.aws_s3_bucket_cors_configuration.this[0]'
+#      (keep the CloudFront distribution + OAC — they update in place to the new origin)
+#   3. terraform apply, then copy the manifest into the new bucket:
+#        aws s3 cp /tmp/<deployment-env>.json \
+#          s3://oxide-deployment-env-manifest-<deployment-env>/<deployment-env>.json \
+#          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
+#   4. Delete the orphaned oxide-env-registry-<deployment-env> bucket by hand once the new URL serves.
 
 # =============================================================================
 #  Static sites
@@ -436,12 +456,12 @@ check "env_registry_bucket_name" {
 # domain for now. The scoped deploy role (constructed ARN) syncs it.
 
 module "registration_ui" {
-  source          = "../modules/static-site"
-  env             = var.env_name
-  purpose         = "registration-ui"
-  bucket_name     = "oxide-registration-ui-${var.env_name}"
-  kms_key_arn     = module.app_kms.arn
-  writer_role_arn = local.deploy_role_arn
+  source              = "../modules/static-site"
+  deployment_env_name = var.deployment_env_name
+  purpose             = "registration-ui"
+  bucket_name         = "oxide-registration-ui-${var.deployment_env_name}"
+  kms_key_arn         = module.app_kms.arn
+  writer_role_arn     = local.deploy_role_arn
 }
 
 # =============================================================================
@@ -486,8 +506,8 @@ module "l1_rpc_url" {
 # Etherscan V2 API key (one key authorizes every chain). Both L1 deploys verify
 # their contracts' source on the block explorer at broadcast time: the shared L1
 # deploy verifies the token + cert manager + validator; the per-version deploy
-# verifies the portal + escape-door verifiers. Stored per-env
-# so the deploy role's read stays scoped to oxide/<env>/*.
+# verifies the portal + escape-door verifiers. Stored per-deployment-env
+# so the deploy role's read stays scoped to oxide/<deployment-env>/*.
 module "etherscan_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/etherscan-api-key"
@@ -499,7 +519,7 @@ module "etherscan_api_key" {
 
 # ---------- Off-chain service signer keys + accounts ----------
 #
-# The per-env service deploy reads these and writes them into /etc/default/<svc>.
+# The per-deployment-env service deploy reads these and writes them into /etc/default/<svc>.
 # account-service: domain-owner-key (signs NameClaim authorizations), optional
 # Pimlico credentials (switch paymaster + bundler to Pimlico), and the self-mode
 # paymaster-signer-key / bundler-key fallback.
@@ -509,7 +529,7 @@ module "etherscan_api_key" {
 # into version-scoped SSM, like the operator account.
 # relayer: optional prover-node-url (ProverNode RPC endpoint used to request early withdrawal
 # proofs). The relayer's L1 signing key is version-scoped and lives in SSM
-# (/oxide/<env>/versions/<version>/relayer-key), seeded by the per-version seed.
+# (/oxide/<deployment-env>/versions/<version>/relayer-key), seeded by the per-version seed.
 
 module "domain_owner_key" {
   source      = "../modules/secrets"
@@ -607,7 +627,7 @@ module "tee_host" {
 #     public DNS for trusted HTTPS on the default *.cloudfront.net cert. Single
 #     instance, so no load balancer; the host SG admits the resolver port only from
 #     CloudFront origin ranges.
-# The per-env service deploy (deploy/env-services-stage.sh) launches the host,
+# The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
 # associates the EIP, and stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
 #
@@ -620,18 +640,18 @@ data "aws_vpc" "default" {
 
 # Stable Elastic IP for the service host. account-service is reached directly on
 # its port, resolver-service via CloudFront pointed at the EIP's public DNS, and
-# relayer has no inbound listener. Allocation only; the per-env service deploy
+# relayer has no inbound listener. Allocation only; the per-deployment-env service deploy
 # associates it to the launched instance at RunInstances time.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags = {
-    Name = "oxide-svc-${var.env_name}-host"
+    Name = "oxide-svc-${var.deployment_env_name}-host"
   }
 }
 
 locals {
   # Public DNS of the EIP. The `public_dns` attribute is only populated once the
-  # EIP is associated to an instance (which the per-env deploy does later), so
+  # EIP is associated to an instance (which the per-deployment-env deploy does later), so
   # derive the stable name from the public IP, which is known at allocation time.
   # Region is us-east-1, hence the `compute-1` suffix.
   svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
@@ -643,13 +663,13 @@ locals {
 # load balancer is needed — CloudFront reaches the one host by DNS.
 module "resolver_cdn" {
   source           = "../modules/service-cdn"
-  name             = "resolver-${var.env_name}"
+  name             = "resolver-${var.deployment_env_name}"
   origin_domain    = local.svc_host_public_dns
   origin_http_port = local.resolver_service_port
 }
 
 # Service host substrate: launch template + SG + host role/instance profile. No
-# running instance — the per-env service deploy launches one host from this
+# running instance — the per-deployment-env service deploy launches one host from this
 # template and associates the EIP. The host SG opens the resolver port only to
 # CloudFront origin ranges and the account port publicly (testnet posture).
 module "service_host" {
@@ -673,10 +693,10 @@ module "service_host" {
 #
 # Relayer host substrate: launch template + SG (egress-only) + host role/instance
 # profile. No running instance — the per-version relayer deploy step launches one
-# small host per version (`oxide-relayer-<env>-<version>-host`), so relayers for
+# small host per version (`oxide-relayer-<deployment-env>-<version>-host`), so relayers for
 # two versions run side by side during a migration. The version teardown
 # terminates it. The relayer signs with a version-scoped L1 key seeded into the
-# version's SSM scope; its address is published in the env registry entry so it
+# version's SSM scope; its address is published in the deployment env manifest entry so it
 # can be looked up and funded.
 
 module "relayer_host" {
@@ -701,15 +721,15 @@ module "relayer_host" {
 # version.
 
 module "tee_fleet" {
-  source             = "../modules/tee-fleet"
-  env_name           = var.env_name
-  account_id         = var.account_id
-  region             = var.region
-  kms_key_arn        = module.app_kms.arn
-  vpc_id             = data.aws_vpc.default.id
-  host_role_name     = module.tee_host.host_role_name
-  deploy_role_arn    = local.deploy_role_arn
-  container_insights = var.tee_fleet_container_insights
+  source              = "../modules/tee-fleet"
+  deployment_env_name = var.deployment_env_name
+  account_id          = var.account_id
+  region              = var.region
+  kms_key_arn         = module.app_kms.arn
+  vpc_id              = data.aws_vpc.default.id
+  host_role_name      = module.tee_host.host_role_name
+  deploy_role_arn     = local.deploy_role_arn
+  container_insights  = var.tee_fleet_container_insights
 }
 
 # =============================================================================
@@ -768,7 +788,7 @@ resource "aws_route" "default_to_resolver" {
 # the endpoints Terraform manages. The secret and its value are separate resources so the gateway can depend on the ARN
 # while the store depends on the gateway's security group.
 #
-# Reads are governed by identity policies: the deploy role's grant over `oxide/<env>/*`, and the gateway execution
+# Reads are governed by identity policies: the deploy role's grant over `oxide/<deployment-env>/*`, and the gateway execution
 # role's explicit grant on exactly these ARNs.
 resource "aws_secretsmanager_secret" "resolver_db_url" {
   # checkov:skip=CKV2_AWS_57:No rotation — the credential behind this URL is deliberately static (see modules/resolver-db/README.md).
@@ -826,7 +846,7 @@ resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
 # that a knob is set wrong).
 resource "aws_sns_topic" "resolver_budget" {
   # checkov:skip=CKV_AWS_26:Topic carries budget and alarm notifications — no secret material — so the default AWS-managed key is sufficient.
-  name = "oxide-resolver-budget-${var.env_name}"
+  name = "oxide-resolver-budget-${var.deployment_env_name}"
 }
 
 resource "aws_sns_topic_subscription" "resolver_budget_email" {
@@ -863,7 +883,7 @@ resource "aws_sns_topic_policy" "resolver_budget" {
 }
 
 resource "aws_budgets_budget" "resolver" {
-  name         = "oxide-${var.env_name}-monthly"
+  name         = "oxide-${var.deployment_env_name}-monthly"
   budget_type  = "COST"
   limit_amount = tostring(var.budget_limit_usd)
   limit_unit   = "USD"
@@ -963,7 +983,7 @@ check "resolver_throttle_fits_concurrency" {
 module "deploy_role" {
   source            = "../modules/deploy-role"
   name              = "deploy"
-  description       = "Scoped per-version deploy role for ${var.env_name}. No IAM-write, no terraform-admin."
+  description       = "Scoped per-version deploy role for ${var.deployment_env_name}. No IAM-write, no terraform-admin."
   account_id        = var.account_id
   region            = var.region
   oidc_provider_arn = local.oidc_provider_arn
@@ -990,12 +1010,12 @@ module "deploy_role" {
   # create/update it and PassRole its bootstrap-minted execution role.
   resolver_gateway_execution_role_arn = module.resolver_gateway.execution_role_arn
 
-  registry_bucket_arn = module.env_registry_bucket.bucket_arn
+  manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
   static_site_bucket_arns = [
     module.registration_ui.bucket_arn,
   ]
   cloudfront_distribution_arns = [
-    module.env_registry_bucket.cloudfront_distribution_arn,
+    module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
     module.registration_ui.cloudfront_distribution_arn,
   ]
 
@@ -1031,16 +1051,16 @@ check "deploy_role_arn_matches" {
 # reads shared). These are the durable account/env handles only.
 #
 # Runtime-owned params are intentionally NOT managed here:
-#   - The shared L1 deploy writes /oxide/<env>/l1/{test-token-address,
+#   - The shared L1 deploy writes /oxide/<deployment-env>/l1/{test-token-address,
 #     cert-manager,nitro-validator}.
-#   - The per-version deploy seeds per-version /oxide/<env>/versions/<version>/{rollup-version,
-#     aztec-node-url,aztec-deployment} and writes outputs /oxide/<env>/versions/<version>/{portal,
+#   - The per-version deploy seeds per-version /oxide/<deployment-env>/versions/<version>/{rollup-version,
+#     aztec-node-url,aztec-deployment} and writes outputs /oxide/<deployment-env>/versions/<version>/{portal,
 #     l2-token,pcr0,verifiers,enclave-url}.
 # Terraform managing those would fight the deploy role's put-parameter writes.
 
 module "shared_config" {
-  source = "../modules/ssm-params"
-  env    = var.env_name
+  source              = "../modules/ssm-params"
+  deployment_env_name = var.deployment_env_name
 
   parameters = {
     "l1/chain-id" = {
@@ -1079,17 +1099,17 @@ module "shared_config" {
       value       = module.ecr.repository_urls[local.ecr_relayer_repo]
     }
 
-    "shared/env-registry-bucket" = {
-      description = "S3 bucket hosting <env>.json behind CloudFront."
-      value       = module.env_registry_bucket.bucket_id
+    "shared/deployment-env-manifest-bucket" = {
+      description = "S3 bucket hosting <deployment-env>.json behind CloudFront."
+      value       = module.deployment_env_manifest_bucket.bucket_id
     }
-    "shared/env-registry-cloudfront-id" = {
-      description = "CloudFront distribution fronting the env-registry bucket. Invalidate after writing <env>.json."
-      value       = module.env_registry_bucket.cloudfront_distribution_id
+    "shared/deployment-env-manifest-cloudfront-id" = {
+      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.json."
+      value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
     }
-    "shared/env-registry-url" = {
-      description = "Public env-registry document URL consumed by oxide-relayer."
-      value       = "${trimsuffix(module.env_registry_bucket.site_url, "/")}/${var.env_name}.json"
+    "shared/deployment-env-manifest-url" = {
+      description = "Public deployment-env manifest document URL consumed by oxide-relayer."
+      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.json"
     }
     "shared/registration-ui-bucket" = {
       description = "S3 bucket for the registration UI static site."

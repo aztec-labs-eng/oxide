@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://oxide.aztec-labs/env-registry.schema.json",
-  "title": "Oxide env registry (deployment record)",
-  "description": "Shape of `<env>.json` (e.g. `dev.json`) published to the CloudFront-fronted env-registry bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version. Every listed field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
+  "$id": "https://oxide.aztec-labs/deployment-env-manifest.schema.json",
+  "title": "Oxide env manifest (deployment record)",
+  "description": "Shape of `<deployment-env>.json` (e.g. `dev.json`) published to the CloudFront-fronted deployment-env-manifest bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version. Every listed field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
   "type": "object",
   "additionalProperties": true,
   "required": ["schemaVersion", "shared", "versions"],

@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import {
   type Hex,
@@ -19,10 +19,10 @@ import { runAsScript } from '../lib/entrypoint.js';
 
 /**
  * Standalone (NOT a deploy step): tops up the Paymaster's EntryPoint deposit so it can sponsor
- * UserOps. Sends `EntryPoint.depositTo(paymaster)` with `--amount` ETH (default 0.05) from the env
+ * UserOps. Sends `EntryPoint.depositTo(paymaster)` with `--amount` ETH (default 0.05) from the deployment env
  * deployer key. Deposits accumulate, so re-run to add more; it prints the before/after balance.
  *
- *   node dest/deploy/fund_paymaster.js --env dev [--amount 0.1]
+ *   node dest/deploy/fund_paymaster.js --deployment-env dev [--amount 0.1]
  */
 
 const ENTRY_POINT_ABI = parseAbi([
@@ -31,14 +31,14 @@ const ENTRY_POINT_ABI = parseAbi([
 ]);
 
 export async function run(): Promise<void> {
-  const env = parseEnvFlag(process.argv);
-  const state = EnvState.forEnv(env);
+  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const amountEth = parseStringFlag(process.argv, 'amount') ?? '0.05';
   const value = parseEther(amountEth);
 
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env-contracts step first.');
+    throw new Error('no deployment-env contracts recorded — run the deployment-env contracts step first.');
   }
   const [chainId, l1RpcUrl, deployerKey] = await Promise.all([state.chainId(), state.l1RpcUrl(), state.deployerKey()]);
 

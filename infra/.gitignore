@@ -5,7 +5,7 @@
 
 # Terraform working dirs + state. The provider lock (.terraform.lock.hcl) is
 # committed; everything else here is local/ephemeral. The `.terraform.*` glob also
-# covers per-env data dirs (TF_DATA_DIR=.terraform.<env>) used to keep a co-resident
+# covers per-env data dirs (TF_DATA_DIR=.terraform.<deployment-env>) used to keep a co-resident
 # env's plugin cache and local state separate from the primary env's.
 **/.terraform/
 **/.terraform.*/
@@ -16,7 +16,7 @@ tfplan
 crash.log
 crash.*.log
 
-# Local-only var/secret overrides (committed tfvars like envs/dev.tfvars stay).
+# Local-only var/secret overrides (committed tfvars like deployment-envs/dev.tfvars stay).
 *.local.tfvars
 *.auto.tfvars
 .terraformrc

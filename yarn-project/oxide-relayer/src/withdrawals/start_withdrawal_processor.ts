@@ -7,21 +7,21 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
+import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import { createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
 
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
 export async function startWithdrawalProcessor(
   config: RunConfig,
-  publicConfig: EnvRegistryPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   l1TxUtils: L1TxUtils,
   node: AztecNode,
 ): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
-    throw new Error('withdrawals mode requires enclaveUrl in the env registry public config.');
+    throw new Error('withdrawals mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
   const subsidyManager = config.withdrawalSubsidyManager;

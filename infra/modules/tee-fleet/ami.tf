@@ -95,7 +95,7 @@ data "aws_iam_policy_document" "ec2_trust" {
 }
 
 resource "aws_iam_role" "ami_builder" {
-  name               = "oxide-tee-ami-builder-${var.env_name}"
+  name               = "oxide-tee-ami-builder-${var.deployment_env_name}"
   description        = "Image Builder build instance for the fleet host AMI."
   assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
 }
@@ -110,12 +110,12 @@ resource "aws_iam_role_policy_attachment" "ami_builder" {
 }
 
 resource "aws_iam_instance_profile" "ami_builder" {
-  name = "oxide-tee-ami-builder-${var.env_name}"
+  name = "oxide-tee-ami-builder-${var.deployment_env_name}"
   role = aws_iam_role.ami_builder.name
 }
 
 resource "aws_imagebuilder_component" "host" {
-  name     = "oxide-tee-host-${var.env_name}"
+  name     = "oxide-tee-host-${var.deployment_env_name}"
   platform = "Linux"
   version  = local.bake_version
   data     = local.host_component_yaml
@@ -127,7 +127,7 @@ resource "aws_imagebuilder_component" "host" {
 }
 
 resource "aws_imagebuilder_image_recipe" "host" {
-  name         = "oxide-tee-host-${var.env_name}"
+  name         = "oxide-tee-host-${var.deployment_env_name}"
   version      = local.bake_version
   parent_image = "arn:aws:imagebuilder:${var.region}:aws:image/amazon-linux-2023-x86/x.x.x"
   tags         = var.tags
@@ -144,7 +144,7 @@ resource "aws_imagebuilder_image_recipe" "host" {
 # No subnet/SG: the builder runs in the default VPC's default subnet with a public IP — it needs the
 # AL2023 repos and nodejs.org, and fleet hosts' private subnets deliberately have no such access.
 resource "aws_imagebuilder_infrastructure_configuration" "host" {
-  name                          = "oxide-tee-host-${var.env_name}"
+  name                          = "oxide-tee-host-${var.deployment_env_name}"
   instance_profile_name         = aws_iam_instance_profile.ami_builder.name
   instance_types                = ["t3.medium"]
   terminate_instance_on_failure = true

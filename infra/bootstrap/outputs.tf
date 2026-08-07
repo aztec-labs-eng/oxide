@@ -2,8 +2,8 @@ output "account_id" {
   value = var.account_id
 }
 
-output "env_name" {
-  value = var.env_name
+output "deployment_env_name" {
+  value = var.deployment_env_name
 }
 
 output "region" {
@@ -16,7 +16,7 @@ output "backend_config" {
   description = "Snippet for backend.s3.tf. Run `terraform init -migrate-state` after enabling it. Each env gets its own state key."
   value = {
     bucket         = local.state_bucket_name
-    key            = "oxide-infra/${var.env_name}/terraform.tfstate"
+    key            = "oxide-infra/${var.deployment_env_name}/terraform.tfstate"
     region         = var.region
     dynamodb_table = var.lock_table_name
     kms_key_id     = var.state_kms_alias
@@ -61,21 +61,21 @@ output "ecr_repository_urls" {
   value = module.ecr.repository_urls
 }
 
-# ---------- Registry + static sites ----------
+# ---------- Deployment-env manifest + static sites ----------
 
-output "env_registry_bucket_id" {
-  value = module.env_registry_bucket.bucket_id
+output "deployment_env_manifest_bucket_id" {
+  value = module.deployment_env_manifest_bucket.bucket_id
 }
 
-output "env_registry_cloudfront_distribution_id" {
-  value = module.env_registry_bucket.cloudfront_distribution_id
+output "deployment_env_manifest_cloudfront_distribution_id" {
+  value = module.deployment_env_manifest_bucket.cloudfront_distribution_id
 }
 
-output "env_registry_json_url" {
-  description = "Convenience URL for fetching <env>.json."
+output "deployment_env_manifest_json_url" {
+  description = "Convenience URL for fetching <deployment-env>.json."
   # static-site exposes the CloudFront domain (no aliases are set on this
-  # distribution), so reconstruct the registry's well-known path here.
-  value = "https://${module.env_registry_bucket.cloudfront_domain_name}/${var.env_name}.json"
+  # distribution), so reconstruct the manifest's well-known path here.
+  value = "https://${module.deployment_env_manifest_bucket.cloudfront_domain_name}/${var.deployment_env_name}.json"
 }
 
 output "registration_ui_url" {
@@ -171,6 +171,6 @@ output "resolver_vpc_id" {
 # ---------- SSM ----------
 
 output "ssm_param_name_prefix" {
-  description = "Prefix every shared SSM parameter shares (/oxide/<env>/). Use in IAM wildcards."
+  description = "Prefix every shared SSM parameter shares (/oxide/<deployment-env>/). Use in IAM wildcards."
   value       = module.shared_config.name_prefix
 }
