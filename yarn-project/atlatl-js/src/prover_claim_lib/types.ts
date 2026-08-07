@@ -30,11 +30,14 @@ export interface ProverClaimDiscoveryPortalAdaptor {
   buildProverClaims(tx: ObservedTx, portal: PortalContext): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
-/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
- *  cut off by a freeze). */
+/** Assembled claim ready to submit, or a failure the collector must act on. `error` is deterministic for these inputs
+ *  (e.g. the burn is cut off by a freeze, or the enclave refuses the withdrawal): the collector excludes the claim and
+ *  the range still completes. `retry` may succeed with the same inputs (e.g. a node fault): the range stays incomplete
+ *  until it does, so its checkpoint must not persist. An adaptor must classify every failure; it must not throw. */
 export type BuildProverClaimResult =
   | { status: 'success'; proverClaim: ProverClaim }
-  | { status: 'error'; reason: string };
+  | { status: 'error'; reason: string }
+  | { status: 'retry'; reason: string };
 
 /** Extends discovery with claim assembly. Required by the reward collector to submit claims. */
 export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdaptor {

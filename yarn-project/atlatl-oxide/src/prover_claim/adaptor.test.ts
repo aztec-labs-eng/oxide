@@ -5,6 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
+import { EnclaveRejected } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 
 import { ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
@@ -177,5 +178,25 @@ describe('ProverClaimAdaptor freeze gating', () => {
     } as any;
     const adaptor = await ProverClaimAdaptor.create(deps(portal));
     expect(await adaptor.buildProverClaims(observedTx(2, 6, [withdrawalLog()]), portalContext())).toEqual([]);
+  });
+});
+
+describe('ProverClaimAdaptor failure classification', () => {
+  // `archiveAt` is the first assembly step, so rejecting it drives the classification without any chain access.
+  const buildWith = async (error: Error) => {
+    const rollup = { archiveAt: () => Promise.reject(error) } as any;
+    const adaptor = await ProverClaimAdaptor.create({ ...deps(livePortal()), rollup });
+    return await adaptor.buildProverClaimData(txRef(1, 1), 0, 10n, portalContext());
+  };
+
+  it('classifies a deterministic enclave refusal as a permanent error', async () => {
+    // The enclave refuses a withdrawal published with a signature it never issued. Retrying cannot change that, so
+    // the collector excludes only this claim and the range still completes.
+    const refusal = new EnclaveRejected('enclave refused signWithdrawalFinalization');
+    expect(await buildWith(refusal)).toEqual({ status: 'error', reason: refusal.message });
+  });
+
+  it('classifies a transient fault as a retry, so the range holds its checkpoint', async () => {
+    expect(await buildWith(new Error('socket hang up'))).toEqual({ status: 'retry', reason: 'socket hang up' });
   });
 });

@@ -1,10 +1,11 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 
-import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
 import { PriceOracle } from '../price_oracle/index.js';
 import {
+  BuildProverClaimResult,
   ClaimPolicy,
   DiscoveredClaim,
   ProverClaimDiscoverer,
@@ -31,6 +32,22 @@ export interface ProverClaimBatchBuilderOptions {
   /** Called once when a range's background persist fails; the builder then rejects the next `onRange`. */
   onFatal?: (err: unknown) => void;
   log?: Logger;
+}
+
+type BuiltClaim = DiscoveredClaim & { proverClaim: ProverClaim };
+
+/** Terminal state of one claim's assembly. `excluded` is permanent, so the range still completes; `unresolved` is not,
+ *  so it holds the checkpoint back. */
+type AssembledClaim =
+  | { status: 'success'; claim: BuiltClaim }
+  | { status: 'excluded' }
+  | { status: 'unresolved'; reason: string };
+
+/** What a portal contributed to a range: the confirmations to await, and whether every claim reached a terminal
+ *  classification. An incomplete portal must not let the range's checkpoint persist. */
+interface PortalBatchOutcome {
+  confirmed: Promise<void>[];
+  complete: boolean;
 }
 
 export class ProverClaimBatchBuilder {
@@ -61,14 +78,16 @@ export class ProverClaimBatchBuilder {
 
     const proofLength = BigInt(range.epochCheckpoints.length);
     const confirmed: Promise<void>[] = [];
+    let complete = true;
     for (const [id, portalClaims] of byPortal) {
       try {
-        confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
+        const outcome = await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength);
+        confirmed.push(...outcome.confirmed);
+        complete &&= outcome.complete;
       } catch (err) {
-        // A portal-scoped failure must not block the range: the other portals still publish and the
-        // checkpoint still advances. The failed portal's claims in this range are skipped; they stay
-        // claimable through the Pool by hand.
+        // A portal-scoped failure must not block the other portals, but it does leave this range incomplete.
         this.log.error(`Failed to build prover claim batch for portal ${id}: ${err}`);
+        complete = false;
       }
     }
 
@@ -77,6 +96,14 @@ export class ProverClaimBatchBuilder {
     const lastCheckpoint = range.epochCheckpoints[range.epochCheckpoints.length - 1].number;
     this.persistChain = this.persistChain.then(async () => {
       await Promise.all(confirmed);
+      // The cursor is a high-water mark of completed work, so it may only pass claims that reached a terminal state.
+      // Advancing over an unresolved claim would strand its reward: the range is never scanned again. Stop instead and
+      // let a restart replay the range; `filterUnclaimed` drops whatever already landed.
+      if (!complete) {
+        throw new Error(
+          `Range ending at checkpoint ${lastCheckpoint} left prover claims unresolved; not advancing the cursor`,
+        );
+      }
       await this.options.store.setLastProcessedCheckpoint(lastCheckpoint);
     });
     void this.persistChain.catch(err => {
@@ -91,32 +118,22 @@ export class ProverClaimBatchBuilder {
     portal: ProverClaimPortalConfig,
     claims: DiscoveredClaim[],
     proofLength: bigint,
-  ): Promise<Promise<void>[]> {
+  ): Promise<PortalBatchOutcome> {
     const confirmed: Promise<void>[] = [];
     // Drop any already claimed on-chain (e.g. a prior run landed but its checkpoint wasn't persisted).
     const unclaimed = await this.filterUnclaimed(portal, claims);
     if (unclaimed.length === 0) {
-      return confirmed;
+      return { confirmed, complete: true };
     }
 
-    const assembled = await Promise.all(
-      unclaimed.map(async claim => {
-        const result = await portal.adaptor.buildProverClaimData(
-          claim.txRef,
-          claim.withdrawalIndex,
-          proofLength,
-          portal.context,
-        );
-        if (result.status === 'error') {
-          this.log.warn(`Excluding prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}`, {
-            reason: result.reason,
-          });
-          return undefined;
-        }
-        return { ...claim, proverClaim: result.proverClaim };
-      }),
-    );
-    const built = assembled.filter((claim): claim is NonNullable<typeof claim> => claim !== undefined);
+    // One claim's fate never decides another's: a claim the adaptor permanently refuses is excluded on its own, and
+    // the rest of the portal's batch still publishes.
+    const assembled = await Promise.all(unclaimed.map(claim => this.assembleClaim(portal, claim, proofLength)));
+    const built = assembled
+      .filter((a): a is Extract<AssembledClaim, { status: 'success' }> => a.status === 'success')
+      .map(a => a.claim);
+    // Publish what did build even when a sibling is unresolved — the reward is real, and the replay filters it out.
+    const complete = assembled.every(a => a.status !== 'unresolved');
 
     const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
     const poolContract = this.options.pool.getContract();
@@ -152,7 +169,7 @@ export class ProverClaimBatchBuilder {
       });
 
       if (candidates.length === 0) {
-        return confirmed;
+        return { confirmed, complete };
       }
 
       const published = await this.options.publisher.publish(
@@ -164,7 +181,41 @@ export class ProverClaimBatchBuilder {
       const publishedSet = new Set(candidates);
       remaining = remaining.filter(c => !publishedSet.has(c));
     }
-    return confirmed;
+    return { confirmed, complete };
+  }
+
+  /** Assemble one claim. A permanent refusal excludes only that claim and the range still completes; a transient one
+   *  leaves the range unresolved, so the cursor holds and a restart replays the range. */
+  private async assembleClaim(
+    portal: ProverClaimPortalConfig,
+    claim: DiscoveredClaim,
+    proofLength: bigint,
+  ): Promise<AssembledClaim> {
+    const where = `withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}`;
+    const result = await this.buildClaimData(portal, claim, proofLength);
+    if (result.status === 'success') {
+      return { status: 'success', claim: { ...claim, proverClaim: result.proverClaim } };
+    }
+    if (result.status === 'error') {
+      this.log.warn(`Excluding prover claim for ${where}`, { reason: result.reason });
+      return { status: 'excluded' };
+    }
+    this.log.error(`Prover claim for ${where} is unresolved: ${result.reason}`);
+    return { status: 'unresolved', reason: result.reason };
+  }
+
+  /** Fail closed on an adaptor that throws instead of classifying: an unclassified failure holds the cursor rather
+   *  than aborting the portal's whole batch, so one bad claim can never strand its siblings' rewards. */
+  private async buildClaimData(
+    portal: ProverClaimPortalConfig,
+    claim: DiscoveredClaim,
+    proofLength: bigint,
+  ): Promise<BuildProverClaimResult> {
+    try {
+      return await portal.adaptor.buildProverClaimData(claim.txRef, claim.withdrawalIndex, proofLength, portal.context);
+    } catch (err: any) {
+      return { status: 'retry', reason: `adaptor threw instead of classifying: ${err?.message ?? err}` };
+    }
   }
 
   async stop(): Promise<void> {
