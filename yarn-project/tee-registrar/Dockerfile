@@ -21,6 +21,7 @@ COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.js
 COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
