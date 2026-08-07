@@ -9,13 +9,13 @@ Type=simple
 # Run the pushed image as a container (host_stage already pulled it) so the
 # relayer uses the image's own glibc + native addons. IMAGE_URI / DATA_DIR come
 # from the run-config host_stage writes; the app env + signer key ride in via
-# --env-file. Egress-only: no published ports. SQLite state lives under DATA_DIR,
+# --deployment-env-file. Egress-only: no published ports. SQLite state lives under DATA_DIR,
 # bind-mounted at the same path the app env's OXIDE_RELAYER_STATE_PATH points
 # into, so cursors + in-flight L1 tx state survive restarts and image swaps.
 EnvironmentFile=/etc/default/oxide-relayer.run
 ExecStartPre=-/usr/bin/docker rm -f oxide-relayer
 ExecStart=/usr/bin/docker run --rm --name oxide-relayer \
-  --env-file /etc/default/oxide-relayer \
+  --deployment-env-file /etc/default/oxide-relayer \
   -v ${DATA_DIR}:${DATA_DIR} \
   ${IMAGE_URI} run
 # `docker stop` forwards SIGTERM so in-flight L1 tx monitoring winds down before

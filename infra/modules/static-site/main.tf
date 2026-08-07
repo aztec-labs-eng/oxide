@@ -14,13 +14,13 @@ terraform {
 #     object with a 200 so deep links resolve, and the writer syncs assets
 #     (allow_writer_delete = true). Vite + React want default_root_object =
 #     `index.html`.
-#   - A path-served origin (e.g. the env registry's `<env>.json`): spa_fallback
+#   - A path-served origin (e.g. the deployment-env manifest's `<deployment-env>.json`): spa_fallback
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
 #     silently 200-ing, and allow_writer_delete = false for an overwrite-only
 #     writer that never deletes.
 # The bucket stays private in both cases — CloudFront-with-OAC is the only
-# reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that lets
-# `oxide-env-registry-*` buckets be public is an unused escape hatch; the
+# reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that once
+# let `oxide-env-registry-*` buckets be public was an unused escape hatch; the
 # production path keeps the bucket private regardless of consumer.
 
 module "bucket" {
@@ -47,7 +47,7 @@ resource "aws_cloudfront_distribution" "this" {
   # checkov:skip=CKV_AWS_305:Path-served consumers (default_root_object="") have no root-object semantics — a default would mask a misconfigured client (silent 200 on /). SPA consumers set default_root_object and satisfy this naturally.
   enabled             = true
   is_ipv6_enabled     = true
-  comment             = "oxide ${var.purpose} (${var.env})"
+  comment             = "oxide ${var.purpose} (${var.deployment_env_name})"
   price_class         = var.price_class
   http_version        = "http2"
   aliases             = var.aliases
@@ -168,7 +168,7 @@ data "aws_iam_policy_document" "bucket" {
   }
 
   # A sync-style writer (SPA assets) needs DeleteObject; an overwrite-only writer
-  # (the env registry, allow_writer_delete = false) must not. Kept in this
+  # (the deployment env registry, allow_writer_delete = false) must not. Kept in this
   # position so the rendered policy is unchanged for delete-enabled consumers.
   dynamic "statement" {
     for_each = var.allow_writer_delete ? [1] : []

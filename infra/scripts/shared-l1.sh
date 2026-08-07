@@ -3,11 +3,11 @@
 # Deploy the shared, version-independent L1 contracts once per account and publish
 # their addresses to SSM, where every oxide version's per-version deploy reads them:
 #
-#   /oxide/<env>/l1/token-address        bridge underlying (deployed TestERC20, or --token-address on prod)
-#   /oxide/<env>/l1/test-token-address   legacy alias of token-address, still written on test envs
-#   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
-#   /oxide/<env>/l1/nitro-validator      NitroValidator
-#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
+#   /oxide/<deployment-env>/l1/token-address        bridge underlying (deployed TestERC20, or --token-address on prod)
+#   /oxide/<deployment-env>/l1/test-token-address   legacy alias of token-address, still written on test deployment envs
+#   /oxide/<deployment-env>/l1/cert-manager         CertManager     (AWS Nitro root)
+#   /oxide/<deployment-env>/l1/nitro-validator      NitroValidator
+#   /oxide/<deployment-env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
 # broadcasts real L1 transactions from the funded deployer EOA and verifies the
@@ -41,10 +41,10 @@
 #     --yes            skip the typed confirmation before broadcasting
 #
 # Environment overrides:
-#   ENV_NAME      env to deploy (selects bootstrap/envs/<env>.tfvars)  (default: dev)
+#   DEPLOYMENT_ENV_NAME      env to deploy (selects bootstrap/deployment-envs/<deployment-env>.tfvars)  (default: dev)
 #   AWS_PROFILE   AWS profile / SSO session                            (default: inherited)
 #   L1_RPC        L1 RPC URL to broadcast against, overriding the Secrets-Manager URL. Set it
-#                 (with --no-verify) to target a local anvil instead of the env's real chain.
+#                 (with --no-verify) to target a local anvil instead of the deployment env's real chain.
 
 set -euo pipefail
 
@@ -53,7 +53,7 @@ INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 L1_DIR="$REPO_ROOT/l1-contracts"
 
-ENV_NAME="${ENV_NAME:-dev}"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 MODE=deploy            # deploy | plan | verify-only
 FORCE=false
 AUTO_YES=false
@@ -89,12 +89,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# prod binds to a seeded mainnet ERC20; every other env deploys its own TestERC20.
-if [ "$ENV_NAME" = "prod" ]; then
+# prod binds to a seeded mainnet ERC20; every other deployment env deploys its own TestERC20.
+if [ "$DEPLOYMENT_ENV_NAME" = "prod" ]; then
   DEPLOY_TOKEN=false
 else
   DEPLOY_TOKEN=true
-  [ -z "$TOKEN_ADDRESS" ] || die "--token-address is prod-only; '$ENV_NAME' deploys its own TestERC20."
+  [ -z "$TOKEN_ADDRESS" ] || die "--token-address is prod-only; '$DEPLOYMENT_ENV_NAME' deploys its own TestERC20."
 fi
 [ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
 if [ "$MODE" != "verify-only" ]; then
@@ -104,7 +104,7 @@ if [ "$MODE" != "verify-only" ]; then
   fi
 fi
 
-TFVARS="$INFRA_DIR/bootstrap/envs/${ENV_NAME}.tfvars"
+TFVARS="$INFRA_DIR/bootstrap/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 
 # Pull a scalar out of the tfvars file (handles `key = "value"`).
 tfvar() {
@@ -117,7 +117,7 @@ tfvar() {
 for t in aws forge cast jq yarn openssl; do
   command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
 done
-[ -f "$TFVARS" ]        || die "tfvars not found: $TFVARS (set ENV_NAME)."
+[ -f "$TFVARS" ]        || die "tfvars not found: $TFVARS (set DEPLOYMENT_ENV_NAME)."
 [ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
 
 ACCOUNT_ID="$(tfvar account_id)"
@@ -132,7 +132,7 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 
 # ---------- Names ----------
 
-L1="/oxide/${ENV_NAME}/l1"
+L1="/oxide/${DEPLOYMENT_ENV_NAME}/l1"
 TOKEN_PARAM="$L1/token-address"
 LEGACY_TOKEN_PARAM="$L1/test-token-address"
 CERT_PARAM="$L1/cert-manager"
@@ -140,9 +140,9 @@ VALIDATOR_PARAM="$L1/nitro-validator"
 PRICE_FEED_PARAM="$L1/price-feed"
 CHAINID_PARAM="$L1/chain-id"
 
-KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
-RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
-ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
+KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key"
+RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url"
+ETHERSCAN_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key"
 
 # Contract source ids (path:Name) for explorer verification.
 TOKEN_CONTRACT="node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/TestERC20.sol:TestERC20"
@@ -179,7 +179,7 @@ for x in "$T" "$C" "$V" "$P"; do [ -n "$x" ] && present=$((present + 1)); done
 cat <<EOF
 
 oxide shared L1 deploy
-  env      : ${ENV_NAME}
+  env      : ${DEPLOYMENT_ENV_NAME}
   account  : ${ACTUAL_ACCOUNT}
   region   : ${REGION}
   mode     : ${MODE}$( [ "$FORCE" = true ] && echo "  (--force)" )
@@ -209,7 +209,7 @@ if [ "$MODE" = "verify-only" ]; then
   verify_one "$C" "$CERT_CONTRACT"
   verify_one "$V" "$VALIDATOR_CONTRACT"
   echo
-  echo "verify-only complete for '${ENV_NAME}'."
+  echo "verify-only complete for '${DEPLOYMENT_ENV_NAME}'."
   exit 0
 fi
 
@@ -241,7 +241,7 @@ build_all
 # ---------- Fetch inputs (RPC + Etherscan via env; key handled below) ----------
 
 # RPC: an explicit L1_RPC override (local-anvil mode) wins over the Secrets-Manager URL, which carries a
-# provider API key and points at the env's real chain. The foundry `l1` alias resolves L1_RPC_URL, so
+# provider API key and points at the deployment env's real chain. The foundry `l1` alias resolves L1_RPC_URL, so
 # exporting it here is enough to redirect every `--rpc-url l1` below.
 if [ -n "$RPC_OVERRIDE" ]; then
   L1_RPC_URL="$RPC_OVERRIDE"; export L1_RPC_URL
@@ -260,14 +260,14 @@ fi
 
 # ---------- Chain-id guard ----------
 
-# The guard pins the configured RPC to the env's expected chain. An explicit L1_RPC override is a
+# The guard pins the configured RPC to the deployment env's expected chain. An explicit L1_RPC override is a
 # deliberate "point somewhere else" (local anvil), so the SSM chain-id guard does not apply there.
 CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
 if [ -z "$RPC_OVERRIDE" ]; then
   EXPECTED_CHAIN_ID="$(ssm_get "$CHAINID_PARAM")"
   [ -n "$EXPECTED_CHAIN_ID" ] || die "missing ${CHAINID_PARAM} — re-apply the bootstrap."
   [ "$CHAIN_ID" = "$EXPECTED_CHAIN_ID" ] \
-    || die "chain-id guard: RPC reports ${CHAIN_ID}, but ${CHAINID_PARAM}=${EXPECTED_CHAIN_ID}. Wrong RPC for ${ENV_NAME}."
+    || die "chain-id guard: RPC reports ${CHAIN_ID}, but ${CHAINID_PARAM}=${EXPECTED_CHAIN_ID}. Wrong RPC for ${DEPLOYMENT_ENV_NAME}."
 fi
 
 # ---------- Price feed ----------
@@ -346,8 +346,8 @@ fi
 
 if [ "$AUTO_YES" != "true" ]; then
   echo
-  read -r -p "Broadcast to account ${ACTUAL_ACCOUNT}, chain ${CHAIN_ID}? Type '${ENV_NAME}' to proceed: " reply
-  [ "$reply" = "$ENV_NAME" ] || die "aborted (got '${reply}')."
+  read -r -p "Broadcast to account ${ACTUAL_ACCOUNT}, chain ${CHAIN_ID}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+  [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] || die "aborted (got '${reply}')."
 fi
 
 # ---------- Broadcast ----------
@@ -408,7 +408,7 @@ fi
 
 cat <<EOF
 
-Shared L1 deploy complete for '${ENV_NAME}'.
+Shared L1 deploy complete for '${DEPLOYMENT_ENV_NAME}'.
   ${TOKEN_PARAM}       = ${T}
   ${CERT_PARAM}        = ${C}
   ${VALIDATOR_PARAM}   = ${V}

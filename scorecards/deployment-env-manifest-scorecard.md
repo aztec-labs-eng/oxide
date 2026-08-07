@@ -1,10 +1,10 @@
-# Env-registry - Scorecard
+# Deployment-env manifest - Scorecard
 
 [← All scorecards](README.md#component-groupings)
 
 ## Overview
 
-1. **Component group:** Env-registry
+1. **Component group:** Deployment-env manifest
 2. **Owner:** Spyros
 3. **Backup owner:** none
 4. **Component group status:** RED
@@ -12,14 +12,14 @@
 
 ## Component Description
 
-A JSON document per environment (`<env>.json`) served through CloudFront that tells clients what is deployed where: the shared contract handles plus, per version, the portal / token / pool / enclave tuple with provenance (git sha, refund VK hashes). Published as a schema-validated step of the deploy pipeline; read by the app and the relayer to configure themselves.
+A JSON document per environment (`<deployment-env>.json`) served through CloudFront that tells clients what is deployed where: the shared contract handles plus, per version, the portal / token / pool / enclave tuple with provenance (git sha, refund VK hashes). Published as a schema-validated step of the deploy pipeline; read by the app and the relayer to configure themselves.
 
 ## Interfaces
 
 Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
-   - `<env>.json` behind CloudFront, read by the app and the relayer to pick portal, pool, enclave and service addresses
+   - `<deployment-env>.json` behind CloudFront, read by the app and the relayer to pick portal, pool, enclave and service addresses
    - The registry publish step of the deploy pipeline (schema-validated read-modify-write + CloudFront invalidation)
 
 ## Relevant User Journeys

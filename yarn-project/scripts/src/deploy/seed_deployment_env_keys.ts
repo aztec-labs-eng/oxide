@@ -1,5 +1,5 @@
-import { parseEnvFlag } from '@oxide/deploy-lib/aws_env.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { parseDeploymentEnvFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { isSecretNotFound } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -15,17 +15,17 @@ import { runAsScript } from '../lib/entrypoint.js';
 
 /**
  * ADMIN script (run with admin creds, like infra/scripts/seed-secrets.sh — NOT the deploy role,
- * which only reads secrets). Generates the env-level signing keys and writes them to Secrets Manager
- * under `oxide/<env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
+ * which only reads secrets). Generates the deployment-env-level signing keys and writes them to Secrets Manager
+ * under `oxide/<deployment-env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
  * never rotate a live key. Prints each derived EOA address so you can fund them and set the ENS name
  * owner. In self mode, also fund the generated bundler and Paymaster sponsor; Pimlico mode does not
  * use the generated paymaster signer or bundler key at runtime.
  *
- *   node dest/deploy/seed_env_keys.js --env dev
+ *   node dest/deploy/seed_deployment_env_keys.js --deployment-env dev
  *
  * `portal-deployer-key`, `l1-rpc-url`, and `etherscan-api-key` are seeded separately (the deployer
  * key is funded out-of-band; the RPC url + explorer key are human-provided via seed-secrets.sh).
- * The relayer's L1 key is version-scoped, not env-level — seeded per version via
+ * The relayer's L1 key is version-scoped, not deployment-env-level — seeded per version via
  * `deploy/deploy seed --relayer-key`.
  */
 
@@ -42,14 +42,14 @@ const ECDSA_KEY_SLOTS = [
 ] as const;
 
 export async function run(): Promise<void> {
-  const env = parseEnvFlag(process.argv);
+  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
   const secrets = new SecretsManagerClient({ region: REGION, credentials: cliCredentialProvider() });
 
   for (const slot of ECDSA_KEY_SLOTS) {
     const key = generatePrivateKey();
-    const wrote = await seedIfEmpty(secrets, `oxide/${env}/${slot}`, key);
+    const wrote = await seedIfEmpty(secrets, `oxide/${deploymentEnv}/${slot}`, key);
     const addr = privateKeyToAccount(key).address;
-    console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${env}/${slot}  (address ${addr})`);
+    console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (address ${addr})`);
   }
 
   console.log(

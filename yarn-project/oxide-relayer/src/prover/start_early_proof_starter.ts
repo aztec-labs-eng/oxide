@@ -4,7 +4,7 @@ import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
+import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import { createPriceOracle } from '../price_oracle.js';
 
 /**
@@ -13,7 +13,7 @@ import { createPriceOracle } from '../price_oracle.js';
  */
 export async function startEarlyProofStarter(
   config: RunConfig,
-  publicConfig: EnvRegistryPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   l1TxUtils: L1TxUtils,
 ): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {

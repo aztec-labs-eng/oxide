@@ -12,14 +12,14 @@ import { TargetRegistry } from './target_registry.js';
 const HTTP_PORT = intEnv('OXIDE_ROUTER_HTTP_PORT', 8080, 1, 65535);
 const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
 const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
-// How stale the fleet view can be. Prod's drain settle (deregisterSettleSeconds, env_profile.ts) must
+// How stale the fleet view can be. Prod's drain settle (deregisterSettleSeconds, deployment_env_profile.ts) must
 // outlast it, or a router can still hand out a host that has already begun terminating.
 const DISCOVERY_INTERVAL_MS = intEnv('OXIDE_ROUTER_DISCOVERY_INTERVAL_MS', 10_000, 1000, 300_000);
 // Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
 const TIMEOUT_MS = intEnv('OXIDE_ROUTER_TIMEOUT_MS', 190_000, 1000, 600_000);
 // A terminated host's IP black-holes SYNs; fail fast instead of stalling until the kernel gives up.
 const CONNECT_TIMEOUT_MS = intEnv('OXIDE_ROUTER_CONNECT_TIMEOUT_MS', 10_000, 100, 60_000);
-const METRIC_ENV = requireEnv('OXIDE_ROUTER_METRIC_ENV');
+const METRIC_DEPLOYMENT_ENV = requireEnv('OXIDE_ROUTER_METRIC_DEPLOYMENT_ENV');
 const METRIC_VERSION = requireEnv('OXIDE_ROUTER_METRIC_VERSION');
 const IP_BUDGET_TABLE = requireEnv('OXIDE_ROUTER_IP_BUDGET_TABLE');
 const IP_BUDGET_MB_PARAM = requireEnv('OXIDE_ROUTER_IP_BUDGET_MB_PARAM');
@@ -52,7 +52,7 @@ const router = new Router(registry, {
   timeoutMs: TIMEOUT_MS,
   connectTimeoutMs: CONNECT_TIMEOUT_MS,
   budget,
-  metrics: { client: new CloudWatchClient({}), envName: METRIC_ENV, version: METRIC_VERSION },
+  metrics: { client: new CloudWatchClient({}), deploymentEnvName: METRIC_DEPLOYMENT_ENV, version: METRIC_VERSION },
 });
 
 const server = createServer((req, res) => void router.handle(req, res));

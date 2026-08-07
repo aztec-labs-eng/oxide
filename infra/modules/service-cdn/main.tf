@@ -25,7 +25,7 @@ terraform {
 # itself sends no CORS headers, so the edge supplies them.
 
 resource "aws_cloudfront_distribution" "this" {
-  # checkov:skip=CKV2_AWS_47:WAF is an env-level concern layered on out of band; not modelled here.
+  # checkov:skip=CKV2_AWS_47:WAF is a deployment-env-level concern layered on out of band; not modelled here.
   # checkov:skip=CKV_AWS_68:WAF association deferred (matches the rest of this bootstrap's dev/staging posture).
   # checkov:skip=CKV_AWS_86:Access logging needs a dedicated log bucket; deferred.
   # checkov:skip=CKV_AWS_174:Default cert serves *.cloudfront.net, which fixes the minimum protocol version; a custom cert would let us raise it.

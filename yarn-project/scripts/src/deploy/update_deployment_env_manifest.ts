@@ -1,5 +1,5 @@
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -8,26 +8,26 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import {
   type DeploymentEntry,
   loadValidator,
-  publishEnvRegistry,
+  publishDeploymentEnvManifest,
   validateDeploymentEntry,
-} from '../lib/env_registry.js';
+} from '../lib/deployment_env_manifest.js';
+import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
- * The per-version deploy's env-registry step. Publishes one version's deployment tuple to
- * `<env>.json` under `versions.<version>.current`, rolling the prior current into `history`. The
+ * The per-version deploy's deployment-env-manifest step. Publishes one version's deployment tuple to
+ * `<deployment-env>.json` under `versions.<version>.current`, rolling the prior current into `history`. The
  * shared read-modify-write + validation + upload + CloudFront invalidation live in
- * {@link publishEnvRegistry}; this module only assembles the entry.
+ * {@link publishDeploymentEnvManifest}; this module only assembles the entry.
  *
  * The addresses come from version SSM (written by the earlier deploy steps). The provenance fields
  * the deploy can't read back from chain are derived here (git sha, the two refund VK sha256s); the
  * bucket + CloudFront distribution come from shared SSM. Each is overridable by the matching flag:
  *
- *   --env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
+ *   --deployment-env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
  *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
  *     [--unprocessed-deposit-refund-vk-sha256 <64-hex>]
  */
@@ -54,14 +54,14 @@ function gitHead(): string {
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? requireFlag('version');
-  const state = VersionState.forEnv(env, version);
-  const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const key = parseStringFlag(process.argv, 'key') ?? `${deploymentEnv}.json`;
 
-  const bucket = parseStringFlag(process.argv, 'bucket') ?? (await state.envRegistryBucket());
+  const bucket = parseStringFlag(process.argv, 'bucket') ?? (await state.deploymentEnvManifestBucket());
   const distributionId =
-    parseStringFlag(process.argv, 'cloudfront-distribution-id') ?? (await state.envRegistryCloudfrontId());
+    parseStringFlag(process.argv, 'cloudfront-distribution-id') ?? (await state.deploymentEnvManifestCloudfrontId());
   const gitSha = parseStringFlag(process.argv, 'git-sha') ?? gitHead();
   const frozenNotesRefundVkSha256 =
     parseStringFlag(process.argv, 'frozen-notes-refund-vk-sha256') ?? vkSha256('frozen_notes_refund');
@@ -72,7 +72,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
   // Envs without a first-party relayer publish no relayerAddress (third-party relayers bring their own).
-  const tuple = await state.readDeployment({ requireRelayer: profileFor(env).requiresRelayer });
+  const tuple = await state.readDeployment({ requireRelayer: profileFor(deploymentEnv).requiresRelayer });
   const entry: DeploymentEntry = {
     version,
     gitSha,
@@ -85,15 +85,15 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   validateDeploymentEntry(loadValidator(), entry);
 
-  await publishEnvRegistry({
+  await publishDeploymentEnvManifest({
     bucket,
     distributionId,
     key,
     label: version,
-    mutate: registry => {
+    mutate: manifest => {
       // Roll the prior current (if any) into history; never delete it (audit trail + rollback context).
-      const prior = registry.versions[version];
-      registry.versions[version] = { current: entry, history: prior ? [prior.current, ...prior.history] : [] };
+      const prior = manifest.versions[version];
+      manifest.versions[version] = { current: entry, history: prior ? [prior.current, ...prior.history] : [] };
     },
   });
 

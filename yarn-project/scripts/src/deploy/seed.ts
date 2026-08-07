@@ -1,4 +1,4 @@
-import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import { privateKeyToAccount } from 'viem/accounts';
@@ -10,12 +10,12 @@ import { withVersionState } from './guards.js';
  * Seed the one-time per-version inputs into SSM, before that version's first deploy. These are the
  * only values a deploy can't discover for itself:
  *
- *   /oxide/<env>/versions/<version>/aztec-node-url          the version's Aztec L2 node RPC
- *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
- *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
- *   /oxide/<env>/versions/<version>/relayer-key             the version's relayer L1 signer (SecureString)
- *   /oxide/<env>/versions/<version>/relayer-address         derived from relayer-key; published in the
- *                                                           env registry so operators can fund it
+ *   /oxide/<deployment-env>/versions/<version>/aztec-node-url          the version's Aztec L2 node RPC
+ *   /oxide/<deployment-env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
+ *   /oxide/<deployment-env>/versions/<version>/rollup-version          optional drift pin
+ *   /oxide/<deployment-env>/versions/<version>/relayer-key             the version's relayer L1 signer (SecureString)
+ *   /oxide/<deployment-env>/versions/<version>/relayer-address         derived from relayer-key; published in the
+ *                                                           deployment env manifest so operators can fund it
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
@@ -57,10 +57,10 @@ export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
   const state = await withVersionState(args, {
     version: a.version,
-    banner: env => `oxide seed-version: env=${env} version=${a.version}`,
+    banner: deploymentEnv => `oxide seed-version: deploymentEnv=${deploymentEnv} version=${a.version}`,
   });
 
-  const profile = profileFor(state.env);
+  const profile = profileFor(state.deploymentEnv);
   const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
   const fjParam = state.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount);
@@ -69,7 +69,9 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   let relayer = validateRelayerKey(a);
   if (relayer && !profile.requiresRelayer) {
-    throw new Error(`--relayer-key does not apply to '${profile.env}': its profile runs no first-party relayer.`);
+    throw new Error(
+      `--relayer-key does not apply to '${profile.deploymentEnv}': its profile runs no first-party relayer.`,
+    );
   }
   const [existing, existingRelayerAddress] = await Promise.all([state.seedInputs(), state.getRelayerAddress()]);
 
@@ -129,7 +131,7 @@ export async function seed(args: readonly string[]): Promise<void> {
     await state.writeRelayerKey(relayer.key, relayer.address);
   }
 
-  console.log(`\nSeeded version '${a.version}' for '${state.env}'.`);
+  console.log(`\nSeeded version '${a.version}' for '${state.deploymentEnv}'.`);
   console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
   if (valid.feeJuiceAmount) {
     console.log(`  ${fjParam} = ${valid.feeJuiceAmount}`);
@@ -142,13 +144,13 @@ export async function seed(args: readonly string[]): Promise<void> {
   } else {
     reportRelayerStatus(relayerAddressParam, existingRelayerAddress, profile);
   }
-  console.log(`\nNext: deploy/deploy --env ${state.env} --version ${a.version}`);
+  console.log(`\nNext: deploy/deploy --deployment-env ${state.deploymentEnv} --version ${a.version}`);
 }
 
 function reportRelayerStatus(
   relayerAddressParam: string,
   existingAddress: string | undefined,
-  profile: EnvProfile,
+  profile: DeploymentEnvProfile,
 ): void {
   if (!profile.requiresRelayer) {
     return;
@@ -156,6 +158,6 @@ function reportRelayerStatus(
   if (existingAddress) {
     console.log(`  ${relayerAddressParam} = ${existingAddress} (keep it funded)`);
   } else {
-    console.log('No relayer key seeded — the registry + relayer steps require one (re-run with --relayer-key).');
+    console.log('No relayer key seeded — the manifest + relayer steps require one (re-run with --relayer-key).');
   }
 }

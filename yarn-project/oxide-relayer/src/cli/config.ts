@@ -21,8 +21,8 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `depositSubsidyManager` defaults from the env registry and is only required from the CLI/env when the
- * registry hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
+ * `depositSubsidyManager` defaults from the env manifest and is only required from the CLI/env when the
+ * manifest hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
   /** DepositSubsidyManager passed to `SIPA.sweep`. */
@@ -44,7 +44,7 @@ export interface DepositSubmissionConfig {
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** OperationExecutor override; defaults to the env registry's published executor for the version. */
+  /** OperationExecutor override; defaults to the deployment env manifest's published executor for the version. */
   executor?: EthAddress;
   /** Backoff before re-checking a deferred operation. */
   retryBackoffMs: number;
@@ -58,7 +58,7 @@ export interface L1OperationsSubmissionConfig {
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
 export interface RunConfig {
-  envRegistryUrl: string;
+  deploymentEnvManifestUrl: string;
   version: string;
   l1RpcUrl: string;
   aztecNodeUrl: string;
@@ -122,7 +122,7 @@ export interface StateConfig {
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions {
-  envRegistry?: string;
+  deploymentEnvManifest?: string;
   version?: string;
   l1Rpc?: string;
   aztecNode?: string;

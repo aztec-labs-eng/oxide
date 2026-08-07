@@ -12,7 +12,7 @@ TLS is required, even inside the VPC — this store holds sender↔recipient lin
 
 `random_password` into a module-owned `{username, password}` secret (the shape `aws_db_proxy.auth` requires), with **no rotation schedule** — rotation would invalidate the connection URL the gateway and watcher read, and the URL has no way to learn the new one. One master role serves both.
 
-A dedicated least-privilege app role would need a manual `CREATE ROLE` per env: the instance sits in private subnets, so Terraform has no path to run DDL against it.
+A dedicated least-privilege app role would need a manual `CREATE ROLE` per deployment env: the instance sits in private subnets, so Terraform has no path to run DDL against it.
 
 The password transits Terraform state. The real controls are SSE-KMS state, private subnets, and security-group scoping to the gateway SG plus the peer CIDR — not the secrecy of state. Changing the password is a manual procedure: `ALTER ROLE` on the instance, then update both the credential secret and the composed connection-URL secret.
 

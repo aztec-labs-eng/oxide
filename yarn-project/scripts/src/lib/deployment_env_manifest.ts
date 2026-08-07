@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The `<env>.json` env-registry document and the read-modify-write publisher both the per-version
- * deploy and the env-level deploy go through. One CloudFront-fronted object per env holds the shared
- * (version-independent) block plus every version's current+history tuple. Two writers (the env step
+ * The `<deployment-env>.json` deployment-env-manifest document and the read-modify-write publisher both the per-version
+ * deploy and the deployment-env-level deploy go through. One CloudFront-fronted object per env holds the shared
+ * (version-independent) block plus every version's current+history tuple. Two writers (the deployment env step
  * mutates `shared`, the version step mutates `versions`) share this code so they preserve each
  * other's keys; serialize their publishes so a read-modify-write race can't drop one.
  */
@@ -28,7 +28,8 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-/** Env-level, version-independent deployment. Zeros/empties until the env deploy populates them. */
+/** Deployment-env-level, version-independent deployment. Zeros/empties until the deployment env deploy
+ * populates them. */
 export interface SharedConfig {
   chainId: string;
   accountRegistry: string;
@@ -37,7 +38,7 @@ export interface SharedConfig {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries the env contracts were deployed against (for source verification). */
+  /** Linked libraries the deployment env contracts were deployed against (for source verification). */
   sipaFactory: string;
   zkTranscriptLib: string;
   /** Shared L1 handles every version's portal binds to. */
@@ -65,13 +66,13 @@ export interface VersionRecord {
   history: DeploymentEntry[];
 }
 
-export interface EnvRegistry {
+export interface DeploymentEnvManifest {
   schemaVersion: '3';
   shared: SharedConfig;
   versions: Record<string, VersionRecord>;
 }
 
-/** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries before the env deploy. */
+/** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries before the deployment env deploy. */
 export function zeroShared(): SharedConfig {
   return {
     chainId: '0',
@@ -93,12 +94,12 @@ export function zeroShared(): SharedConfig {
   };
 }
 
-const SCHEMA_RELATIVE_PATHS = ['../generated/env-registry.schema.json'];
+const SCHEMA_RELATIVE_PATHS = ['../generated/deployment-env-manifest.schema.json'];
 
 export function loadValidator(): ValidateFunction {
   const ajv = new Ajv({ allErrors: true, strict: false });
   addFormats(ajv);
-  // The schema lives at `src/generated/env-registry.schema.json`, copied to `dest/generated/` by the
+  // The schema lives at `src/generated/deployment-env-manifest.schema.json`, copied to `dest/generated/` by the
   // build. Resolving relative to this module works for both `dest/lib/*.js` and `dest/deploy/*.js`.
   const base = path.dirname(fileURLToPath(import.meta.url));
   for (const rel of SCHEMA_RELATIVE_PATHS) {
@@ -108,7 +109,7 @@ export function loadValidator(): ValidateFunction {
       // try next
     }
   }
-  throw new Error(`env-registry.schema.json not found relative to ${base}.`);
+  throw new Error(`deployment-env-manifest.schema.json not found relative to ${base}.`);
 }
 
 function formatErrors(validate: ValidateFunction): string {
@@ -117,7 +118,7 @@ function formatErrors(validate: ValidateFunction): string {
 
 /** Validate one deployment entry in isolation — a failure here is easier to debug than in the full doc. */
 export function validateDeploymentEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
-  const wrapped: EnvRegistry = {
+  const wrapped: DeploymentEnvManifest = {
     schemaVersion: '3',
     shared: zeroShared(),
     versions: { [entry.version]: { current: entry, history: [] } },
@@ -127,37 +128,37 @@ export function validateDeploymentEntry(validate: ValidateFunction, entry: Deplo
   }
 }
 
-async function fetchRegistry(s3: S3Client, bucket: string, key: string): Promise<EnvRegistry> {
+async function fetchManifest(s3: S3Client, bucket: string, key: string): Promise<DeploymentEnvManifest> {
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<EnvRegistry>;
+    const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<DeploymentEnvManifest>;
     // A conforming v3 object is reused verbatim (preserving the other writer's keys); anything else
     // (a hand-seeded placeholder, an older document) seeds fresh rather than crash.
     if (parsed && parsed.schemaVersion === '3' && parsed.versions) {
-      return parsed as EnvRegistry;
+      return parsed as DeploymentEnvManifest;
     }
-    console.log('  existing object is not a v3 registry — seeding a fresh one.');
+    console.log('  existing object is not a v3 manifest — seeding a fresh one.');
   } catch (err: unknown) {
     if (!(err instanceof NoSuchKey)) {
       throw err;
     }
-    console.log('  no existing object — seeding a fresh registry.');
+    console.log('  no existing object — seeding a fresh manifest.');
   }
   return { schemaVersion: '3', shared: zeroShared(), versions: {} };
 }
 
 /**
- * Fetch `<env>.json`, apply `mutate`, validate the full payload, upload, and invalidate CloudFront.
+ * Fetch `<deployment-env>.json`, apply `mutate`, validate the full payload, upload, and invalidate CloudFront.
  * Self-heals a legacy doc missing `shared` by seeding zeros, so the required-`shared` schema never
  * rejects a pre-existing object.
  */
-export async function publishEnvRegistry(opts: {
+export async function publishDeploymentEnvManifest(opts: {
   bucket: string;
   distributionId: string;
   key: string;
   region?: string;
   label?: string;
-  mutate: (reg: EnvRegistry) => void;
+  mutate: (manifest: DeploymentEnvManifest) => void;
 }): Promise<void> {
   const region = opts.region ?? 'us-east-1';
   const credentials = cliCredentialProvider();
@@ -165,19 +166,19 @@ export async function publishEnvRegistry(opts: {
   const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
 
   console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
-  const registry = await fetchRegistry(s3, opts.bucket, opts.key);
-  if (!registry.shared) {
-    registry.shared = zeroShared();
+  const manifest = await fetchManifest(s3, opts.bucket, opts.key);
+  if (!manifest.shared) {
+    manifest.shared = zeroShared();
   }
-  opts.mutate(registry);
+  opts.mutate(manifest);
 
-  console.log('Validating full registry payload against schema...');
+  console.log('Validating full manifest payload against schema...');
   const validate = loadValidator();
-  if (!validate(registry)) {
+  if (!validate(manifest)) {
     throw new Error(`Schema validation failed:\n${formatErrors(validate)}`);
   }
 
-  const body = JSON.stringify(registry, null, 2) + '\n';
+  const body = JSON.stringify(manifest, null, 2) + '\n';
   console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
   await s3.send(
     new PutObjectCommand({

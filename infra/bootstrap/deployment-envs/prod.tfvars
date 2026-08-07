@@ -12,11 +12,11 @@
 #     --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1
 # Skip that if prod shares an account that already provides the provider.
 
-account_id   = "REPLACE_WITH_PROD_ACCOUNT_ID"
-env_name     = "prod"
-region       = "us-east-1"
-ec2_key_name = "oxide-tee-prod" # bootstrap.sh creates the key pair if missing
-l1_chain_id  = "1"              # Ethereum mainnet
+account_id          = "REPLACE_WITH_PROD_ACCOUNT_ID"
+deployment_env_name = "prod"
+region              = "us-east-1"
+ec2_key_name        = "oxide-tee-prod" # bootstrap.sh creates the key pair if missing
+l1_chain_id         = "1"              # Ethereum mainnet
 
 svc_host_instance_type = "t3.2xlarge"
 

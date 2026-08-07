@@ -19,7 +19,7 @@ Permissionless software that watches public Oxide state and submits profitable L
 Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
-   - The relayer CLI / docker image (public operator one-liner, configured from the env registry)
+   - The relayer CLI / docker image (public operator one-liner, configured from the deployment env manifest)
    - The per-version Labs instance on its EC2 host (systemd service, local job stores, structured logs)
 
 2. **Indirect:**
@@ -133,7 +133,7 @@ Every component or component group this one depends on. Both external and intern
 2. Aztec L2 RPC - external - when it fails: relayer cannot watch L2 for withdrawal/SIPA events
 3. TEE / enclave - internal - when it fails: relayer cannot obtain the enclave co-signature needed to finalize a withdrawal
 4. Resolver - internal - when it fails: no new SIPA broadcasts to act on
-5. Env-registry - internal - when stale or wrong: the relayer configures itself against the wrong contracts at startup
+5. Deployment-env manifest - internal - when stale or wrong: the relayer configures itself against the wrong contracts at startup
 6. Oxide Periphery (subsidy managers) - internal - when subsidy run dry: work turns unprofitable and is deferred, or eventually tombstoned for withdrawals
 
 [← All scorecards](README.md#component-groupings)

@@ -1,4 +1,4 @@
-import { parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 
 import { readFileSync } from 'node:fs';
 

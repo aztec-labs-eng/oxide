@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { spawnSync } from 'node:child_process';
@@ -18,30 +18,32 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
- * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
- * env-registry entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
+ * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
+ * deployment-env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
  * WithdrawalSubsidyManager), signing with the version-scoped relayer key — so relayers for
  * two versions run side by side during a migration. The version teardown terminates the host; its
  * SQLite state dies with it.
  *
  * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
- * published in the env registry entry (`relayerAddress`) so operators can look it up. This step
+ * published in the deployment env manifest entry (`relayerAddress`) so operators can look it up. This step
  * surfaces the current balance and warns when it is zero — the relayer starts either way and idles
  * until funded.
  *
- *   --env dev --version v4 [--force] [--plan]
+ *   --deployment-env dev --version v4 [--force] [--plan]
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  const envState = EnvState.forEnv(env);
-  const versionState = VersionState.forEnv(env, version);
+  const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   const [
     depositSubsidyManager,
@@ -76,7 +78,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would launch-or-reuse oxide-relayer-${env}-${version}-host and (re)start oxide-relayer ` +
+      `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
         `signer=${relayerAddress}). No service changes.`,
@@ -84,17 +86,17 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [chainId, l1RpcUrl, envRegistryUrl, relayerUri, launchTemplateId, proverNodeUrl] = await Promise.all([
-    envState.chainId(),
-    envState.l1RpcUrl(),
-    envState.envRegistryUrl(),
-    envState.ecrRelayerUri(),
-    envState.relayerHostLaunchTemplateId(),
-    envState.proverNodeUrl(),
+  const [chainId, l1RpcUrl, deploymentEnvManifestUrl, relayerUri, launchTemplateId, proverNodeUrl] = await Promise.all([
+    deploymentEnvState.chainId(),
+    deploymentEnvState.l1RpcUrl(),
+    deploymentEnvState.deploymentEnvManifestUrl(),
+    deploymentEnvState.ecrRelayerUri(),
+    deploymentEnvState.relayerHostLaunchTemplateId(),
+    deploymentEnvState.proverNodeUrl(),
   ]);
 
-  // Surface the signer's balance up front: it is funded by hand (the address is published in the env
-  // registry), and an unfunded relayer starts but cannot submit.
+  // Surface the signer's balance up front: it is funded by hand (the address is published in the deployment env
+  // manifest), and an unfunded relayer starts but cannot submit.
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
   const balance = await publicClient.getBalance({ address: relayerAddress });
@@ -106,16 +108,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
       `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
-      `node=${aztecNodeUrl} registry=${envRegistryUrl}`,
+      `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    ENV_NAME: env,
+    DEPLOYMENT_ENV_NAME: deploymentEnv,
     VERSION: version,
     FORCE: force ? 'true' : 'false',
     RELAYER_SERVICE_URI: relayerUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,
-    OXIDE_ENV_REGISTRY_URL: envRegistryUrl,
+    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: deploymentEnvManifestUrl,
     L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,

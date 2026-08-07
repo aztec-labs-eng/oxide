@@ -40,7 +40,7 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.accountRegistry`. */
+/** L1 AccountRegistry / CCIP resolver — the deployment-env-shared `shared.accountRegistry`. */
 export function accountRegistryAddress(): Hex {
   return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;
 }

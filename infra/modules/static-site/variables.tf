@@ -1,9 +1,9 @@
-variable "env" {
+variable "deployment_env_name" {
   description = "Environment slug. Shows up in the CloudFront distribution comment + tags."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env))
-    error_message = "env must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.deployment_env_name))
+    error_message = "deployment_env_name must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
   }
 }
 
@@ -17,7 +17,7 @@ variable "purpose" {
 }
 
 variable "bucket_name" {
-  description = "S3 bucket name. Convention: `oxide-<purpose>-<env>` (e.g. `oxide-registration-ui-dev`). Globally unique."
+  description = "S3 bucket name. Convention: `oxide-<purpose>-<deployment-env>` (e.g. `oxide-registration-ui-dev`). Globally unique."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,61}[a-z0-9]$", var.bucket_name))

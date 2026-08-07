@@ -16,8 +16,8 @@ on:
       - ".github/workflows/infra-bootstrap.yml"
   workflow_dispatch:
     inputs:
-      env:
-        description: "Target env (selects envs/<env>.tfvars + state key)."
+      deployment_env:
+        description: "Target deployment env (selects deployment-envs/<deployment-env>.tfvars + state key)."
         type: choice
         options:
           - dev
@@ -29,7 +29,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: infra-bootstrap-plan-${{ github.event.inputs.env || 'dev' }}-${{ github.ref }}
+  group: infra-bootstrap-plan-${{ github.event.inputs.deployment_env || 'dev' }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -37,7 +37,7 @@ env:
   # applies (a newer minor rewrites S3 state to a format an older binary can't read).
   TF_VERSION: "1.14.9"
   AWS_REGION: us-east-1
-  TF_ENV: ${{ github.event.inputs.env || 'dev' }}
+  TF_DEPLOYMENT_ENV: ${{ github.event.inputs.deployment_env || 'dev' }}
 
 jobs:
   plan:
@@ -56,13 +56,13 @@ jobs:
         working-directory: infra
         run: terraform fmt -check -recursive
 
-      # The target account comes from the env's tfvars — the same source of truth a
+      # The target account comes from the deployment env's tfvars — the same source of truth a
       # local apply uses — so a second account never needs a second repo variable.
-      - name: Resolve env account
+      - name: Resolve deployment env account
         id: env-config
         run: |
-          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "envs/${TF_ENV}.tfvars")"
-          [ -n "$account_id" ] || { echo "no account_id in envs/${TF_ENV}.tfvars" >&2; exit 1; }
+          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars")"
+          [ -n "$account_id" ] || { echo "no account_id in deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" >&2; exit 1; }
           echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials (OIDC → oxide-ci-readonly)
@@ -75,12 +75,12 @@ jobs:
         run: mv backend.s3.tf.disabled backend.s3.tf
 
       # -backend-config overrides the dev-hardcoded bucket/key in the template so a
-      # dispatch for another env reads that env's own state.
+      # dispatch for another deployment env reads that deployment env's own state.
       - name: terraform init
         run: |
           terraform init -input=false \
             -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
-            -backend-config="key=oxide-infra/${TF_ENV}/terraform.tfstate"
+            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/terraform.tfstate"
 
       - name: terraform validate
         run: terraform validate
@@ -94,12 +94,12 @@ jobs:
       # PR-assumable role the resolver store's credential. Drift detection belongs to the hand-run apply, which
       # refreshes under SSO admin.
       - name: terraform plan
-        run: terraform plan -input=false -lock=false -refresh=false -var-file="envs/${TF_ENV}.tfvars" -out=tfplan
+        run: terraform plan -input=false -lock=false -refresh=false -var-file="deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" -out=tfplan
 
       - name: Render plan to job summary
         run: |
           {
-            echo '## terraform plan (`'"${TF_ENV}"'`)'
+            echo '## terraform plan (`'"${TF_DEPLOYMENT_ENV}"'`)'
             echo '```'
             terraform show -no-color tfplan
             echo '```'
@@ -108,6 +108,6 @@ jobs:
       - name: Upload plan
         uses: actions/upload-artifact@v4
         with:
-          name: tfplan-${{ env.TF_ENV }}
+          name: tfplan-${{ env.TF_DEPLOYMENT_ENV }}
           path: infra/bootstrap/tfplan
           retention-days: 5

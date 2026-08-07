@@ -4,38 +4,39 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Reader for the published `<env>.json` env registry (shape: scripts/src/generated/env-registry.schema.json).
+ * Reader for the published `<deployment-env>.json` deployment env manifest
+ * (shape: scripts/src/generated/deployment-env-manifest.schema.json).
  */
 
-/** The env-registry fields the relayer uses for a selected version. */
-export interface EnvRegistryPublicConfig {
+/** The deployment-env-manifest fields the relayer uses for a selected version. */
+export interface DeploymentEnvManifestPublicConfig {
   portal: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
-  /** DepositSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  /** DepositSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   depositSubsidyManager: EthAddress;
-  /** WithdrawalSubsidyManager; the zero address if the registry hasn't provisioned one yet. */
+  /** WithdrawalSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
 }
 
-export interface ResolvedEnvRegistry {
+export interface ResolvedDeploymentEnvManifest {
   selectedVersion: string;
-  publicConfig: EnvRegistryPublicConfig;
+  publicConfig: DeploymentEnvManifestPublicConfig;
 }
 
-/** Inputs for env-registry resolution. Tests inject `fetch` to avoid network access. */
-export interface ResolveEnvRegistryOptions {
-  envRegistryUrl: string;
+/** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
+export interface ResolveDeploymentEnvManifestOptions {
+  deploymentEnvManifestUrl: string;
   version: string;
   fetch?: typeof fetch;
 }
 
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
-interface EnvRegistryDocument {
+interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
   shared: { accountRegistry: string };
   versions?: Record<string, { current?: VersionEntry }>;
@@ -51,9 +52,11 @@ interface VersionEntry {
   operationExecutor: string;
 }
 
-/** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
-export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promise<ResolvedEnvRegistry> {
-  const doc = await readDocument(opts.envRegistryUrl, opts.fetch ?? fetch);
+/** Fetch `<deployment-env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
+export async function resolveDeploymentEnvManifest(
+  opts: ResolveDeploymentEnvManifestOptions,
+): Promise<ResolvedDeploymentEnvManifest> {
+  const doc = await readDocument(opts.deploymentEnvManifestUrl, opts.fetch ?? fetch);
 
   const current = doc.versions?.[opts.version]?.current;
   if (!current) {
@@ -61,7 +64,9 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
       Object.keys(doc.versions ?? {})
         .sort()
         .join(', ') || '(none)';
-    throw new Error(`env registry ${opts.envRegistryUrl} has no versions.${opts.version} (available: ${available}).`);
+    throw new Error(
+      `deployment env manifest ${opts.deploymentEnvManifestUrl} has no versions.${opts.version} (available: ${available}).`,
+    );
   }
 
   return {
@@ -80,23 +85,25 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
   };
 }
 
-/** Parse a registry address field, defaulting an absent field (older/hand-built documents predating it) to the
+/** Parse a manifest address field, defaulting an absent field (older/hand-built documents predating it) to the
  *  same zero-address sentinel the schema uses for "not yet provisioned". */
 function parseAddressOrZero(value: string | undefined): EthAddress {
   return value ? EthAddress.fromString(value) : EthAddress.ZERO;
 }
 
-async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvRegistryDocument> {
+async function readDocument(url: string, fetchFn: typeof fetch): Promise<DeploymentEnvManifestDocument> {
   const raw = await fetchRaw(url, fetchFn);
-  let doc: EnvRegistryDocument;
+  let doc: DeploymentEnvManifestDocument;
   try {
-    doc = JSON.parse(raw) as EnvRegistryDocument;
+    doc = JSON.parse(raw) as DeploymentEnvManifestDocument;
   } catch (err: unknown) {
-    throw new Error(`env registry ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(
+      `deployment env manifest ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   if (doc?.schemaVersion !== '3') {
     throw new Error(
-      `env registry ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "3").`,
+      `deployment env manifest ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "3").`,
     );
   }
   return doc;
@@ -111,7 +118,7 @@ async function fetchRaw(url: string, fetchFn: typeof fetch): Promise<string> {
   }
   const res = await fetchFn(url);
   if (!res.ok) {
-    throw new Error(`env registry fetch ${url} returned HTTP ${res.status}`);
+    throw new Error(`deployment env manifest fetch ${url} returned HTTP ${res.status}`);
   }
   return res.text();
 }

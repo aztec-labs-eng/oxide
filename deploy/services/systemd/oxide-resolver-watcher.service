@@ -9,14 +9,14 @@ Type=simple
 # Run the pushed image as a container (host_stage already pulled it) so the
 # service uses the image's own glibc + native addons. IMAGE_URI / HTTP_PORT /
 # DATA_DIR come from the run-config host_stage writes; the app env + signer keys
-# ride in via --env-file. The bind-mounted dir holds the re-derivable L1 transfer
+# ride in via --deployment-env-file. The bind-mounted dir holds the re-derivable L1 transfer
 # cache (resolution state lives in the shared SQL store); the published port
 # serves /health only — this half runs no CCIP gateway.
 EnvironmentFile=/etc/default/oxide-resolver-watcher.run
 ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-watcher
 ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher \
   -p ${HTTP_PORT}:${HTTP_PORT} \
-  --env-file /etc/default/oxide-resolver-watcher \
+  --deployment-env-file /etc/default/oxide-resolver-watcher \
   -v ${DATA_DIR}:${DATA_DIR} \
   ${IMAGE_URI}
 # `docker stop` forwards SIGTERM so the service drains in-flight publishes before

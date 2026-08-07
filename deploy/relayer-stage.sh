@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 #
 # Genuinely-shell half of the per-version relayer step (steps/relayer.ts wraps this). Builds the
-# relayer image, pushes it to ECR under tag <env>-<version>-<gitshort>, launches-or-reuses the
-# version's relayer host (`oxide-relayer-<env>-<version>-host`), and stages + starts the oxide-relayer
+# relayer image, pushes it to ECR under tag <deployment-env>-<version>-<gitshort>, launches-or-reuses the
+# version's relayer host (`oxide-relayer-<deployment-env>-<version>-host`), and stages + starts the oxide-relayer
 # unit on it over SSM. One host per version, so relayers for two versions run side by side during a
 # migration; the version teardown terminates the host. The host is egress-only — no EIP, no ports.
 #
 # All inputs arrive via env (the TS step resolves them from SSM + Secrets Manager); diagnostics go to
 # stderr. Inputs:
-#   ENV_NAME                env name (default dev)
+#   DEPLOYMENT_ENV_NAME                env name (default dev)
 #   VERSION                 the per-version slot id (e.g. v4)
 #   RELAYER_SERVICE_URI     ECR repo URI for the relayer image
 #   LAUNCH_TEMPLATE_ID      relayer-host launch template
 #   FORCE                   "true" rebuilds + re-pushes under a fresh tag
 #
 # relayer env (written into /etc/default/oxide-relayer):
-#   OXIDE_ENV_REGISTRY_URL OXIDE_VERSION L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY
+#   OXIDE_DEPLOYMENT_ENV_MANIFEST_URL OXIDE_VERSION L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY
 #   OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER
 #   [OXIDE_RELAYER_STATE_PATH] [OXIDE_RELAYER_PROVER_NODE_URL]
 #   plus the optional OXIDE_RELAYER_* tuning passthroughs below.
@@ -27,7 +27,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=services/aws/lib.sh
 source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
-ENV_NAME="${ENV_NAME:-dev}"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
@@ -59,7 +59,7 @@ ecr_login() {
 }
 
 for var in VERSION RELAYER_SERVICE_URI LAUNCH_TEMPLATE_ID \
-  OXIDE_ENV_REGISTRY_URL L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY \
+  OXIDE_DEPLOYMENT_ENV_MANIFEST_URL L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY \
   OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER; do
   [ -n "${!var:-}" ] || die "relayer-stage: missing required env ${var}."
 done
@@ -69,9 +69,9 @@ done
 
 # ---------- ECR image URI ----------
 
-# Tag by env + version + commit. Same inputs ⇒ same tag ⇒ reuse (the build is deterministic).
+# Tag by deployment env + version + commit. Same inputs ⇒ same tag ⇒ reuse (the build is deterministic).
 # FORCE pushes under a fresh tag rather than failing on the immutable-tag overwrite.
-TAG="${ENV_NAME}-${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+TAG="${DEPLOYMENT_ENV_NAME}-${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 RELAYER_REPO="${RELAYER_SERVICE_URI##*/}"
 
 ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
@@ -114,7 +114,7 @@ fi
 
 # ---------- Launch or reuse the per-version relayer host ----------
 
-NAME_TAG="oxide-relayer-${ENV_NAME}-${VERSION}-host"
+NAME_TAG="oxide-relayer-${DEPLOYMENT_ENV_NAME}-${VERSION}-host"
 
 discover_running_host() {
   local ids
@@ -174,7 +174,7 @@ wait_host_provisioned "$INSTANCE_ID" \
 
 RELAYER_STATE_PATH="${OXIDE_RELAYER_STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
 relayer_env="$(cat <<EOF
-OXIDE_ENV_REGISTRY_URL=${OXIDE_ENV_REGISTRY_URL}
+OXIDE_DEPLOYMENT_ENV_MANIFEST_URL=${OXIDE_DEPLOYMENT_ENV_MANIFEST_URL}
 OXIDE_VERSION=${VERSION}
 L1_RPC_URL=${L1_RPC_URL}
 AZTEC_NODE_URL=${AZTEC_NODE_URL}
@@ -183,7 +183,7 @@ OXIDE_RELAYER_SIGNER=${OXIDE_RELAYER_SIGNER:-env}
 OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER=${OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER}
 OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER=${OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER}
 OXIDE_RELAYER_STATE_PATH=${RELAYER_STATE_PATH}
-OXIDE_RELAYER_WORKER_ID=${OXIDE_RELAYER_WORKER_ID:-${ENV_NAME}-${VERSION}}
+OXIDE_RELAYER_WORKER_ID=${OXIDE_RELAYER_WORKER_ID:-${DEPLOYMENT_ENV_NAME}-${VERSION}}
 EOF
 )"
 for optional in \

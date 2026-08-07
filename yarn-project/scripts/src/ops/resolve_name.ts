@@ -8,7 +8,7 @@ import { createPublicClient, http } from 'viem';
 
 /**
  * CCIP-resolve a registered name to a fresh stealth deposit address (SIPA). Every resolution mints a new
- * SIPA bound to the version the env's resolver currently serves, so the printed address works as the L1
+ * SIPA bound to the version the deployment env's resolver currently serves, so the printed address works as the L1
  * recipient of any deposit or refund. Machine-readable output: `SIPA=0x…` plus `L1_BLOCK=<tip>` (where a
  * sweep watch should start).
  *

@@ -1,5 +1,5 @@
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { writeFileSync } from 'node:fs';
@@ -10,11 +10,11 @@ import { runAsScript } from '../lib/entrypoint.js';
 
 /**
  * Regenerate the gitignored `yarn-project/scripts/.env` that the `ops:*` runners read, from the
- * `/oxide/<env>/versions/<version>/*`, `/oxide/<env>/l1/*` and `/oxide/<env>/shared/*` handles a deploy
- * wrote. The ops runners read pure dotenv, not SSM, so this is what points them at a deployed version
- * without hand-editing a file.
+ * `/oxide/<deployment-env>/versions/<version>/*`, `/oxide/<deployment-env>/l1/*` and
+ * `/oxide/<deployment-env>/shared/*` handles a deploy wrote. The ops runners read pure dotenv, not SSM, so
+ * this is what points them at a deployed version without hand-editing a file.
  *
- * Reads through the deploy's own `VersionState` / `EnvState` — the same typed SSM surface the deploy
+ * Reads through the deploy's own `VersionState` / `DeploymentEnvState` — the same typed SSM surface the deploy
  * steps write — so the file mirrors exactly what was deployed. AWS creds resolve via the standard
  * chain (`AWS_PROFILE`), identically to `deploy/deploy`.
  *
@@ -22,17 +22,19 @@ import { runAsScript } from '../lib/entrypoint.js';
  * AccountRegistry record (`sync_deposits.ts`, the swept-deposit refunds), which is correct for the
  * version the resolver has most recently cut over to.
  *
- *   deploy:dump-env --env dev --version v5
+ *   deploy:dump-deployment-env --deployment-env dev --version v5
  */
 export async function run(): Promise<void> {
-  const env = parseEnvFlag(process.argv);
+  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
   const version = parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v5).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v5).`,
+    );
   }
 
-  const st = VersionState.forEnv(env, version);
-  const envState = EnvState.forEnv(env);
+  const st = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const [
     l1RpcUrl,
     chainId,
@@ -46,7 +48,7 @@ export async function run(): Promise<void> {
     l2SipaBroadcaster,
     enclaveUrl,
     verifiers,
-    envContracts,
+    deploymentEnvContracts,
   ] = await Promise.all([
     st.l1RpcUrl(),
     st.chainId(),
@@ -60,7 +62,7 @@ export async function run(): Promise<void> {
     st.getL2SipaBroadcaster(),
     st.getEnclaveUrl(),
     st.getVerifiers(),
-    envState.getContracts(),
+    deploymentEnvState.getContracts(),
   ]);
 
   const lines: [string, string | undefined][] = [
@@ -74,8 +76,8 @@ export async function run(): Promise<void> {
     ['PORTAL_ADDRESS', portal],
     ['L2_TOKEN_ADDRESS', l2Token],
     ['L2_SIPA_BROADCASTER_ADDRESS', l2SipaBroadcaster],
-    ['ACCOUNT_REGISTRY_ADDRESS', envContracts?.accountRegistry],
-    ['ACCOUNT_FACTORY_ADDRESS', envContracts?.accountFactory],
+    ['ACCOUNT_REGISTRY_ADDRESS', deploymentEnvContracts?.accountRegistry],
+    ['ACCOUNT_FACTORY_ADDRESS', deploymentEnvContracts?.accountFactory],
     ['FROZEN_NOTES_REFUND_VERIFIER_ADDRESS', verifiers?.frozenNotes],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS', verifiers?.frozenDeposit],
     ['UNPROCESSED_DEPOSIT_REFUND_VERIFIER_ADDRESS', verifiers?.unprocessedDeposit],
@@ -86,7 +88,7 @@ export async function run(): Promise<void> {
   // Anchored on this file rather than cwd so it lands in the same place from any directory.
   const out = join(dirname(fileURLToPath(import.meta.url)), '../../.env');
   writeFileSync(out, set.map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
-  console.log(`wrote ${out} (${set.length} keys, env=${env} version=${version})`);
+  console.log(`wrote ${out} (${set.length} keys, deploymentEnv=${deploymentEnv} version=${version})`);
 }
 
 runAsScript(import.meta.url, run);

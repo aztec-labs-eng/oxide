@@ -1,4 +1,4 @@
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -49,13 +49,13 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--to', '05-registry'])).toMatchObject({ to: '05-registry' });
+    expect(parseDeployArgs(['--version', 'v4', '--to', '05-manifest'])).toMatchObject({ to: '05-manifest' });
   });
 
   it('parses --from with --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--to', '05-registry'])).toMatchObject({
+    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--to', '05-manifest'])).toMatchObject({
       from: '03-enclave-fleet',
-      to: '05-registry',
+      to: '05-manifest',
     });
   });
 
@@ -78,7 +78,7 @@ describe('parseDeployArgs', () => {
   });
 
   it('rejects --from after --to in the sequence', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-registry', '--to', '03-enclave-fleet'])).toThrow(
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-manifest', '--to', '03-enclave-fleet'])).toThrow(
       /comes after --to/,
     );
   });
@@ -86,18 +86,18 @@ describe('parseDeployArgs', () => {
 
 describe('stepsFor', () => {
   it('runs the full sequence on the test envs', () => {
-    for (const env of ['dev', 'staging'] as const) {
-      expect(stepsFor(profileFor(env))).toEqual([...STEPS]);
+    for (const deploymentEnv of ['dev', 'staging'] as const) {
+      expect(stepsFor(profileFor(deploymentEnv))).toEqual([...STEPS]);
     }
   });
-  it('excludes the subsidy-funding and relayer steps on prod but keeps the registry publish and resolver cutover', () => {
+  it('excludes the subsidy-funding and relayer steps on prod but keeps the manifest publish and resolver cutover', () => {
     expect(stepsFor(profileFor('prod'))).toEqual([
       'build',
       '01-l1',
       '02-l2',
       '03-enclave-fleet',
       '04-register',
-      '05-registry',
+      '05-manifest',
       '07-resolver-cutover',
       '09-smoke',
     ]);
@@ -114,7 +114,7 @@ describe('selectSteps', () => {
   it('runs from a step to the end', () => {
     expect(selectSteps({ ...base, from: '04-register' }, dev)).toEqual([
       '04-register',
-      '05-registry',
+      '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
       '08-fund-subsidies',
@@ -125,10 +125,10 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
   });
   it('runs the inclusive range bounded by --from and --to', () => {
-    expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-registry' }, dev)).toEqual([
+    expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-manifest' }, dev)).toEqual([
       '03-enclave-fleet',
       '04-register',
-      '05-registry',
+      '05-manifest',
     ]);
   });
   it('runs a single step with --only', () => {
@@ -159,8 +159,8 @@ describe('selectSteps', () => {
   });
   it('runs the profile sequence on prod, skipping the excluded steps in ranges', () => {
     expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
-    expect(selectSteps({ ...base, from: '05-registry' }, prod)).toEqual([
-      '05-registry',
+    expect(selectSteps({ ...base, from: '05-manifest' }, prod)).toEqual([
+      '05-manifest',
       '07-resolver-cutover',
       '09-smoke',
     ]);
@@ -199,7 +199,9 @@ describe('parseSeedArgs', () => {
 
 describe('parseImportArgs', () => {
   it('collects the import inputs', () => {
-    expect(parseImportArgs(['--version', 'v4', '--from-env', 'dev', '--from-profile', 'oxide', '--plan'])).toEqual({
+    expect(
+      parseImportArgs(['--version', 'v4', '--from-deployment-env', 'dev', '--from-profile', 'oxide', '--plan']),
+    ).toEqual({
       version: 'v4',
       fromEnv: 'dev',
       fromProfile: 'oxide',
@@ -207,9 +209,9 @@ describe('parseImportArgs', () => {
       force: false,
     });
   });
-  it('requires --version and --from-env', () => {
-    expect(() => parseImportArgs(['--from-env', 'dev'])).toThrow(/--version is required/);
-    expect(() => parseImportArgs(['--version', 'v4'])).toThrow(/--from-env is required/);
+  it('requires --version and --from-deployment-env', () => {
+    expect(() => parseImportArgs(['--from-deployment-env', 'dev'])).toThrow(/--version is required/);
+    expect(() => parseImportArgs(['--version', 'v4'])).toThrow(/--from-deployment-env is required/);
   });
 });
 

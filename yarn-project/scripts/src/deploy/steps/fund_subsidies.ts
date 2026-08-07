@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
@@ -18,23 +18,27 @@ const TARGET_TOKENS = 10_000n;
  * Mint the test token to the version's subsidy managers so they can pay out. Both managers settle
  * subsidies from their token balance: the DepositSubsidyManager tops up sweep rewards, the
  * WithdrawalSubsidyManager pays withdrawal + prover batch profits. Tops each up to
- * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Test envs only — the
+ * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Test deployment envs only — the
  * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
  *
- *   --env dev --version v4 [--plan]
+ *   --deployment-env dev --version v4 [--plan]
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  if (profileFor(env).l1Token !== 'deploy-test') {
-    throw new Error(`08-fund-subsidies: '${env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`);
+  if (profileFor(deploymentEnv).l1Token !== 'deploy-test') {
+    throw new Error(
+      `08-fund-subsidies: '${deploymentEnv}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`,
+    );
   }
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   const [token, depositSubsidyManager, withdrawalSubsidyManager, chainId, l1RpcUrl] = await Promise.all([
     state.token(),

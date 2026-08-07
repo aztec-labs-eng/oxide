@@ -11,7 +11,7 @@ import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js'
 import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { readDevL2AccountAddress, readDevL2AccountSecret } from './aws_env.js';
+import { readDevL2AccountAddress, readDevL2AccountSecret } from './deployment_env.js';
 import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
@@ -41,7 +41,7 @@ interface SignerCoords {
 export interface RegisterInstanceOpts {
   version: string;
   state: VersionState;
-  /** Held while sending L1 txs; registrars share the env's key. */
+  /** Held while sending L1 txs; registrars share the deployment env's key. */
   l1Lock: L1Lock;
 }
 
@@ -227,8 +227,8 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
  *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda. */
 async function getOperatorAccount(version: string, ctx: ScriptContext, state: VersionState): Promise<AccountManager> {
   const [address, secretPair] = await Promise.all([
-    readDevL2AccountAddress(state.env, version, 'operator'),
-    readDevL2AccountSecret(state.env, version, 'operator'),
+    readDevL2AccountAddress(state.deploymentEnv, version, 'operator'),
+    readDevL2AccountSecret(state.deploymentEnv, version, 'operator'),
   ]);
   if (!address || !secretPair) {
     throw new Error(

@@ -16,7 +16,7 @@ const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
-  'OXIDE_ENV_REGISTRY_URL',
+  'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'OXIDE_VERSION',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
@@ -78,8 +78,12 @@ export interface CliOptionSpec {
 }
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
-  { flags: '--env-registry <url>', description: 'env registry URL', env: 'OXIDE_ENV_REGISTRY_URL' },
-  { flags: '--version <version>', description: 'env registry version to run', env: 'OXIDE_VERSION' },
+  {
+    flags: '--deployment-env-manifest <url>',
+    description: 'deployment env manifest URL',
+    env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
+  },
+  { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
   { flags: '--l1-rpc <url>', description: 'L1 RPC URL', env: 'L1_RPC_URL', fallback: ['ETHEREUM_HOST'] },
   {
     flags: '--aztec-node <url>',
@@ -190,7 +194,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--deposit-subsidy-manager <address>',
     description:
-      'DepositSubsidyManager for deposit sweeps (defaults from the env registry; required if unpublished and ' +
+      'DepositSubsidyManager for deposit sweeps (defaults from the env manifest; required if unpublished and ' +
       'deposits submit)',
     env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'deposit subsidy manager'),
@@ -198,7 +202,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--withdrawal-subsidy-manager <address>',
     description:
-      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env registry; required if ' +
+      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env manifest; required if ' +
       'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
@@ -242,7 +246,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--operation-executor <address>',
-    description: 'OperationExecutor for broadcast L1 operations (defaults to the env registry entry)',
+    description: 'OperationExecutor for broadcast L1 operations (defaults to the env manifest entry)',
     env: 'OXIDE_RELAYER_OPERATION_EXECUTOR',
     parseVal: value => parseAddress(value, 'operation executor'),
   },

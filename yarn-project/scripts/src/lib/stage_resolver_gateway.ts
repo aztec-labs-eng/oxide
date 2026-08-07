@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { EnvState } from '@oxide/deploy-lib/env_state.js';
+import type { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
 import { spawnSync } from 'node:child_process';
@@ -14,10 +14,10 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * Resolves the substrate handles + resolver env `resolver-gateway-stage.sh` needs and runs it, creating or updating
  * the gateway function. Secret names are passed, never values — the function resolves them at cold start.
  */
-export async function stageResolverGateway(state: EnvState, opts: { force: boolean }): Promise<void> {
+export async function stageResolverGateway(state: DeploymentEnvState, opts: { force: boolean }): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env 01-contracts step first.');
+    throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
   const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn] = await Promise.all([
     state.ecrResolverServiceUri(),
@@ -32,7 +32,7 @@ export async function stageResolverGateway(state: EnvState, opts: { force: boole
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ENV_NAME: state.env,
+    DEPLOYMENT_ENV_NAME: state.deploymentEnv,
     FORCE: opts.force ? 'true' : 'false',
     RESOLVER_SERVICE_URI: resolverUri,
     FUNCTION_NAME: substrate.functionName,

@@ -4,7 +4,7 @@ import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
-import { L1_IMPORT_KEYS, VERSION_IMPORT_KEYS, applyImport, planImport } from './import_env.js';
+import { L1_IMPORT_KEYS, VERSION_IMPORT_KEYS, applyImport, planImport } from './import_deployment_env.js';
 
 /** In-memory SSM stand-in covering the Get/Put commands the import drives. */
 class FakeSsm {
@@ -35,8 +35,8 @@ function named(name: string, message: string): Error {
 
 const noSecrets = { send: () => Promise.reject(new Error('secrets not used by import')) } as unknown;
 
-function makeState(env: 'dev' | 'staging', ssm: FakeSsm): VersionState {
-  return new VersionState('v4', ssm as unknown as SSMClient, noSecrets as SecretsManagerClient, env);
+function makeState(deploymentEnv: 'dev' | 'staging', ssm: FakeSsm): VersionState {
+  return new VersionState('v4', ssm as unknown as SSMClient, noSecrets as SecretsManagerClient, deploymentEnv);
 }
 
 /** A fully-deployed source: chain-id + every importable key. */

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# Per-env staging of the off-chain HTTP services (account-service, resolver-service).
-# Builds service images, pushes them to ECR under tag <env>-<gitshort>,
+# Per-deployment-env staging of the off-chain HTTP services (account-service, resolver-service).
+# Builds service images, pushes them to ECR under tag <deployment-env>-<gitshort>,
 # launches-or-reuses the shared (non-Nitro) service host, associates the host's
 # stable EIP, and stages each service over SSM. account-service is reached at the
 # EIP directly on its port, resolver-service via CloudFront (pointed at the host's
 # public DNS) for HTTPS. The host registers nowhere — no load balancer.
 # account-service public on the EIP is a testnet-only posture: it verifies nothing
-# and its signatures cost nothing on Sepolia; STAGE_ACCOUNT=false (envs without the
+# and its signatures cost nothing on Sepolia; STAGE_ACCOUNT=false (deployment envs without the
 # ERC-4337 stack) stages resolver-service only. The relayer is not staged here —
 # each version runs its own relayer host (deploy/relayer-stage.sh).
 #
@@ -18,7 +18,7 @@
 #
 # All inputs arrive via env (the operator / TS step resolves them from SSM +
 # Secrets Manager); diagnostics go to stderr. Inputs:
-#   ENV_NAME                     env name (default dev)
+#   DEPLOYMENT_ENV_NAME                     env name (default dev)
 #   STAGE_ACCOUNT                "false" skips account-service entirely (default true)
 #   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs (account only when staged)
 #   LAUNCH_TEMPLATE_ID           service-host launch template
@@ -51,7 +51,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=services/aws/lib.sh
 source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
-ENV_NAME="${ENV_NAME:-dev}"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 RESOLVER_START="${RESOLVER_START:-false}"
 STAGE_ACCOUNT="${STAGE_ACCOUNT:-true}"
@@ -66,10 +66,10 @@ ecr_login() { oxide::ecr_login "$RESOLVER_SERVICE_URI"; }
 ecr_tag_exists() { oxide::ecr_tag_exists "$@"; }
 
 for var in RESOLVER_SERVICE_URI LAUNCH_TEMPLATE_ID EIP_ALLOCATION_ID; do
-  [ -n "${!var:-}" ] || die "env-services-stage: missing required env ${var}."
+  [ -n "${!var:-}" ] || die "deployment-env-services-stage: missing required env ${var}."
 done
 if [ "$STAGE_ACCOUNT" = true ]; then
-  [ -n "${ACCOUNT_SERVICE_URI:-}" ] || die "env-services-stage: missing required env ACCOUNT_SERVICE_URI."
+  [ -n "${ACCOUNT_SERVICE_URI:-}" ] || die "deployment-env-services-stage: missing required env ACCOUNT_SERVICE_URI."
 fi
 for t in aws docker jq git; do
   command -v "$t" >/dev/null 2>&1 || die "${t} not found on PATH."
@@ -80,7 +80,7 @@ done
 # Tag by env + commit. Same inputs ⇒ same tag ⇒ reuse (the build is
 # deterministic). FORCE pushes under a fresh tag rather than failing on the
 # immutable-tag overwrite.
-TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+TAG="${DEPLOYMENT_ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 RESOLVER_REPO="${RESOLVER_SERVICE_URI##*/}"
 
 account_exists=false
@@ -140,7 +140,7 @@ fi
 
 # ---------- Launch or reuse the service host ----------
 
-NAME_TAG="oxide-svc-${ENV_NAME}-host"
+NAME_TAG="oxide-svc-${DEPLOYMENT_ENV_NAME}-host"
 
 discover_running_host() {
   local ids
@@ -253,7 +253,7 @@ case "$RESOLVER_MODE" in
     # Behind the CDN, so the real client IP arrives in the last X-Forwarded-For entry.
     RESOLVER_TRUST_PROXY=true
     # Checked here so a missing limiter store fails the stage, not the staged unit's config load.
-    [ -n "${OXIDE_RESOLVER_REDIS_URL:-}" ] || die "env-services-stage: all mode requires OXIDE_RESOLVER_REDIS_URL (the gateway's rate limiter has no in-process fallback)."
+    [ -n "${OXIDE_RESOLVER_REDIS_URL:-}" ] || die "deployment-env-services-stage: all mode requires OXIDE_RESOLVER_REDIS_URL (the gateway's rate limiter has no in-process fallback)."
     ;;
   watcher)
     RESOLVER_SVC=oxide-resolver-watcher
@@ -263,9 +263,9 @@ case "$RESOLVER_MODE" in
     RESOLVER_DEFAULT_PORT=8083
     # Serves /health on loopback only; no proxy in front of it.
     RESOLVER_TRUST_PROXY=false
-    [ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "env-services-stage: watcher mode requires OXIDE_RESOLVER_DB_URL."
+    [ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "deployment-env-services-stage: watcher mode requires OXIDE_RESOLVER_DB_URL."
     ;;
-  *) die "env-services-stage: OXIDE_RESOLVER_MODE must be all or watcher (got '${RESOLVER_MODE}'); the gateway half is staged by resolver-gateway-stage.sh." ;;
+  *) die "deployment-env-services-stage: OXIDE_RESOLVER_MODE must be all or watcher (got '${RESOLVER_MODE}'); the gateway half is staged by resolver-gateway-stage.sh." ;;
 esac
 
 # resolver: the version-independent half is always written. The SIPABroadcaster

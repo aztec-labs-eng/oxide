@@ -54,7 +54,7 @@ interface BaseEvaluateProfitParams {
 }
 
 interface AllowUnprofitableParams extends BaseEvaluateProfitParams {
-  /** Bypass the profit check entirely (test-envs, incident response). */
+  /** Bypass the profit check entirely (test deployment envs, incident response). */
   allowUnprofitable: true;
 }
 

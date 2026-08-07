@@ -2,7 +2,7 @@ import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/clien
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
-import { EnvState } from './env_state.js';
+import { DeploymentEnvState } from './deployment_env_state.js';
 import {
   HOST_OUTPUT_KEYS,
   L1_L2_OUTPUT_KEYS,
@@ -93,10 +93,10 @@ function newState(version = 'v9'): { st: VersionState; ssm: FakeSsm; secrets: Fa
   return { st, ssm, secrets };
 }
 
-function newEnvState(): { st: EnvState; ssm: FakeSsm; secrets: FakeSecrets } {
+function newDeploymentEnvState(): { st: DeploymentEnvState; ssm: FakeSsm; secrets: FakeSecrets } {
   const ssm = new FakeSsm();
   const secrets = new FakeSecrets();
-  const st = new EnvState('dev', ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient);
+  const st = new DeploymentEnvState('dev', ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient);
   return { st, ssm, secrets };
 }
 
@@ -344,20 +344,20 @@ describe('VersionState secrets', () => {
   });
 });
 
-describe('EnvState relayer secrets', () => {
+describe('DeploymentEnvState relayer secrets', () => {
   it('reads and validates the optional prover node URL', async () => {
-    const { st, secrets } = newEnvState();
+    const { st, secrets } = newDeploymentEnvState();
     secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');
     expect(await st.proverNodeUrl()).toBe('https://prover.example/rpc');
   });
 
   it('returns undefined when the optional prover node URL is absent', async () => {
-    const { st } = newEnvState();
+    const { st } = newDeploymentEnvState();
     expect(await st.proverNodeUrl()).toBeUndefined();
   });
 
   it('rejects a non-http prover node URL', async () => {
-    const { st, secrets } = newEnvState();
+    const { st, secrets } = newDeploymentEnvState();
     secrets.seed('oxide/dev/prover-node-url', 'ftp://nope');
     await expect(st.proverNodeUrl()).rejects.toThrow(/http/);
   });
@@ -415,7 +415,7 @@ describe('VersionState.readDeployment', () => {
     await expect(st.readDeployment()).rejects.toThrow(/--relayer-key/);
   });
 
-  it('omits relayerAddress when the env profile has no relayer', async () => {
+  it('omits relayerAddress when the deployment env profile has no relayer', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
     const tuple = await st.readDeployment({ requireRelayer: false });
@@ -437,7 +437,7 @@ describe('VersionState relayer key', () => {
   it('points at the seed command when the key is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getRelayerKey()).toBeUndefined();
-    await expect(st.relayerKey()).rejects.toThrow(/seed --env dev --version v9 --relayer-key/);
+    await expect(st.relayerKey()).rejects.toThrow(/seed --deployment-env dev --version v9 --relayer-key/);
   });
 
   it('rejects a malformed stored key', async () => {
