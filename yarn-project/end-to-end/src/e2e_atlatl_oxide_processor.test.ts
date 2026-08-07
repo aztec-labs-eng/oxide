@@ -8,9 +8,10 @@ import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
+import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } from '@oxide/atlatl-oxide/index.js';
+import { deployOperationExecutor } from '@oxide/l1-contracts';
 
-import { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import { InMemoryWithdrawalJobStore, PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
 import type { Hex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
@@ -26,10 +27,11 @@ const DEPOSIT_AMOUNT = 1_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-// Distinct mnemonic indices for the two competing processors (tip test) and the single profit-test processor,
-// so their L1 reward addresses differ.
+// Distinct mnemonic indices for the two competing processors (tip test), the single profit-test processor, and
+// the floor-test processor, so their L1 reward addresses differ.
 const PROCESSOR_ADDRESS_INDICES = [50, 51];
 const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
+const FLOOR_PROCESSOR_ADDRESS_INDEX = 53;
 
 // Fixed-profit-subsidy test: the manager is loaded with the real gas model plus a gas-price ceiling and
 // token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
@@ -41,14 +43,17 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
 const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
-// A trivial linear oracle: gas is free and token value maps 1:1, so any positive processor tip makes
-// the batch profitable. Keeps the test focused on discovery → finalization rather than pricing.
+// A trivial oracle: gas is free, native value prices to zero, and token value maps 1:1 — so any positive
+// processor tip makes the batch profitable and the publisher's executor floor is always zero. (The publisher
+// derives its floor from the native and token unit prices through CachedUnitPriceOracle, which is why
+// getNativeTokenPrice must be zero, not just getTokenAmountForNative.) Keeps the tests focused on
+// discovery → finalization rather than pricing.
 const priceOracle: PriceOracle = {
   getGasCost: () => Promise.resolve(0n),
   getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: value => Promise.resolve(value),
+  getNativeTokenPrice: () => Promise.resolve(0n),
   getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
+  getTokenAmountForNative: (_token, _nativeValue, _roundUp) => Promise.resolve(0n),
 };
 
 describe('e2e_atlatl_oxide_processor', () => {
@@ -69,6 +74,8 @@ describe('e2e_atlatl_oxide_processor', () => {
   let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
+  // OperationExecutor every processor submits its batches through; deployed once for all portals.
+  let operationExecutor: EthAddress;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -77,12 +84,14 @@ describe('e2e_atlatl_oxide_processor', () => {
     portalUnderTest: Portal,
     l1Signer: ExtendedViemWalletClient,
     l1TxConfig?: Partial<L1TxUtilsConfig>,
+    overrides: Partial<OxideTippedWithdrawalProcessorConfig> = {},
   ) =>
     await OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
       poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
+      operationExecutor,
       teeSigner: portalUnderTest.signer,
       l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
       priceOracle,
@@ -90,6 +99,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       txSourceOptions: { pollingIntervalMS: 500 },
       profitManagerOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
+      ...overrides,
     });
 
   beforeAll(async () => {
@@ -101,6 +111,8 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
+
+    operationExecutor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
 
     // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
@@ -198,6 +210,10 @@ describe('e2e_atlatl_oxide_processor', () => {
       expect(balanceIncrements0).toContain(processorTip0);
       expect(balanceIncrements0).toContain(0n);
 
+      // The batch settled through the OperationExecutor, which forwards the full payout: the tip landed on the
+      // processor EOA (asserted above) and nothing stuck to the executor.
+      expect(await portal.getPublicTokenBalance(operationExecutor)).toBe(0n);
+
       // Stop the processor that claimed the tip. So the other processor can claim the tip next time.
       const processorWithTip = balanceIncrements0[0] ? processors[0] : processors[1];
       await processorWithTip.stop();
@@ -284,6 +300,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       );
 
       const tokensReceived = (await profitPortal.getPublicTokenBalance(profitProcessorAddress)) - tokenBefore;
+      // The executor forwarded the whole payout (tip + subsidy) to the processor EOA and kept nothing.
+      expect(await profitPortal.getPublicTokenBalance(operationExecutor)).toBe(0n);
       // Everything the processor's reward address spent on L1 in the window is the settlement tx's gas (its only
       // L1 tx), priced into tokens at the manager's token/ETH rate — the same rate the subsidy reimburses at.
       const ethPaid = ethBefore - (await l1Client.getBalance({ address: recipient }));
@@ -302,6 +320,74 @@ describe('e2e_atlatl_oxide_processor', () => {
       // After paying for the settlement tx, the real profit lands within 1% of the configured fixed profit.
       const diff = profit > FIXED_PROFIT_TOKEN ? profit - FIXED_PROFIT_TOKEN : FIXED_PROFIT_TOKEN - profit;
       expect(diff * 100n).toBeLessThanOrEqual(FIXED_PROFIT_TOKEN);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'defers a batch whose quoted payout is below the executor floor, submitting nothing',
+    async () => {
+      // Own portal + processor with an oracle that prices wei 1:1 into the quote currency: the publisher's
+      // break-even floor (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
+      // free for the selection side so the batch is still handed to the publisher.
+      const floorOracle: PriceOracle = {
+        getGasCost: () => Promise.resolve(0n),
+        getBaseFee: () => Promise.resolve(0n),
+        getNativeTokenPrice: value => Promise.resolve(value),
+        getTokenPrice: (_token, value) => Promise.resolve(value),
+        getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
+      };
+      const floorPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      const floorSigner = createExtendedL1Client(
+        l1RpcUrls,
+        mnemonicToAccount(MNEMONIC, { addressIndex: FLOOR_PROCESSOR_ADDRESS_INDEX }),
+        foundry,
+      );
+      const floorProcessorAddress = EthAddress.fromString(floorSigner.account.address);
+      await rollupSetup.context.ethCheatCodes.setBalance(floorProcessorAddress, 10n ** 20n);
+      const floorStore = new InMemoryWithdrawalJobStore();
+      const floorProcessor = await createProcessor(floorPortal, floorSigner, undefined, {
+        priceOracle: floorOracle,
+        createStore: () => floorStore,
+      });
+      await floorProcessor.start();
+
+      try {
+        const sharedSecretSalt = Fr.random();
+        const { event } = await floorPortal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+        const { leafIndex: messageLeafIndex, messageKey } = event!;
+        await rollupSetup.makeInboxMessageConsumable(messageKey);
+        await floorPortal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+
+        logger.info('Alice initiates a floor-test withdraw whose tip cannot cover the executor floor');
+        const init = await floorPortal.withdraw(alice, BOB_L1_RECIPIENT, 400n, 70n, 20n);
+        await rollupSetup.waitForReceiptProven(init.receipt);
+
+        logger.info('Polling until the executor floor sends the batch back to proven');
+        // A staged candidate that reappears as proven was declined by the publisher's floor check: a submitted job
+        // would have been deleted (consumed) or marked retrying instead.
+        let sawCandidate = false;
+        await retryUntil(
+          async () => {
+            const jobs = await floorStore.getJobs();
+            sawCandidate ||= jobs.some(job => job.status === 'candidate');
+            return sawCandidate && jobs.some(job => job.status === 'proven');
+          },
+          'batch declined by executor floor',
+          120,
+          1,
+        );
+
+        // A floor miss is a price event, not a submission failure: the retry budget is untouched.
+        const [deferred] = await floorStore.getJobs();
+        expect(deferred.retries).toBe(0);
+        // Nothing was submitted: the recipient is unpaid and no payout moved to the processor or the executor.
+        expect(await floorPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
+        expect(await floorPortal.getPublicTokenBalance(floorProcessorAddress)).toBe(0n);
+        expect(await floorPortal.getPublicTokenBalance(operationExecutor)).toBe(0n);
+      } finally {
+        await floorProcessor.stop();
+      }
     },
     TIMEOUT,
   );

@@ -61,9 +61,6 @@ export interface BatchingPolicy {
   minBatchProfit: bigint;
   // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
   minBatchProfitMarginBps: bigint;
-  // Batch withdrawals even when the reward does not cover gas.
-  // Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
-  allowUnprofitable: boolean;
   // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
   // bound the batch.
   maxItemsPerBatch?: number;

@@ -8,12 +8,17 @@ export {
 
 export const TRANSACTION_POLICY__MAX_BATCH_GAS = L1_TRANSACTION_GAS_CAP;
 
+// Worst-case gas the OperationExecutor wrapper adds on top of the bare `Pool.processWithdrawals` call.
+export const EXECUTOR_MAX_OVERHEAD_GAS = 65_000n;
+
 export const BATCHING_POLICY__MIN_WITHDRAWAL_TIP = 0n;
 export const BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT = 0n;
 export const BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS = 0n;
 export const BATCHING_POLICY__MIN_BATCH_PROFIT = 0n;
 export const BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS = 0n;
-export const BATCHING_POLICY__ALLOW_UNPROFITABLE = false;
+
+// Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
+export const ALLOW_UNPROFITABLE = false;
 
 export const PROFIT_MANAGER__POLLING_INTERVAL_MS = 5_000;
 // How long an unprofitable batch is held out of re-pricing. Set above the price-oracle TTLs so the next

@@ -55,6 +55,12 @@ export class WithdrawalSubsidyManagerContract {
     return EthAddress.fromString(await this.manager.read.PORTAL());
   }
 
+  /** The ETH/USD AggregatorV3 feed the manager prices gas with. */
+  @memoize
+  async priceFeed(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.manager.read.PRICE_FEED());
+  }
+
   /** An account's balance of the portal token. A zero balance means the next transfer to it pays the
    *  zero→non-zero SSTORE premium — used to price the withdrawal-recipient cold-write premium. */
   async balanceOf(account: Hex): Promise<bigint> {

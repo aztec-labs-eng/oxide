@@ -1,6 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
@@ -22,10 +23,13 @@ export interface L1OperationRelayerConfig {
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
   /**
-   * Submission policy; `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it. Undefined runs
-   * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
+   * Submission policy; `executor`, `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it. Undefined
+   * runs sync-only: operations are still discovered and persisted (the payload window is short-lived) but never
+   * executed.
    */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
+  /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
+  executor?: EthAddress;
   l1TxUtils?: QueuedL1TxUtils;
   l1TxStore?: IL1TxStore;
   priceOracle?: PriceOracle;
@@ -65,11 +69,11 @@ export class L1OperationRelayer {
 
     let submitter: L1OperationSubmitter | undefined;
     if (config.l1OperationsSubmission) {
-      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle || !config.l1OperationsSubmission.executor) {
+      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle || !config.executor) {
         throw new Error('L1 operation submission requires l1TxUtils, l1TxStore, a priceOracle, and an executor');
       }
       submitter = new L1OperationSubmitter({
-        executor: config.l1OperationsSubmission.executor,
+        executor: config.executor,
         l1TxUtils: config.l1TxUtils,
         l1TxStore: config.l1TxStore,
         store: config.store,

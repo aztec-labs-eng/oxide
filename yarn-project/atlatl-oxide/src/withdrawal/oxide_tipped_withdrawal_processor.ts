@@ -38,11 +38,15 @@ export interface OxideTippedWithdrawalProcessorConfig {
   poolAddress: EthAddress;
   portalAddress: EthAddress;
   subsidyManagerAddress: EthAddress;
+  // OperationExecutor batches are submitted through, so the realized reward is floor-checked on-chain.
+  operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: L1TxUtils;
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
+  // Batch withdrawals even when the reward does not cover gas.
+  allowUnprofitable?: boolean;
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
@@ -102,10 +106,12 @@ export class OxideTippedWithdrawalProcessor {
     const processor = await WithdrawalProcessor.create({
       node: config.node,
       poolAddress: config.poolAddress,
+      operationExecutor: config.operationExecutor,
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
       priceOracleOptions: config.priceOracleOptions,
+      allowUnprofitable: config.allowUnprofitable,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,

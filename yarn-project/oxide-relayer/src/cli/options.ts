@@ -49,7 +49,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
-  'OXIDE_RELAYER_OPERATION_EXECUTOR',
+  'OXIDE_RELAYER_PRICE_FEED',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
@@ -245,10 +245,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
   },
   {
-    flags: '--operation-executor <address>',
-    description: 'OperationExecutor for broadcast L1 operations (defaults to the env manifest entry)',
-    env: 'OXIDE_RELAYER_OPERATION_EXECUTOR',
-    parseVal: value => parseAddress(value, 'operation executor'),
+    flags: '--price-feed <address>',
+    description:
+      'ETH/USD Chainlink feed used to price gas in token terms (defaults from the subsidy managers when they ' +
+      'publish one)',
+    env: 'OXIDE_RELAYER_PRICE_FEED',
+    parseVal: value => parseAddress(value, 'price feed'),
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',

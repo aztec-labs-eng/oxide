@@ -27,16 +27,21 @@ export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'in
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
   poolAddress: EthAddress;
+  // OperationExecutor batches are submitted through, so the realized reward is floor-checked on-chain.
+  operationExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1TxUtils: L1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
+  // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
+  // Defaults to config.ALLOW_UNPROFITABLE.
+  allowUnprofitable?: boolean;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
-  // How long an unprofitable batch is held out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  // How long the profit manager holds an unprofitable set out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -80,22 +85,26 @@ export class WithdrawalProcessor {
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
     const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
-
-    this.publisher = new BatchPublisher({
-      store,
-      pool: options.pool,
-      outbox: options.outbox,
-      portals: options.portals,
-      l1TxUtils: options.l1TxUtils,
-      maxRetries,
-      onError: options.onError,
-    });
+    const allowUnprofitable = options.allowUnprofitable ?? config.ALLOW_UNPROFITABLE;
 
     const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {
       gasCostTtlMs: config.PRICE_ORACLE__GAS_COST_TTL_MS,
       nativeTokenPriceTtlMs: config.PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
       tokenPriceTtlMs: config.PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
       ...options.priceOracleOptions,
+    });
+
+    this.publisher = new BatchPublisher({
+      store,
+      pool: options.pool,
+      outbox: options.outbox,
+      operationExecutor: options.operationExecutor,
+      priceOracle,
+      portals: options.portals,
+      l1TxUtils: options.l1TxUtils,
+      maxRetries,
+      allowUnprofitable,
+      onError: options.onError,
     });
 
     this.manager = new ProfitableJobManager({
@@ -110,13 +119,13 @@ export class WithdrawalProcessor {
       priceOracle,
       deferralBackoffMs,
       maxRetries,
+      allowUnprofitable,
       defaultBatchingPolicy: {
         minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
         minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
         minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-        allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
       publisher: this.publisher,
       onError: options.onError,

@@ -111,6 +111,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
+    priceFeed: opts.priceFeed ? EthAddress.fromString(opts.priceFeed) : undefined,
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
@@ -183,7 +184,6 @@ function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPol
 
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
-    executor: opts.operationExecutor ? EthAddress.fromString(opts.operationExecutor) : undefined,
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
     maxRetries: opts.l1OperationsMaxRetries!,
   };

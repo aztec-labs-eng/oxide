@@ -39,13 +39,11 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * The executor pays the tx sender, so the operator must trust the deployment it points at. Routing
+ * Operations submit through the deployment env manifest's published OperationExecutor for the version. Routing
  * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** OperationExecutor override; defaults to the deployment env manifest's published executor for the version. */
-  executor?: EthAddress;
   /** Backoff before re-checking a deferred operation. */
   retryBackoffMs: number;
   /** Failed executor simulations before an operation is dropped. */
@@ -83,6 +81,8 @@ export interface RunConfig {
   maxFeePerGas?: bigint;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
+  /** ETH/USD Chainlink feed override; defaults from the subsidy managers when they publish one. */
+  priceFeed?: EthAddress;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
@@ -153,7 +153,7 @@ export interface CommanderRunOptions {
   withdrawalMinTip?: string;
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;
-  operationExecutor?: string;
+  priceFeed?: string;
   l1OperationsPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;

@@ -1,4 +1,5 @@
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -15,6 +16,7 @@ export async function startEarlyProofStarter(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
   l1TxUtils: L1TxUtils,
+  priceFeed: EthAddress | undefined,
 ): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
@@ -27,7 +29,8 @@ export async function startEarlyProofStarter(
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
+  // The early-proof policy only reads getGasCost, so the feed is passed for consistency, not behavior.
+  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier, priceFeed);
 
   const starter = await ProfitablePartialEpochProofStarter.createWithWithdrawalSubsidyManager({
     nodeUrl: config.aztecNodeUrl,

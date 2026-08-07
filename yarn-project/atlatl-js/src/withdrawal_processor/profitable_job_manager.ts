@@ -8,6 +8,7 @@ import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
+import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
 import {
   BatchingPolicy,
   CandidateWithdrawalJob,
@@ -28,6 +29,8 @@ export interface ProfitableJobManagerOptions {
   priceOracle: PriceOracle;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
+  /** Batch withdrawals even when the reward does not cover gas; skips all pricing and profit checks. */
+  allowUnprofitable: boolean;
   intervalMs: number;
   deferralBackoffMs: number;
   maxRetries: number;
@@ -189,6 +192,7 @@ export class ProfitableJobManager {
       ...this.options.defaultBatchingPolicy,
       ...omitUndefined(portalPolicy ?? {}),
     };
+    const { allowUnprofitable } = this.options;
 
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
@@ -199,6 +203,8 @@ export class ProfitableJobManager {
 
     if (eligibleJobs.length > 0) {
       // Simulate to find the jobs whose Portal call the Pool would skip, and exclude them from the eligible jobs.
+      // The bare Pool call is enough here — the per-op ProcessResult[] is what this needs, and Pool behavior is
+      // sender-independent, so wrapping in the executor would only obscure the result.
       const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(
         0,
         policy.maxItemsPerBatch ?? eligibleJobs.length,
@@ -223,8 +229,8 @@ export class ProfitableJobManager {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      // Skip the subsidy-manager query when the policy submits regardless of profit.
-      const subsidy = policy.allowUnprofitable
+      // Skip the subsidy-manager query when the relayer submits regardless of profit.
+      const subsidy = allowUnprofitable
         ? 0n
         : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { gasPriceWei })).subsidy;
       const args = [
@@ -232,13 +238,16 @@ export class ProfitableJobManager {
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
       ] as const;
-      // Gas estimation is still needed to honour the batch gas cap.
-      const totalGas = await poolContract.estimateGas.processWithdrawals(args, { account });
+      // Gas estimation is still needed to honour the batch gas cap. The estimate is of the bare Pool call, but the
+      // publisher submits through the OperationExecutor — add its overhead so the profit check and the gas cap
+      // price the tx that is actually sent.
+      const totalGas =
+        (await poolContract.estimateGas.processWithdrawals(args, { account })) + EXECUTOR_MAX_OVERHEAD_GAS;
       return { totalGas, subsidy };
     };
 
     const isBatchProfitable = (gas: bigint, reward: bigint, gasPriceWei: bigint): Promise<boolean> =>
-      policy.allowUnprofitable
+      allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
             token: context.token,
@@ -257,8 +266,8 @@ export class ProfitableJobManager {
         maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
       });
 
-    // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
-    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await safeGasPrice();
+    // Prices only feed the profitability check, so skip them when the relayer submits regardless of profit.
+    const gasPriceAtSelection = allowUnprofitable ? 0n : await safeGasPrice();
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
