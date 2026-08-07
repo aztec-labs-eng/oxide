@@ -1,4 +1,3 @@
-import { profileFor } from './env_profile.js';
 import {
   type CachedL2Account,
   type DeployEnv,
@@ -13,14 +12,13 @@ import {
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `staging`, and
- * `prod` pull every input from AWS under their own `/oxide/<env>/…` scope. Behavior differences
- * between the envs live in the {@link profileFor} capability table, not in env literals here.
+ * Every env pulls its inputs from AWS under its own `/oxide/<env>/…` scope. Behavior differences
+ * between the envs live in the `env_profile.ts` capability table, not in env literals here.
  */
 
 export type { CachedL2Account, DeployEnv, L2AccountRole, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging', 'prod'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['dev', 'staging', 'prod'];
 
 /** Validate a bare env value against the supported whitelist. Throws on any unknown value. */
 export function requireDeployEnv(value: string): DeployEnv {
@@ -31,24 +29,13 @@ export function requireDeployEnv(value: string): DeployEnv {
 }
 
 /**
- * True for every AWS-backed env (`dev`, `staging`, `prod`) — anything that pulls its config from
- * `/oxide/<env>/…` SSM + Secrets rather than from local dotenv; `local` is the only env it returns
- * false for. Use this for the "is this an AWS deploy?" branch instead of enumerating env literals so
- * a newly added AWS env is never accidentally omitted. Returns a plain boolean, not
- * a type guard, so the defensive `else if (env !== 'local')` arms downstream still type-check.
- */
-export function isAwsEnv(env: DeployEnv): boolean {
-  return env !== 'local';
-}
-
-/**
- * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
- * Throws on any unknown value — including `prod`.
+ * Read `--env <value>` from argv and validate it. Throws when the flag is absent or the value is
+ * unknown — an env is never inferred.
  */
 export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   const idx = argv.indexOf('--env');
   if (idx === -1) {
-    return 'local';
+    throw new Error('--env is required (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
   }
   const value = argv[idx + 1];
   if (!value) {
@@ -75,50 +62,46 @@ export function parseStringFlag(argv: readonly string[], name: string): string |
 /**
  * Per-env config resolved for the hydrate. `l1RpcUrl` comes from Secrets Manager (it embeds an API
  * key); the rest come from version-scoped SSM. The rollup-version pin gets refreshed when Aztec
- * testnet resets (an empty string means "track live"). `l2SponsoredFpcAddress` is empty on
- * fee-juice envs, which seed no sponsored FPC.
+ * testnet resets (an empty string means "track live").
  */
 export interface DevConfig {
   l1ChainId: string;
   l1RpcUrl: string;
   l2NodeUrl: string;
   l2RollupVersion: string;
-  l2SponsoredFpcAddress: string;
 }
 
 /**
- * Inject a version's config + the deployer key into `process.env` so the `env.ts` getters
- * (`ethereumHost()`, `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …)
- * resolve without threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*`
- * plus the shared `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token,
- * enclave-url) are exported too.
+ * Inject a version's config into `process.env` so the `env.ts` getters (`ethereumHost()`,
+ * `l1PrivateKey()`, `nodeUrl()`, `portalAddress()`, …) resolve without
+ * threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*` plus the shared
+ * `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
+ * exported too. The deployer key is fetched only when the caller has not already pinned
+ * `L1_PRIVATE_KEY` — a caller with its own signer (the registrar) must not pull a higher-authority
+ * key into memory just to discard it.
  *
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
  */
 export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Promise<DevConfig> {
   const st = VersionState.forEnv(env, version);
-  const profile = profileFor(env);
 
-  const [l2NodeUrl, l2SponsoredFpcAddress, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
+  const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
-    // Fee-juice envs seed no sponsored FPC; reading it would throw on the missing parameter.
-    profile.feePayment === 'sponsored' ? st.sponsoredFpc() : Promise.resolve(''),
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
-    st.deployerKey(),
+    process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
   ]);
-  const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion, l2SponsoredFpcAddress };
+  const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion };
 
   // Set rather than overwrite if the caller already exported a value — useful for local testing
   // against staged AWS state without putting a real key on disk.
   setIfUnset('ETHEREUM_HOST', config.l1RpcUrl);
   setIfUnset('AZTEC_NODE_URL', config.l2NodeUrl);
-  if (config.l2SponsoredFpcAddress) {
-    setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
+  if (deployerKey) {
+    setIfUnset('L1_PRIVATE_KEY', deployerKey);
   }
-  setIfUnset('L1_PRIVATE_KEY', deployerKey);
   setIfUnset('L1_CHAIN_ID', config.l1ChainId);
 
   // Export this version's outputs. Each is optional: an early step (e.g. the L2 deploy, before the
@@ -189,6 +172,15 @@ export function writeDevL2Account(
   account: CachedL2Account,
 ): Promise<void> {
   return VersionState.forEnv(env, version).writeL2Account(role, account);
+}
+
+export function repinDevL2AccountAddress(
+  env: DeployEnv,
+  version: string,
+  role: L2AccountRole,
+  address: string,
+): Promise<void> {
+  return VersionState.forEnv(env, version).repinL2AccountAddress(role, address);
 }
 
 export function readVersionDeployment(env: DeployEnv, version: string): Promise<VersionDeployment> {

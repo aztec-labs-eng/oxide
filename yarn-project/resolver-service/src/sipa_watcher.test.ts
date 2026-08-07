@@ -11,7 +11,8 @@ import type { Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY } from './day.js';
-import { type ResolutionRecord, ResolverStore, SIPAState } from './resolver_store.js';
+import { LmdbResolverStore } from './lmdb_resolver_store.js';
+import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
@@ -102,7 +103,7 @@ describe('SIPAWatcher', () => {
   const config = { depositTokens: [TOKEN], pollIntervalMs: 1000, logScanWindow: 1000n } as ResolverConfig;
 
   beforeEach(async () => {
-    store = await ResolverStore.openEphemeral();
+    store = await LmdbResolverStore.openEphemeral();
     broadcaster = new MockSipaBroadcaster();
   });
   afterEach(async () => {

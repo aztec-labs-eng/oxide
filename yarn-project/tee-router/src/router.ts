@@ -4,220 +4,263 @@
 //   POST /rpc with x-oxide-tee: <eth address>   → the named enclave, draining or not (a sealed
 //                                                 request only decrypts on the enclave it was
 //                                                 sealed for). Unknown id → 404 tee-unknown.
-//   POST /rpc without the header                 → least-loaded healthy non-draining enclave.
+//   POST /rpc without the header                 → next healthy non-draining enclave, round-robin.
 //                                                 This is the load-balancing decision point: the
 //                                                 attestation a client fetches here determines
 //                                                 which enclave its sealed calls will name.
-//   GET  /health                                 → router liveness (ALB target health).
-//   GET  /targets                                → fleet snapshot, for humans and smoke tests.
+//   GET  /health                                 → ALB target health: 200 once discovery has produced
+//                                                 a fleet view, 503 until then.
+//
+// The fleet view is a snapshot polled on a fixed interval, so request handling never calls AWS and an
+// enclave registered within the last interval is not yet routable.
+//
+// Every routable /rpc request spends its size from a per-client-IP ingress byte allowance
+// (byte_budget.ts): no Content-Length → 411, over the frame cap → 413, exhausted → 429.
 //
 // Routing errors carry an `x-oxide-router-error` header (tee-unknown | no-tee-routable |
-// tee-unreachable); clients treat any of them as "re-fetch attestation, re-seal, retry".
+// tee-unreachable); clients treat any of them as "re-fetch attestation, re-seal, retry". Budget
+// refusals deliberately do not: a retry cannot help until the window turns.
 // Forwarded responses echo `x-oxide-tee` so callers can see who answered.
-import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
-import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
-import { type IncomingMessage, type ServerResponse, createServer, request as httpRequest } from 'node:http';
+import { type CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
+import { type IncomingMessage, type ServerResponse, request as httpRequest } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 
-import { TargetRegistry, type TeeTarget } from './target_registry.js';
+import type { ByteBudget } from './byte_budget.js';
+import { MAX_BODY_BYTES, TEE_HEADER, capped, clientIpOf, send, sendRoutingError, setCors } from './request_utils.js';
+import type { TargetRegistry, TeeTarget } from './target_registry.js';
 
-const HTTP_PORT = parseInt(process.env.OXIDE_ROUTER_HTTP_PORT ?? '8080', 10);
-const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
-const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
-const DISCOVERY_TTL_MS = parseInt(process.env.OXIDE_ROUTER_DISCOVERY_TTL_MS ?? '10000', 10);
-// Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
-const TIMEOUT_MS = parseInt(process.env.OXIDE_ROUTER_TIMEOUT_MS ?? '190000', 10);
-// Mirrors the proxy's cap (one frame: 4-byte header + payload) so oversized bodies fail fast here.
-const MAX_BODY_BYTES = 160 * 1024 * 1024 + 4;
-// CloudWatch dimensions; metrics are skipped when unset (local runs).
-const METRIC_ENV = process.env.OXIDE_ROUTER_METRIC_ENV;
-const METRIC_VERSION = process.env.OXIDE_ROUTER_METRIC_VERSION;
+const METRICS_INTERVAL_MS = 60_000;
 
-const TEE_HEADER = 'x-oxide-tee';
-const ERROR_HEADER = 'x-oxide-router-error';
-
-function requireEnv(name: string): string {
-  const v = process.env[name];
-  if (!v) {
-    throw new Error(`${name} is required`);
-  }
-  return v;
+export interface RouterOptions {
+  timeoutMs: number;
+  connectTimeoutMs: number;
+  budget: ByteBudget;
+  metrics: { client: CloudWatchClient; envName: string; version: string };
 }
 
-const registry = new TargetRegistry(new ServiceDiscoveryClient({}), NAMESPACE, SERVICE, DISCOVERY_TTL_MS);
-const inFlight = new Map<string, number>();
-let roundRobin = 0;
+export class Router {
+  // inFlight feeds only the CloudWatch load metrics; selection is round-robin.
+  private readonly inFlight = new Map<string, number>();
+  private roundRobin = 0;
+  // 429s since the last metrics publish; 411/413 are malformed, not refused.
+  private budgetDenied = 0;
+  private metricsTimer?: NodeJS.Timeout;
 
-/** Least in-flight wins; round-robin between equally idle targets. */
-function pickLeastLoaded(targets: TeeTarget[]): TeeTarget | undefined {
-  if (targets.length === 0) {
-    return undefined;
+  constructor(
+    private readonly registry: TargetRegistry,
+    private readonly options: RouterOptions,
+  ) {
+    this.startMetrics();
   }
-  const load = (t: TeeTarget): number => inFlight.get(t.teeAddress) ?? 0;
-  const min = Math.min(...targets.map(load));
-  const idlest = targets.filter(t => load(t) === min);
-  return idlest[roundRobin++ % idlest.length];
-}
 
-function setCors(res: ServerResponse): void {
-  res.setHeader('access-control-allow-origin', '*');
-  res.setHeader('access-control-expose-headers', `${TEE_HEADER}, ${ERROR_HEADER}`);
-}
-
-function send(res: ServerResponse, status: number, body: string | Buffer): void {
-  const buf = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
-  res.statusCode = status;
-  setCors(res);
-  res.setHeader('content-length', String(buf.length));
-  res.end(buf);
-}
-
-function sendRoutingError(res: ServerResponse, status: number, code: string, detail: string): void {
-  res.setHeader(ERROR_HEADER, code);
-  send(res, status, `${code}: ${detail}\n`);
-}
-
-/** Forwards chunks unchanged, failing the stream if the body outgrows what the enclave can frame. */
-async function* capped(body: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
-  let total = 0;
-  for await (const chunk of body) {
-    total += chunk.length;
-    if (total > MAX_BODY_BYTES) {
-      throw new Error(`request body too large: ${total} > ${MAX_BODY_BYTES}`);
-    }
-    yield chunk;
-  }
-}
-
-/** Streams one request to the target host's proxy and relays the response verbatim. */
-async function forward(req: IncomingMessage, res: ServerResponse, target: TeeTarget): Promise<void> {
-  const clientGone = new AbortController();
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const signal = AbortSignal.any([clientGone.signal, timeout]);
-  res.once('close', () => clientGone.abort());
-
-  inFlight.set(target.teeAddress, (inFlight.get(target.teeAddress) ?? 0) + 1);
-  try {
-    const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
-      const out = httpRequest(
-        {
-          host: target.ip,
-          port: target.port,
-          path: '/rpc',
-          method: 'POST',
-          headers: { 'content-type': req.headers['content-type'] ?? 'application/octet-stream' },
-          signal,
-        },
-        resolve,
-      );
-      out.once('error', reject);
-      pipeline(req, capped, out, { signal }).catch(reject);
-    });
-    res.statusCode = upstream.statusCode ?? 502;
-    setCors(res);
-    res.setHeader('content-type', upstream.headers['content-type'] ?? 'application/octet-stream');
-    res.setHeader(TEE_HEADER, target.teeAddress);
-    await pipeline(upstream, res, { signal });
-  } catch (err) {
-    if (res.headersSent || res.destroyed) {
-      res.destroy();
-      return;
-    }
-    if (clientGone.signal.aborted) {
-      res.destroy();
-      return;
-    }
-    const detail = timeout.aborted ? `timed out after ${TIMEOUT_MS}ms` : (err as Error).message;
-    sendRoutingError(res, 502, 'tee-unreachable', `${target.teeAddress} (${target.ip}): ${detail}`);
-  } finally {
-    const n = (inFlight.get(target.teeAddress) ?? 1) - 1;
-    if (n <= 0) {
-      inFlight.delete(target.teeAddress);
-    } else {
-      inFlight.set(target.teeAddress, n);
-    }
-  }
-}
-
-async function routeRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const header = req.headers[TEE_HEADER];
-  const teeAddress = (Array.isArray(header) ? header[0] : header)?.toLowerCase();
-  if (teeAddress) {
-    const target = await registry.resolve(teeAddress);
-    if (!target) {
-      return sendRoutingError(res, 404, 'tee-unknown', teeAddress);
-    }
-    return forward(req, res, target);
-  }
-  const target = pickLeastLoaded(await registry.routable());
-  if (!target) {
-    return sendRoutingError(res, 503, 'no-tee-routable', 'no healthy non-draining enclave in the fleet');
-  }
-  return forward(req, res, target);
-}
-
-async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (req.method === 'OPTIONS') {
-    setCors(res);
-    res.setHeader('access-control-allow-methods', 'GET, POST');
-    res.setHeader('access-control-allow-headers', `content-type, ${TEE_HEADER}`);
-    res.setHeader('access-control-max-age', '86400');
-    return send(res, 204, '');
-  }
-  if (req.method === 'GET' && req.url === '/health') {
-    return send(res, 200, 'OK\n');
-  }
-  if (req.method === 'GET' && req.url === '/targets') {
-    const targets = (await registry.all()).map(t => ({ ...t, inFlight: inFlight.get(t.teeAddress) ?? 0 }));
-    res.setHeader('content-type', 'application/json');
-    return send(res, 200, JSON.stringify(targets, null, 2));
-  }
-  if (req.method !== 'POST' || req.url !== '/rpc') {
-    return send(res, 404, 'not found\n');
-  }
-  await routeRpc(req, res);
-}
-
-// ── CloudWatch: fleet load for the ASG scaling alarms. Sum of in-flight sealed calls plus the
-// routable-target count; average load per enclave is metric math over the two.
-if (METRIC_ENV && METRIC_VERSION) {
-  const cw = new CloudWatchClient({});
-  const dims = [
-    { Name: 'Env', Value: METRIC_ENV },
-    { Name: 'Version', Value: METRIC_VERSION },
-  ];
-  const publish = async (): Promise<void> => {
-    const total = [...inFlight.values()].reduce((a, b) => a + b, 0);
-    await cw.send(
-      new PutMetricDataCommand({
-        Namespace: 'Oxide/TeeFleet',
-        MetricData: [
-          { MetricName: 'InFlightRequests', Dimensions: dims, Value: total, Unit: 'Count' },
-          { MetricName: 'RoutableTargets', Dimensions: dims, Value: registry.lastRoutableCount(), Unit: 'Count' },
-        ],
-      }),
-    );
-  };
-  setInterval(
-    () => void publish().catch(err => console.error('[oxide-tee router] metrics error:', err)),
-    60_000,
-  ).unref();
-}
-
-const server = createServer((req, res) => {
-  void handle(req, res).catch(err => {
+  /** Never rejects: failures answer 500. */
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      send(res, 500, `internal error: ${(err as Error).message}\n`);
-    } catch {
-      // response already sent / socket closed
+      await this.route(req, res);
+    } catch (err) {
+      try {
+        send(res, 500, `internal error: ${(err as Error).message}\n`);
+      } catch {
+        // response already sent / socket closed
+      }
     }
-  });
-});
+  }
 
-server.listen(HTTP_PORT, () => {
-  console.log(`[oxide-tee router] listening on :${HTTP_PORT} → ${NAMESPACE}/${SERVICE}`);
-});
-server.on('error', err => {
-  console.error('[oxide-tee router] server error:', err);
-  process.exit(1);
-});
+  private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method === 'OPTIONS') {
+      setCors(res);
+      res.setHeader('access-control-allow-methods', 'GET, POST');
+      res.setHeader('access-control-allow-headers', `content-type, ${TEE_HEADER}`);
+      res.setHeader('access-control-max-age', '86400');
+      return send(res, 204, '');
+    }
+    if (req.method === 'GET' && req.url === '/health') {
+      // Gated on discovery so a task that cannot reach Cloud Map leaves the ALB instead of serving
+      // errors. Readiness is "has ever fetched", so a blip does not evict a task with a usable view.
+      return this.registry.ready() ? send(res, 200, 'OK\n') : send(res, 503, 'discovery not ready\n');
+    }
+    if (req.method !== 'POST' || req.url !== '/rpc') {
+      return send(res, 404, 'not found\n');
+    }
+    await this.routeRpc(req, res);
+  }
+
+  private async routeRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // Before the first successful discovery every identity would look unknown; say so honestly
+    // instead, so a client backs off to its own retry loop rather than spending attempts on a 404.
+    if (!this.registry.ready()) {
+      return sendRoutingError(res, 503, 'no-tee-routable', 'fleet view not yet available');
+    }
+    const header = req.headers[TEE_HEADER];
+    const teeAddress = (Array.isArray(header) ? header[0] : header)?.toLowerCase();
+    let target: TeeTarget;
+    if (teeAddress) {
+      const resolved = this.registry.resolve(teeAddress);
+      if (!resolved) {
+        return sendRoutingError(res, 404, 'tee-unknown', teeAddress);
+      }
+      target = resolved;
+    } else {
+      const picked = this.pickRoundRobin(this.registry.routable());
+      if (!picked) {
+        return sendRoutingError(res, 503, 'no-tee-routable', 'no healthy non-draining enclave in the fleet');
+      }
+      target = picked;
+    }
+    const settle = await this.admitByBudget(req, res);
+    if (!settle) {
+      return;
+    }
+    return this.forward(req, res, target, settle);
+  }
+
+  /** Reserves the declared size before the body is read (backpressure holds it in the TCP window).
+   *  Returns the settle hook, or undefined after answering the request itself. */
+  private async admitByBudget(req: IncomingMessage, res: ServerResponse): Promise<((n: number) => void) | undefined> {
+    const declaredRaw = req.headers['content-length'];
+    if (declaredRaw === undefined) {
+      // Legitimate clients buffer the whole frame, so a length is always declared; chunked is hand-rolled.
+      send(res, 411, 'content-length required\n');
+      return undefined;
+    }
+    // Node's parser already 400s malformed lengths; guard the arithmetic anyway.
+    const declared = Number(declaredRaw);
+    if (!Number.isSafeInteger(declared) || declared < 0) {
+      send(res, 411, 'content-length required\n');
+      return undefined;
+    }
+    if (declared > MAX_BODY_BYTES) {
+      send(res, 413, `request body too large: ${declared} > ${MAX_BODY_BYTES}\n`);
+      return undefined;
+    }
+    const result = await this.options.budget.reserve(clientIpOf(req), declared);
+    if (!result.allowed) {
+      this.budgetDenied++;
+      // Deliberately terse: the mechanism and the window timing are nobody's business but ours.
+      send(res, 429, 'too many requests\n');
+      return undefined;
+    }
+    return result.settle;
+  }
+
+  /** Streams one request to the target host's proxy and relays the response verbatim. `settle`
+   *  receives the streamed request-byte count once the exchange ends, however it ends. */
+  private async forward(
+    req: IncomingMessage,
+    res: ServerResponse,
+    target: TeeTarget,
+    settle: (actualBytes: number) => void,
+  ): Promise<void> {
+    const clientGone = new AbortController();
+    const timeout = AbortSignal.timeout(this.options.timeoutMs);
+    const signal = AbortSignal.any([clientGone.signal, timeout]);
+    res.once('close', () => clientGone.abort());
+
+    const received = { bytes: 0 };
+    this.inFlight.set(target.teeAddress, (this.inFlight.get(target.teeAddress) ?? 0) + 1);
+    try {
+      const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
+        const out = httpRequest(
+          {
+            host: target.ip,
+            port: target.port,
+            path: '/rpc',
+            method: 'POST',
+            headers: { 'content-type': req.headers['content-type'] ?? 'application/octet-stream' },
+            signal,
+          },
+          resolve,
+        );
+        out.once('error', reject);
+        out.once('socket', socket => {
+          if (!socket.connecting) {
+            return;
+          }
+          const timer = setTimeout(
+            () => out.destroy(new Error(`connect timeout after ${this.options.connectTimeoutMs}ms`)),
+            this.options.connectTimeoutMs,
+          );
+          socket.once('connect', () => clearTimeout(timer));
+          socket.once('close', () => clearTimeout(timer));
+        });
+        pipeline(req, capped(received), out, { signal }).catch(reject);
+      });
+      res.statusCode = upstream.statusCode ?? 502;
+      setCors(res);
+      res.setHeader('content-type', upstream.headers['content-type'] ?? 'application/octet-stream');
+      res.setHeader(TEE_HEADER, target.teeAddress);
+      await pipeline(upstream, res, { signal });
+    } catch (err) {
+      if (res.headersSent || res.destroyed) {
+        res.destroy();
+        return;
+      }
+      if (clientGone.signal.aborted) {
+        res.destroy();
+        return;
+      }
+      const detail = timeout.aborted ? `timed out after ${this.options.timeoutMs}ms` : (err as Error).message;
+      sendRoutingError(res, 502, 'tee-unreachable', `${target.teeAddress} (${target.ip}): ${detail}`);
+    } finally {
+      // Settles on every outcome: aborts refund what never arrived.
+      settle(received.bytes);
+      const n = (this.inFlight.get(target.teeAddress) ?? 1) - 1;
+      if (n <= 0) {
+        this.inFlight.delete(target.teeAddress);
+      } else {
+        this.inFlight.set(target.teeAddress, n);
+      }
+    }
+  }
+
+  /** Uniform rotation. Cloud Map returns instances in varying order, so sort for a stable cycle. */
+  private pickRoundRobin(targets: TeeTarget[]): TeeTarget | undefined {
+    if (targets.length === 0) {
+      return undefined;
+    }
+    const pool = [...targets].sort((a, b) => a.teeAddress.localeCompare(b.teeAddress));
+    return pool[this.roundRobin++ % pool.length];
+  }
+
+  // Fleet load for the ASG scaling alarms. Every router task publishes under the same [Env, Version]
+  // dimensions. InFlightRequests counts only this task's connections — aggregate with SUM;
+  // RoutableTargets is the whole fleet as each task sees it — aggregate with MAX (SUM double-counts
+  // per task). Per-enclave load = SUM(InFlightRequests) / MAX(RoutableTargets). TargetsAgeSeconds is
+  // how stale this task's view is: alarm on MAX above a few discovery intervals to catch stuck
+  // discovery, which is otherwise silent. IpBudgetDenied is this task's 429s since the last publish —
+  // aggregate with SUM.
+  private startMetrics(): void {
+    const metrics = this.options.metrics;
+    const dims = [
+      { Name: 'Env', Value: metrics.envName },
+      { Name: 'Version', Value: metrics.version },
+    ];
+    const publish = async (): Promise<void> => {
+      const total = [...this.inFlight.values()].reduce((a, b) => a + b, 0);
+      const routable = this.registry.routable().length;
+      const denied = this.budgetDenied;
+      this.budgetDenied = 0;
+      await metrics.client.send(
+        new PutMetricDataCommand({
+          Namespace: 'Oxide/TeeFleet',
+          MetricData: [
+            { MetricName: 'InFlightRequests', Dimensions: dims, Value: total, Unit: 'Count' },
+            { MetricName: 'RoutableTargets', Dimensions: dims, Value: routable, Unit: 'Count' },
+            {
+              MetricName: 'TargetsAgeSeconds',
+              Dimensions: dims,
+              Value: this.registry.ageMs() / 1000,
+              Unit: 'Seconds',
+            },
+            { MetricName: 'IpBudgetDenied', Dimensions: dims, Value: denied, Unit: 'Count' },
+          ],
+        }),
+      );
+    };
+    this.metricsTimer = setInterval(
+      () => void publish().catch(err => console.error('[oxide-tee router] metrics error:', err)),
+      METRICS_INTERVAL_MS,
+    );
+    this.metricsTimer.unref();
+  }
+}

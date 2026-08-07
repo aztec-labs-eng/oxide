@@ -1,11 +1,13 @@
 import { Barretenberg } from '@aztec/bb.js';
-import { type InputMap, Noir } from '@aztec/noir-noir_js';
+import type { InputMap } from '@aztec/noir-noir_js';
 
 import { gunzipSync } from 'node:zlib';
 
-import { ResolverCircuit, ResolverCircuitVk } from './resolver_circuit/artifact.js';
+import { ResolverCircuit } from './resolver_circuit/artifact.js';
 import { buildResolutionNoirInput } from './resolver_circuit/noir_input.js';
 import type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
+import { ResolverCircuitVk } from './resolver_circuit/vk.js';
+import { generateWitness } from './resolver_circuit/witness.js';
 
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
@@ -26,13 +28,13 @@ export async function generateResolutionProof(
   options: ResolutionProofOptions = {},
 ): Promise<ResolutionProof> {
   const inputMap = buildResolutionNoirInput(input) as InputMap;
-  const { witness } = await new Noir(ResolverCircuit).execute(inputMap);
+  const witness = await generateWitness(inputMap, options.acvmBinaryPath);
 
   // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
-  const api = await Barretenberg.initSingleton({ logger: options.logger });
+  const api = await Barretenberg.initSingleton({ logger: options.logger, threads: options.threads });
   const { proof, publicInputs } = await api.circuitProve({
     circuit: { name: 'resolver_circuit', bytecode: CIRCUIT_BYTECODE, verificationKey: ResolverCircuitVk },
-    witness: gunzipSync(witness),
+    witness,
     settings: EVM_PROOF_SETTINGS,
   });
   return {

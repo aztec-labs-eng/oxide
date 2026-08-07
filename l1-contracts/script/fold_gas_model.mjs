@@ -16,8 +16,7 @@
 //   - the outbox `consume` word flips zero→non-zero for each withdraw;
 //   - a tip release and cold-start every batch.
 //
-// Batch base / per-item are the Pool + subsidy-manager sums; the processor rail uses the best-effort (skip)
-// figures so strict and AllowingSkip batches price identically.
+// Batch base / per-item are the Pool + subsidy-manager sums.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,24 +56,23 @@ const opGas = suffix =>
   (suffix === 'refundFrozenNotes' ? (portal.perFrozenNoteGas + portal.perFrozenNoteCalldataGas) * FROZEN_NOTE_COUNT : 0n);
 
 const model = {
-  // Processor rail uses the skip figures (>= strict), so strict and AllowingSkip price identically.
   processorBatchBaseGas:
-    pool.poolProcessorSkipBatchBaseGas +
-    fp.subsidyManagerProcessorSkipBatchBaseGas +
-    pool.processorStrictBatchBaseCalldataGas +
+    pool.poolProcessorBatchBaseGas +
+    fp.subsidyManagerProcessorBatchBaseGas +
+    pool.processorBatchBaseCalldataGas +
     fp.processorColdStartGasPremium +
     portal.releaseTipGas,
   processorPerItemGas:
-    pool.poolProcessorSkipPerItemGas + fp.subsidyManagerProcessorSkipPerItemGas + pool.perWithdrawalCalldataGas,
+    pool.poolProcessorPerItemGas + fp.subsidyManagerProcessorPerItemGas + pool.perWithdrawalCalldataGas,
   proverBatchBaseGas:
-    pool.poolProverStrictBatchBaseGas +
-    fp.subsidyManagerProverStrictBatchBaseGas +
+    pool.poolProverBatchBaseGas +
+    fp.subsidyManagerProverBatchBaseGas +
     pool.proverBatchBaseCalldataGas +
     fp.proverColdStartGasPremium +
     portal.releaseTipGas +
     portal.proverReleaseTipGasPremium,
   proverPerItemGas:
-    pool.poolProverStrictPerItemGas + fp.subsidyManagerProverStrictPerItemGas + pool.perProverClaimCalldataGas,
+    pool.poolProverPerItemGas + fp.subsidyManagerProverPerItemGas + pool.perProverClaimCalldataGas,
   opGas_withdraw: opGas('withdraw'),
   opGas_refundFrozenNotes: opGas('refundFrozenNotes'),
   opGas_refundFrozenDeposit: opGas('refundFrozenDeposit'),

@@ -3,8 +3,6 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
-import type { RewardFloors } from '@oxide/l1-contracts/pool.js';
-
 import type { Hex } from 'viem';
 
 import { SubsidyModel } from '../subsidy_model.js';
@@ -13,7 +11,6 @@ import { ObservedTx, PortalContext, TxRef } from '../types.js';
 export type { PriceOracle } from '../price_oracle/index.js';
 export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
-export type { RewardFloors };
 export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
@@ -54,11 +51,6 @@ export interface PortalAdaptor {
 export interface BatchingPolicy {
   // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
   minWithdrawalTip: bigint;
-  // Minimum per-withdrawal processor reward (tip + per-op subsidy), denominated in the portal token. Default to
-  // config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
-  minWithdrawalReward: bigint;
-  // Minimum reward for the batch, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_BATCH_REWARD.
-  minBatchReward: bigint;
   // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
   // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
   minWithdrawalProfit: bigint;
@@ -78,8 +70,6 @@ export interface BatchingPolicy {
 }
 
 export interface TransactionPolicy {
-  // Whether to allow skipping failed withdrawals. Default to config.TRANSACTION_POLICY__ALLOW_SKIP.
-  allowSkip: boolean;
   // The maximum gas that can be used for a batch. Default to config.TRANSACTION_POLICY__MAX_BATCH_GAS.
   maxBatchGas: bigint;
 }

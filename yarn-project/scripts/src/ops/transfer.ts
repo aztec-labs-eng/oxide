@@ -21,13 +21,13 @@ async function main() {
     l2Token: true,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = ctx;
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
   const to = accounts[toAlias];
 
   console.log(`Transferring ${amount} from ${fromAlias} → ${toAlias}`);
 
-  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
+  const { receipt } = await ops.submit({ wallet, node }, from.address, {
     contract: l2Token,
     signer: teeSigner!,
     operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],

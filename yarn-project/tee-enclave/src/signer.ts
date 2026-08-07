@@ -74,7 +74,9 @@ import {
   buildWithdrawalFinalDigest,
   buildWithdrawalOperationDigest,
 } from './digest.js';
-import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { Secp256k1Signer, secpPublicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { SignatureBudget } from './signature_budget.js';
+import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
 /**
@@ -101,15 +103,6 @@ function joinHalves(hi: Fr, lo: Fr): Buffer32 {
   return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }
 
-function splitPubKeyBytes(privateKey: Buffer32): SecpPublicKey {
-  // `publicKeyFromPrivateKey` returns the 65-byte uncompressed pubkey (`0x04 || X(32) || Y(32)`).
-  const full = publicKeyFromPrivateKey(privateKey.buffer);
-  return {
-    x: Buffer32.fromBuffer(full.subarray(1, 33)),
-    y: Buffer32.fromBuffer(full.subarray(33, 65)),
-  };
-}
-
 /** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
  *  pubkey. The equivalent constrained check happens inside Noir via
  *  `k1_verify::safe_verify_signature`. */
@@ -122,14 +115,15 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
 
 export class LocalTeeSigner implements TeeSigner {
   public readonly publicKey: SecpPublicKey;
-  private readonly ecdsaSigner: Secp256k1Signer;
+  private readonly ecdsaSigner: SignerWithBudget;
 
   constructor(
     private readonly privateKey: Buffer32,
     private readonly portalContext: PortalContext,
+    private readonly budget: SignatureBudget,
   ) {
-    this.ecdsaSigner = new Secp256k1Signer(privateKey);
-    this.publicKey = splitPubKeyBytes(privateKey);
+    this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
+    this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
   }
 
   get ethAddress(): EthAddress {
@@ -149,7 +143,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   static random(portalContext: PortalContext): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), portalContext);
+    return new LocalTeeSigner(Buffer32.random(), portalContext, SignatureBudget.create());
   }
 
   /**
@@ -158,7 +152,7 @@ export class LocalTeeSigner implements TeeSigner {
    * + pubkey) can be registered on each portal.
    */
   withPortalContext(portalContext: PortalContext): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, portalContext);
+    return new LocalTeeSigner(this.privateKey, portalContext, this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {

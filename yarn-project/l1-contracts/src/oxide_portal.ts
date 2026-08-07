@@ -17,6 +17,8 @@ import {
   getContract,
 } from 'viem';
 
+import { CertManagerAbi } from './abis/CertManager.js';
+import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
@@ -61,6 +63,8 @@ export interface DepositEvent {
 export class OxidePortalContract {
   public readonly address: EthAddress;
   private readonly portal: GetContractReturnType<typeof OxidePortalAbi, ViemClient>;
+  private certManager?: GetContractReturnType<typeof CertManagerAbi, ViemClient>;
+  private nitroValidator?: GetContractReturnType<typeof NitroValidatorAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -339,6 +343,40 @@ export class OxidePortalContract {
         ]),
       options,
     );
+  }
+
+  /** Whether the cert manager already caches a verified entry for this cert (keyed by keccak256(cert)). */
+  async isTeeCertStaged(certHash: Buffer32): Promise<boolean> {
+    const cm = await this.certManagerContract();
+    return (await cm.read.verified([certHash.toString() as Hex])) !== '0x';
+  }
+
+  async isTeeAttestationHashStaged(attestationTbsKeccak: Buffer32): Promise<boolean> {
+    const nv = await this.nitroValidatorContract();
+    return (await nv.read.attestationSha384([attestationTbsKeccak.toString() as Hex])) !== '0x';
+  }
+
+  async isTeeAttestationSigStaged(attestationTbsKeccak: Buffer32): Promise<boolean> {
+    const nv = await this.nitroValidatorContract();
+    return BigInt(await nv.read.verifiedAttestationLeaf([attestationTbsKeccak.toString() as Hex])) !== 0n;
+  }
+
+  private async certManagerContract(): Promise<GetContractReturnType<typeof CertManagerAbi, ViemClient>> {
+    this.certManager ??= getContract({
+      address: (await this.getCertManager()).toString(),
+      abi: CertManagerAbi,
+      client: this.client,
+    });
+    return this.certManager;
+  }
+
+  private async nitroValidatorContract(): Promise<GetContractReturnType<typeof NitroValidatorAbi, ViemClient>> {
+    this.nitroValidator ??= getContract({
+      address: (await this.getNitroValidator()).toString(),
+      abi: NitroValidatorAbi,
+      client: this.client,
+    });
+    return this.nitroValidator;
   }
 
   async registerTee(

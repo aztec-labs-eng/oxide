@@ -1,17 +1,17 @@
 # @oxide/scripts
 
-End-to-end demo scripts for the Oxide PoC against Aztec testnet + Sepolia. They walk
-the full lifecycle: **deploy → deposit → transfer → withdraw**.
+End-to-end demo scripts for the Oxide PoC against a deployed env (examples use `dev`: Aztec testnet + Sepolia).
+They walk the full lifecycle: **deploy → deposit → transfer → withdraw**.
 
-Every L2 tx pays via the public SponsoredFPC; every L1 tx pays from `L1_PRIVATE_KEY`.
+Every L2 tx is paid by its sender from that account's own fee-juice balance, bridged from L1; every L1 tx pays from `L1_PRIVATE_KEY`, which must therefore also hold the L1 fee asset (on Sepolia, the mintable $AZTEC at `0x762C132040fdA6183066Fa3B14d985ee55aA3C18`). Top an account back up with `ops:fund-l2-account`.
 
 ## Prerequisites
 
 - A built workspace (`bootstrap.sh` at the repo root)
-- A Sepolia RPC endpoint and a funded Sepolia EOA. `deploy:gen-eth-key` will mint one
+- AWS credentials for the target env (SSO profile) — the deploy reads/writes `/oxide/<env>/…` SSM
+- A Sepolia RPC endpoint and a funded Sepolia EOA for the manual ops. `deploy:gen-eth-key` will mint one
   for you; top it up via a faucet (~0.1 ETH is plenty).
-- `cp .env.example .env` and fill in as you go. Each step prints the env vars to add
-  next.
+- `cp .env.example .env` and fill in as you go. The ops scripts read their config from `.env`.
 
 ## 0. One-time setup
 
@@ -25,54 +25,48 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 ## 1. Deploy the portal
 
 Portal deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
-per-version tuple — the two refund verifiers + `OxidePortal` on L1 (forge), then
-`OxideTokenContract` on L2 wired to the portal — and writes every address to
-version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
+per-version tuple — the refund verifiers + `OxidePortal` on L1 (forge), then
+`OxideTokenContract` on L2 wired to the portal — stands up the enclave fleet, registers it,
+and writes every address to version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
 ```bash
-deploy/deploy seed --version v4 --aztec-node-url https://<node>/ --sponsored-fpc 0x…
-deploy/deploy --version v4
+deploy/deploy seed --env dev --version v4 --aztec-node-url https://<node>/
+deploy/deploy --env dev --version v4
 ```
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
-`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS`
-into `.env` (the values are in SSM after a deploy).
+`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` /
+`TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the env
+registry `<env>.json` publishes the same tuple).
 
-## 2. Register the TEE enclave
+## 2. Create L2 accounts
 
-Generates TEE keys (secp256k1), calls `addTee` on the L1 portal, waits for
-the L1→L2 message, and consumes it on L2 via `consume_signer_registration`.
-
-```bash
-yarn workspace @oxide/scripts deploy:register-enclave
-```
-
-Copy the printed `TEE_*` env vars into `.env`. The L1→L2 wait can take several
-minutes on testnet — this is normal.
-
-## 3. Create L2 accounts
-
-Schnorr accounts deployed via the sponsored FPC. Aliases are persisted under
-`yarn-project/.accounts/<alias>.json` (gitignored) so subsequent commands can reuse them.
+Schnorr accounts, each bridged enough fee juice to pay for its own deploy and a handful of txs.
+Aliases are persisted under `yarn-project/.accounts/<alias>.json` (gitignored) so subsequent commands
+can reuse them. The bridge takes a few minutes to ripen; `ops:fund-l2-account --alias <alias>` tops
+one back up later.
 
 ```bash
 yarn workspace @oxide/scripts deploy:create-l2-account alice
 yarn workspace @oxide/scripts deploy:create-l2-account bob
 ```
 
-## 4. Mint + deposit (L1 → L2)
+## 3. Mint + deposit (L1 → L2)
 
-Mints TST on Sepolia, approves the portal, calls `portal.deposit`, waits for the L1→L2
-message, and records it as a spendable deposit hint on L2.
+The stealth-deposit path: register the alias's name, then deposit to it. The deposit resolves
+the name to a fresh SIPA via CCIP-read, mints TST on Sepolia and transfers it there, and waits
+for a relayer to sweep it into the portal (the `Sweep` event carries the L1→L2 inbox leaf).
 
 ```bash
-yarn workspace @oxide/scripts ops:mint-and-deposit alice 1000
+yarn workspace @oxide/scripts ops:register-name --env dev --alias alice
+# → prints the registered name, e.g. alice.oxidedev.eth
+yarn workspace @oxide/scripts ops:mint-and-deposit alice.oxidedev.eth 1000
 yarn workspace @oxide/scripts ops:balance-of alice
-# → alice (0x…): 1000
+# → alice (0x…): 1000  (after the swept deposit's L1→L2 message lands — testnet: minutes)
 ```
 
-## 5. Private transfer (L2 → L2)
+## 4. Private transfer (L2 → L2)
 
 ```bash
 yarn workspace @oxide/scripts ops:transfer alice bob 250
@@ -80,7 +74,7 @@ yarn workspace @oxide/scripts ops:balance-of alice
 yarn workspace @oxide/scripts ops:balance-of bob
 ```
 
-## 6. Withdraw (L2 → L1)
+## 5. Withdraw (L2 → L1)
 
 A withdraw is two scripts because we have to wait for the burn epoch to be proven on
 L1 (testnet: minutes to hours). Step 1 burns notes on L2 and prints a base64 resume
@@ -102,6 +96,6 @@ After finalize, `<l1-recipient>` is up 100 TST on Sepolia.
 ## Layout
 
 - `src/deploy/` — one-shot setup scripts (L1+L2 deploys, enclave registration, account
-  creation, env-key generation, sponsored-FPC sanity check).
-- `src/ops/` — the four lifecycle ops above (`mint-and-deposit`, `transfer`,
-  `balance-of`, `withdraw-initiate`, `withdraw-finalize`).
+  creation, env-key generation).
+- `src/ops/` — the lifecycle ops above (`deposit-only`, `mint-and-deposit`, `transfer`,
+  `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`).

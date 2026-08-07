@@ -1,4 +1,4 @@
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -55,9 +55,6 @@ function gitHead(): string {
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`update_env_registry: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const version = opts?.version ?? requireFlag('version');
   const state = VersionState.forEnv(env, version);
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;

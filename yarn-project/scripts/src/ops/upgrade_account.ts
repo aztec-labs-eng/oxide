@@ -2,9 +2,10 @@ import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
-import { ensureAccountDeployed, setupContext } from '@oxide/deploy-lib/setup.js';
+import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, ensureAccountFunded } from '@oxide/deploy-lib/fee_juice.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   dummyR1Signature,
   encodeExecuteBatch,
@@ -28,8 +29,8 @@ import { webAuthnSign } from '../lib/webauthn.js';
  * Move a registered account to a new rollup version:
  *   1. re-derive the L2 address from the stored secret+salt (it changes when the aztec version bumps
  *      the account contract class) and rewrite `.accounts/<alias>.json`,
- *   2. deploy the account contract at that address on the rollup `AZTEC_NODE_URL` serves (sponsored,
- *      skipped when already initialized),
+ *   2. deploy the account contract at that address on the rollup `AZTEC_NODE_URL` serves, bridging it
+ *      fee juice to pay for its own deploy (skipped when already initialized),
  *   3. call the AccountRegistry's `updateUserL2Address(address, rollupVersion)` from the account's L1 smart
  *      account as a sponsored, r1/WebAuthn-signed UserOp.
  *
@@ -40,9 +41,6 @@ import { webAuthnSign } from '../lib/webauthn.js';
  */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`upgrade-account: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
   const alias = parseStringFlag(process.argv, 'alias') ?? positional;
   if (!alias) {
@@ -99,7 +97,7 @@ export async function run(): Promise<void> {
   // 3. Make sure the account contract is live at the new address before pointing the AccountRegistry at it.
   // Runs on every non-idempotent pass (not just when the address changed) so a rerun after a failed
   // deploy still deploys instead of skipping straight to the AccountRegistry update.
-  const ctx = await setupContext();
+  const ctx = await setupContext({ l1: true });
   if (BigInt(ctx.info.rollupVersion) !== rollupVersion) {
     throw new Error(
       `node serves rollupVersion ${ctx.info.rollupVersion} but ROLLUP_VERSION=${rollupVersion} — check scripts/.env.`,
@@ -115,7 +113,9 @@ export async function run(): Promise<void> {
       `wallet derives ${l2Account.address.toString()} but the recomputed address is ${l2Address} — derivation drift.`,
     );
   }
-  await ensureAccountDeployed(alias, l2Account, ctx.wallet, ctx.paymentMethod);
+  await ensureAccountFunded(alias, l2Account, ctx, accountStore.claimStore(alias), {
+    bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
+  });
 
   // 4. account.execute(updateUserL2Address) as a sponsored, r1-signed UserOp.
   log(

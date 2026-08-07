@@ -41,6 +41,18 @@ locals {
   account_service_port  = 8082
   resolver_service_port = 8081
 
+  # Resolver substrate naming.
+  resolver_vpc_name     = "resolver-${var.env_name}"
+  resolver_db_name      = "resolver-db-${var.env_name}"
+  resolver_cache_name   = "resolver-cache-${var.env_name}"
+  resolver_gateway_name = "resolver-gateway-${var.env_name}"
+
+  # Wall-clock a warm resolve, measured on dev at the gateway's memory setting: 4.0s p50, 4.2s p99, ~96% of it proving.
+  # The throttle and concurrency knobs are sized against the worst case, rounded up from p99 — sizing against the
+  # typical figure would admit more load than the fleet can hold exactly when resolves run long.
+  resolve_time_typical_s = 4
+  resolve_time_worst_s   = 5
+
   # Shared L1 chain id, set per env in envs/<env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
@@ -575,22 +587,12 @@ module "prover_node_url" {
 #  TEE host substrate
 # =============================================================================
 #
-# TEE host substrate: launch template + security group + host role/instance
-# profile. No running instance — the per-version deploy launches one host
-# per version from this template. Root EBS volume is encrypted with the app CMK.
+# The host role + instance profile every fleet host runs under. module.tee_fleet attaches the fleet's
+# grants to this role; the fleet's per-version launch template carries the profile.
 
 module "tee_host" {
-  source                 = "../modules/tee-host-template"
-  name                   = local.host_name
-  key_name               = var.ec2_key_name
-  instance_type          = "c5.xlarge"
-  root_volume_kms_key_id = module.app_kms.arn
-
-  # Pre-fleet hosts of still-running versions are reached directly on their public address. Fleet
-  # hosts do not use this group (see module.tee_fleet's own, which admits only the router and the
-  # registrar), so these stay open until the last pre-fleet version is torn down.
-  allowed_ssh_cidr  = "0.0.0.0/0"
-  allowed_http_cidr = "0.0.0.0/0"
+  source = "../modules/tee-host-role"
+  name   = local.host_name
 }
 
 # =============================================================================
@@ -699,14 +701,251 @@ module "relayer_host" {
 # version.
 
 module "tee_fleet" {
-  source          = "../modules/tee-fleet"
-  env_name        = var.env_name
-  account_id      = var.account_id
-  region          = var.region
-  kms_key_arn     = module.app_kms.arn
-  vpc_id          = data.aws_vpc.default.id
-  host_role_name  = module.tee_host.host_role_name
-  deploy_role_arn = local.deploy_role_arn
+  source             = "../modules/tee-fleet"
+  env_name           = var.env_name
+  account_id         = var.account_id
+  region             = var.region
+  kms_key_arn        = module.app_kms.arn
+  vpc_id             = data.aws_vpc.default.id
+  host_role_name     = module.tee_host.host_role_name
+  deploy_role_arn    = local.deploy_role_arn
+  container_insights = var.tee_fleet_container_insights
+}
+
+# =============================================================================
+#  Resolver gateway substrate (elastic CCIP proving)
+# =============================================================================
+#
+# The ENS CCIP gateway scales elastically: a stateless gateway fleet behind an HTTP API, sharing one SQL store (nonce
+# counters, resolution records, the watcher's scan cursor) and one cache holding the fleet-wide rate-limit buckets. The
+# singleton deposit watcher/broadcaster stays on the svc host and joins the same store across a VPC peering.
+#
+# One CCIP resolve is seconds of proving that saturates several vCPUs, so the cost asymmetry against an attacker is
+# brutal and gateway availability under sustained attack is an explicit non-goal. Spend is bounded instead, by two
+# knobs: the function's reserved concurrency and the API stage's throttle.
+#
+# The gateway's Lambda function is created imperatively by the deploy (see modules/resolver-gateway); this root
+# provisions only substrate.
+
+module "resolver_vpc" {
+  source     = "../modules/vpc"
+  name       = local.resolver_vpc_name
+  cidr_block = var.vpc_cidr
+}
+
+# The svc host carrying the watcher lives in the default VPC, so the two are peered and each side routed to the other.
+resource "aws_vpc_peering_connection" "resolver" {
+  vpc_id      = module.resolver_vpc.vpc_id
+  peer_vpc_id = data.aws_vpc.default.id
+  auto_accept = true
+
+  requester {
+    allow_remote_vpc_dns_resolution = true
+  }
+  accepter {
+    allow_remote_vpc_dns_resolution = true
+  }
+
+  tags = {
+    Name = "oxide-${local.resolver_vpc_name}-to-default"
+  }
+}
+
+resource "aws_route" "resolver_to_default" {
+  route_table_id            = module.resolver_vpc.private_route_table_id
+  destination_cidr_block    = data.aws_vpc.default.cidr_block
+  vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
+}
+
+resource "aws_route" "default_to_resolver" {
+  route_table_id            = data.aws_vpc.default.main_route_table_id
+  destination_cidr_block    = module.resolver_vpc.cidr_block
+  vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
+}
+
+# Connection URLs the gateway and watcher read. Created here (not via modules/secrets, which owns metadata only) because
+# the apply already holds both values — composing them by hand would be a seeding step that could silently drift from
+# the endpoints Terraform manages. The secret and its value are separate resources so the gateway can depend on the ARN
+# while the store depends on the gateway's security group.
+#
+# Reads are governed by identity policies: the deploy role's grant over `oxide/<env>/*`, and the gateway execution
+# role's explicit grant on exactly these ARNs.
+resource "aws_secretsmanager_secret" "resolver_db_url" {
+  # checkov:skip=CKV2_AWS_57:No rotation — the credential behind this URL is deliberately static (see modules/resolver-db/README.md).
+  name        = "${local.secrets_prefix}/resolver-db-url"
+  description = "postgres:// URL for the resolver store, via its RDS Proxy. Written by the infra apply from values Terraform holds."
+  kms_key_id  = module.app_kms.arn
+
+  recovery_window_in_days = 7
+}
+
+# Write-only secret values: plan/refresh checks version existence via ListSecretVersionIds instead of
+# reading the value back with GetSecretValue, which the plan-only ci-readonly role is denied. The
+# wo_version fingerprint rewrites the version whenever the composed value changes.
+locals {
+  resolver_db_url = format(
+    "postgres://%s:%s@%s:5432/%s",
+    module.resolver_db.master_username,
+    urlencode(module.resolver_db.master_password),
+    module.resolver_db.proxy_endpoint,
+    module.resolver_db.database_name,
+  )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_db_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_db_url.id
+  secret_string_wo         = local.resolver_db_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_db_url), 0, 8), 16)
+}
+
+resource "aws_secretsmanager_secret" "resolver_redis_url" {
+  # checkov:skip=CKV2_AWS_57:Rotating the AUTH token behind this URL is a coordinated cache + secret change, not something a rotation lambda can do unattended.
+  name        = "${local.secrets_prefix}/resolver-redis-url"
+  description = "rediss:// URL for the resolver rate-limiter cache. Written by the infra apply from values Terraform holds."
+  kms_key_id  = module.app_kms.arn
+
+  recovery_window_in_days = 7
+}
+
+locals {
+  resolver_redis_url = format(
+    "rediss://:%s@%s:%d",
+    urlencode(module.resolver_cache.auth_token),
+    module.resolver_cache.endpoint,
+    module.resolver_cache.port,
+  )
+}
+
+resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
+  secret_id                = aws_secretsmanager_secret.resolver_redis_url.id
+  secret_string_wo         = local.resolver_redis_url
+  secret_string_wo_version = parseint(substr(sha256(local.resolver_redis_url), 0, 8), 16)
+}
+
+# Budget alert (no automated breaker — the concurrency and throttle knobs are the enforcement; this is the notification
+# that a knob is set wrong).
+resource "aws_sns_topic" "resolver_budget" {
+  # checkov:skip=CKV_AWS_26:Topic carries budget and alarm notifications — no secret material — so the default AWS-managed key is sufficient.
+  name = "oxide-resolver-budget-${var.env_name}"
+}
+
+resource "aws_sns_topic_subscription" "resolver_budget_email" {
+  count     = var.budget_alert_email == "" ? 0 : 1
+  topic_arn = aws_sns_topic.resolver_budget.arn
+  protocol  = "email"
+  endpoint  = var.budget_alert_email
+}
+
+# Both publishers reach SNS as service principals, which the default topic policy (account principals only) does not
+# cover — without this the budget and the alarm both fail to notify, silently.
+data "aws_iam_policy_document" "resolver_budget_topic" {
+  # checkov:skip=CKV_AWS_356:Topic policies attach to the topic itself, so resources = [its arn] is already the tightest scope; the service grants are further scoped by SourceAccount/SourceArn.
+  statement {
+    sid       = "AllowBudgetsAndAlarmsPublish"
+    effect    = "Allow"
+    actions   = ["SNS:Publish"]
+    resources = [aws_sns_topic.resolver_budget.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["budgets.amazonaws.com", "cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "resolver_budget" {
+  arn    = aws_sns_topic.resolver_budget.arn
+  policy = data.aws_iam_policy_document.resolver_budget_topic.json
+}
+
+resource "aws_budgets_budget" "resolver" {
+  name         = "oxide-${var.env_name}-monthly"
+  budget_type  = "COST"
+  limit_amount = tostring(var.budget_limit_usd)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  # Actual spend at 100%, and forecast at 80% so a runaway trend surfaces days before the month closes.
+  notification {
+    comparison_operator       = "GREATER_THAN"
+    threshold                 = 100
+    threshold_type            = "PERCENTAGE"
+    notification_type         = "ACTUAL"
+    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+  }
+
+  notification {
+    comparison_operator       = "GREATER_THAN"
+    threshold                 = 80
+    threshold_type            = "PERCENTAGE"
+    notification_type         = "FORECASTED"
+    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+  }
+
+  # CreateBudget validates that it may publish to the topic, so the policy granting that has to land first.
+  depends_on = [aws_sns_topic_policy.resolver_budget]
+}
+
+module "resolver_gateway" {
+  source     = "../modules/resolver-gateway"
+  name       = local.resolver_gateway_name
+  account_id = var.account_id
+  region     = var.region
+
+  vpc_id      = module.resolver_vpc.vpc_id
+  kms_key_arn = module.app_kms.arn
+
+  # The circuit key slot the EC2 service already reads — one source of truth for the key whose public half is
+  # registered on-chain.
+  runtime_secret_arns = [
+    module.resolver_circuit_key.arn,
+    aws_secretsmanager_secret.resolver_db_url.arn,
+    aws_secretsmanager_secret.resolver_redis_url.arn,
+  ]
+
+  alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+  throttle_rate       = var.resolver_api_throttle_rate
+  throttle_burst      = var.resolver_api_throttle_burst
+}
+
+module "resolver_db" {
+  source = "../modules/resolver-db"
+  name   = local.resolver_db_name
+  region = var.region
+
+  vpc_id             = module.resolver_vpc.vpc_id
+  private_subnet_ids = module.resolver_vpc.private_subnet_ids
+
+  gateway_security_group_id = module.resolver_gateway.security_group_id
+  peer_cidr_block           = data.aws_vpc.default.cidr_block
+
+  kms_key_arn            = module.app_kms.arn
+  credential_secret_name = "${local.secrets_prefix}/resolver-db-master"
+}
+
+module "resolver_cache" {
+  source = "../modules/resolver-cache"
+  name   = local.resolver_cache_name
+
+  vpc_id             = module.resolver_vpc.vpc_id
+  private_subnet_ids = module.resolver_vpc.private_subnet_ids
+
+  gateway_security_group_id = module.resolver_gateway.security_group_id
+}
+
+# Admitted load must not exceed what the concurrency cap can actually serve (Little's law): if it does, the overflow
+# gets Lambda-throttle 5xx from inside the system instead of a clean 429 at the edge, and the operator loses the signal
+# that the knobs are mis-set.
+check "resolver_throttle_fits_concurrency" {
+  assert {
+    condition = (var.resolver_api_throttle_rate * local.resolve_time_worst_s
+    + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency
+    error_message = "resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s) + burst (${var.resolver_api_throttle_burst}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle."
+  }
 }
 
 # =============================================================================
@@ -747,6 +986,10 @@ module "deploy_role" {
   relayer_host_role_arn       = module.relayer_host.host_role_arn
   relayer_launch_template_arn = module.relayer_host.launch_template_arn
 
+  # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
+  # create/update it and PassRole its bootstrap-minted execution role.
+  resolver_gateway_execution_role_arn = module.resolver_gateway.execution_role_arn
+
   registry_bucket_arn = module.env_registry_bucket.bucket_arn
   static_site_bucket_arns = [
     module.registration_ui.bucket_arn,
@@ -756,9 +999,8 @@ module "deploy_role" {
     module.registration_ui.cloudfront_distribution_arn,
   ]
 
-  host_role_arn       = module.tee_host.host_role_arn
-  launch_template_arn = module.tee_host.launch_template_arn
-  kms_key_arn         = module.app_kms.arn
+  host_role_arn = module.tee_host.host_role_arn
+  kms_key_arn   = module.app_kms.arn
 
   # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
   # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
@@ -858,20 +1100,12 @@ module "shared_config" {
       value       = module.registration_ui.cloudfront_distribution_id
     }
 
-    "shared/host/launch-template-id" = {
-      description = "TEE host launch template ID. The per-version deploy's RunInstances launches one host per version from this."
-      value       = module.tee_host.launch_template_id
-    }
-    "shared/host/security-group-id" = {
-      description = "Security group for launched TEE hosts."
-      value       = module.tee_host.security_group_id
-    }
-    "shared/host/instance-profile-arn" = {
-      description = "Instance profile the per-version deploy passes at RunInstances time."
+    "shared/tee-host/instance-profile-arn" = {
+      description = "Instance profile the fleet's launch template passes to every TEE host."
       value       = module.tee_host.instance_profile_arn
     }
-    "shared/host/role-arn" = {
-      description = "EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
+    "shared/tee-host/role-arn" = {
+      description = "TEE host EC2 role ARN. The deploy role's iam:PassRole is scoped to this."
       value       = module.tee_host.host_role_arn
     }
 
@@ -973,9 +1207,54 @@ module "shared_config" {
       description = "Elastic IP the fleet's private tier egresses from. Allow-list it on any L1 RPC / node provider that filters by source."
       value       = module.tee_fleet.nat_public_ip
     }
+    "shared/fleet/alarms-topic-arn" = {
+      description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
+      value       = module.tee_fleet.alarms_topic_arn
+    }
+    "shared/tee-host/ami" = {
+      description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
+      value       = module.tee_fleet.host_ami_id
+    }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
-      value       = "https://${module.resolver_cdn.domain_name}"
+      description = "Public HTTPS base URL for the ENS CCIP gateway. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. Which backend serves it is set by the resolver_url_backend tfvar."
+      value       = var.resolver_url_backend == "lambda" ? module.resolver_gateway.api_endpoint : "https://${module.resolver_cdn.domain_name}"
+    }
+
+    "shared/resolver-gateway/api-endpoint-url" = {
+      description = "HTTP API base URL of the elastic resolver gateway. The deploy's smoke check hits <this>/health."
+      value       = module.resolver_gateway.api_endpoint
+    }
+    "shared/resolver-gateway/api-execution-arn" = {
+      description = "API execution ARN. The deploy scopes the gateway's invoke permission to <this>/*/*."
+      value       = module.resolver_gateway.api_execution_arn
+    }
+    "shared/resolver-gateway/function-name" = {
+      description = "Name the deploy creates/updates the gateway Lambda function under."
+      value       = module.resolver_gateway.function_name
+    }
+    "shared/resolver-gateway/execution-role-arn" = {
+      description = "Gateway execution role ARN. The deploy passes this at CreateFunction time."
+      value       = module.resolver_gateway.execution_role_arn
+    }
+    "shared/resolver-gateway/security-group-id" = {
+      description = "Security group the gateway's ENIs attach to. Admitted by the resolver store and cache."
+      value       = module.resolver_gateway.security_group_id
+    }
+    "shared/resolver-gateway/subnet-ids" = {
+      description = "Private subnets the gateway's ENIs attach to (comma-separated)."
+      value       = join(",", module.resolver_vpc.private_subnet_ids)
+    }
+    "shared/resolver-gateway/reserved-concurrency" = {
+      description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
+      value       = tostring(var.resolver_gateway_reserved_concurrency)
+    }
+    "shared/resolver-db/proxy-endpoint" = {
+      description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."
+      value       = module.resolver_db.proxy_endpoint
+    }
+    "shared/resolver-cache/endpoint" = {
+      description = "Primary endpoint of the resolver rate-limiter cache."
+      value       = module.resolver_cache.endpoint
     }
     "shared/account-service-url" = {
       description = "Public base URL for account-service. Plain HTTP on the host's stable EIP — testnet-only (no TLS, no real value at stake)."

@@ -31,7 +31,7 @@ async function main() {
   }
   const calldata = Buffer.from(payload.calldata.slice(2), 'hex');
 
-  const { accounts, node, wallet, paymentMethod } = await setupContext({ aliases: [senderAlias] });
+  const { accounts, node, wallet } = await setupContext({ aliases: [senderAlias] });
   const sender = accounts[senderAlias];
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
 
@@ -47,7 +47,6 @@ async function main() {
   );
   const { receipt } = await broadcastL1Operation(broadcaster, target, payoutToken, calldata).send({
     from: sender.address,
-    fee: { paymentMethod },
   });
   console.log(`  broadcast mined in L2 block ${receipt.blockNumber} (${receipt.txHash.toString()})`);
   console.log(`OPERATION_ID=${operationId}`);

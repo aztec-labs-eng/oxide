@@ -118,7 +118,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
     withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchReward: toOptionalBigInt(opts.withdrawalMinBatchReward),
     withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
     withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     sanctionsScreening: toSanctionsScreeningConfig(opts),

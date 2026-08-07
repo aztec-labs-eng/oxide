@@ -92,8 +92,9 @@ variable "host_role_arn" {
 }
 
 variable "launch_template_arn" {
-  description = "ARN of the shared host launch template the role launches instances from."
+  description = "ARN of the shared TEE host launch template, or \"\" when nothing launches from it."
   type        = string
+  default     = ""
 }
 
 variable "service_host_role_arn" {
@@ -146,6 +147,12 @@ variable "router_execution_role_arn" {
 
 variable "registrar_role_arn" {
   description = "ARN of the fleet registrar Lambda role the deploy role may PassRole to lambda.amazonaws.com. Required when fleet_bucket_arn is set."
+  type        = string
+  default     = ""
+}
+
+variable "resolver_gateway_execution_role_arn" {
+  description = "ARN of the resolver gateway's Lambda execution role the deploy role may PassRole to lambda.amazonaws.com, gating the grants that let the deploy create/update the gateway function. Empty = no gateway in this env."
   type        = string
   default     = ""
 }

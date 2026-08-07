@@ -96,20 +96,22 @@ EOF
 
 # ---------- Prepare backend + init ----------
 
+# The backend template omits bucket/key/region so it can't name the wrong env; they come from the tfvars above.
+BACKEND_ARGS=(
+  -backend-config="bucket=${STATE_BUCKET}"
+  -backend-config="key=${STATE_KEY}"
+  -backend-config="region=${REGION}"
+)
+
 if [ "$PHASE" = "firsttime" ]; then
-  # Guard the hardcoded backend template against the target before relying on it.
-  grep -q "$STATE_BUCKET" backend.s3.tf.disabled \
-    || die "backend.s3.tf.disabled bucket != ${STATE_BUCKET}; update it for this account before bootstrapping."
-  grep -q "$STATE_KEY" backend.s3.tf.disabled \
-    || die "backend.s3.tf.disabled key != ${STATE_KEY}; update it for this env before bootstrapping."
   # Start from local state — the backend bucket doesn't exist yet.
   rm -f backend.s3.tf
   terraform init -input=false >/dev/null
 else
-  # Re-apply: make sure the active backend file is present (generated from the
-  # committed template), then init against S3.
-  [ -f backend.s3.tf ] || cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -input=false >/dev/null
+  # Re-apply: refresh the active backend file from the committed template, then init against S3.
+  # -reconfigure so a backend cached from another env is replaced rather than migrated onto this one.
+  cp backend.s3.tf.disabled backend.s3.tf
+  terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null
 fi
 
 # ---------- Plan ----------
@@ -153,7 +155,7 @@ if [ "$PHASE" = "firsttime" ]; then
 
   echo "== Migrate state to S3 =="
   cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -migrate-state -force-copy -input=false
+  terraform init -migrate-state -force-copy -input=false "${BACKEND_ARGS[@]}"
 
   echo "== Verify (expect no changes) =="
   rc=0

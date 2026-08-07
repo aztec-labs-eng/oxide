@@ -1,6 +1,6 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -73,9 +73,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
 
-  if (!isAwsEnv(env)) {
-    throw new Error(`01-l1: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
@@ -104,18 +101,29 @@ export async function run(opts?: StepOpts): Promise<void> {
   ensureBuilt();
 
   // Resolve every input from version + shared SSM and Secrets Manager.
-  const [token, certManager, nitroValidator, priceFeed, chainId, aztecNodeUrl, pin, l1RpcUrl, etherscanKey] =
-    await Promise.all([
-      state.token(),
-      state.certManager(),
-      state.nitroValidator(),
-      state.priceFeed(),
-      state.chainId(),
-      state.aztecNodeUrl(),
-      state.rollupVersionPin(),
-      state.l1RpcUrl(),
-      state.etherscanApiKey(),
-    ]);
+  const [
+    token,
+    certManager,
+    nitroValidator,
+    priceFeed,
+    accountRegistry,
+    chainId,
+    aztecNodeUrl,
+    pin,
+    l1RpcUrl,
+    etherscanKey,
+  ] = await Promise.all([
+    state.token(),
+    state.certManager(),
+    state.nitroValidator(),
+    state.priceFeed(),
+    state.accountRegistry(),
+    state.chainId(),
+    state.aztecNodeUrl(),
+    state.rollupVersionPin(),
+    state.l1RpcUrl(),
+    state.etherscanApiKey(),
+  ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
@@ -138,6 +146,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_PRICE_FEED: priceFeed,
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
+    OXIDE_ACCOUNT_REGISTRY: accountRegistry,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {

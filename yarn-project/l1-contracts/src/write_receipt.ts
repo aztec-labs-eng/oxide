@@ -4,6 +4,8 @@ import { waitForRpcHead } from './rpc_head.js';
 
 export interface WriteOptions {
   waitForReceipt?: boolean;
+  /** Explicit gas limit. Set it when `eth_estimateGas` cannot be trusted for the call (see `Pool.processWithdrawals`). */
+  gas?: bigint;
 }
 
 export interface ContractWriteResult {

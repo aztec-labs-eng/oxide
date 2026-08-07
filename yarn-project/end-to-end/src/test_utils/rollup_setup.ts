@@ -28,10 +28,18 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
-import { PoolContract, deployFirstProverProofSubmitter, deployPool } from '@oxide/l1-contracts';
+import {
+  MockVerifierAbi,
+  MockVerifierBytecode,
+  PoolContract,
+  deployAccountRegistryAndSIPAFactory,
+  deployContract,
+  deployFirstProverProofSubmitter,
+  deployPool,
+} from '@oxide/l1-contracts';
 
 import path from 'node:path';
-import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
+import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -76,6 +84,8 @@ export class RollupSetup {
     public readonly fundedAccounts: InitialAccountData[],
     /** The suite's Pool; `PortalFactory` registers every portal on it. */
     public readonly pool: PoolContract,
+    /** The AccountRegistry every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    public readonly accountRegistry: EthAddress,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -148,29 +158,44 @@ export class RollupSetup {
       180,
       5,
     );
-    const pool = await RollupSetup.deployPoolFor(ctx);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool);
+    const accountRegistry = await RollupSetup.deployAccountRegistryFor(ctx);
+    const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry);
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }
     return rollupSetup;
   }
 
-  private static async deployPoolFor(ctx: EndToEndContext): Promise<PoolContract> {
+  private static async deployAccountRegistryFor(ctx: EndToEndContext): Promise<EthAddress> {
+    const l1Client = ctx.deployL1ContractsValues.l1Client;
+    const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
+    const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
+    const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
+      l1Client,
+      publicClient,
+      verifier,
+      l1Client.account.address,
+    );
+    return EthAddress.fromString(accountRegistry);
+  }
+
+  private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const address = await deployPool(
       l1Client,
       EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       EthAddress.fromString(l1Client.account.address),
+      accountRegistry,
     );
     return new PoolContract(l1Client, address);
   }
 
   /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's AccountRegistry.
    */
   deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context);
+    return RollupSetup.deployPoolFor(this.context, this.accountRegistry);
   }
 
   /**

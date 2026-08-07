@@ -1,15 +1,20 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { EnvState, ccipGatewayUrl } from '@oxide/deploy-lib/env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import { readResolver, updateResolverDepositPool, updateResolverL2Address } from '@oxide/l1-contracts';
+import {
+  readResolver,
+  updateResolverDepositPool,
+  updateResolverL2Address,
+  updateResolverUrl,
+} from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
+import { stageResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
@@ -26,9 +31,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
-  if (!isAwsEnv(env)) {
-    throw new Error(`resolver-cutover: requires an AWS env, got --env ${env}.`);
-  }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
@@ -50,13 +52,25 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
   }
 
+  const elastic = Boolean(await envState.getResolverGatewayFunctionName());
+
   if (plan) {
     console.log(
       `--plan: would provision the resolver L2 account, re-point the resolver record (pool ${pool} + ` +
-        `resolver L2 publishing address) and (re)start resolver-service against version '${version}' ` +
+        `resolver L2 publishing address + CCIP URL) and (re)start the resolver ` +
+        `${elastic ? 'watcher + elastic gateway fleet' : 'service'} against version '${version}' ` +
         `(SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
     );
     return;
+  }
+
+  // The image's gateway has no in-process rate limiter, so staging the single-process service without the shared
+  // limiter store would crash-loop it and take the live resolver down mid-step. Refuse before mutating anything.
+  if (!elastic) {
+    throw new Error(
+      `env '${env}' has no resolver-gateway substrate in SSM — apply infra/bootstrap first ` +
+        `(deploy/prod-runbook.md §4b step 1), then re-run this step.`,
+    );
   }
 
   // 1. Provision the resolver's L2 account so the record below never points at a non-existent
@@ -96,12 +110,18 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('L2 address update confirmed.');
   }
 
-  // 3. Cut resolver-service over to this version's SIPABroadcaster config. It broadcasts from the same
+  // 3. Cut the resolver over to this version's SIPABroadcaster config. It broadcasts from the same
   // `l2Account` whose address was just written to the resolver record above.
+  //
+  // Envs whose bootstrap has provisioned the elastic gateway run the split posture: the svc host keeps only the
+  // deposit watcher/broadcaster (on the shared SQL store) and a separate fleet serves CCIP. Envs without that
+  // substrate stay on the single-process service.
   const aztecNodeUrl = await versionState.aztecNodeUrl();
-  const sponsoredFpc = profileFor(env).feePayment === 'sponsored' ? await versionState.sponsoredFpc() : undefined;
+  const dbUrl = elastic ? await envState.resolverDbUrl() : undefined;
+
   console.error(
-    `Starting resolver-service for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
+    `Starting resolver ${elastic ? 'watcher (split)' : 'service (single-process)'} for '${version}': ` +
+      `sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
   );
   await stageServices(envState, {
     force,
@@ -110,10 +130,30 @@ export async function run(opts?: StepOpts): Promise<void> {
       sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
-      sponsoredFpcAddress: sponsoredFpc,
-      dataDir: `/var/lib/oxide-resolver-service/${version}`,
+      dataDir: `/var/lib/${elastic ? 'oxide-resolver-watcher' : 'oxide-resolver-service'}/${version}`,
+      mode: elastic ? 'watcher' : 'all',
+      dbUrl,
     },
   });
+
+  // 4. Gateway fleet, after the watcher: until the watcher has seeded its scan cursor the gateway refuses to hand out
+  // SIPAs, since a resolution predating the cursor could receive a deposit nothing ever scans for.
+  if (elastic) {
+    await stageResolverGateway(envState, { force });
+  }
+
+  // 5. Point the resolver record at whichever gateway the env's infra currently publishes. Idempotent, and it is this
+  //    write that performs (or rolls back) the cutover — see deploy/prod-runbook.md for the ordering constraints on
+  //    prod, where an unsequenced flip can hand one SIPA to two senders.
+  const url = ccipGatewayUrl(await envState.resolverServiceUrl());
+  if (record.url === url) {
+    console.error(`Resolver record already points at ${url}.`);
+  } else {
+    console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${url}`);
+    await updateResolverUrl(wallet, publicClient, registry as Address, url);
+    console.error('URL update confirmed.');
+  }
+
   console.error(`Resolver cutover complete for '${version}'.`);
 }
 

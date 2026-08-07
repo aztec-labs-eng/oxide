@@ -59,7 +59,7 @@ const FEED_DECIMALS = 8n;
 const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
-// The registry only accepts on-curve stealth keys. This test never resolves a name, so the resolver record just
+// The registry only accepts on-curve public keys. This test never resolves a name, so the resolver record just
 // needs some valid point: the secp256k1 generator.
 const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
@@ -443,7 +443,12 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
+  const depositPool = await deployPool(
+    l1Client,
+    EthAddress.fromString(args.aztec.rollup),
+    owner,
+    EthAddress.fromString(registry),
+  );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
@@ -498,7 +503,7 @@ async function deployDepositL1(
       functionName: 'resolverSignup',
       args: [
         {
-          stealthPublicKey: SECP256K1_G,
+          publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           depositPool: depositPoolAddress,

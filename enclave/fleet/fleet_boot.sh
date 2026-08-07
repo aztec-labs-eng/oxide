@@ -19,6 +19,28 @@ BUNDLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /etc/default/oxide-tee-fleet
 export AWS_DEFAULT_REGION
 
+imds() {
+  local token
+  token="$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')"
+  curl -sf -H "X-aws-ec2-metadata-token: ${token}" "http://169.254.169.254/latest/meta-data/$1"
+}
+
+# A failed boot is unrecoverable for this instance: ABANDON the launch hook so the ASG replaces it
+# now instead of when the hook idles out (~2h). Replacement is the retry.
+abandon_on_failure() {
+  local code=$?
+  if [ "$code" -ne 0 ]; then
+    local instance_id
+    instance_id="$(imds instance-id)" &&
+      aws autoscaling complete-lifecycle-action \
+        --auto-scaling-group-name "$ASG_NAME" \
+        --lifecycle-hook-name "$LAUNCH_HOOK_NAME" \
+        --instance-id "$instance_id" \
+        --lifecycle-action-result ABANDON || true
+  fi
+}
+trap abandon_on_failure EXIT
+
 : "${EIF_S3_URI:?}" "${EIF_SHA256:?}" "${PROXY_IMAGE_URI:?}"
 PROXY_HTTP_PORT="${PROXY_HTTP_PORT:-8080}"
 BRIDGE_TCP_PORT="${BRIDGE_TCP_PORT:-5001}"
@@ -74,12 +96,53 @@ mkdir -p /opt/oxide-tee-fleet
 install -m 0755 "${BUNDLE_DIR}/fleet_probe.sh" /opt/oxide-tee-fleet/fleet_probe.sh
 install -m 0755 "${BUNDLE_DIR}/fleet_drain.sh" /opt/oxide-tee-fleet/fleet_drain.sh
 install -m 0644 "${BUNDLE_DIR}/fleet_attestation.mjs" /opt/oxide-tee-fleet/fleet_attestation.mjs
-for unit in oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-probe oxide-tee-drain; do
+for unit in oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-probe oxide-tee-drain oxide-tee-journal-export; do
   install -m 0644 "${BUNDLE_DIR}/systemd/${unit}.service" /etc/systemd/system/
 done
 install -m 0644 "${BUNDLE_DIR}/systemd/oxide-tee-probe.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-drain oxide-tee-probe.timer
+systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy oxide-tee-drain oxide-tee-probe.timer oxide-tee-journal-export
+
+# Ship the oxide-tee-* journals + this boot's user-data log to CloudWatch. journal.log is what the
+# journal-export unit materialises (the agent reads files only); logrotate keeps it bounded.
+mkdir -p /var/log/oxide-tee
+tee /etc/logrotate.d/oxide-tee >/dev/null <<EOF
+/var/log/oxide-tee/journal.log {
+  daily
+  rotate 7
+  copytruncate
+  compress
+  missingok
+  notifempty
+}
+EOF
+tee /etc/oxide-tee-cloudwatch.json >/dev/null <<EOF
+{
+  "agent": { "run_as_user": "root" },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/oxide-tee/journal.log",
+            "log_group_name": "/oxide/${ENV_NAME}/tee-host",
+            "log_stream_name": "${VERSION}/{instance_id}/journal",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/cloud-init-output.log",
+            "log_group_name": "/oxide/${ENV_NAME}/tee-host",
+            "log_stream_name": "${VERSION}/{instance_id}/boot",
+            "timezone": "UTC"
+          }
+        ]
+      }
+    }
+  }
+}
+EOF
+systemctl start oxide-tee-journal-export
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/etc/oxide-tee-cloudwatch.json
 
 # Enclave first so the bridge has a live VSOCK peer to dial. The drain agent starts here too — it
 # has no dependency on the identity capture below, and must exist even if that capture fails.

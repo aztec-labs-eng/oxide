@@ -1,10 +1,11 @@
 import type { HttpInstanceSummary, ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { ATTR_DRAINING, ATTR_TEE_ADDRESS, TargetRegistry } from './target_registry.js';
 
 const ADDRESS = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const OTHER = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const INTERVAL_MS = 10_000;
 
 function instance(
   teeAddress: string,
@@ -37,13 +38,33 @@ class FakeCloudMap {
   }
 }
 
-function registryOver(
-  replies: (HttpInstanceSummary[] | Error | Promise<HttpInstanceSummary[]>)[],
-  ttlMs = 0,
-): { registry: TargetRegistry; fake: FakeCloudMap } {
+const registries: TargetRegistry[] = [];
+
+function registryOver(replies: (HttpInstanceSummary[] | Error | Promise<HttpInstanceSummary[]>)[]): {
+  registry: TargetRegistry;
+  fake: FakeCloudMap;
+} {
   const fake = new FakeCloudMap(replies);
-  return { registry: new TargetRegistry(fake as unknown as ServiceDiscoveryClient, 'ns', 'svc', ttlMs), fake };
+  const registry = new TargetRegistry(fake as unknown as ServiceDiscoveryClient, 'ns', 'svc', INTERVAL_MS);
+  registries.push(registry);
+  return { registry, fake };
 }
+
+// Fake timers for every test, so the poll only advances where a test says so and no scheduled tick
+// outlives the case that created it. Failure paths log by design; keep the suite output readable.
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  while (registries.length > 0) {
+    registries.pop()!.stop();
+  }
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 describe('TargetRegistry', () => {
   it('drops instances that lack an identity, an address or a usable port', async () => {
@@ -57,80 +78,91 @@ describe('TargetRegistry', () => {
         { InstanceId: 'no-identity', HealthStatus: 'HEALTHY', Attributes: { AWS_INSTANCE_IPV4: '10.0.0.9' } },
       ],
     ]);
+    await registry.start();
 
-    expect(await registry.all()).toEqual([
+    expect(registry.all()).toEqual([
       { teeAddress: ADDRESS, ip: '10.0.0.1', port: 8080, healthy: true, draining: false },
     ]);
   });
 
   it('keeps a draining enclave resolvable by identity but out of the selection pool', async () => {
     const { registry } = registryOver([[instance(ADDRESS, { draining: true }), instance(OTHER)]]);
+    await registry.start();
 
-    expect((await registry.routable()).map(t => t.teeAddress)).toEqual([OTHER]);
-    expect(await registry.resolve(ADDRESS)).toMatchObject({ teeAddress: ADDRESS, draining: true });
+    expect(registry.routable().map(t => t.teeAddress)).toEqual([OTHER]);
+    expect(registry.resolve(ADDRESS)).toMatchObject({ teeAddress: ADDRESS, draining: true });
   });
 
   it('keeps an unhealthy enclave out of the selection pool', async () => {
     const { registry } = registryOver([[instance(ADDRESS, { healthy: false })]]);
+    await registry.start();
 
-    expect(await registry.routable()).toEqual([]);
-    expect(await registry.resolve(ADDRESS)).toMatchObject({ healthy: false });
+    expect(registry.routable()).toEqual([]);
+    expect(registry.resolve(ADDRESS)).toMatchObject({ healthy: false });
   });
 
   it('resolves an identity regardless of the case it is asked for in', async () => {
     const { registry } = registryOver([[instance(ADDRESS)]]);
+    await registry.start();
 
-    expect(await registry.resolve(ADDRESS.toUpperCase())).toMatchObject({ teeAddress: ADDRESS });
+    expect(registry.resolve(ADDRESS.toUpperCase())).toMatchObject({ teeAddress: ADDRESS });
   });
 
-  it('serves from cache within the TTL', async () => {
-    const { registry, fake } = registryOver([[instance(ADDRESS)]], 60_000);
+  it('answers reads from the snapshot, so no request can trigger a DiscoverInstances call', async () => {
+    const { registry, fake } = registryOver([[instance(ADDRESS)]]);
+    await registry.start();
 
-    await registry.all();
-    await registry.all();
-    expect(fake.calls).toBe(1);
-  });
-
-  it('costs one DiscoverInstances call for a burst of concurrent lookups', async () => {
-    let release: (instances: HttpInstanceSummary[]) => void = () => {};
-    const inFlight = new Promise<HttpInstanceSummary[]>(resolve => (release = resolve));
-    const { registry, fake } = registryOver([inFlight]);
-
-    const lookups = Promise.all([registry.all(), registry.all(), registry.routable(), registry.all()]);
-    release([instance(ADDRESS)]);
-    for (const targets of await lookups) {
-      expect(targets).toHaveLength(1);
+    for (let i = 0; i < 50; i++) {
+      registry.all();
+      registry.routable();
+      registry.resolve(OTHER); // a miss costs nothing either
     }
     expect(fake.calls).toBe(1);
   });
 
-  it('re-reads once when an identity is missing, so a just-registered enclave is routable', async () => {
-    const { registry, fake } = registryOver([[], [instance(ADDRESS)]]);
-
-    expect(await registry.resolve(ADDRESS)).toMatchObject({ teeAddress: ADDRESS });
-    expect(fake.calls).toBe(2);
-  });
-
-  it('gives up after one re-read so an unknown identity is not an unbounded lookup', async () => {
+  it('reports an identity it has not polled yet as unknown rather than re-reading', async () => {
     const { registry, fake } = registryOver([[]]);
+    await registry.start();
 
-    expect(await registry.resolve(ADDRESS)).toBeUndefined();
+    expect(registry.resolve(ADDRESS)).toBeUndefined();
+    expect(fake.calls).toBe(1);
+  });
+
+  it('is unready until a fetch succeeds, and stays ready afterwards', async () => {
+    const { registry } = registryOver([new Error('throttled'), [instance(ADDRESS)]]);
+    expect(registry.ready()).toBe(false);
+
+    await registry.start();
+    expect(registry.ready()).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(registry.ready()).toBe(true);
+    expect(registry.routable()).toHaveLength(1);
+  });
+
+  it('keeps the last good snapshot, and stays ready, when a later poll fails', async () => {
+    const { registry, fake } = registryOver([[instance(ADDRESS)], new Error('throttled')]);
+    await registry.start();
+
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
     expect(fake.calls).toBe(2);
+
+    expect(registry.all().map(t => t.teeAddress)).toEqual([ADDRESS]);
+    expect(registry.ready()).toBe(true);
   });
 
-  it('leaves the previous fleet view intact when a refresh fails', async () => {
-    const { registry } = registryOver([[instance(ADDRESS)], new Error('DiscoverInstances throttled')]);
+  it('does not overlap polls when a fetch outlives the interval', async () => {
+    let release: (instances: HttpInstanceSummary[]) => void = () => {};
+    const slow = new Promise<HttpInstanceSummary[]>(resolve => (release = resolve));
+    const { registry, fake } = registryOver([slow, [instance(ADDRESS)]]);
 
-    await registry.all();
-    await expect(registry.all()).rejects.toThrow(/throttled/);
-    expect(registry.lastRoutableCount()).toBe(1);
-  });
+    const started = registry.start();
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS * 3);
+    expect(fake.calls).toBe(1);
 
-  it('recovers on the next lookup after a failed refresh', async () => {
-    const { registry } = registryOver([[instance(ADDRESS)], new Error('throttled'), [instance(OTHER)]]);
-
-    await registry.all();
-    await expect(registry.all()).rejects.toThrow();
-    expect((await registry.all()).map(t => t.teeAddress)).toEqual([OTHER]);
+    release([]);
+    await started;
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(fake.calls).toBe(2);
   });
 });

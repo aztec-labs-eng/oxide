@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import { EnvState } from '@oxide/deploy-lib/env_state.js';
 import {
   DUMMY_K1_SIGNATURE,
@@ -24,7 +24,7 @@ import { type Address, type Hex, createPublicClient, getAddress, http, zeroAddre
 import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
 
-import { deriveBootstrapKey, deriveR1Key, deriveStealthKey } from '../lib/account_keys.js';
+import { deriveBootstrapKey, deriveR1Key, deriveUserKey } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { getJson, postJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
@@ -46,9 +46,6 @@ import { webAuthnSign } from '../lib/webauthn.js';
  */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`register-name: requires an AWS env (dev/staging), got --env ${env}.`);
-  }
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
   const alias = parseStringFlag(process.argv, 'alias') ?? positional;
   if (!alias) {
@@ -83,7 +80,7 @@ export async function run(): Promise<void> {
   // 1. Derive the account's keys from its master secret.
   const bootstrap = deriveBootstrapKey(stored.secret);
   const { scalar: r1Scalar, key: r1Key } = deriveR1Key(stored.secret);
-  const stealth = deriveStealthKey(stored.secret);
+  const userKey = deriveUserKey(stored.secret);
   log(`account '${alias}': L2=${stored.address.toString()} bootstrap-k1=${bootstrap.address}`);
 
   // 2. Predict the smart-account address.
@@ -155,7 +152,7 @@ export async function run(): Promise<void> {
     nameHash,
     l2Address: stored.address.toString() as Hex,
     rollupVersion,
-    stealthPublicKey: stealth.publicKey,
+    publicKey: userKey.publicKey,
     resolver: privateKeyToAccount(recordOwnerKey as Hex).address,
   };
   const txHash = await sponsorSignAndBundle(

@@ -30,15 +30,13 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * genuinely-shell steps (build, forge broadcast, enclave/service host staging) are spawned from
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
- *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
- *     [--relayer-key 0x…]
- *   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
- *     [--fee-juice-amount <base-units>]   (fee-juice envs: no sponsored FPC, no relayer key)
- *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
- *   deploy/deploy teardown --version v4 [--complete] [--yes]
+ *   deploy/deploy --env <env> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
+ *   deploy/deploy seed --env <env> --version v4 --aztec-node-url <url> [--rollup-version N]
+ *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]   (no relayer key on envs that run none)
+ *   deploy/deploy import --env <env> --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
+ *   deploy/deploy teardown --env <env> --version v4 [--complete] [--yes]
  *
- * Step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts).
+ * Step sequence and relayer behavior follow the env profile (lib/env_profile.ts).
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -57,14 +55,7 @@ function runShellStep(script: string, args: readonly string[]): void {
   }
 }
 
-/** Friendly precondition: steps that act on the enclave need it staged first. */
-async function requireEnclave(state: VersionState): Promise<void> {
-  if (!(await state.hasEnclave())) {
-    throw new Error(`no enclave for '${state.version}' — run the 03-enclave-fleet step first.`);
-  }
-}
-
-async function runStep(step: Step, a: DeployArgs, state: VersionState, env: DeployEnv): Promise<void> {
+async function runStep(step: Step, a: DeployArgs, env: DeployEnv): Promise<void> {
   const opts = { env, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
     case 'build':
@@ -74,9 +65,9 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await l1Step(opts);
       break;
     case '02-l2':
-      // Fee-juice envs send every L2 tx from the version's operator account; provision it before
-      // the token deploy it pays for.
-      if (profileFor(env).feePayment === 'fee-juice' && !a.plan) {
+      // Every L2 tx is sent from the version's operator account; provision and fund it before the
+      // token deploy it pays for.
+      if (!a.plan) {
         await ensureL2Account(opts);
       }
       await deployL2Token(opts);
@@ -85,7 +76,6 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await enclaveFleetStep(opts);
       break;
     case '04-register':
-      await requireEnclave(state);
       await ensureL2Account(opts);
       await registerEnclave(opts);
       break;
@@ -102,7 +92,6 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await fundSubsidies(opts);
       break;
     case '09-smoke':
-      await requireEnclave(state);
       await smoke(opts);
       break;
   }
@@ -128,6 +117,9 @@ function toolsFor(steps: readonly Step[]): string[] {
       tools.add(t);
     }
   }
+  if (has('07-resolver-cutover')) {
+    tools.add('curl'); // resolver-gateway-stage.sh smoke-checks the gateway's /health
+  }
   return [...tools];
 }
 
@@ -148,7 +140,7 @@ async function deploy(args: readonly string[]): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, a, state, env);
+    await runStep(step, a, env);
   }
 
   if (!a.plan && !a.only) {

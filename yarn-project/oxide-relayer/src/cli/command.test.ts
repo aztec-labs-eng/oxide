@@ -226,25 +226,15 @@ describe('createCliProgram', () => {
 
   it('parses withdrawal batch policy overrides', async () => {
     const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS,
-        '--withdrawal-min-batch-reward',
-        '5000',
-        '--withdrawal-min-batch-profit',
-        '1000',
-        '--withdrawal-min-batch-profit-margin-bps',
-        '2500',
-      ],
+      [...REQUIRED_ARGS, '--withdrawal-min-batch-profit', '1000', '--withdrawal-min-batch-profit-margin-bps', '2500'],
       {},
     );
-    expect(config.withdrawalMinBatchReward).toBe(5000n);
     expect(config.withdrawalMinBatchProfit).toBe(1000n);
     expect(config.withdrawalMinBatchProfitMarginBps).toBe(2500n);
   });
 
   it('leaves the withdrawal batch policy unset when its flags are omitted', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(config.withdrawalMinBatchReward).toBeUndefined();
     expect(config.withdrawalMinBatchProfit).toBeUndefined();
     expect(config.withdrawalMinBatchProfitMarginBps).toBeUndefined();
   });
@@ -257,10 +247,8 @@ describe('createCliProgram', () => {
 
   it('parses withdrawal batch policy overrides from env vars', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_REWARD: '7000',
       OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS: '100',
     });
-    expect(config.withdrawalMinBatchReward).toBe(7000n);
     expect(config.withdrawalMinBatchProfitMarginBps).toBe(100n);
   });
 

@@ -86,7 +86,7 @@ describe('parseDeployArgs', () => {
 
 describe('stepsFor', () => {
   it('runs the full sequence on the test envs', () => {
-    for (const env of ['local', 'dev', 'staging'] as const) {
+    for (const env of ['dev', 'staging'] as const) {
       expect(stepsFor(profileFor(env))).toEqual([...STEPS]);
     }
   });
@@ -135,7 +135,27 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
-    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, plan: true }, dev)).toEqual([
+      'build',
+      '01-l1',
+      '02-l2',
+      '06-relayer',
+      '07-resolver-cutover',
+      '08-fund-subsidies',
+    ]);
+  });
+  it('narrows --plan to the selected range, not the whole dry-runnable set', () => {
+    expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, plan: true, only: '07-resolver-cutover' }, dev)).toEqual(['07-resolver-cutover']);
+  });
+  it('rejects --plan on a step with no dry-run', () => {
+    expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
+  });
+  it('drops steps with no dry-run from a --plan range', () => {
+    expect(selectSteps({ ...base, plan: true, from: '03-enclave-fleet', to: '07-resolver-cutover' }, dev)).toEqual([
+      '06-relayer',
+      '07-resolver-cutover',
+    ]);
   });
   it('runs the profile sequence on prod, skipping the excluded steps in ranges', () => {
     expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
@@ -156,14 +176,13 @@ describe('selectSteps', () => {
 describe('parseSeedArgs', () => {
   it('collects the seed inputs', () => {
     expect(
-      parseSeedArgs(['--version', 'v4', '--aztec-node-url', 'https://n/', '--sponsored-fpc', '0xabc', '--force']),
+      parseSeedArgs(['--version', 'v4', '--aztec-node-url', 'https://n/', '--fee-juice-amount', '42', '--force']),
     ).toEqual({
       version: 'v4',
       aztecNodeUrl: 'https://n/',
-      sponsoredFpc: '0xabc',
       rollupVersion: undefined,
       relayerKey: undefined,
-      feeJuiceAmount: undefined,
+      feeJuiceAmount: '42',
       plan: false,
       force: true,
     });

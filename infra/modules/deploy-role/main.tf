@@ -46,6 +46,7 @@ locals {
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
   lambda_arn     = "arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-tee-*"
   events_arn     = "arn:aws:events:${var.region}:${var.account_id}:rule/oxide-tee-*"
+  alarm_arn      = "arn:aws:cloudwatch:${var.region}:${var.account_id}:alarm:oxide-tee-*"
   slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
 }
 
@@ -70,6 +71,7 @@ data "aws_iam_policy_document" "boundary" {
       "cloudfront:*",
       "kms:*",
       "logs:*",
+      "lambda:*",
       "sts:GetCallerIdentity",
       "iam:PassRole",
       "iam:GetRole",
@@ -273,7 +275,6 @@ data "aws_iam_policy_document" "compute" {
     actions = ["ec2:RunInstances"]
     resources = concat(
       [
-        var.launch_template_arn,
         local.instance_arn,
         local.volume_arn,
         local.eni_arn,
@@ -282,6 +283,7 @@ data "aws_iam_policy_document" "compute" {
         local.keypair_arn,
         local.image_arn,
       ],
+      var.launch_template_arn != "" ? [var.launch_template_arn] : [],
       var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [],
       var.relayer_launch_template_arn != "" ? [var.relayer_launch_template_arn] : [],
     )
@@ -361,6 +363,45 @@ data "aws_iam_policy_document" "compute" {
       values   = ["ec2.amazonaws.com"]
     }
   }
+
+  # The resolver gateway's Lambda function is created and updated imperatively by the deploy (Terraform owns only its
+  # substrate), so the deploy role manages the function itself — scoped to that one name prefix.
+  dynamic "statement" {
+    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
+    content {
+      sid    = "ResolverGatewayFunction"
+      effect = "Allow"
+      actions = [
+        "lambda:CreateFunction",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:PutFunctionConcurrency",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:GetPolicy",
+        "lambda:TagResource",
+        "lambda:ListTags",
+      ]
+      resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
+    content {
+      sid       = "PassResolverGatewayRole"
+      effect    = "Allow"
+      actions   = ["iam:PassRole"]
+      resources = [var.resolver_gateway_execution_role_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "iam:PassedToService"
+        values   = ["lambda.amazonaws.com"]
+      }
+    }
+  }
 }
 
 # ---------- Inline policy: fleet (ASG, ALB, ECS router, registrar Lambda, Cloud Map) ----------
@@ -371,7 +412,6 @@ data "aws_iam_policy_document" "fleet" {
   count = var.fleet_enabled ? 1 : 0
 
   statement {
-    sid    = "FleetAutoScalingWrite"
     effect = "Allow"
     actions = [
       "autoscaling:CreateAutoScalingGroup",
@@ -384,12 +424,21 @@ data "aws_iam_policy_document" "fleet" {
       "autoscaling:RecordLifecycleActionHeartbeat",
       "autoscaling:CreateOrUpdateTags",
       "autoscaling:DeleteTags",
+      "autoscaling:EnableMetricsCollection",
     ]
     resources = [local.asg_arn]
   }
 
   statement {
-    sid    = "FleetAutoScalingRead"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+    ]
+    resources = [local.alarm_arn]
+  }
+
+  statement {
     effect = "Allow"
     actions = [
       "autoscaling:DescribeAutoScalingGroups",
@@ -401,7 +450,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetLoadBalancing"
     effect = "Allow"
     actions = [
       "elasticloadbalancing:CreateLoadBalancer",
@@ -426,7 +474,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetEcs"
     effect = "Allow"
     actions = [
       "ecs:RegisterTaskDefinition",
@@ -445,7 +492,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetLambda"
     effect = "Allow"
     actions = [
       "lambda:CreateFunction",
@@ -463,7 +509,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetEvents"
     effect = "Allow"
     actions = [
       "events:PutRule",
@@ -478,7 +523,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetServiceDiscovery"
     effect = "Allow"
     actions = [
       "servicediscovery:CreateService",
@@ -502,7 +546,6 @@ data "aws_iam_policy_document" "fleet" {
   # Cloud Map register/deregister (teardown drains instances) manages Route 53 health checks with
   # the caller's credentials, even for custom-health services in HTTP namespaces.
   statement {
-    sid    = "FleetCloudMapRoute53HealthChecks"
     effect = "Allow"
     actions = [
       "route53:CreateHealthCheck",
@@ -514,7 +557,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid    = "FleetLaunchTemplates"
     effect = "Allow"
     actions = [
       "ec2:CreateLaunchTemplate",
@@ -526,21 +568,18 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid       = "FleetEifObjects"
     effect    = "Allow"
     actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
     resources = ["${var.fleet_bucket_arn}/*"]
   }
 
   statement {
-    sid       = "FleetEifBucketList"
     effect    = "Allow"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
     resources = [var.fleet_bucket_arn]
   }
 
   statement {
-    sid       = "PassFleetTaskRoles"
     effect    = "Allow"
     actions   = ["iam:PassRole"]
     resources = [var.router_task_role_arn, var.router_execution_role_arn]
@@ -552,7 +591,6 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
-    sid       = "PassRegistrarRole"
     effect    = "Allow"
     actions   = ["iam:PassRole"]
     resources = [var.registrar_role_arn]
@@ -565,7 +603,6 @@ data "aws_iam_policy_document" "fleet" {
 
   # First fleet deploy in a fresh account auto-creates the AWS-managed service-linked roles.
   statement {
-    sid       = "FleetServiceLinkedRoles"
     effect    = "Allow"
     actions   = ["iam:CreateServiceLinkedRole"]
     resources = [local.slr_arn]

@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
+
 /**
  * Anchored on the workspace root (the directory holding the lockfile) rather than a count of `..`
  * hops: the store must land in the same place whether this module runs from `src` under jest or from
@@ -30,6 +32,8 @@ export type StoredAccount = {
   secret: string; // hex Fr
   salt: string; // hex Fr
   address: string; // hex AztecAddress
+  /** Set between an L1 fee-juice bridge and its L2 claim; see {@link claimStore}. */
+  pendingClaim?: FeeJuicePendingClaim;
 };
 
 function ensureDir(): void {
@@ -49,14 +53,23 @@ export function exists(alias: string): boolean {
   return existsSync(pathFor(alias));
 }
 
-export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddress } {
+function read(alias: string): StoredAccount {
   const file = pathFor(alias);
   if (!existsSync(file)) {
     throw new Error(
       `No account named '${alias}'. Run \`yarn workspace @oxide/scripts deploy:create-l2-account ${alias}\` first.`,
     );
   }
-  const stored: StoredAccount = JSON.parse(readFileSync(file, 'utf8'));
+  return JSON.parse(readFileSync(file, 'utf8')) as StoredAccount;
+}
+
+function write(stored: StoredAccount): void {
+  ensureDir();
+  writeFileSync(pathFor(stored.alias), JSON.stringify(stored, null, 2) + '\n');
+}
+
+export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddress } {
+  const stored = read(alias);
   return {
     secret: Fr.fromHexString(stored.secret),
     salt: Fr.fromHexString(stored.salt),
@@ -84,12 +97,26 @@ export function remove(alias: string): boolean {
 }
 
 export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress): void {
-  ensureDir();
-  const stored: StoredAccount = {
-    alias,
-    secret: secret.toString(),
-    salt: salt.toString(),
-    address: address.toString(),
+  write({ alias, secret: secret.toString(), salt: salt.toString(), address: address.toString() });
+}
+
+/**
+ * The alias's fee-juice claim slot, kept in its `.accounts/` file so a crash between the L1 bridge
+ * and the L2 claim resumes on the next run. Ad-hoc aliases are a local, single-operator concern —
+ * the deploy roles persist their claims to version SSM instead (`VersionState.claimStore`).
+ */
+export function claimStore(alias: string): ClaimStore {
+  return {
+    location: `${pathFor(alias)} (pendingClaim)`,
+    get: () => Promise.resolve(read(alias).pendingClaim),
+    set: claim => {
+      write({ ...read(alias), pendingClaim: claim });
+      return Promise.resolve();
+    },
+    clear: () => {
+      const { pendingClaim: _dropped, ...rest } = read(alias);
+      write(rest);
+      return Promise.resolve();
+    },
   };
-  writeFileSync(pathFor(alias), JSON.stringify(stored, null, 2) + '\n');
 }

@@ -7,14 +7,15 @@ import {
   CreateAutoScalingGroupCommand,
   DeleteAutoScalingGroupCommand,
   DescribeAutoScalingGroupsCommand,
+  EnableMetricsCollectionCommand,
   PutLifecycleHookCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
+import { CloudWatchClient, DeleteAlarmsCommand, PutMetricAlarmCommand } from '@aws-sdk/client-cloudwatch';
 import {
   CreateLaunchTemplateCommand,
   CreateLaunchTemplateVersionCommand,
   DeleteLaunchTemplateCommand,
-  DescribeImagesCommand,
   DescribeLaunchTemplateVersionsCommand,
   DescribeLaunchTemplatesCommand,
   DescribeSubnetsCommand,
@@ -120,6 +121,7 @@ export interface FleetClients {
   lambda: LambdaClient;
   events: EventBridgeClient;
   cloudMap: ServiceDiscoveryClient;
+  cw: CloudWatchClient;
 }
 
 export function fleetClients(region = 'us-east-1'): FleetClients {
@@ -132,29 +134,11 @@ export function fleetClients(region = 'us-east-1'): FleetClients {
     lambda: new LambdaClient(config),
     events: new EventBridgeClient(config),
     cloudMap: new ServiceDiscoveryClient(config),
+    cw: new CloudWatchClient(config),
   };
 }
 
 // ── Launch template ───────────────────────────────────────────────────────────
-
-/** Latest AL2023 x86_64 AMI via DescribeImages (the public-SSM alias is outside the deploy role's
- *  parameter scope). */
-export async function resolveAl2023Ami(c: FleetClients): Promise<string> {
-  const { Images } = await c.ec2.send(
-    new DescribeImagesCommand({
-      Owners: ['amazon'],
-      Filters: [
-        { Name: 'name', Values: ['al2023-ami-2023*-kernel-*-x86_64'] },
-        { Name: 'state', Values: ['available'] },
-      ],
-    }),
-  );
-  const latest = (Images ?? []).sort((a, b) => (b.CreationDate ?? '').localeCompare(a.CreationDate ?? ''))[0];
-  if (!latest?.ImageId) {
-    throw new Error('no AL2023 AMI found');
-  }
-  return latest.ImageId;
-}
 
 export interface HostBootParams {
   envName: string;
@@ -168,18 +152,15 @@ export interface HostBootParams {
   cloudMapServiceId: string;
   asgName: string;
   drainGraceSeconds: number;
+  deregisterSettleSeconds: number;
 }
 
-/** User-data: provision the host toolchain, then hand off to the boot bundle staged next to the EIF. */
+/** User-data: write the boot config, then hand off to the boot bundle staged next to the EIF. The
+ *  host toolchain is baked into the fleet AMI (infra/modules/tee-fleet/ami.tf), so boot-time
+ *  dependencies are S3 + ECR only. */
 export function hostUserData(p: HostBootParams): string {
   return `#!/bin/bash
 set -euxo pipefail
-dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker jq socat tar gzip
-curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
-dnf install -y nodejs
-usermod -aG ne ec2-user
-usermod -aG docker ec2-user
-systemctl enable --now docker
 cat > /etc/default/oxide-tee-fleet <<EOF
 ENV_NAME=${p.envName}
 VERSION=${p.version}
@@ -193,6 +174,7 @@ LAUNCH_HOOK_NAME=${LAUNCH_HOOK_NAME}
 DRAIN_HOOK_NAME=${DRAIN_HOOK_NAME}
 PROXY_HTTP_PORT=8080
 DRAIN_GRACE_SECONDS=${p.drainGraceSeconds}
+DEREGISTER_SETTLE_SECONDS=${p.deregisterSettleSeconds}
 EOF
 mkdir -p /tmp/oxide-boot-bundle
 aws s3 cp s3://${p.eifBucket}/${p.bundleS3Key} /tmp/boot-bundle.tar.gz --no-progress
@@ -406,8 +388,8 @@ export async function ensureRouterService(
       family: opts.serviceName,
       requiresCompatibilities: ['FARGATE'],
       networkMode: 'awsvpc',
-      cpu: '512',
-      memory: '1024',
+      cpu: '1024',
+      memory: '2048',
       executionRoleArn: shared.routerExecutionRoleArn,
       taskRoleArn: shared.routerTaskRoleArn,
       containerDefinitions: [
@@ -421,6 +403,9 @@ export async function ensureRouterService(
             { name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE', value: fleetNames(opts.envName, opts.version).cloudMapService },
             { name: 'OXIDE_ROUTER_METRIC_ENV', value: opts.envName },
             { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            // Bootstrap-created substrate (modules/tee-fleet); names by convention, like l1LockTable().
+            { name: 'OXIDE_ROUTER_IP_BUDGET_TABLE', value: `oxide-tee-ip-budget-${opts.envName}` },
+            { name: 'OXIDE_ROUTER_IP_BUDGET_MB_PARAM', value: `/oxide/${opts.envName}/shared/fleet/ip-budget-mb` },
             { name: 'AWS_REGION', value: opts.region },
           ],
           logConfiguration: {
@@ -495,7 +480,6 @@ export async function ensureRegistrarLambda(
       OXIDE_ENV: opts.envName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
-      TEE_ATTESTATION_DIR: '/tmp/.attestations',
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',
     },
@@ -660,6 +644,7 @@ export async function ensureAsg(
         ],
       }),
     );
+    await enableGroupMetrics(c, opts.asgName);
     return;
   }
   // Converge every launch-shaping setting, not just the template. Subnets in particular: hosts hold
@@ -690,6 +675,18 @@ export async function ensureAsg(
       }),
     );
   }
+  await enableGroupMetrics(c, opts.asgName);
+}
+
+/** Group metrics are off by default; the below-floor alarm reads GroupInServiceInstances. */
+async function enableGroupMetrics(c: FleetClients, asgName: string): Promise<void> {
+  await c.asg.send(
+    new EnableMetricsCollectionCommand({
+      AutoScalingGroupName: asgName,
+      Granularity: '1Minute',
+      Metrics: ['GroupInServiceInstances', 'GroupDesiredCapacity'],
+    }),
+  );
 }
 
 /**
@@ -750,6 +747,162 @@ export async function setFleetCapacity(c: FleetClients, asgName: string, min: nu
   );
 }
 
+// ── CloudWatch alarms ─────────────────────────────────────────────────────────
+
+/** Per-version alarm names, so create (03/04-register) and teardown agree. */
+export function fleetAlarmNames(env: string, version: string) {
+  const prefix = `oxide-tee-${env}-${version}`;
+  return {
+    unroutable: `${prefix}-unroutable`,
+    staleDiscovery: `${prefix}-stale-discovery`,
+    registrarErrors: `${prefix}-registrar-errors`,
+    belowFloor: `${prefix}-below-floor`,
+    alb5xx: `${prefix}-alb-5xx`,
+    feeJuiceLow: `${prefix}-fee-juice-low`,
+  };
+}
+
+/**
+ * Version-scoped alarms on the router metrics, the registrar Lambda, the ALB, and the version's fee
+ * payer. PutMetricAlarm is an upsert, so re-running converges.
+ *
+ * Missing-data policy: the router metrics flow continuously while any task lives, and the fee-juice
+ * gauge's last reading stands until a registrar runs again — keep the alarm's last state (`ignore`).
+ * Lambda Errors and ALB 5xx publish nothing when idle, so `ignore` would freeze an ALARM forever
+ * after one burst — those recover via `notBreaching`.
+ */
+export async function ensureFleetAlarms(
+  c: FleetClients,
+  opts: {
+    envName: string;
+    version: string;
+    registrarName: string;
+    albArn: string;
+    topicArn: string;
+    feeJuiceLowThreshold: number;
+  },
+): Promise<void> {
+  const names = fleetAlarmNames(opts.envName, opts.version);
+  const versionDims = [
+    { Name: 'Env', Value: opts.envName },
+    { Name: 'Version', Value: opts.version },
+  ];
+  const actions = { ActionsEnabled: true, AlarmActions: [opts.topicArn], OKActions: [opts.topicArn] };
+
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
+      AlarmName: names.unroutable,
+      AlarmDescription: 'No healthy non-draining enclave in the fleet; round-robin requests fail no-tee-routable.',
+      Namespace: 'Oxide/TeeFleet',
+      MetricName: 'RoutableTargets',
+      Dimensions: versionDims,
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 1,
+      ComparisonOperator: 'LessThanThreshold',
+      TreatMissingData: 'ignore',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
+      AlarmName: names.staleDiscovery,
+      AlarmDescription:
+        'A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead IPs.',
+      Namespace: 'Oxide/TeeFleet',
+      MetricName: 'TargetsAgeSeconds',
+      Dimensions: versionDims,
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 60,
+      ComparisonOperator: 'GreaterThanThreshold',
+      TreatMissingData: 'ignore',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
+      AlarmName: names.registrarErrors,
+      AlarmDescription:
+        'Registrar Lambda failing; launching instances will be ABANDONed and replaced, churning identities and gas.',
+      Namespace: 'AWS/Lambda',
+      MetricName: 'Errors',
+      Dimensions: [{ Name: 'FunctionName', Value: opts.registrarName }],
+      Statistic: 'Sum',
+      Period: 900,
+      EvaluationPeriods: 1,
+      Threshold: 2,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      TreatMissingData: 'notBreaching',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
+      AlarmName: names.alb5xx,
+      AlarmDescription: 'Sustained 5xx at the fleet edge (router errors / tee-unreachable bursts).',
+      Namespace: 'AWS/ApplicationELB',
+      MetricName: 'HTTPCode_Target_5XX_Count',
+      Dimensions: [{ Name: 'LoadBalancer', Value: opts.albArn.split(':loadbalancer/')[1] }],
+      Statistic: 'Sum',
+      Period: 300,
+      EvaluationPeriods: 1,
+      Threshold: 20,
+      ComparisonOperator: 'GreaterThanThreshold',
+      TreatMissingData: 'notBreaching',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
+      AlarmName: names.feeJuiceLow,
+      AlarmDescription:
+        "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
+      Namespace: 'Oxide/TeeFleet',
+      MetricName: 'FeeJuiceBalance',
+      Dimensions: versionDims,
+      Statistic: 'Minimum',
+      Period: 300,
+      EvaluationPeriods: 1,
+      Threshold: opts.feeJuiceLowThreshold,
+      ComparisonOperator: 'LessThanThreshold',
+      TreatMissingData: 'ignore',
+    }),
+  );
+}
+
+/** Created by 04-register once it raises the floor, so an as-yet-unraised fleet (03 leaves it at 0)
+ *  doesn't page. 90m tolerance: longer than one full registration cycle including the launch hook
+ *  timeout, so a drain/re-up or one slow registration doesn't fire — only sustained failure to hold
+ *  the floor does. */
+export async function ensureFleetFloorAlarm(
+  c: FleetClients,
+  opts: { envName: string; version: string; asgName: string; minCapacity: number; topicArn: string },
+): Promise<void> {
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ActionsEnabled: true,
+      AlarmActions: [opts.topicArn],
+      OKActions: [opts.topicArn],
+      AlarmName: fleetAlarmNames(opts.envName, opts.version).belowFloor,
+      AlarmDescription:
+        'Fleet below its capacity floor for 90m — registrations are failing faster than replacements land.',
+      Namespace: 'AWS/AutoScaling',
+      MetricName: 'GroupInServiceInstances',
+      Dimensions: [{ Name: 'AutoScalingGroupName', Value: opts.asgName }],
+      Statistic: 'Minimum',
+      Period: 300,
+      EvaluationPeriods: 18,
+      Threshold: opts.minCapacity,
+      ComparisonOperator: 'LessThanThreshold',
+      TreatMissingData: 'ignore',
+    }),
+  );
+}
+
 // ── Teardown ──────────────────────────────────────────────────────────────────
 
 /** Delete every per-version fleet resource. Reverse dependency order; each step tolerates the
@@ -763,6 +916,10 @@ export async function deleteFleet(
   log: (msg: string) => void,
 ): Promise<void> {
   const names = fleetNames(env, version);
+
+  // First, so nothing fires mid-teardown. DeleteAlarms silently ignores names that don't exist.
+  await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: Object.values(fleetAlarmNames(env, version)) }));
+  log(`  deleted alarms (oxide-tee-${env}-${version}-*)`);
 
   await c.events.send(new RemoveTargetsCommand({ Rule: names.eventRule, Ids: ['registrar'] })).catch(swallowMissing);
   await c.events.send(new DeleteRuleCommand({ Name: names.eventRule })).catch(swallowMissing);

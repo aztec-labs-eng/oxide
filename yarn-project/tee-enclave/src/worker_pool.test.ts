@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { EnclaveWorkerData } from './worker_data.js';
 import { WorkerPool } from './worker_pool.js';
@@ -38,5 +38,23 @@ describe('WorkerPool', () => {
     await pool.start();
     await pool.close();
     await expect(pool.dispatch(Buffer.from('late'))).rejects.toThrow('worker pool is closed');
+  });
+
+  // The signature-budget self-destruct relies on this escalation: an exhausted worker exits and the
+  // pool must take the whole enclave down with it (worker_entry.ts).
+  it('exits the process when a worker dies outside close()', async () => {
+    pool = new WorkerPool(1, NO_WORKER_DATA, TEST_ENTRY);
+    await pool.start();
+    let resolveExit!: (code: unknown) => void;
+    const exited = new Promise(resolve => (resolveExit = resolve));
+    const exit = jest.spyOn(process, 'exit').mockImplementation((code => resolveExit(code)) as never);
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      void pool.dispatch(Buffer.from('exit')).catch(() => {});
+      expect(await exited).toBe(1);
+    } finally {
+      exit.mockRestore();
+      error.mockRestore();
+    }
   });
 });

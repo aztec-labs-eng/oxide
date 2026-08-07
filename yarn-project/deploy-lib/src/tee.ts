@@ -3,18 +3,14 @@ import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 /**
- * Resolve the enclave HTTP endpoint from env. Local dev runs the enclave + proxy on the dev
- * box; prod points at the EC2 proxy. The env var is required — there is no in-process or
- * other fallback signer, so a missing value fails fast instead of silently producing
- * misleading signatures.
+ * Resolve the enclave HTTP endpoint from env. The env var is required — there is no in-process or
+ * other fallback signer, so a missing value fails fast instead of silently producing misleading
+ * signatures.
  */
 export function enclaveUrlFromEnv(): string {
   const url = process.env.TEE_ENCLAVE_HTTP_URL;
   if (!url) {
-    throw new Error(
-      'TEE_ENCLAVE_HTTP_URL is required (e.g. http://127.0.0.1:8080/rpc for local dev, ' +
-        'http://<ec2-eip>:8080/rpc for production).',
-    );
+    throw new Error('TEE_ENCLAVE_HTTP_URL is required (the version enclave-url, e.g. http://<host>:8080/rpc).');
   }
   return url;
 }

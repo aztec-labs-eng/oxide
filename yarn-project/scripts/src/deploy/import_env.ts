@@ -14,7 +14,7 @@ import { withVersionState } from './guards.js';
  *
  * What is copied: the shared L1 handles (cert-manager, nitro-validator, the token address, price-feed) and the
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
- * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
+ * aztec-node-url, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * 03-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
@@ -45,7 +45,6 @@ export const VERSION_IMPORT_KEYS = [
   'verifiers',
   'aztec-deployment',
   SEED_INPUT_KEYS.aztecNodeUrl,
-  SEED_INPUT_KEYS.sponsoredFpc,
   SEED_INPUT_KEYS.rollupVersion,
 ] as const;
 

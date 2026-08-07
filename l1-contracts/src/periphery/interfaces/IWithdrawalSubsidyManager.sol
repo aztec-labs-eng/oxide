@@ -31,7 +31,6 @@ interface IWithdrawalSubsidyManager {
   function batchWithdrawalSubsidy(
     address _portal,
     ITippedPortal.RewardContext[] memory _contexts,
-    bool _allowingSkip,
     address _rewardRecipient
   ) external view returns (uint256);
 

@@ -13,7 +13,7 @@ import { bytes32, privateR1KeyToPublicKey } from './webauthn.js';
 
 /**
  * Deterministic, domain-separated scalar from an account's master secret. Same secret + label always
- * yields the same key, so the derived keys (bootstrap / webauthn / stealth) are reproducible from the
+ * yields the same key, so the derived keys (bootstrap / webauthn / registry) are reproducible from the
  * account JSON across runs.
  */
 function deriveScalar(masterSecret: Fr, label: string, order: bigint): bigint {
@@ -32,9 +32,9 @@ export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKe
   return { scalar, key: privateR1KeyToPublicKey(scalar) };
 }
 
-/** The secp256k1 stealth key recorded in the AccountRegistry */
-export function deriveStealthKey(masterSecret: Fr): { scalar: bigint; publicKey: K1PointArg } {
-  const scalar = deriveScalar(masterSecret, 'oxide:user-stealth', secp256k1.CURVE.n);
+/** The user's secp256k1 key recorded in the AccountRegistry */
+export function deriveUserKey(masterSecret: Fr): { scalar: bigint; publicKey: K1PointArg } {
+  const scalar = deriveScalar(masterSecret, 'oxide:user-registry', secp256k1.CURVE.n);
   const point = Secp256k1Point.fromSec1(libsecp256k1.publicKeyCreate(hexToBytes(bytes32(scalar)), false));
   return { scalar, publicKey: point.toCoordinates() };
 }

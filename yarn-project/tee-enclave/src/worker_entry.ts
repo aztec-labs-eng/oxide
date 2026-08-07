@@ -10,8 +10,12 @@ async function main(port: MessagePort): Promise<void> {
   await Barretenberg.initSingleton({ backend: BackendType.Wasm, threads: 1, /* no outbound network */ srsSize: 1 });
   await BarretenbergSync.initSingleton({ backend: BackendType.Wasm });
 
-  const { material, portalContext } = fromWorkerData(workerData as EnclaveWorkerData);
-  const session = EnclaveSession.fromKeyMaterial(material, portalContext);
+  // Exiting here takes the whole enclave down via the pool's exit handler, killing the key with it.
+  const { material, portalContext, budget } = fromWorkerData(workerData as EnclaveWorkerData, () => {
+    console.error('[oxide-tee enclave] signature budget exhausted; shutting down');
+    setImmediate(() => process.exit(1));
+  });
+  const session = EnclaveSession.fromKeyMaterial(material, portalContext, budget);
 
   port.on('message', (msg: WorkerRequest) => {
     // processFrame never throws; every request gets exactly one response message.

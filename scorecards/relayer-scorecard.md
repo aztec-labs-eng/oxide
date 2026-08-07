@@ -12,7 +12,7 @@
 
 ## Component Description
 
-Permissionless software that watches public Oxide state and submits profitable L1 transactions: sweeping funded SIPAs through the deposit pool, finalizing tipped withdrawals (fetching the TEE cosignature), executing L1 operations broadcast on L2, and publishing early partial-epoch proofs for prover rewards. Anyone can run one with their own funded L1 signer. Labs runs an instance on test environments only; on prod, external parties relay permissionlessly with the published image.
+Permissionless software that watches public Oxide state and submits profitable L1 transactions: sweeping funded SIPAs through the deposit pool, finalizing tipped withdrawals (fetching the TEE cosignature), executing L1 operations broadcast on L2, and starting early partial-epoch proofs for prover rewards. Anyone can run one with their own funded L1 signer. Labs runs an instance on test environments only; on prod, external parties relay permissionlessly with the published image.
 
 ## Interfaces
 

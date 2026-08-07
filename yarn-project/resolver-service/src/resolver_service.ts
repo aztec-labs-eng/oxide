@@ -9,27 +9,37 @@ import path from 'node:path';
 import { createPublicClient, http } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
-import { RateLimiter } from './rate_limiter.js';
-import { ResolverStore } from './resolver_store.js';
+import { type RunningHealthServer, startHealthServer } from './health_server.js';
+import { RedisRateLimiter } from './redis_rate_limiter.js';
+import type { ResolverStore } from './resolver_store.js';
 import { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 
 /**
  * A service that answers ENS-CCIP lookups with a fresh SIPA, then watches L1 for deposits into those addresses and
- * broadcasts the funded ones to L2.
+ * broadcasts the funded ones to L2. In `watcher` mode the gateway half is left to the separate gateway fleet: no CCIP
+ * listener, just a /health endpoint for the host staging's gate.
  */
 export class ResolverService {
   private constructor(
     private readonly store_: ResolverStore,
     private readonly transferStore_: TransferEventStore,
-    private readonly gateway: RunningGateway,
+    private readonly listener: RunningGateway | RunningHealthServer,
     private readonly watcher: SIPAWatcher,
+    private readonly rateLimiter?: RedisRateLimiter,
   ) {}
 
   static async create(config: ResolverConfig): Promise<ResolverService> {
+    if (config.mode === 'gateway') {
+      throw new Error('gateway mode runs via gateway_runner, not ResolverService');
+    }
+    if (!config.sipaBroadcaster || !config.dataDir) {
+      throw new Error(`${config.mode} mode requires the SIPA broadcaster config and a data dir`);
+    }
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-    const store = await ResolverStore.open(config.dataDir);
+    const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(config.dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
     const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
@@ -65,8 +75,16 @@ export class ResolverService {
       await store.assertDepositTokensUnchanged(config.depositTokens);
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
-      const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
-      return new ResolverService(store, transferStore, gateway, watcher);
+      if (config.mode === 'watcher') {
+        const health = await startHealthServer(config.httpHost, config.httpPort);
+        return new ResolverService(store, transferStore, health, watcher);
+      }
+      if (!config.redisUrl) {
+        throw new Error('the CCIP gateway requires a shared rate-limiter store');
+      }
+      const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
+      const gateway = await startGateway(config, store, rateLimiter, publicClient);
+      return new ResolverService(store, transferStore, gateway, watcher, rateLimiter);
     } catch (err) {
       await transferStore.close();
       await store.close();
@@ -81,12 +99,13 @@ export class ResolverService {
 
   async stop(): Promise<void> {
     await this.watcher.stop();
-    await this.gateway.close();
+    await this.listener.close();
+    this.rateLimiter?.close();
     await this.transferStore_.close();
     await this.store_.close();
   }
 
   get gatewayPort(): number {
-    return this.gateway.port;
+    return this.listener.port;
   }
 }

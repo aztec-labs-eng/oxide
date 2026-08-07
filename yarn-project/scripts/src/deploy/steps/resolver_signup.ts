@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { isAwsEnv, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
 import {
   EnvState,
   PLACEHOLDER_DEPOSIT_POOL,
@@ -25,7 +25,7 @@ import type { StepOpts } from '../cli_args.js';
  * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
  *
  * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
- * `stealthPublicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
+ * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
  * exists for the owner.
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
@@ -34,9 +34,6 @@ import type { StepOpts } from '../cli_args.js';
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (!isAwsEnv(env)) {
-    throw new Error(`resolver-signup: requires an AWS env (dev/staging/prod), got --env ${env}.`);
-  }
   const state = EnvState.forEnv(env);
 
   const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
@@ -66,7 +63,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
     await resolverSignup(wallet, publicClient, registry as Address, {
-      stealthPublicKey: publicKey.toCoordinates(),
+      publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_L2_ADDRESS as Hex,
       url,
       depositPool: PLACEHOLDER_DEPOSIT_POOL as Address,

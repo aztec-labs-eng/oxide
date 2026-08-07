@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.1045.0",
+    "@aws-sdk/client-dynamodb": "^3.1045.0",
     "@aws-sdk/client-ec2": "^3.1045.0",
     "@aws-sdk/client-servicediscovery": "^3.1045.0",
     "@oxide/deploy-lib": "workspace:^"

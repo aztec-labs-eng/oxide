@@ -20,10 +20,15 @@ export interface ResolverSipaBroadcasterBlock {
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
-  /** Absent on fee-juice envs, where the resolver's L2 account pays from its own fee-juice balance. */
-  sponsoredFpcAddress?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
+  /**
+   * `all` (default) runs the single-process service on local state; `watcher` runs only the deposit
+   * watcher/broadcaster against the shared SQL store, with CCIP served by the elastic gateway fleet.
+   */
+  mode?: 'all' | 'watcher';
+  /** Shared SQL store URL. Required in watcher mode. */
+  dbUrl?: string;
 }
 
 /**
@@ -42,7 +47,7 @@ export async function stageServices(
     throw new Error('no env contracts recorded — run the env 01-contracts step first.');
   }
   const stageAccount = profileFor(state.env).deploysAccountAbstraction;
-  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId] =
+  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl] =
     await Promise.all([
       state.ecrResolverServiceUri(),
       state.svcHostLaunchTemplateId(),
@@ -51,6 +56,7 @@ export async function stageServices(
       state.token(),
       state.resolverCircuitKey(),
       state.chainId(),
+      state.resolverRedisUrl(),
     ]);
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
@@ -67,6 +73,7 @@ export async function stageServices(
     OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
+    OXIDE_RESOLVER_REDIS_URL: redisUrl,
   };
   if (stageAccount) {
     const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
@@ -99,10 +106,16 @@ export async function stageServices(
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
-    if (opts.resolver.sponsoredFpcAddress) {
-      env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;
-    }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
+    if (opts.resolver.mode) {
+      env.OXIDE_RESOLVER_MODE = opts.resolver.mode;
+    }
+    if (opts.resolver.dbUrl) {
+      env.OXIDE_RESOLVER_DB_URL = opts.resolver.dbUrl;
+    }
+    if (opts.resolver.mode === 'watcher' && !opts.resolver.dbUrl) {
+      throw new Error('watcher mode requires a shared SQL store URL — run the infra bootstrap apply for this env.');
+    }
   }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'env-services-stage.sh')], { stdio: 'inherit', env });

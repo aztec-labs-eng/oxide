@@ -19,7 +19,7 @@ export type UserArg = {
   nameHash: Hex;
   l2Address: Hex;
   rollupVersion: bigint;
-  stealthPublicKey: K1PointArg;
+  publicKey: K1PointArg;
   resolver: Address;
 };
 export type DomainAuthArg = {
@@ -28,7 +28,7 @@ export type DomainAuthArg = {
   signature: Hex;
 };
 export type ResolverSignupArg = {
-  stealthPublicKey: K1PointArg;
+  publicKey: K1PointArg;
   l2Address: Hex;
   url: string;
   depositPool: Address;
@@ -95,11 +95,11 @@ export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthAr
   });
 }
 
-export function encodeUpdateUserStealthPublicKey(stealthPublicKey: K1PointArg): Hex {
+export function encodeUpdateUserPublicKey(publicKey: K1PointArg): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
-    functionName: 'updateUserStealthPublicKey',
-    args: [stealthPublicKey],
+    functionName: 'updateUserPublicKey',
+    args: [publicKey],
   });
 }
 
@@ -230,13 +230,13 @@ export async function readResolver(
   accountRegistry: Address,
   resolver: Address,
 ): Promise<ResolverSignupArg> {
-  const [stealthPublicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
+  const [publicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
   } as any)) as [K1PointArg, Hex, string, Address, Address];
-  return { stealthPublicKey, l2Address, url, depositPool, depositFeeStore };
+  return { publicKey, l2Address, url, depositPool, depositFeeStore };
 }
 
 export async function resolverSignup(
@@ -266,6 +266,22 @@ export async function updateResolverL2Address(
     abi: AccountRegistryAbi,
     functionName: 'updateResolverL2Address',
     args: [l2Address],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Set the caller's resolver record `url` — the EIP-3668 CCIP gateway template senders are sent to.
+export async function updateResolverUrl(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  url: string,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'updateResolverURL',
+    args: [url],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
