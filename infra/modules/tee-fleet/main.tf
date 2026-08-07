@@ -308,6 +308,16 @@ data "aws_iam_policy_document" "router_task" {
       values   = ["Oxide/TeeFleet"]
     }
   }
+  statement {
+    sid       = "MeterIpBudget"
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.ip_budget.arn]
+  }
+  statement {
+    sid       = "ReadIpBudgetKnob"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.ip_budget_mb.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "router_task" {
@@ -565,6 +575,42 @@ resource "aws_dynamodb_table" "l1_lock" {
   }
 
   tags = var.tags
+}
+
+# ---------- Per-IP ingress byte budget ----------
+
+# Per-IP ingress meters for the fleet routers: one item per (client IP, window), TTL-expired. The
+# budget ceiling lives in the SSM knob below, not here.
+resource "aws_dynamodb_table" "ip_budget" {
+  name         = "oxide-tee-ip-budget-${var.env_name}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "IpWindow"
+
+  attribute {
+    name = "IpWindow"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "ExpiresAt"
+    enabled        = true
+  }
+
+  tags = var.tags
+}
+
+# MB of ingress one client IP may spend per window; routers re-read it each minute, so
+# `put-parameter --overwrite` retunes a live fleet. Terraform seeds the value once, never reverts it.
+resource "aws_ssm_parameter" "ip_budget_mb" {
+  name        = "/oxide/${var.env_name}/shared/fleet/ip-budget-mb"
+  description = "Per-client-IP TEE ingress budget in MB per window (default window: one hour). Hand-tunable; applies within a minute."
+  type        = "String"
+  value       = "2048"
+  tags        = var.tags
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 
 # ---------- Alarm topic + registrar balance alarm ----------
