@@ -113,7 +113,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1MaxSpeedUpAttempts: opts.l1MaxSpeedUpAttempts!,
     l1MinPriorityFeePerGasGwei: opts.l1MinPriorityFeeGwei!,
     l1CancelTxOnTimeout: opts.l1CancelTxOnTimeout!,
-    enclaveUrl: opts.enclaveUrl,
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
