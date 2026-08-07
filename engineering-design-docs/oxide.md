@@ -126,6 +126,10 @@ Each enclave instance generates two keypairs once, at boot:
 
 Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
 
+#### Signature budget
+
+Each enclave instance signs at most a fixed number of ECDSA signatures. This bounds the exposure of each key: a hypothetical key-extraction bug scales with the number of signatures a key produces. At boot the instance draws an effective limit — 1,000,000 minus a random amount of up to 10%, so tees that boot together do not exhaust together. All request workers share one counter. When the counter reaches the limit, the enclave process exits and the keys die with it.
+
 ### Sealed RPC channel
 
 Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.

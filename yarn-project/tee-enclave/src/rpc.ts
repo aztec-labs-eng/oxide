@@ -20,6 +20,7 @@ import type {
 
 import * as net from 'node:net';
 
+import type { SignatureBudget } from './signature_budget.js';
 import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
@@ -51,9 +52,13 @@ export class EnclaveSession implements EnclaveDispatcher {
     private readonly attestation: AttestationData,
   ) {}
 
-  static fromKeyMaterial(material: EnclaveKeyMaterial, portalContext: PortalContext): EnclaveSession {
+  static fromKeyMaterial(
+    material: EnclaveKeyMaterial,
+    portalContext: PortalContext,
+    budget: SignatureBudget,
+  ): EnclaveSession {
     return new EnclaveSession(
-      new LocalTeeSigner(material.signingKey, portalContext),
+      new LocalTeeSigner(material.signingKey, portalContext, budget),
       material.encryptionKeypair,
       material.attestation,
     );

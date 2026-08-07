@@ -1,5 +1,4 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { Buffer32 } from '@aztec/foundation/buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 import { BlockHeader } from '@aztec/stdlib/tx';
@@ -18,7 +17,7 @@ import { type FabricatedRequest, assembleRequest } from './operation.js';
 import { portalContextFromEnv } from './portal_context.js';
 
 const { portalContext } = portalContextFromEnv();
-const signer = new LocalTeeSigner(Buffer32.random(), portalContext);
+const signer = LocalTeeSigner.random(portalContext);
 
 /** Dispatch table mirroring the enclave's, so a request is signed by exactly the RPC it names. */
 const SIGN: Record<string, (s: LocalTeeSigner, params: never) => Promise<unknown>> = {
