@@ -15,7 +15,6 @@ const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 const DEFAULT_L1_TX_TIMEOUT_MS = 60_000;
-const DEFAULT_L1_MAX_SPEED_UP_ATTEMPTS = 0;
 const DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = 0;
 
 export const RELAYER_ENV_VARS = [
@@ -63,7 +62,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_TX_TIMEOUT_MS',
-  'OXIDE_RELAYER_L1_MAX_SPEED_UP_ATTEMPTS',
   'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
@@ -306,13 +304,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_L1_TX_TIMEOUT_MS',
     defaultValue: DEFAULT_L1_TX_TIMEOUT_MS,
     parseVal: value => parsePositiveInteger(value, 'L1 tx timeout'),
-  },
-  {
-    flags: '--l1-max-speed-up-attempts <count>',
-    description: 'speed-up (re-price) attempts on a stalled L1 submission before timeout handling',
-    env: 'OXIDE_RELAYER_L1_MAX_SPEED_UP_ATTEMPTS',
-    defaultValue: DEFAULT_L1_MAX_SPEED_UP_ATTEMPTS,
-    parseVal: value => parseNonNegativeInteger(value, 'L1 max speed-up attempts'),
   },
   {
     flags: '--l1-min-priority-fee-gwei <gwei>',

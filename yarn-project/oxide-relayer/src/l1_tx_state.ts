@@ -10,7 +10,7 @@ export function minedTxWasCancellation(state: L1TxState): boolean {
   return mined !== undefined && state.cancelTxHashes.some(hash => hash.toLowerCase() === mined);
 }
 
-/** The intended tx (original or a speed-up re-price of it) mined with a success receipt. */
+/** The intended tx mined with a success receipt. */
 export function isMinedSuccess(state: L1TxState): boolean {
   if (state.status !== TxUtilsState.MINED) {
     return false;
