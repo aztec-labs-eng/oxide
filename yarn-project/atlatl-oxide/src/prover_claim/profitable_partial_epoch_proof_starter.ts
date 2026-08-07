@@ -6,7 +6,7 @@ import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interf
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
-import { PartialEpochPublisher } from '@atlatl/atlatl-js/partial_epoch_publisher/index.js';
+import { PartialEpochProofStarter } from '@atlatl/atlatl-js/partial_epoch_proof_starter/index.js';
 import {
   CachedUnitPriceOracleOptions,
   ClaimPolicy,
@@ -20,7 +20,7 @@ import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.
 import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
 import { createPortalConfig } from './portal_config.js';
 
-export interface ProfitablePartialEpochPublisherConfig {
+export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
@@ -45,20 +45,20 @@ export interface ProfitablePartialEpochPublisherConfig {
   onError?: (error: unknown) => void | Promise<void>;
 }
 
-export class ProfitablePartialEpochPublisher {
+export class ProfitablePartialEpochProofStarter {
   private constructor(
     readonly policy: ProfitablePartialEpochPolicy,
-    readonly publisher: PartialEpochPublisher,
+    readonly starter: PartialEpochProofStarter,
     private readonly adaptors: ProverClaimDiscoveryAdaptor[],
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
+   * Build a starter whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
    * `subsidyManagerAddresses`, each validated against its paired portal.
    */
   static async createWithWithdrawalSubsidyManager(
-    config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModels'>,
-  ): Promise<ProfitablePartialEpochPublisher> {
+    config: Omit<ProfitablePartialEpochProofStarterConfig, 'subsidyModels'>,
+  ): Promise<ProfitablePartialEpochProofStarter> {
     const subsidyModels = await createAlignedWithdrawalSubsidyModels(
       config.l1Client,
       config.portalAddresses,
@@ -69,7 +69,7 @@ export class ProfitablePartialEpochPublisher {
     return this.create({ ...config, subsidyModels });
   }
 
-  static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
+  static async create(config: ProfitablePartialEpochProofStarterConfig): Promise<ProfitablePartialEpochProofStarter> {
     if (
       config.subsidyManagerAddresses.length !== config.portalAddresses.length ||
       config.subsidyModels.length !== config.portalAddresses.length
@@ -108,7 +108,7 @@ export class ProfitablePartialEpochPublisher {
       rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
     });
 
-    const publisher = await PartialEpochPublisher.create({
+    const starter = await PartialEpochProofStarter.create({
       node,
       l1Client: config.l1Client,
       partialProofPolicy: policy,
@@ -118,19 +118,19 @@ export class ProfitablePartialEpochPublisher {
       onError: config.onError,
     });
 
-    return new ProfitablePartialEpochPublisher(
+    return new ProfitablePartialEpochProofStarter(
       policy,
-      publisher,
+      starter,
       portals.map(portal => portal.adaptor),
     );
   }
 
   async start(): Promise<void> {
-    await this.publisher.start();
+    await this.starter.start();
   }
 
   async stop(): Promise<void> {
-    await this.publisher.stop();
+    await this.starter.stop();
     this.adaptors.forEach(adaptor => adaptor.stop());
   }
 }

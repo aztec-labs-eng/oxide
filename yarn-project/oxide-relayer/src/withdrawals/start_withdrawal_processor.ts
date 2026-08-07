@@ -11,18 +11,14 @@ import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
 import { createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
 
-export interface WithdrawalRuntime {
-  stop(): Promise<void>;
-}
-
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
-export async function startWithdrawals(
+export async function startWithdrawalProcessor(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
   state: StateStore,
   l1TxUtils: L1TxUtils,
   node: AztecNode,
-): Promise<WithdrawalRuntime> {
+): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
     throw new Error('withdrawals mode requires enclaveUrl in the env registry public config.');
@@ -67,7 +63,7 @@ export async function startWithdrawals(
   });
 
   await processor.start();
-  return { stop: () => processor.stop() };
+  return processor;
 }
 
 async function resolveStartBlock(node: AztecNode, startCheckpoint?: number): Promise<BlockNumber | undefined> {

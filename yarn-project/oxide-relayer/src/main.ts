@@ -13,11 +13,11 @@ import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
 import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
-import { startEarlyProofPublisher } from './prover/early_submit.js';
+import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
-import { startWithdrawals } from './withdrawals/index.js';
+import { startWithdrawalProcessor } from './withdrawals/index.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -88,7 +88,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
+        ? await startWithdrawalProcessor(config, registry.publicConfig, state, l1TxUtils, node)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -96,7 +96,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
     const earlyProofs =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofPublisher(config, registry.publicConfig, l1TxUtils)
+        ? await startEarlyProofStarter(config, registry.publicConfig, l1TxUtils)
         : undefined;
     if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
       console.log('early withdrawal proofs disabled; no prover node URL configured.');
