@@ -14,8 +14,7 @@ const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
-// Matches Flashbots Protect's private retry window (25 blocks × ~12s).
-const DEFAULT_L1_TX_TIMEOUT_MS = 300_000;
+const DEFAULT_L1_TX_TIMEOUT_MS = 60_000;
 const DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = 0;
 
 export const RELAYER_ENV_VARS = [
@@ -301,8 +300,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--l1-tx-timeout-ms <ms>',
-    description:
-      "how long an L1 submission may stay unmined before timeout handling (default covers Flashbots Protect's 25-block retry window)",
+    description: 'how long an L1 submission may stay unmined before timeout handling',
     env: 'OXIDE_RELAYER_L1_TX_TIMEOUT_MS',
     defaultValue: DEFAULT_L1_TX_TIMEOUT_MS,
     parseVal: value => parsePositiveInteger(value, 'L1 tx timeout'),
