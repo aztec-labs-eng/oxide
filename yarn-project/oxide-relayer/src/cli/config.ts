@@ -81,6 +81,16 @@ export interface RunConfig {
   gasSafetyMultiplier: number;
   /** Optional ceiling on `maxFeePerGas` (wei); submissions above it are deferred (deposits and l1-operations). */
   maxFeePerGas?: bigint;
+  /** How long an L1 submission may stay unmined before timeout handling (ms). */
+  l1TxTimeoutMs: number;
+  /** Speed-up (re-price) attempts on a stalled L1 submission before timeout handling. */
+  l1MaxSpeedUpAttempts: number;
+  /** Floor on the priority fee (gwei) for L1 submissions. */
+  l1MinPriorityFeePerGasGwei: number;
+  /** Cancel (same-nonce self-transfer) an L1 submission that hits the timeout. */
+  l1CancelTxOnTimeout: boolean;
+  /** Override for the env registry's enclave URL (e.g. a private enclave for staging or load tests). */
+  enclaveUrl?: string;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
@@ -161,6 +171,11 @@ export interface CommanderRunOptions {
   minProfit?: string;
   gasSafetyMultiplier?: number;
   maxFeePerGas?: string;
+  l1TxTimeoutMs?: number;
+  l1MaxSpeedUpAttempts?: number;
+  l1MinPriorityFeeGwei?: number;
+  l1CancelTxOnTimeout?: boolean;
+  enclaveUrl?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
   predicateApiKey?: string;
