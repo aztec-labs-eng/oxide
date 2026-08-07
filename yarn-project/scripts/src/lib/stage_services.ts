@@ -20,8 +20,6 @@ export interface ResolverSipaBroadcasterBlock {
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
-  /** Absent on fee-juice envs, where the resolver's L2 account pays from its own fee-juice balance. */
-  sponsoredFpcAddress?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
   /**
@@ -106,9 +104,6 @@ export async function stageServices(
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
-    if (opts.resolver.sponsoredFpcAddress) {
-      env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;
-    }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
     if (opts.resolver.mode) {
       env.OXIDE_RESOLVER_MODE = opts.resolver.mode;

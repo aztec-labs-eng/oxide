@@ -72,10 +72,6 @@ COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
 COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
 COPY noir-projects /repo/noir-projects
 
-# The pinned SponsoredFPC artifact (the canonical class oxide publishes at a fixed salt). Single
-# canonical copy lives in deploy-lib/; the service reads it via the env var below.
-COPY yarn-project/deploy-lib/artifacts/sponsored_fpc_5.1.0.json /repo/yarn-project/deploy-lib/artifacts/sponsored_fpc_5.1.0.json
-
 # Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
 # → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
@@ -99,8 +95,7 @@ WORKDIR /repo/yarn-project
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=UTC \
-    NODE_ENV=production \
-    OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH=/repo/yarn-project/deploy-lib/artifacts/sponsored_fpc_5.1.0.json
+    NODE_ENV=production
 
 # Bake the Barretenberg CRS. The native bb backend manages its own CRS from CRS_PATH, and given only a compressed G1
 # it decompresses and WRITES a cache — impossible on a read-only filesystem — so the UNCOMPRESSED ranged G1 is baked

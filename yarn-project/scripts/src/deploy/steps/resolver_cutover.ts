@@ -1,7 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { EnvState, ccipGatewayUrl } from '@oxide/deploy-lib/env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import {
@@ -118,7 +117,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // deposit watcher/broadcaster (on the shared SQL store) and a separate fleet serves CCIP. Envs without that
   // substrate stay on the single-process service.
   const aztecNodeUrl = await versionState.aztecNodeUrl();
-  const sponsoredFpc = profileFor(env).feePayment === 'sponsored' ? await versionState.sponsoredFpc() : undefined;
   const dbUrl = elastic ? await envState.resolverDbUrl() : undefined;
 
   console.error(
@@ -132,7 +130,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
-      sponsoredFpcAddress: sponsoredFpc,
       dataDir: `/var/lib/${elastic ? 'oxide-resolver-watcher' : 'oxide-resolver-service'}/${version}`,
       mode: elastic ? 'watcher' : 'all',
       dbUrl,

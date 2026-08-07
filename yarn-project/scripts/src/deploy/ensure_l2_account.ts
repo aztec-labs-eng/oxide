@@ -1,12 +1,8 @@
-import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 
 import {
   type CachedL2Account,
-  type DeployEnv,
   type L2AccountRole,
   devL2AccountParam,
   hydrateProcessEnvFor,
@@ -16,14 +12,13 @@ import {
   readDevL2AccountSecret,
   writeDevL2Account,
 } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { type ScriptContext, ensureAccountDeployed, setupContext } from '@oxide/deploy-lib/setup.js';
+import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
-import { DEFAULT_FEE_JUICE_MIN_BALANCE, ensureFeeJuice, feeJuiceBridgeAmount } from './fee_juice.js';
 
 /**
  * Idempotent L2 account provisioning, scoped to one version and one role: `operator` (the account
@@ -37,9 +32,9 @@ import { DEFAULT_FEE_JUICE_MIN_BALANCE, ensureFeeJuice, feeJuiceBridgeAmount } f
  *     `{secret, salt}` for re-deriving the schnorr account on a fresh runner. KMS-encrypted.
  *
  * A cached keypair is re-deployed when the live rollup doesn't have it initialized (a testnet reset
- * outlives the SSM pin); a missing one is generated, deployed (sponsored FPC, or bridged fee-juice
- * claim-and-pay), and pinned with Overwrite=false so a concurrent runner surfaces the race. Partial
- * SSM state (one param set) is a hard error — a bad manual edit, not a fresh version.
+ * outlives the SSM pin); a missing one is generated, deployed with a bridged fee-juice claim, and
+ * pinned with Overwrite=false so a concurrent runner surfaces the race. Partial SSM state (one param
+ * set) is a hard error — a bad manual edit, not a fresh version.
  */
 
 export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
@@ -52,13 +47,13 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }
-  const profile = profileFor(env);
   const alias = `${role}-${version}`;
   const accountParam = devL2AccountParam(env, version, role);
 
   console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
   await hydrateProcessEnvFor(env, version);
 
+  const state = VersionState.forEnv(env, version);
   const [cachedAddress, cachedSecret] = await Promise.all([
     readDevL2AccountAddress(env, version, role),
     readDevL2AccountSecret(env, version, role),
@@ -74,13 +69,11 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
     // currently serves. A testnet reset rebuilds the rollup while the SSM pin survives, leaving the
     // cached account un-deployed on the fresh chain — its first L2 tx would then fail private
     // execution with `Failed to get a note`. Deploy it now if it is not already initialized.
-    const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
+    const ctx = await setupContext({ l1: true });
     const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
-    if (profile.feePayment === 'fee-juice') {
-      await deployAccountWithFeeJuice(env, version, role, ctx, alias, account);
-    } else {
-      await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
-    }
+    await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
+      bridgeAmount: await feeJuiceBridgeAmount(state),
+    });
     return { address: cachedAddress, secret: cachedSecret.secret, salt: cachedSecret.salt };
   }
 
@@ -94,68 +87,29 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
 
   console.log(`No cached L2 ${role} account at ${accountParam}; creating a fresh one.`);
 
-  const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
+  const ctx = await setupContext({ l1: true });
 
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
   console.log(`Generated ${alias} → ${account.address.toString()}`);
-  if (profile.feePayment === 'fee-juice') {
-    await deployAccountWithFeeJuice(env, version, role, ctx, alias, account);
-  } else {
-    console.log(`  deploying (sponsored, real proof, ~10s)...`);
-    const deployMethod = await account.getDeployMethod();
-    const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: ctx.paymentMethod } });
-    console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  }
 
   const cached: CachedL2Account = {
     address: account.address.toString(),
     secret: secret.toString(),
     salt: salt.toString(),
   };
-  // SSM PutParameter with Overwrite=false: if a concurrent runner already pinned a different
-  // account, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
+  // Pin before bridging: the bridge persists a claim secret scoped to this address, and that secret
+  // is the only spend path for the funds it moves. SSM PutParameter with Overwrite=false means a
+  // concurrent runner that already pinned a different account surfaces the race here, before any
+  // L1 funds move, instead of after.
   await writeDevL2Account(env, version, role, cached);
   console.log(`Pinned new L2 ${role} to SSM (${accountParam} + -secret).`);
-  return cached;
-}
 
-/**
- * Fee-juice sibling of {@link ensureAccountDeployed}: bridge juice to the account's public balance
- * and deploy it claim-and-pay. Idempotent on the account's initialization status; a resumed run
- * picks the bridge back up from the persisted pending claim.
- */
-async function deployAccountWithFeeJuice(
-  env: DeployEnv,
-  version: string,
-  role: L2AccountRole,
-  ctx: ScriptContext,
-  alias: string,
-  account: AccountManager,
-): Promise<void> {
-  const { initializationStatus } = await ctx.wallet.getContractMetadata(account.address);
-  if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
-    const balance = await getFeeJuiceBalance(account.address, ctx.node);
-    console.log(`  ${alias} already deployed (fee-juice balance ${balance}).`);
-    if (balance < DEFAULT_FEE_JUICE_MIN_BALANCE) {
-      // Topping up needs an L2 tx from the account to consume the claim, which this flow has none
-      // of once the account is deployed.
-      console.log(`  WARNING: balance is below ${DEFAULT_FEE_JUICE_MIN_BALANCE}; bridge a top-up by hand.`);
-    }
-    return;
-  }
-  const state = VersionState.forEnv(env, version);
-  const claimMethod = await ensureFeeJuice(state, ctx.node, ctx.l1Client, account.address, role, {
+  await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
     bridgeAmount: await feeJuiceBridgeAmount(state),
   });
-  console.log(`  deploying ${alias} (fee juice${claimMethod ? ' claim-and-pay' : ''}, real proof, ~10s)...`);
-  const deployMethod = await account.getDeployMethod();
-  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: claimMethod } });
-  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  if (claimMethod) {
-    await state.clearFeeJuicePendingClaim(role);
-  }
+  return cached;
 }
 
 runAsScript(import.meta.url, run);

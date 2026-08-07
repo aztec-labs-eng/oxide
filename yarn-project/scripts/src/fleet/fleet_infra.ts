@@ -857,7 +857,7 @@ export async function ensureFleetAlarms(
       ...actions,
       AlarmName: names.feeJuiceLow,
       AlarmDescription:
-        "L2 fee payer (the version's operator, or its sponsored FPC) fee juice below the funding threshold; L2 signer consumes will start failing.",
+        "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
       Namespace: 'Oxide/TeeFleet',
       MetricName: 'FeeJuiceBalance',
       Dimensions: versionDims,

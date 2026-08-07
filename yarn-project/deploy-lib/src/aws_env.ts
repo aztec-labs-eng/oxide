@@ -1,4 +1,3 @@
-import { profileFor } from './env_profile.js';
 import {
   type CachedL2Account,
   type DeployEnv,
@@ -14,7 +13,7 @@ import {
  * `process.env` for the steps that read their config that way.
  *
  * Every env pulls its inputs from AWS under its own `/oxide/<env>/…` scope. Behavior differences
- * between the envs live in the {@link profileFor} capability table, not in env literals here.
+ * between the envs live in the `env_profile.ts` capability table, not in env literals here.
  */
 
 export type { CachedL2Account, DeployEnv, L2AccountRole, VersionDeployment };
@@ -63,20 +62,18 @@ export function parseStringFlag(argv: readonly string[], name: string): string |
 /**
  * Per-env config resolved for the hydrate. `l1RpcUrl` comes from Secrets Manager (it embeds an API
  * key); the rest come from version-scoped SSM. The rollup-version pin gets refreshed when Aztec
- * testnet resets (an empty string means "track live"). `l2SponsoredFpcAddress` is empty on
- * fee-juice envs, which seed no sponsored FPC.
+ * testnet resets (an empty string means "track live").
  */
 export interface DevConfig {
   l1ChainId: string;
   l1RpcUrl: string;
   l2NodeUrl: string;
   l2RollupVersion: string;
-  l2SponsoredFpcAddress: string;
 }
 
 /**
  * Inject a version's config into `process.env` so the `env.ts` getters (`ethereumHost()`,
- * `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …) resolve without
+ * `l1PrivateKey()`, `nodeUrl()`, `portalAddress()`, …) resolve without
  * threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*` plus the shared
  * `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token, enclave-url) are
  * exported too. The deployer key is fetched only when the caller has not already pinned
@@ -88,26 +85,20 @@ export interface DevConfig {
  */
 export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Promise<DevConfig> {
   const st = VersionState.forEnv(env, version);
-  const profile = profileFor(env);
 
-  const [l2NodeUrl, l2SponsoredFpcAddress, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
+  const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
-    // Fee-juice envs seed no sponsored FPC; reading it would throw on the missing parameter.
-    profile.feePayment === 'sponsored' ? st.sponsoredFpc() : Promise.resolve(''),
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
     process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
   ]);
-  const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion, l2SponsoredFpcAddress };
+  const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion };
 
   // Set rather than overwrite if the caller already exported a value — useful for local testing
   // against staged AWS state without putting a real key on disk.
   setIfUnset('ETHEREUM_HOST', config.l1RpcUrl);
   setIfUnset('AZTEC_NODE_URL', config.l2NodeUrl);
-  if (config.l2SponsoredFpcAddress) {
-    setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
-  }
   if (deployerKey) {
     setIfUnset('L1_PRIVATE_KEY', deployerKey);
   }

@@ -18,7 +18,6 @@ describe('profileFor', () => {
       expect(profileFor(env)).toEqual({
         env,
         l1Token: 'deploy-test',
-        feePayment: 'sponsored',
         deploysAccountAbstraction: true,
         stagesServices: true,
         doesEns: true,
@@ -36,11 +35,10 @@ describe('profileFor', () => {
     }
   });
 
-  it('prod binds to a seeded token, pays with fee juice, and runs the resolver but no relayer or ERC-4337 stack', () => {
+  it('prod binds to a seeded token and runs the resolver but no relayer or ERC-4337 stack', () => {
     expect(profileFor('prod')).toEqual({
       env: 'prod',
       l1Token: 'seeded',
-      feePayment: 'fee-juice',
       deploysAccountAbstraction: false,
       stagesServices: true,
       doesEns: false,

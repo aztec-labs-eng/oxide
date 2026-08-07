@@ -50,7 +50,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const profile = profileFor(env);
   const state = VersionState.forEnv(env, version);
-  const ctx = await setupContext({ l1: true, portal: true, l2Token: true, feePayment: profile.feePayment });
+  const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
   const { l1Client, portal } = ctx;
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
 
