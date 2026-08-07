@@ -4,7 +4,6 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
-import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -133,18 +132,11 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       proofLength > this.freeze.freezeCheckpointCount
         ? this.freeze.freezeCheckpointCount
         : proofLength;
-    try {
-      const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
-      const proverClaim = await buildProverClaim(
-        { ...this.deps, l2Token: portal.l2Portal },
-        { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
-      );
-      return { status: 'success', proverClaim };
-    } catch (error: any) {
-      // Deterministic refusals (enclave application-level rejects such as a withdrawal published with a signature the
-      // TEE never issued) are permanent; everything else (e.g. a transient node/network fault) is retried.
-      const status = error instanceof PermanentError ? 'error' : 'retry';
-      return { status, reason: error.message };
-    }
+    const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
+    const proverClaim = await buildProverClaim(
+      { ...this.deps, l2Token: portal.l2Portal },
+      { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
+    );
+    return { status: 'success', proverClaim };
   }
 }

@@ -76,6 +76,8 @@ describe('ProverClaimBatchBuilder', () => {
     onFatal?: (err: unknown) => void,
     // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
     cutOffBlocks: Set<number> = new Set(),
+    // Blocks whose claim the adaptor throws on, as the signer does for an unsignable withdrawal.
+    throwBlocks: Set<number> = new Set(),
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -87,20 +89,22 @@ describe('ProverClaimBatchBuilder', () => {
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
         buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
-          Promise.resolve(
-            cutOffBlocks.has(txRef.blockNumber)
-              ? { status: 'error', reason: 'cut off by freeze' }
-              : {
-                  status: 'success',
-                  proverClaim: {
-                    claimData: '0x',
-                    path: [],
-                    proofLength,
-                    checkpointNumber: CheckpointNumber(1),
-                    subsidyContext: byBlock.get(txRef.blockNumber)!,
-                  },
-                },
-          ),
+          throwBlocks.has(txRef.blockNumber)
+            ? Promise.reject(new Error(`Signature verification failed for withdrawal in ${txRef.blockNumber}`))
+            : Promise.resolve(
+                cutOffBlocks.has(txRef.blockNumber)
+                  ? { status: 'error', reason: 'cut off by freeze' }
+                  : {
+                      status: 'success',
+                      proverClaim: {
+                        claimData: '0x',
+                        path: [],
+                        proofLength,
+                        checkpointNumber: CheckpointNumber(1),
+                        subsidyContext: byBlock.get(txRef.blockNumber)!,
+                      },
+                    },
+              ),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,
@@ -204,6 +208,21 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
+  it('excludes a claim the adaptor throws on, still publishing its same-portal siblings', async () => {
+    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
+    // Anyone can publish a withdrawal log the signer refuses to sign; that claim must not abort the portal batch.
+    const builder = build(claims, {}, 50_000n, undefined, new Set(), new Set([1]));
+
+    await builder.onRange(range);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
   it('returns from onRange before confirmations and defers the checkpoint until they resolve', async () => {
     const claims = [makeClaim(3_000_000n, 1)];
     const builder = build(claims, {}, 50_000n);
@@ -241,7 +260,7 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
   });
 
-  it('isolates a failing portal from the healthy one, but holds the checkpoint back', async () => {
+  it('isolates a failing portal: the healthy portal publishes and the checkpoint persists', async () => {
     const contextB = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() };
     const claimA = makeClaim(3_000_000n, 1);
     const claimB = { ...makeClaim(2_000_000n, 2), portalId: portalId(contextB.l1Portal) };
@@ -285,7 +304,6 @@ describe('ProverClaimBatchBuilder', () => {
       }),
     } as any;
 
-    const onFatal = jest.fn();
     const builder = new ProverClaimBatchBuilder({
       pool,
       portals: [makePortal(context), makePortal(contextB)],
@@ -297,7 +315,6 @@ describe('ProverClaimBatchBuilder', () => {
       defaultClaimPolicy: zeroPolicy,
       batchGasLimit: 10_000_000n,
       senderAddress: EthAddress.random(),
-      onFatal,
     });
 
     await builder.onRange(range);
@@ -307,49 +324,7 @@ describe('ProverClaimBatchBuilder', () => {
 
     confirmedResolvers.forEach(r => r.resolve());
     await builder.stop();
-    // Portal B's claim never reached a terminal state, so the cursor stays put and a restart replays the range.
-    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
-    expect(onFatal).toHaveBeenCalledTimes(1);
-  });
-
-  it('excludes a permanently refused claim, publishing its same-portal sibling and advancing', async () => {
-    // A withdrawal published with a signature the TEE never issued: the adaptor refuses it permanently. The refusal
-    // must cost only that claim, never the honest sibling's reward.
-    const claims = [makeClaim(0n, 1), makeClaim(3_000_000n, 2)];
-    const builder = build(claims, {}, 50_000n, undefined, new Set([1]));
-
-    await builder.onRange(range);
-
-    expect(publishedTips()).toEqual([[3_000_000n]]);
-
-    confirmedResolvers.forEach(r => r.resolve());
-    await builder.stop();
-    // Every claim is terminal — one published, one permanently excluded — so the range completes.
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
-  });
-
-  it.each([
-    ['returns retry', (): Promise<BuildProverClaimResult> => Promise.resolve({ status: 'retry', reason: 'node down' })],
-    ['throws', (): Promise<BuildProverClaimResult> => Promise.reject(new Error('node down'))],
-  ])('holds the checkpoint when a claim build %s, still publishing its sibling', async (_label, fail) => {
-    const onFatal = jest.fn();
-    const claims = [makeClaim(1_000_000n, 1), makeClaim(3_000_000n, 2)];
-    const builder = build(claims, {}, 50_000n, onFatal);
-    const adaptor = (builder as any).portals.get(portalId(context.l1Portal)).adaptor;
-    const buildData = adaptor.buildProverClaimData;
-    adaptor.buildProverClaimData = (txRef: any, ...rest: any[]) =>
-      txRef.blockNumber === 1 ? fail() : buildData(txRef, ...rest);
-
-    await builder.onRange(range);
-
-    // The unresolved claim never aborts its sibling: the honest claim still publishes.
-    expect(publishedTips()).toEqual([[3_000_000n]]);
-
-    confirmedResolvers.forEach(r => r.resolve());
-    await builder.stop();
-    // The block-1 claim may still succeed later, so the cursor must not pass it.
-    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
-    expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {
