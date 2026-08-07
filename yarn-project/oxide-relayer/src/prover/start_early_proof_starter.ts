@@ -1,24 +1,23 @@
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 
-import { ProfitablePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
+import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
 import { createPriceOracle } from '../price_oracle.js';
 
-export interface EarlyProofRuntime {
-  stop(): Promise<void>;
-}
-
-/** Start Atlatl's profitable partial-epoch publisher for withdrawal prover tips. */
-export async function startEarlyProofPublisher(
+/**
+ * Start the proof starter: it watches checkpoints and asks the prover node to prove the current epoch prefix
+ * whenever the withdrawal prover tips make proving it profitable. Runs until the returned starter is stopped.
+ */
+export async function startEarlyProofStarter(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
   l1TxUtils: L1TxUtils,
-): Promise<EarlyProofRuntime> {
+): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {
-    throw new Error('early proof publisher requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
+    throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
   }
 
   const subsidyManager = config.withdrawalSubsidyManager;
@@ -30,7 +29,7 @@ export async function startEarlyProofPublisher(
   const poolAddress = await portalContract.getPool();
   const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
 
-  const publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
+  const starter = await ProfitablePartialEpochProofStarter.createWithWithdrawalSubsidyManager({
     nodeUrl: config.aztecNodeUrl,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
@@ -41,11 +40,11 @@ export async function startEarlyProofPublisher(
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {
-      console.error(`early proof publisher error: ${error}`);
+      console.error(`early proof starter error: ${error}`);
     },
   });
 
-  await publisher.start();
-  console.log('early proof publisher started');
-  return { stop: () => publisher.stop() };
+  await starter.start();
+  console.log('early proof starter is running');
+  return starter;
 }

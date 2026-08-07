@@ -6,7 +6,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
-import { ProfitablePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
+import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
 
 import { PriceOracle } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { jest } from '@jest/globals';
@@ -25,7 +25,7 @@ const WITHDRAW_AMOUNT = 400n;
 const PROCESSOR_TIP = 0n;
 // The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
 // factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
-// (the oracle prices gas as free); the publisher still consults the manager on the quoting path under test.
+// (the oracle prices gas as free); the starter still consults the manager on the quoting path under test.
 const PROVER_TIP = 50n;
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
@@ -50,7 +50,7 @@ describe('e2e_prover_early_submit', () => {
   let alice: AztecAddress;
 
   let httpServer: Server;
-  let publisher: ProfitablePartialEpochPublisher;
+  let starter: ProfitablePartialEpochProofStarter;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -76,7 +76,7 @@ describe('e2e_prover_early_submit', () => {
     await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
 
     // Serve the in-process node (root, `node` namespace) and prover node (`prover` namespace, at `/prover`)
-    // over one HTTP endpoint so the publisher can reach them the way it does in production.
+    // over one HTTP endpoint so the starter can reach them the way it does in production.
     const { aztecNode } = rollupSetup.context;
     // `context.proverNode` is the node running the prover subsystem; its `getProverNode()` is the
     // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
@@ -103,7 +103,7 @@ describe('e2e_prover_early_submit', () => {
     await new Promise<void>(resolve => httpServer.listen(0, resolve));
     const nodeUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
-    publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
+    starter = await ProfitablePartialEpochProofStarter.createWithWithdrawalSubsidyManager({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
@@ -111,12 +111,12 @@ describe('e2e_prover_early_submit', () => {
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
-      onError: error => logger.error(`Publisher error: ${error}`),
+      onError: error => logger.error(`Starter error: ${error}`),
     });
   }, TIMEOUT);
 
   afterAll(async () => {
-    await publisher?.stop();
+    await starter?.stop();
     await new Promise<void>((resolve, reject) =>
       httpServer ? httpServer.close(err => (err ? reject(err) : resolve())) : resolve(),
     );
@@ -127,15 +127,15 @@ describe('e2e_prover_early_submit', () => {
     'submits a partial epoch proof through the FirstProverProofSubmitter once a tipped withdrawal is checkpointed',
     async () => {
       // Nothing else proves the in-progress epoch (no epoch advance / waitForReceiptProven), so a rise
-      // in the proven checkpoint can only come from the publisher's partial proof.
+      // in the proven checkpoint can only come from the starter's partial proof.
       const provenBefore = await rollupSetup.rollup.getProvenCheckpointNumber();
 
-      await publisher.start();
+      await starter.start();
 
       logger.info(`Alice withdraws with proverTip=${PROVER_TIP}`);
       await portal.withdraw(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
 
-      logger.info('Waiting for the publisher to early-submit a partial proof (proven checkpoint advances)');
+      logger.info('Waiting for the starter to early-submit a partial proof (proven checkpoint advances)');
       await retryUntil(
         async () => (await rollupSetup.rollup.getProvenCheckpointNumber()) > provenBefore,
         'partial proof proven',

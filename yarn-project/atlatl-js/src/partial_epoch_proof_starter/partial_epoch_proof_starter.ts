@@ -13,13 +13,13 @@ import * as config from './config.js';
 import { PartialProofPolicy } from './types.js';
 
 /** Poll/timeout/delay durations (ms). Defaults come from `config`; overridable to keep tests fast. */
-export interface PartialEpochPublisherTimings {
+export interface PartialEpochProofStarterTimings {
   settleDelayMs: number;
   completionPollIntervalMs: number;
   completionTimeoutMs: number;
 }
 
-export interface PartialEpochPublisherCreateOptions {
+export interface PartialEpochProofStarterCreateOptions {
   node: AztecNode;
   l1Client: ViemClient;
   partialProofPolicy: PartialProofPolicy;
@@ -27,20 +27,20 @@ export interface PartialEpochPublisherCreateOptions {
   /** Block to begin syncing from. Defaults to the latest proven block. */
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
-  timings?: Partial<PartialEpochPublisherTimings>;
+  timings?: Partial<PartialEpochProofStarterTimings>;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
 
-export interface PartialEpochPublisherOptions extends Omit<PartialEpochPublisherCreateOptions, 'l1Client'> {
+export interface PartialEpochProofStarterOptions extends Omit<PartialEpochProofStarterCreateOptions, 'l1Client'> {
   epochDuration: number;
   fromBlock: BlockNumber;
 }
 
-export class PartialEpochPublisher {
+export class PartialEpochProofStarter {
   private readonly source: CheckpointSource;
   private readonly log: Logger;
-  private readonly timings: PartialEpochPublisherTimings;
+  private readonly timings: PartialEpochProofStarterTimings;
 
   // Latest checkpoint event awaiting evaluation. Overwritten by each new event so a long-running
   // proof never builds a backlog of stale prefixes — only the newest prefix is ever evaluated.
@@ -55,8 +55,8 @@ export class PartialEpochPublisher {
   private evaluated?: { epoch: EpochNumber; checkpoint: CheckpointNumber };
   private stopped = false;
 
-  constructor(private readonly options: PartialEpochPublisherOptions) {
-    this.log = options.log ?? createLogger('atlatl:partial-epoch-proof-publisher');
+  constructor(private readonly options: PartialEpochProofStarterOptions) {
+    this.log = options.log ?? createLogger('atlatl:partial-epoch-proof-starter');
 
     this.timings = {
       settleDelayMs: config.PROVER_NODE_SYNC__SETTLE_DELAY_MS,
@@ -74,7 +74,7 @@ export class PartialEpochPublisher {
     });
   }
 
-  static async create(options: PartialEpochPublisherCreateOptions): Promise<PartialEpochPublisher> {
+  static async create(options: PartialEpochProofStarterCreateOptions): Promise<PartialEpochProofStarter> {
     const { l1ContractAddresses } = await options.node.getNodeInfo();
     const rollup = new RollupContract(options.l1Client, l1ContractAddresses.rollupAddress.toString());
     const [epochDuration, fromBlock] = await Promise.all([
@@ -82,7 +82,7 @@ export class PartialEpochPublisher {
       options.fromBlock ? Promise.resolve(options.fromBlock) : options.node.getBlockNumber('proven'),
     ]);
 
-    return new PartialEpochPublisher({ ...options, epochDuration, fromBlock });
+    return new PartialEpochProofStarter({ ...options, epochDuration, fromBlock });
   }
 
   start(): Promise<void> {
