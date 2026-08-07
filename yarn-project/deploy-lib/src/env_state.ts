@@ -248,6 +248,17 @@ export class EnvState {
     }
     return value;
   }
+
+  /** The rate-limiter Redis URL. The svc-host service gets the value written into its host env; the gateway
+   *  resolves it itself. */
+  async resolverRedisUrl(): Promise<string> {
+    const id = this.secretId('resolver-redis-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value || !value.startsWith('redis')) {
+      throw new Error(`Secret ${id} is not a redis:// URL — run the infra bootstrap apply for this env.`);
+    }
+    return value;
+  }
   /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
    *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {

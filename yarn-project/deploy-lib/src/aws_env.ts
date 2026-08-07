@@ -174,6 +174,15 @@ export function writeDevL2Account(
   return VersionState.forEnv(env, version).writeL2Account(role, account);
 }
 
+export function repinDevL2AccountAddress(
+  env: DeployEnv,
+  version: string,
+  role: L2AccountRole,
+  address: string,
+): Promise<void> {
+  return VersionState.forEnv(env, version).repinL2AccountAddress(role, address);
+}
+
 export function readVersionDeployment(env: DeployEnv, version: string): Promise<VersionDeployment> {
   return VersionState.forEnv(env, version).readDeployment();
 }

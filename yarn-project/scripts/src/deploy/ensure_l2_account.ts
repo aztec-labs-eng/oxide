@@ -10,6 +10,7 @@ import {
   parseStringFlag,
   readDevL2AccountAddress,
   readDevL2AccountSecret,
+  repinDevL2AccountAddress,
   writeDevL2Account,
 } from '@oxide/deploy-lib/aws_env.js';
 import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
@@ -34,7 +35,8 @@ import type { StepOpts } from './cli_args.js';
  * A cached keypair is re-deployed when the live rollup doesn't have it initialized (a testnet reset
  * outlives the SSM pin); a missing one is generated, deployed with a bridged fee-juice claim, and
  * pinned with Overwrite=false so a concurrent runner surfaces the race. Partial SSM state (one param
- * set) is a hard error — a bad manual edit, not a fresh version.
+ * set) is a hard error — a bad manual edit, not a fresh version. A pinned address that no longer
+ * matches the secret's derivation (account-artifact drift) is re-pinned to the derived address.
  */
 
 export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
@@ -60,7 +62,7 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   ]);
 
   if (cachedAddress && cachedSecret) {
-    AztecAddress.fromStringUnsafe(cachedAddress);
+    const pinned = AztecAddress.fromStringUnsafe(cachedAddress);
     const secret = Fr.fromHexString(cachedSecret.secret);
     const salt = Fr.fromHexString(cachedSecret.salt);
     console.log(`L2 ${role} already cached at ${accountParam}: ${cachedAddress}`);
@@ -71,10 +73,18 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
     // execution with `Failed to get a note`. Deploy it now if it is not already initialized.
     const ctx = await setupContext({ l1: true });
     const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
+
+    // The address derives from the account artifact, so an aztec bump moves it under a pinned secret.
+    // Consumers (resolver record, balance gauge) read the pin — follow the derivation.
+    if (!account.address.equals(pinned)) {
+      console.log(`Pinned address is stale (artifact drift); re-pinning ${accountParam} → ${account.address}`);
+      await repinDevL2AccountAddress(env, version, role, account.address.toString());
+    }
+
     await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
       bridgeAmount: await feeJuiceBridgeAmount(state),
     });
-    return { address: cachedAddress, secret: cachedSecret.secret, salt: cachedSecret.salt };
+    return { address: account.address.toString(), secret: cachedSecret.secret, salt: cachedSecret.salt };
   }
 
   if (cachedAddress || cachedSecret) {

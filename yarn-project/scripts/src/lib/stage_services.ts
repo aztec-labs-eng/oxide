@@ -47,7 +47,7 @@ export async function stageServices(
     throw new Error('no env contracts recorded — run the env 01-contracts step first.');
   }
   const stageAccount = profileFor(state.env).deploysAccountAbstraction;
-  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId] =
+  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl] =
     await Promise.all([
       state.ecrResolverServiceUri(),
       state.svcHostLaunchTemplateId(),
@@ -56,6 +56,7 @@ export async function stageServices(
       state.token(),
       state.resolverCircuitKey(),
       state.chainId(),
+      state.resolverRedisUrl(),
     ]);
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
@@ -72,6 +73,7 @@ export async function stageServices(
     OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
+    OXIDE_RESOLVER_REDIS_URL: redisUrl,
   };
   if (stageAccount) {
     const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
