@@ -312,6 +312,11 @@ describe('createCliProgram', () => {
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
     expect(fromEnv.depositPollIntervalMs).toBe(30_000);
   });
+
+  it("defaults L1 tx timeout to Flashbots Protect's retry window", async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1TxTimeoutMs).toBe(300_000);
+  });
 });
 
 async function parseRunConfig(args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<RunConfig> {
