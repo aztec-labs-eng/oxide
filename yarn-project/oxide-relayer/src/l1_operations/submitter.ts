@@ -5,7 +5,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -93,11 +93,13 @@ export class L1OperationSubmitter {
     let minPayout = 0n;
     try {
       // Estimate against a zero floor: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here.
-      gasLimit = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
+      // a revert by a payout change between the quote and here. Raise it to cover the floor the sent transaction
+      // carries, so the floor below is the break-even of that exact transaction.
+      const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, 0n),
       });
+      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
       if (!this.deps.allowUnprofitable) {

@@ -31,6 +31,8 @@ export interface EpochProfitTrackerOptions {
   pool: PoolContract;
   portals: ProverPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price an epoch's claims and proof are priced at; read once per profit computation. */
+  getGasPriceWei: () => Promise<bigint>;
   defaultClaimPolicy: ClaimPolicy;
   rollupSubmitEpochProofGas: bigint;
   batchGasLimit: bigint;
@@ -161,6 +163,9 @@ export class EpochProfitTracker {
       byPortal.set(claim.portalId, group);
     }
 
+    // One price for the whole epoch: every portal's claims and the proof itself are priced against it.
+    const gasPriceWei = await this.options.getGasPriceWei();
+
     const groups = [...byPortal.entries()];
     const settled = await Promise.allSettled(
       groups.map(async ([, portalClaims]) => {
@@ -169,6 +174,7 @@ export class EpochProfitTracker {
           portal,
           claims: portalClaims,
           priceOracle: this.options.priceOracle,
+          gasPriceWei,
           policy: {
             ...this.options.defaultClaimPolicy,
             ...portal.policy,
@@ -205,7 +211,7 @@ export class EpochProfitTracker {
     );
 
     const gas = batchGas + this.options.rollupSubmitEpochProofGas;
-    const gasCostValue = await this.gasValue(gas);
+    const gasCostValue = await this.options.priceOracle.ethToUSD(gas * gasPriceWei);
     const provingCostValue = this.options.provingCostPerCheckpoint * BigInt(checkpointCount);
     const profit = rewardValue - gasCostValue - provingCostValue;
 
@@ -215,10 +221,5 @@ export class EpochProfitTracker {
       profit * BPS_DENOMINATOR >= rewardValue * this.options.minEpochProfitMarginBps;
 
     return { submit, estimate: { profit, rewardValue, gasCostValue, provingCostValue, gas, claimCount } };
-  }
-
-  private async gasValue(gas: bigint): Promise<bigint> {
-    const gasCost = await this.options.priceOracle.getGasCost(gas);
-    return await this.options.priceOracle.ethToUSD(gasCost);
   }
 }

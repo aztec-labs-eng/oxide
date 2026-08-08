@@ -11,12 +11,15 @@ import { type Hex, decodeFunctionData } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import type { SubsidyModel } from '../subsidy_model.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
 const GAS_LIMIT = 100_000n;
+/** What the batch is sent with: the zero-floor estimate plus the calldata gas of the floor it carries. */
+const SENT_GAS_LIMIT = GAS_LIMIT + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 const QUOTED_PAYOUT = 500n;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
@@ -228,7 +231,7 @@ describe('BatchPublisher', () => {
     expect(call.args[3]).toBe(0n);
   });
 
-  it('pins the zero-floor gas estimate on the send', async () => {
+  it('pins the zero-floor gas estimate plus the floor calldata gas on the send', async () => {
     const job = await seedCandidate(1n);
 
     await publish([job]);
@@ -238,7 +241,7 @@ describe('BatchPublisher', () => {
     expect(estimateRequest.to.toLowerCase()).toBe(operationExecutor.toString());
     expect(decodeExecute(estimateRequest.data).minPayout).toBe(0n);
     const [, gasConfig] = sendAndMonitorTransaction.mock.calls[0] as [unknown, { gasLimit: bigint }];
-    expect(gasConfig.gasLimit).toBe(GAS_LIMIT);
+    expect(gasConfig.gasLimit).toBe(SENT_GAS_LIMIT);
   });
 
   it('sends with a zero floor when the publisher allows unprofitable batches', async () => {
@@ -260,10 +263,10 @@ describe('BatchPublisher', () => {
     await publish([job], pinnedPublisher);
 
     // Floor priced at the 10 wei network estimate, not the 50 wei ceiling the tx is sent at.
-    expect(ethToUSD).toHaveBeenCalledWith(GAS_LIMIT * 10n);
+    expect(ethToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 10n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
-      { gasLimit: GAS_LIMIT },
+      { gasLimit: SENT_GAS_LIMIT },
       {
         maxFeePerGas: 50n,
         maxPriorityFeePerGas: 2n,
@@ -279,7 +282,7 @@ describe('BatchPublisher', () => {
 
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
-      { gasLimit: GAS_LIMIT },
+      { gasLimit: SENT_GAS_LIMIT },
       {
         maxFeePerGas: 10n,
         maxPriorityFeePerGas: 5n,

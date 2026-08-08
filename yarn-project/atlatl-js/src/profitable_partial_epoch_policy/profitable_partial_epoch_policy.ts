@@ -23,6 +23,8 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   poolAddress?: EthAddress;
   portals: ProverPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price epoch profit is computed at. Defaults to the network price read from the Pool's client. */
+  getGasPriceWei?: () => Promise<bigint>;
   l1Client?: ViemClient;
   batchGasLimit?: bigint;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
@@ -52,6 +54,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       pool: options.pool,
       portals: options.portals,
       priceOracle: options.priceOracle,
+      getGasPriceWei: options.getGasPriceWei ?? (() => options.pool.client.getGasPrice()),
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,

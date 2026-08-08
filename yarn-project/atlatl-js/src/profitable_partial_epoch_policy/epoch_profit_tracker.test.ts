@@ -43,11 +43,12 @@ describe('EpochProfitTracker', () => {
     subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
   } as unknown as ProverPortalConfig;
 
-  // Identity pricing: token amounts and gas units map 1:1 into the quote currency.
+  // Identity pricing: paired with the 1 wei gas price below, gas units map 1:1 into the quote currency.
   const priceOracle = {
-    getGasCost: (gas: bigint) => Promise.resolve(gas),
     ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
   } as unknown as ChainlinkPriceOracle;
+
+  const getGasPriceWei = () => Promise.resolve(1n);
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
@@ -68,6 +69,7 @@ describe('EpochProfitTracker', () => {
       pool,
       portals: [portal],
       priceOracle,
+      getGasPriceWei,
       defaultClaimPolicy: {
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,
@@ -199,6 +201,7 @@ describe('EpochProfitTracker', () => {
       pool,
       portals: [healthy, broken],
       priceOracle,
+      getGasPriceWei,
       defaultClaimPolicy: {
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,

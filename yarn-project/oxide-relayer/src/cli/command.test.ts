@@ -206,20 +206,10 @@ describe('createCliProgram', () => {
 
   it('parses deposit submission policy overrides', async () => {
     const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS,
-        '--min-profit',
-        '1000',
-        '--gas-safety-multiplier',
-        '1.5',
-        '--max-fee-per-gas',
-        '42',
-        '--allow-unprofitable',
-      ],
+      [...REQUIRED_ARGS, '--min-profit', '1000', '--max-fee-per-gas', '42', '--allow-unprofitable'],
       {},
     );
     expect(config.depositSubmission?.minProfit).toBe(1000n);
-    expect(config.gasSafetyMultiplier).toBe(1.5);
     expect(config.maxFeePerGas).toBe(42n);
     expect(config.allowUnprofitable).toBe(true);
   });

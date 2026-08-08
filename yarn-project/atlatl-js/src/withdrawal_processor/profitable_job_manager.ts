@@ -27,6 +27,8 @@ export interface ProfitableJobManagerOptions {
   pool: PoolContract;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price selection prices batches at. */
+  getGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   /** Batch withdrawals even when the reward does not cover gas; skips all pricing and profit checks. */
@@ -261,7 +263,7 @@ export class ProfitableJobManager {
     // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
     const safeGasPrice = async (): Promise<bigint> =>
       computeSafeGasPriceWei({
-        networkGasPriceWei: await this.options.priceOracle.getGasCost(1n),
+        networkGasPriceWei: await this.options.getGasPriceWei(),
         maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
       });
 

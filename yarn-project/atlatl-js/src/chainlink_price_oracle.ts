@@ -21,8 +21,6 @@ const AGGREGATOR_V3_READ_ABI = [
 export interface ChainlinkPriceOracleOptions {
   /** The L1 chain to price on; picks the ETH/USD feed out of {@link priceFeedForChainId}. */
   chainId: bigint;
-  /** Multiplier applied to the network gas price in `getGasCost`, as headroom against gas-price movement. */
-  gasSafetyMultiplier?: number;
 }
 
 /**
@@ -59,19 +57,12 @@ export function priceFeedForChainId(chainId: bigint): EthAddress {
 export class ChainlinkPriceOracle {
   /** The feed this oracle prices with, resolved from the chain id. */
   public readonly feed: EthAddress;
-  private readonly gasBps: bigint;
 
   constructor(
     private readonly client: ViemClient,
     options: ChainlinkPriceOracleOptions,
   ) {
     this.feed = priceFeedForChainId(options.chainId);
-    this.gasBps = BigInt(Math.round((options.gasSafetyMultiplier ?? 1) * 10_000));
-  }
-
-  async getGasCost(gas: bigint): Promise<bigint> {
-    const gasPrice = await this.client.getGasPrice();
-    return (gas * gasPrice * this.gasBps) / 10_000n;
   }
 
   /**

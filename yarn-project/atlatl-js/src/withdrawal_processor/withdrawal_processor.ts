@@ -31,6 +31,8 @@ export interface WithdrawalProcessorCreateOptions {
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1TxUtils: L1TxUtils;
+  // The L1 gas price batch selection prices against. Defaults to the network price read from `l1TxUtils.client`.
+  getGasPriceWei?: () => Promise<bigint>;
   transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   // Defaults to config.ALLOW_UNPROFITABLE.
@@ -108,6 +110,7 @@ export class WithdrawalProcessor {
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle: options.priceOracle,
+      getGasPriceWei: options.getGasPriceWei ?? (() => options.l1TxUtils.client.getGasPrice()),
       deferralBackoffMs,
       maxRetries,
       allowUnprofitable,

@@ -49,9 +49,11 @@ const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 // come from ethToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization rather
 // than pricing.
 const priceOracle = {
-  getGasCost: () => Promise.resolve(0n),
   ethToUSD: () => Promise.resolve(0n),
 } as unknown as ChainlinkPriceOracle;
+
+/** Free gas at selection, so a batch reaches the publisher on its tip alone rather than on real anvil gas prices. */
+const getGasPriceWei = () => Promise.resolve(0n);
 
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
@@ -92,6 +94,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       teeSigner: portalUnderTest.signer,
       l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
       priceOracle,
+      getGasPriceWei,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
       profitManagerOptions: { intervalMs: 500 },
@@ -328,7 +331,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       // break-even floor (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
       // free for the selection side so the batch is still handed to the publisher.
       const floorOracle = {
-        getGasCost: () => Promise.resolve(0n),
         ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
       } as unknown as ChainlinkPriceOracle;
       const floorPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });

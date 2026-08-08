@@ -17,8 +17,7 @@ describe('ChainlinkPriceOracle', () => {
   let readContract: jest.Mock<(args: { address: string; functionName: string }) => Promise<unknown>>;
   let client: any;
 
-  const makeOracle = (options: { gasSafetyMultiplier?: number } = {}) =>
-    new ChainlinkPriceOracle(client, { chainId: MAINNET_CHAIN_ID, ...options });
+  const makeOracle = () => new ChainlinkPriceOracle(client, { chainId: MAINNET_CHAIN_ID });
 
   beforeEach(() => {
     answer = USD_PER_ETH;
@@ -32,7 +31,6 @@ describe('ChainlinkPriceOracle', () => {
     });
     client = {
       readContract,
-      getGasPrice: jest.fn(() => Promise.resolve(100n)),
       getBlock: jest.fn(() => Promise.resolve({ timestamp: l1Timestamp })),
     };
   });
@@ -78,12 +76,6 @@ describe('ChainlinkPriceOracle', () => {
     it('reads an answer from a block after the one it aged against as fresh', async () => {
       updatedAt = l1Timestamp + 12n; // the feed updated in the next block, so the age is negative
       await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
-    });
-  });
-
-  describe('gas quotes', () => {
-    it('prices gas at the network gas price scaled by the safety multiplier', async () => {
-      await expect(makeOracle({ gasSafetyMultiplier: 1.2 }).getGasCost(1_000n)).resolves.toBe(120_000n);
     });
   });
 

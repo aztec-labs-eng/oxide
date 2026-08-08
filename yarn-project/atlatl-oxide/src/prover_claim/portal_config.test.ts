@@ -13,11 +13,12 @@ import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import { createPortalConfig } from './portal_config.js';
 
-// Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
+// Identity price oracle: token/native prices pass through and gas costs 1 wei, so profit is exactly tip - gas.
 const priceOracle = {
-  getGasCost: (g: bigint) => Promise.resolve(g),
   ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as any;
+
+const getGasPriceWei = () => Promise.resolve(1n);
 
 const binding = { rollupVersion: new Fr(1), chainId: new Fr(31337), epochDuration: 32 };
 
@@ -103,6 +104,7 @@ const makePolicy = async (portal: any) => {
     pool,
     portals: [config],
     priceOracle,
+    getGasPriceWei,
   });
 };
 

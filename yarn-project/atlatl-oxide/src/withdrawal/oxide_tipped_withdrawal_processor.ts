@@ -42,6 +42,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   teeSigner: TeeSigner;
   l1TxUtils: L1TxUtils;
   priceOracle: ChainlinkPriceOracle;
+  // The L1 gas price batch selection prices against. Defaults to the network price read from `l1TxUtils.client`.
+  getGasPriceWei?: () => Promise<bigint>;
   batchingPolicy?: Partial<BatchingPolicy>;
   // Batch withdrawals even when the reward does not cover gas.
   allowUnprofitable?: boolean;
@@ -108,6 +110,7 @@ export class OxideTippedWithdrawalProcessor {
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
+      getGasPriceWei: config.getGasPriceWei,
       allowUnprofitable: config.allowUnprofitable,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,

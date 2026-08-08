@@ -36,9 +36,11 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
 const priceOracle = {
-  getGasCost: () => Promise.resolve(0n),
   ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as unknown as ChainlinkPriceOracle;
+
+/** The other half of "gas is free": without it the epoch would be priced at real anvil gas prices. */
+const getGasPriceWei = () => Promise.resolve(0n);
 
 describe('e2e_prover_early_submit', () => {
   let rollupSetup: RollupSetup;
@@ -108,6 +110,7 @@ describe('e2e_prover_early_submit', () => {
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
+      getGasPriceWei,
       onError: error => logger.error(`Starter error: ${error}`),
     });
   }, TIMEOUT);

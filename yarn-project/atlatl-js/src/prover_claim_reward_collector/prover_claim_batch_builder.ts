@@ -21,6 +21,8 @@ export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price claim batches are priced at; read fresh for every batch. */
+  getGasPriceWei: () => Promise<bigint>;
   binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
@@ -158,6 +160,7 @@ export class ProverClaimBatchBuilder {
         portal,
         claims: remaining,
         priceOracle: this.options.priceOracle,
+        gasPriceWei: await this.options.getGasPriceWei(),
         policy,
         batchGasLimit: this.options.batchGasLimit,
         estimateGas,

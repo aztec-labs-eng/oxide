@@ -17,12 +17,12 @@ const DEFERRAL_BACKOFF_MS = 30_000;
 describe('ProfitableJobManager', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
-  let gasMultiplier: bigint;
+  let networkGasPriceWei: bigint;
   let maxGasPriceWei: bigint | undefined;
   let estimateGas: jest.Mock<() => Promise<bigint>>;
   let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
-  let getGasCost: jest.Mock<(gas: bigint) => Promise<bigint>>;
+  let getGasPriceWei: jest.Mock<() => Promise<bigint>>;
   let ethToUSD: jest.Mock<(ethAmount: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[]) => void>;
@@ -88,10 +88,8 @@ describe('ProfitableJobManager', () => {
         }),
       } as any,
       senderAddress: EthAddress.random(),
-      priceOracle: (priceOracle ?? {
-        getGasCost,
-        ethToUSD,
-      }) as any,
+      priceOracle: (priceOracle ?? { ethToUSD }) as any,
+      getGasPriceWei,
       transactionPolicy: { maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
       allowUnprofitable: opts.allowUnprofitable ?? false,
@@ -147,7 +145,7 @@ describe('ProfitableJobManager', () => {
       token: EthAddress.random(),
       subsidyManager: EthAddress.random(),
     };
-    gasMultiplier = 1n;
+    networkGasPriceWei = 1n;
     maxGasPriceWei = undefined;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
     // Mini-Pool: every entry's Portal call succeeds unless a test overrides this.
@@ -156,7 +154,7 @@ describe('ProfitableJobManager', () => {
       return Promise.resolve({ result: withdrawals.map(() => ({ success: true })) });
     });
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
-    getGasCost = jest.fn((gas: bigint) => Promise.resolve(gas * gasMultiplier));
+    getGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
     ethToUSD = jest.fn((ethAmount: bigint) => Promise.resolve(ethAmount));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     addBatch = jest.fn();
@@ -184,7 +182,7 @@ describe('ProfitableJobManager', () => {
     });
 
     it('never quotes below the network estimate when the model ceiling is lower', async () => {
-      gasMultiplier = 10n;
+      networkGasPriceWei = 10n;
       maxGasPriceWei = 5n;
       const manager = makeManager();
 
@@ -199,7 +197,7 @@ describe('ProfitableJobManager', () => {
 
       expect(batch).toHaveLength(1);
       expect(quoteBatch).not.toHaveBeenCalled();
-      expect(getGasCost).not.toHaveBeenCalled();
+      expect(getGasPriceWei).not.toHaveBeenCalled();
     });
 
     it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {
@@ -255,7 +253,7 @@ describe('ProfitableJobManager', () => {
     it('defers the evaluated jobs when no profitable batch can be formed', async () => {
       const manager = makeManager();
       // Gas cost dwarfs the tip, so even the highest-tip candidate misses the profit floor and the batch is empty.
-      gasMultiplier = 100n;
+      networkGasPriceWei = 100n;
       const job = await seed('proven', { leafId: 1n, tip: 300_000n });
 
       const before = Date.now();
@@ -332,7 +330,7 @@ describe('ProfitableJobManager', () => {
       const manager = makeManager();
       // The healthy job alone cannot cover gas, so the batch comes back empty; the reverting job must still burn a
       // retry rather than joining the blanket deferral (which would re-select the identical set forever).
-      gasMultiplier = 100n;
+      networkGasPriceWei = 100n;
       const unprofitable = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
       simulateProcessWithdrawals.mockImplementation((args: any) => {

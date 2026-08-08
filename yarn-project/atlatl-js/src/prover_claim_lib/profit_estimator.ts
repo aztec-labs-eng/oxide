@@ -18,6 +18,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   portal,
   claims,
   priceOracle,
+  gasPriceWei,
   policy: { maxItemsPerBatch, minBatchProfit, minBatchProfitMarginBps },
   batchGasLimit,
   estimateGas,
@@ -25,11 +26,12 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   portal: ProverPortalConfig;
   claims: T[];
   priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price the batch is quoted and checked at; the caller reads it so both use one price. */
+  gasPriceWei: bigint;
   policy: ClaimPolicy;
   batchGasLimit: bigint;
   estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
 }): Promise<{ rewardValue: bigint; batchGas: bigint; candidates: T[] }> {
-  const gasPriceWei = await priceOracle.getGasCost(1n);
   const { subsidyModel } = portal;
 
   const quote = async (subset: readonly T[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
@@ -44,7 +46,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
 
   // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
-    const gasCostValue = await gasValue(priceOracle, gas);
+    const gasCostValue = await priceOracle.ethToUSD(gas * gasPriceWei);
     return isProfitable({
       profit: reward - gasCostValue,
       rewardValue: reward,
@@ -81,9 +83,4 @@ function isProfitable({
   minProfitMarginBps: bigint;
 }): boolean {
   return profit >= minProfit && profit * BPS_DENOMINATOR >= rewardValue * minProfitMarginBps;
-}
-
-async function gasValue(priceOracle: ChainlinkPriceOracle, gas: bigint): Promise<bigint> {
-  const gasCost = await priceOracle.getGasCost(gas);
-  return await priceOracle.ethToUSD(gasCost);
 }

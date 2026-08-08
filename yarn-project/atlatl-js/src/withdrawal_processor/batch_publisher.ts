@@ -12,6 +12,7 @@ import { type Hex, encodeFunctionData } from 'viem';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -84,7 +85,7 @@ export class BatchPublisher {
     try {
       // A zero-floor quote screens reverts and returns the payout (tips + subsidy) the batch realizes right now.
       // The quote, the gas price and the zero-floor gas estimate do not depend on each other, so they run in parallel.
-      const [quotedPayout, gasPrice, gasLimit] = await Promise.all([
+      const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
         this.#quotePayout(data, token),
         this.#resolveGasPrice(l1Portal),
         this.options.l1TxUtils.estimateGas(this.options.l1TxUtils.getSenderAddress().toString(), {
@@ -92,6 +93,9 @@ export class BatchPublisher {
           data: this.#executeCalldata(data, token, 0n),
         }),
       ]);
+      // Raise the estimate to cover the floor the sent transaction carries, so the floor below is the break-even
+      // of that exact transaction and not of the zero-floor one that was estimated.
+      const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 
       // Min accepted payout is set to break even floor.
       const minPayout = this.options.allowUnprofitable
@@ -190,8 +194,10 @@ export class BatchPublisher {
   }
 
   /**
-   * Send with the gas limit pinned to the zero-floor estimate: a starved batch settles nothing, pays no reward, and
-   * would revert on a non-zero floor instead of landing empty (see `PoolContract.processWithdrawals`).
+   * Send with the gas limit pinned to the zero-floor estimate, raised by {@link EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}
+   * for the non-zero floor this transaction carries. The estimate must run with a zero floor because a starved batch
+   * settles nothing, pays no reward, and would revert on a non-zero floor instead of landing empty (see
+   * `PoolContract.processWithdrawals`).
    */
   async #send(request: L1TxRequest, gasLimit: bigint, gasPrice: BatchGasPrice): Promise<void> {
     const { l1TxUtils } = this.options;

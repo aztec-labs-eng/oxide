@@ -104,7 +104,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
-          gasSafetyMultiplier: 1.2,
           // Profit policy is not this test's subject; run with the profit check off, matching the deploy default.
           allowUnprofitable: true,
           l1OperationsPollIntervalMs: 5_000,

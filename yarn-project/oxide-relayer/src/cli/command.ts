@@ -108,7 +108,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,
     disableSubmission,
-    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,

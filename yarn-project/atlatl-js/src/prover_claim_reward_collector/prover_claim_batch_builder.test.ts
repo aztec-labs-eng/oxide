@@ -11,11 +11,12 @@ import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
 
-// Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
+// Identity price oracle: token/native prices pass through and gas costs 1 wei, so profit is exactly tip - gas.
 const priceOracle = {
-  getGasCost: (g: bigint) => Promise.resolve(g),
   ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as any;
+
+const getGasPriceWei = () => Promise.resolve(1n);
 
 const zeroPolicy: ClaimPolicy = {
   minClaimProfit: 0n,
@@ -111,6 +112,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [portal],
       priceOracle,
+      getGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve(claims) } as any,
       publisher: { publish } as any,
@@ -306,6 +308,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [makePortal(context), makePortal(contextB)],
       priceOracle,
+      getGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
       publisher: { publish } as any,

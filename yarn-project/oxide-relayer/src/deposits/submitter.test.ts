@@ -199,7 +199,6 @@ function fakeResolver(inScope = true) {
 function fakePriceOracle(opts: { nativePrice?: bigint } = {}): ChainlinkPriceOracle {
   const nativePrice = opts.nativePrice ?? 1n;
   return {
-    getGasCost: (gas: bigint) => Promise.resolve(gas),
     ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount * nativePrice),
   } as unknown as ChainlinkPriceOracle;
 }
@@ -467,7 +466,6 @@ describe('DepositSweepSubmitter', () => {
       const client = fakeClient();
       const l1 = fakeL1TxUtilsAndStore();
       const priceOracle = {
-        getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
         ethToUSD: jest.fn((_ethAmount: bigint) => Promise.reject(new Error('unused'))),
       };
 

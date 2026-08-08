@@ -75,8 +75,6 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  /** Multiplier applied to the simulated gas estimate before submission (deposits and withdrawals). */
-  gasSafetyMultiplier: number;
   /** Optional ceiling on `maxFeePerGas` (wei); submissions above it are deferred (deposits and l1-operations). */
   maxFeePerGas?: bigint;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
@@ -156,7 +154,6 @@ export interface CommanderRunOptions {
   l1OperationsMaxRetries?: number;
   rewardReceiver?: string;
   minProfit?: string;
-  gasSafetyMultiplier?: number;
   maxFeePerGas?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;

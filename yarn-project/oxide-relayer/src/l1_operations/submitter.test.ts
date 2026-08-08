@@ -3,7 +3,7 @@ import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from 
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -93,7 +93,6 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
 }
 
 const identityOracle = {
-  getGasCost: (gas: bigint) => Promise.resolve(gas),
   ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as unknown as ChainlinkPriceOracle;
 
@@ -144,12 +143,13 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = gasLimit (100k) x maxFeePerGas (1) in token units.
+      // Identity oracle: break-even = gasLimit (the 100k estimate plus the floor's calldata gas) x
+      // maxFeePerGas (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
         PAYOUT_TOKEN.toChecksumString(),
-        100_000n,
+        100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
       ]);
       await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
     });

@@ -485,7 +485,8 @@ export class DepositSweepSubmitter {
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    // L1TxUtils applies its own `gasLimitBufferPercentage` (derived from `gasSafetyMultiplier`).
+    // The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent
+    // with and the gas the profit check prices.
     return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
   }
 
