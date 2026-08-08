@@ -23,7 +23,7 @@ describe('ProfitableJobManager', () => {
   let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
   let getGasCost: jest.Mock<(gas: bigint) => Promise<bigint>>;
-  let getNativeTokenPrice: jest.Mock<(value: bigint) => Promise<bigint>>;
+  let ethToUSD: jest.Mock<(ethAmount: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[]) => void>;
   let onError: jest.Mock<(error: unknown) => void>;
@@ -90,9 +90,7 @@ describe('ProfitableJobManager', () => {
       senderAddress: EthAddress.random(),
       priceOracle: (priceOracle ?? {
         getGasCost,
-        getNativeTokenPrice,
-        getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
-        getTokenAmountForNative: (_t: EthAddress, v: bigint, _roundUp: boolean) => Promise.resolve(v),
+        ethToUSD,
       }) as any,
       transactionPolicy: { maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
@@ -159,7 +157,7 @@ describe('ProfitableJobManager', () => {
     });
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
     getGasCost = jest.fn((gas: bigint) => Promise.resolve(gas * gasMultiplier));
-    getNativeTokenPrice = jest.fn((value: bigint) => Promise.resolve(value));
+    ethToUSD = jest.fn((ethAmount: bigint) => Promise.resolve(ethAmount));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     addBatch = jest.fn();
     onError = jest.fn();
@@ -173,7 +171,7 @@ describe('ProfitableJobManager', () => {
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
       expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 5n });
-      expect(getNativeTokenPrice).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 5n);
+      expect(ethToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 5n);
     });
 
     it('adds the executor overhead to the quoted batch gas, pricing the tx the publisher actually sends', async () => {
@@ -182,7 +180,7 @@ describe('ProfitableJobManager', () => {
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
       // estimateGas returns 200k for the bare Pool call; the profit check prices the executor-wrapped tx.
-      expect(getNativeTokenPrice).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
+      expect(ethToUSD).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
     });
 
     it('never quotes below the network estimate when the model ceiling is lower', async () => {

@@ -34,7 +34,7 @@ describe('BatchPublisher', () => {
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let getGasPrice: jest.Mock<() => Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>>;
   let sendAndMonitorTransaction: jest.Mock<(...args: any[]) => Promise<unknown>>;
-  let getTokenAmountForNative: jest.Mock<(token: EthAddress, value: bigint, roundUp: boolean) => Promise<bigint>>;
+  let ethToUSD: jest.Mock<(ethAmount: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let onError: jest.Mock<(error: unknown) => void>;
   let publisher: BatchPublisher;
@@ -113,7 +113,7 @@ describe('BatchPublisher', () => {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
       operationExecutor,
-      priceOracle: { getTokenAmountForNative: (...args: any[]) => (getTokenAmountForNative as any)(...args) } as any,
+      priceOracle: { ethToUSD: (...args: any[]) => (ethToUSD as any)(...args) } as any,
       portals: [],
       l1TxUtils: {
         getSenderAddress: () => EthAddress.random(),
@@ -154,7 +154,7 @@ describe('BatchPublisher', () => {
     estimateGas = jest.fn(() => Promise.resolve(GAS_LIMIT));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 5n }));
     sendAndMonitorTransaction = jest.fn(() => Promise.resolve({}));
-    getTokenAmountForNative = jest.fn(() => Promise.resolve(0n));
+    ethToUSD = jest.fn(() => Promise.resolve(0n));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onError = jest.fn();
 
@@ -197,7 +197,7 @@ describe('BatchPublisher', () => {
   };
 
   it('submits execute(pool, poolCalldata, portalToken, minPayout) to the executor', async () => {
-    getTokenAmountForNative.mockResolvedValue(123n);
+    ethToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
     await publish([job]);
@@ -216,7 +216,7 @@ describe('BatchPublisher', () => {
   });
 
   it('quotes the payout through the executor with a zero floor before sending', async () => {
-    getTokenAmountForNative.mockResolvedValue(123n);
+    ethToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
     await publish([job]);
@@ -247,20 +247,20 @@ describe('BatchPublisher', () => {
 
     await publish([job], permissivePublisher);
 
-    expect(getTokenAmountForNative).not.toHaveBeenCalled();
+    expect(ethToUSD).not.toHaveBeenCalled();
     const [request] = sendAndMonitorTransaction.mock.calls[0] as [{ to: string; data: Hex }];
     expect(decodeExecute(request.data).minPayout).toBe(0n);
   });
 
   it('prices the floor at the network gas estimate even when the model ceiling raises maxFeePerGas', async () => {
-    getTokenAmountForNative.mockResolvedValue(1n);
+    ethToUSD.mockResolvedValue(1n);
     const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(50n, 2n);
     const job = await seedCandidate(1n);
 
     await publish([job], pinnedPublisher);
 
     // Floor priced at the 10 wei network estimate, not the 50 wei ceiling the tx is sent at.
-    expect(getTokenAmountForNative).toHaveBeenCalledWith(context.token, GAS_LIMIT * 10n, true);
+    expect(ethToUSD).toHaveBeenCalledWith(GAS_LIMIT * 10n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
       { gasLimit: GAS_LIMIT },
@@ -289,7 +289,7 @@ describe('BatchPublisher', () => {
 
   it('returns the batch to proven without burning a retry when the quoted payout misses the floor', async () => {
     simulateContract.mockResolvedValue({ result: 100n });
-    getTokenAmountForNative.mockResolvedValue(200n);
+    ethToUSD.mockResolvedValue(200n);
     const job = await seedCandidate(1n);
 
     await publish([job]);

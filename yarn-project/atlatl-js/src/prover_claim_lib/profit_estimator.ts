@@ -29,7 +29,6 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   batchGasLimit: bigint;
   estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
 }): Promise<{ rewardValue: bigint; batchGas: bigint; candidates: T[] }> {
-  const token = portal.context.token;
   const gasPriceWei = await priceOracle.getGasCost(1n);
   const { subsidyModel } = portal;
 
@@ -43,14 +42,12 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
     return { totalGas, subsidy };
   };
 
+  // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
-    const [rewardValue, gasCostValue] = await Promise.all([
-      priceOracle.getTokenPrice(token, reward),
-      gasValue(priceOracle, gas),
-    ]);
+    const gasCostValue = await gasValue(priceOracle, gas);
     return isProfitable({
-      profit: rewardValue - gasCostValue,
-      rewardValue,
+      profit: reward - gasCostValue,
+      rewardValue: reward,
       minProfit: minBatchProfit,
       minProfitMarginBps: minBatchProfitMarginBps,
     });
@@ -69,8 +66,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
 
   const { totalGas, subsidy } = finalQuote;
   const totalTip = candidates.reduce((sum, c) => sum + c.rewardContext.tip, 0n);
-  const rewardValue = await priceOracle.getTokenPrice(token, totalTip + subsidy);
-  return { rewardValue, batchGas: totalGas, candidates };
+  return { rewardValue: totalTip + subsidy, batchGas: totalGas, candidates };
 }
 
 function isProfitable({
@@ -89,5 +85,5 @@ function isProfitable({
 
 async function gasValue(priceOracle: ChainlinkPriceOracle, gas: bigint): Promise<bigint> {
   const gasCost = await priceOracle.getGasCost(gas);
-  return await priceOracle.getNativeTokenPrice(gasCost);
+  return await priceOracle.ethToUSD(gasCost);
 }

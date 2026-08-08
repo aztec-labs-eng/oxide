@@ -250,7 +250,6 @@ export class ProfitableJobManager {
       allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
-            token: context.token,
             gas,
             gasPriceWei,
             reward,
@@ -279,14 +278,12 @@ export class ProfitableJobManager {
   }
 
   private async isProfitable({
-    token,
     gas,
     gasPriceWei,
     reward,
     minProfit,
     minProfitMarginBps,
   }: {
-    token: EthAddress;
     gas: bigint;
     /** Same price the batch was quoted and will be pinned at; keeps this check consistent with the quote. */
     gasPriceWei: bigint;
@@ -294,15 +291,15 @@ export class ProfitableJobManager {
     minProfit: bigint;
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
-    const gasCostValue = await this.options.priceOracle.getNativeTokenPrice(gas * gasPriceWei);
-    const rewardPrice = await this.options.priceOracle.getTokenPrice(token, reward);
-    const profit = rewardPrice - gasCostValue;
+    // The reward is in the 18-decimal USD-pegged Portal underlying, so it is already on the oracle's quote scale.
+    const gasCostValue = await this.options.priceOracle.ethToUSD(gas * gasPriceWei);
+    const profit = reward - gasCostValue;
 
     if (profit < minProfit) {
       return false;
     }
 
-    return profit * 10_000n >= rewardPrice * minProfitMarginBps;
+    return profit * 10_000n >= reward * minProfitMarginBps;
   }
 }
 

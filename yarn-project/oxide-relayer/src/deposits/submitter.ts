@@ -270,8 +270,9 @@ export class DepositSweepSubmitter {
           { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
         );
-        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.portalToken, reward);
-        const nativeUnitPrice = await this.deps.priceOracle.getNativeTokenPrice(1n);
+        // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
+        const rewardValue = reward;
+        const nativeUnitPrice = await this.deps.priceOracle.ethToUSD(1n);
         gasPrice = {
           ...gasPrice,
           maxFeePerGas: computeProfitAwareMaxFeePerGas({
@@ -283,7 +284,7 @@ export class DepositSweepSubmitter {
             maxFeePerGasCap: this.deps.maxFeePerGas,
           }),
         };
-        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
+        const gasCostValue = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
         profit = evaluateProfit({
           rewardValue,
           gasCostValue,

@@ -96,7 +96,7 @@ export class BatchPublisher {
       // Min accepted payout is set to break even floor.
       const minPayout = this.options.allowUnprofitable
         ? 0n
-        : await this.options.priceOracle.getTokenAmountForNative(token, gasLimit * gasPrice.networkMaxFeePerGas, true);
+        : await this.options.priceOracle.ethToUSD(gasLimit * gasPrice.networkMaxFeePerGas);
 
       if (quotedPayout < minPayout) {
         this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);

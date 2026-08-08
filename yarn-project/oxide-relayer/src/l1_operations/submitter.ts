@@ -101,13 +101,8 @@ export class L1OperationSubmitter {
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
       if (!this.deps.allowUnprofitable) {
-        // Break-even for the exact tx being sent, in payout-token units, rounded up so the floor is never
-        // underestimated.
-        minPayout = await this.deps.priceOracle.getTokenAmountForNative(
-          operation.payoutToken,
-          gasLimit * gasPrice.maxFeePerGas,
-          true,
-        );
+        // Break-even for the exact tx being sent, in payout-token units.
+        minPayout = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
       }
     } catch (err) {
       this.log.warn('L1 operation gas/floor evaluation failed; deferring', {

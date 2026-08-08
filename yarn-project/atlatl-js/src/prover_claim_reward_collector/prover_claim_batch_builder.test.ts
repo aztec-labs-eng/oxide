@@ -14,8 +14,7 @@ import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
 // Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
 const priceOracle = {
   getGasCost: (g: bigint) => Promise.resolve(g),
-  getNativeTokenPrice: (c: bigint) => Promise.resolve(c),
-  getTokenPrice: (_t: EthAddress, amt: bigint) => Promise.resolve(amt),
+  ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as any;
 
 const zeroPolicy: ClaimPolicy = {

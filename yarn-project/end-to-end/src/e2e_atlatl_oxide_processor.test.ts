@@ -44,15 +44,13 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
 const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
-// A trivial oracle: gas is free, native value prices to zero, and token value maps 1:1 — so any positive
-// processor tip makes the batch profitable and the publisher's executor floor is always zero. (The publisher
-// derives its floor from getTokenAmountForNative and the job manager prices gas via getNativeTokenPrice, which
-// is why both must be zero.) Keeps the tests focused on discovery → finalization rather than pricing.
+// A trivial oracle: gas is free and ETH prices to zero — so any positive processor tip makes the batch profitable
+// and the publisher's executor floor is always zero. (Both the publisher's floor and the job manager's gas pricing
+// come from ethToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization rather
+// than pricing.
 const priceOracle = {
   getGasCost: () => Promise.resolve(0n),
-  getNativeTokenPrice: () => Promise.resolve(0n),
-  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-  getTokenAmountForNative: (_token: EthAddress, _nativeValue: bigint, _roundUp: boolean) => Promise.resolve(0n),
+  ethToUSD: () => Promise.resolve(0n),
 } as unknown as ChainlinkPriceOracle;
 
 describe('e2e_atlatl_oxide_processor', () => {
@@ -331,10 +329,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       // free for the selection side so the batch is still handed to the publisher.
       const floorOracle = {
         getGasCost: () => Promise.resolve(0n),
-        getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
-        getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-        getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) =>
-          Promise.resolve(nativeValue),
+        ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
       } as unknown as ChainlinkPriceOracle;
       const floorPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const floorSigner = createExtendedL1Client(

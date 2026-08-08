@@ -196,15 +196,11 @@ function fakeResolver(inScope = true) {
   return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
-function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {}): ChainlinkPriceOracle {
+function fakePriceOracle(opts: { nativePrice?: bigint } = {}): ChainlinkPriceOracle {
   const nativePrice = opts.nativePrice ?? 1n;
-  const tokenPrice = opts.tokenPrice ?? 1n;
   return {
     getGasCost: (gas: bigint) => Promise.resolve(gas),
-    getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
-    getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
-    getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) =>
-      Promise.resolve(nativeValue),
+    ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount * nativePrice),
   } as unknown as ChainlinkPriceOracle;
 }
 
@@ -472,11 +468,7 @@ describe('DepositSweepSubmitter', () => {
       const l1 = fakeL1TxUtilsAndStore();
       const priceOracle = {
         getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
-        getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
-        getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
-        getTokenAmountForNative: jest.fn((_token: EthAddress, _value: bigint, _roundUp: boolean) =>
-          Promise.reject(new Error('unused')),
-        ),
+        ethToUSD: jest.fn((_ethAmount: bigint) => Promise.reject(new Error('unused'))),
       };
 
       const summary = await makeSubmitter(store, {
@@ -487,8 +479,7 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      expect(priceOracle.getNativeTokenPrice).not.toHaveBeenCalled();
-      expect(priceOracle.getTokenPrice).not.toHaveBeenCalled();
+      expect(priceOracle.ethToUSD).not.toHaveBeenCalled();
       expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
     });
   });
@@ -521,33 +512,12 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('prices the token reward before comparing it with gas cost', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 500_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-      const priceOracle = fakePriceOracle({ tokenPrice: 3n });
-
-      const summary = await makeSubmitter(store, {
-        client,
-        l1,
-        config,
-        priceOracle,
-        allowUnprofitable: false,
-      }).runOnce();
-
-      expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('defers when oracle pricing makes the token reward unprofitable', async () => {
+  it('defers when oracle gas pricing makes the token reward unprofitable', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ depositFee: 2_000_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const priceOracle = fakePriceOracle({ nativePrice: 3n, tokenPrice: 1n });
+      const priceOracle = fakePriceOracle({ nativePrice: 3n });
 
       await makeSubmitter(store, { client, l1, priceOracle, allowUnprofitable: false }).runOnce();
 

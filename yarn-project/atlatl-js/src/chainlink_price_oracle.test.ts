@@ -6,92 +6,78 @@ import { ChainlinkPriceOracle, priceFeedForChainId } from './chainlink_price_ora
 
 const USD_PER_ETH = 3_000n * 10n ** 8n; // $3000 at the 8 decimals every ETH/USD feed answers with
 const MAINNET_CHAIN_ID = 1n;
+const HOUR = 60n * 60n;
+/** The timestamp of the L1 block the oracle ages the feed answer against; the tests move it, not the wall clock. */
+const L1_TIMESTAMP = 1_700_000_000n;
 
 describe('ChainlinkPriceOracle', () => {
-  let token: EthAddress;
   let answer: bigint;
   let updatedAt: bigint;
-  let tokenDecimals: number;
+  let l1Timestamp: bigint;
   let readContract: jest.Mock<(args: { address: string; functionName: string }) => Promise<unknown>>;
   let client: any;
 
-  const makeOracle = (options: { maxPriceAgeMs?: number; gasSafetyMultiplier?: number } = {}) =>
+  const makeOracle = (options: { gasSafetyMultiplier?: number } = {}) =>
     new ChainlinkPriceOracle(client, { chainId: MAINNET_CHAIN_ID, ...options });
 
   beforeEach(() => {
-    token = EthAddress.random();
     answer = USD_PER_ETH;
-    updatedAt = BigInt(Math.floor(Date.now() / 1000));
-    tokenDecimals = 6;
+    l1Timestamp = L1_TIMESTAMP;
+    updatedAt = L1_TIMESTAMP;
     readContract = jest.fn(({ functionName }: { address: string; functionName: string }) => {
       if (functionName === 'latestRoundData') {
         return Promise.resolve([1n, answer, 0n, updatedAt, 1n]);
-      }
-      if (functionName === 'decimals') {
-        return Promise.resolve(tokenDecimals);
       }
       throw new Error(`unexpected readContract ${functionName}`);
     });
     client = {
       readContract,
       getGasPrice: jest.fn(() => Promise.resolve(100n)),
+      getBlock: jest.fn(() => Promise.resolve({ timestamp: l1Timestamp })),
     };
   });
 
-  describe('getTokenAmountForNative', () => {
-    it('converts wei to a 6-decimal token with the DepositSubsidyManager formula', async () => {
-      // 1 ETH at $3000 is 3000 USD, i.e. 3000e6 of a 6-decimal USD-pegged token.
-      await expect(makeOracle().getTokenAmountForNative(token, 10n ** 18n, false)).resolves.toBe(3_000n * 10n ** 6n);
+  describe('ethToUSD', () => {
+    it('converts wei to USD-18 with the DepositSubsidyManager formula', async () => {
+      // 1 ETH at $3000 is 3000 USD, i.e. 3000e18 — which is also 3000 units of the 18-decimal USD-pegged token.
+      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
 
-    it('converts wei to an 18-decimal token 1:1 with the USD-18 value', async () => {
-      tokenDecimals = 18;
-      await expect(makeOracle().getTokenAmountForNative(token, 10n ** 18n, false)).resolves.toBe(3_000n * 10n ** 18n);
+    it('rounds a sub-unit remainder up, so a floor priced with it is never underestimated', async () => {
+      // A price with a sub-cent tail leaves a remainder on 1 wei, which the ceiling keeps as a full unit.
+      answer = USD_PER_ETH + 1n;
+      await expect(makeOracle().ethToUSD(1n)).resolves.toBe(3_001n);
     });
 
-    it('rounds up exactly when asked to', async () => {
-      // 1 wei is worth 3e-9 of a 6-decimal token unit: floor loses it, the ceiling keeps a full unit.
-      await expect(makeOracle().getTokenAmountForNative(token, 1n, false)).resolves.toBe(0n);
-      await expect(makeOracle().getTokenAmountForNative(token, 1n, true)).resolves.toBe(1n);
+    it('keeps the per-unit price of one wei non-zero, as callers that quote per-unit prices require', async () => {
+      await expect(makeOracle().ethToUSD(1n)).resolves.toBe(3_000n);
     });
 
     it('throws on a non-positive feed answer', async () => {
       answer = 0n;
-      await expect(makeOracle().getTokenAmountForNative(token, 10n ** 18n, true)).rejects.toThrow(/refusing to price/);
+      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
       answer = -1n;
-      await expect(makeOracle().getTokenAmountForNative(token, 10n ** 18n, true)).rejects.toThrow(/refusing to price/);
+      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
     });
 
-    it('throws on an answer older than the max price age', async () => {
-      updatedAt = BigInt(Math.floor(Date.now() / 1000) - 2 * 60 * 60); // 2h ago vs the 1h default
-      await expect(makeOracle().getTokenAmountForNative(token, 10n ** 18n, true)).rejects.toThrow(/stale/);
+    it('ages the answer against the L1 timestamp, not the wall clock', async () => {
+      // Fresh by wall clock, 2h old by L1 time: the L1 clock is the one `updatedAt` is on, so this is stale.
+      updatedAt = BigInt(Math.floor(Date.now() / 1000));
+      l1Timestamp = updatedAt + 2n * HOUR;
+      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/stale/);
     });
 
-    it('accepts an answer just inside a custom max price age', async () => {
-      updatedAt = BigInt(Math.floor(Date.now() / 1000) - 10);
-      const oracle = makeOracle({ maxPriceAgeMs: 60_000 });
-      await expect(oracle.getTokenAmountForNative(token, 10n ** 18n, false)).resolves.toBe(3_000n * 10n ** 6n);
-    });
-  });
+    it('takes the max price age as its boundary, as the subsidy managers do', async () => {
+      updatedAt = l1Timestamp - HOUR; // exactly the 1h max age, which the `>` comparison still calls fresh
+      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
 
-  describe('getTokenPrice', () => {
-    it('rescales a USD-pegged token amount to the USD-18 quote currency', async () => {
-      await expect(makeOracle().getTokenPrice(token, 5n * 10n ** 6n)).resolves.toBe(5n * 10n ** 18n);
+      updatedAt -= 1n;
+      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/stale/);
     });
 
-    it('rejects a token with more than 18 decimals', async () => {
-      tokenDecimals = 24;
-      await expect(makeOracle().getTokenPrice(token, 1n)).rejects.toThrow(/18-decimal USD quote/);
-    });
-  });
-
-  describe('getNativeTokenPrice', () => {
-    it('converts wei to USD-18 through the feed answer', async () => {
-      await expect(makeOracle().getNativeTokenPrice(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
-    });
-
-    it('keeps the per-unit price of one wei non-zero, as callers that quote per-unit prices require', async () => {
-      await expect(makeOracle().getNativeTokenPrice(1n)).resolves.toBe(3_000n);
+    it('reads an answer from a block after the one it aged against as fresh', async () => {
+      updatedAt = l1Timestamp + 12n; // the feed updated in the next block, so the age is negative
+      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
   });
 
@@ -101,14 +87,13 @@ describe('ChainlinkPriceOracle', () => {
     });
   });
 
-  it('caches token decimals forever, and never reads the feed scale', async () => {
+  it('reads nothing but the feed answer, no decimals anywhere', async () => {
     const oracle = makeOracle();
-    await oracle.getTokenAmountForNative(token, 10n ** 18n, false);
-    await oracle.getTokenAmountForNative(token, 2n * 10n ** 18n, false);
+    await oracle.ethToUSD(10n ** 18n);
+    await oracle.ethToUSD(2n * 10n ** 18n);
 
-    const decimalsReads = readContract.mock.calls.filter(([args]) => (args as any).functionName === 'decimals');
-    expect(decimalsReads).toHaveLength(1); // the token's; the feed's 8 is a constant
-    expect(decimalsReads[0][0].address).toBe(token.toString());
+    // The only scale is a constant: the feed's 8.
+    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['latestRoundData', 'latestRoundData']);
   });
 
   describe('priceFeedForChainId', () => {

@@ -37,9 +37,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
 const priceOracle = {
   getGasCost: () => Promise.resolve(0n),
-  getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
-  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-  getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) => Promise.resolve(nativeValue),
+  ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
 } as unknown as ChainlinkPriceOracle;
 
 describe('e2e_prover_early_submit', () => {

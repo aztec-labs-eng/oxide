@@ -219,6 +219,6 @@ export class EpochProfitTracker {
 
   private async gasValue(gas: bigint): Promise<bigint> {
     const gasCost = await this.options.priceOracle.getGasCost(gas);
-    return await this.options.priceOracle.getNativeTokenPrice(gasCost);
+    return await this.options.priceOracle.ethToUSD(gasCost);
   }
 }

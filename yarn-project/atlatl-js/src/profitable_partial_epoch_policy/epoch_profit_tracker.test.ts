@@ -46,8 +46,7 @@ describe('EpochProfitTracker', () => {
   // Identity pricing: token amounts and gas units map 1:1 into the quote currency.
   const priceOracle = {
     getGasCost: (gas: bigint) => Promise.resolve(gas),
-    getNativeTokenPrice: (v: bigint) => Promise.resolve(v),
-    getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
+    ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
   } as unknown as ChainlinkPriceOracle;
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
