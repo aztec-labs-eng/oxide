@@ -81,8 +81,6 @@ export interface RunConfig {
   maxFeePerGas?: bigint;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
-  /** ETH/USD Chainlink feed override; defaults from the subsidy managers when they publish one. */
-  priceFeed?: EthAddress;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
@@ -153,7 +151,6 @@ export interface CommanderRunOptions {
   withdrawalMinTip?: string;
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;
-  priceFeed?: string;
   l1OperationsPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;

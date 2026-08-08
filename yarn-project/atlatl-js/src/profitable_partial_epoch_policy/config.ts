@@ -1,9 +1,3 @@
-export {
-  PRICE_ORACLE__GAS_COST_TTL_MS,
-  PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
-  PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
-} from '../price_oracle/config.js';
-
 // Gas to call Rollup.submitEpochRootProof with a real proof.
 // Measured in aztec-packages/end-to-end/src/e2e_prover/full.test.ts with a real proof.
 // const ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS = 575_113n;

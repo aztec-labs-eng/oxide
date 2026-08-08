@@ -3,7 +3,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 
 import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import {
   BuildProverClaimResult,
   ClaimPolicy,
@@ -20,7 +20,7 @@ import { ProverClaimStore } from './store.js';
 export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;

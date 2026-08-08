@@ -8,7 +8,6 @@ import type { Hex } from 'viem';
 import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export type { PriceOracle } from '../price_oracle/index.js';
 export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
 export { omitUndefined, portalId } from '../types.js';

@@ -5,10 +5,9 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -41,7 +40,9 @@ export interface DepositSweepSubmitterDeps {
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
-  priceOracle: PriceOracle;
+  /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
+  depositSubsidyManager: EthAddress;
+  priceOracle: ChainlinkPriceOracle;
   chainId: bigint;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
@@ -264,7 +265,7 @@ export class DepositSweepSubmitter {
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
-            depositSubsidyManager: this.deps.config.depositSubsidyManager,
+            depositSubsidyManager: this.deps.depositSubsidyManager,
           },
           { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
@@ -477,7 +478,7 @@ export class DepositSweepSubmitter {
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.depositSubsidyManagerAddress().toString(),
+        subsidyManager: this.deps.depositSubsidyManager.toString(),
       },
     });
   }
@@ -543,10 +544,6 @@ export class DepositSweepSubmitter {
 
   private relayerAddress(): EthAddress {
     return this.deps.config.rewardReceiver ?? this.deps.l1TxUtils.getSenderAddress();
-  }
-
-  private depositSubsidyManagerAddress(): EthAddress {
-    return this.deps.config.depositSubsidyManager ?? EthAddress.ZERO;
   }
 
   private now(): Date {

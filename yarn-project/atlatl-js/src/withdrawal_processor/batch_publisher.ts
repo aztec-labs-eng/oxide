@@ -9,7 +9,7 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
@@ -20,7 +20,7 @@ export interface BatchPublisherOptions {
   pool: PoolContract;
   outbox: OutboxContract;
   operationExecutor: EthAddress;
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   portals: PortalConfig[];
   l1TxUtils: L1TxUtils;
   maxRetries: number;

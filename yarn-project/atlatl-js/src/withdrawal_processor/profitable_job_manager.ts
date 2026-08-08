@@ -6,6 +6,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
@@ -13,7 +14,6 @@ import {
   BatchingPolicy,
   CandidateWithdrawalJob,
   PortalConfig,
-  PriceOracle,
   ProvenWithdrawalJob,
   TransactionPolicy,
   omitUndefined,
@@ -26,7 +26,7 @@ export interface ProfitableJobManagerOptions {
   outbox: OutboxContract;
   pool: PoolContract;
   senderAddress: EthAddress;
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   /** Batch withdrawals even when the reward does not cover gas; skips all pricing and profit checks. */

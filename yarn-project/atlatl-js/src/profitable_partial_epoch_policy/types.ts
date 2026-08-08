@@ -6,9 +6,6 @@ export type {
   PartialProofPolicyInput,
 } from '../partial_epoch_proof_starter/types.js';
 
-export { CachedUnitPriceOracle } from '../price_oracle/index.js';
-export type { PriceOracle, CachedUnitPriceOracleOptions } from '../price_oracle/index.js';
-
 export type {
   ProverClaimResult,
   ProverClaimDiscoveryPortalAdaptor,

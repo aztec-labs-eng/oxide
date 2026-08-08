@@ -10,8 +10,7 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
   portal: EthAddress;
-  /** Unset when no deposit subsidy manager funds the sweep. */
-  depositSubsidyManager?: EthAddress;
+  depositSubsidyManager: EthAddress;
 }
 
 export interface DepositRewardTokens {
@@ -38,11 +37,8 @@ export async function estimateDepositReward(
     args: [tokens.portalToken.toString()],
   });
 
-  let subsidy = 0n;
-  if (deps.depositSubsidyManager) {
-    const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-    subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
-  }
+  const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
+  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
 
   return fee + subsidy;
 }

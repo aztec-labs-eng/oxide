@@ -2,9 +2,8 @@ import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import {
@@ -16,7 +15,6 @@ import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
-import { assertProfitGateSupported, createPriceOracle, resolvePriceFeed } from './price_oracle.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -54,16 +52,11 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     if (l1TxUtils) {
       await l1TxUtils.loadStateAndResumeMonitoring();
     }
-    // One ETH/USD feed serves every submission mode. Skipped entirely when submission is disabled, since no
-    // oracle is built then.
-    const priceFeed = config.disableSubmission
-      ? undefined
-      : await resolvePriceFeed(publicClient, {
-          priceFeed: config.priceFeed,
-          withdrawalSubsidyManager: config.withdrawalSubsidyManager ?? manifest.publicConfig.withdrawalSubsidyManager,
-          depositSubsidyManager:
-            config.depositSubmission?.depositSubsidyManager ?? manifest.publicConfig.depositSubsidyManager,
-        });
+    // One oracle serves every mode, priced with the chain's canonical ETH/USD feed.
+    const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, {
+      chainId,
+      gasSafetyMultiplier: config.gasSafetyMultiplier,
+    });
     console.log(
       [
         `oxide-relayer starting version=${manifest.selectedVersion}`,
@@ -76,7 +69,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
-        `priceFeed=${priceFeed ? priceFeed.toString() : '(none)'}`,
+        `priceFeed=${priceOracle.feed.toString()}`,
       ].join(' '),
     );
 
@@ -94,26 +87,17 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           chainId,
           l1TxUtils,
           l1TxStore,
-          priceFeed,
+          priceOracle,
         )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(
-          config,
-          manifest.publicConfig,
-          state,
-          node,
-          publicClient,
-          l1TxUtils,
-          l1TxStore,
-          priceFeed,
-        )
+      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, l1TxStore, priceOracle)
       : undefined;
 
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node, priceFeed)
+        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node, priceOracle)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -121,7 +105,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
     const earlyProofs =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils, priceFeed)
+        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils, priceOracle)
         : undefined;
     if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
       console.log('early withdrawal proofs disabled; no prover node URL configured.');
@@ -191,14 +175,10 @@ async function startDepositRelayer(
   chainId: bigint,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
-  priceFeed: EthAddress | undefined,
+  priceOracle: ChainlinkPriceOracle,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  assertProfitGateSupported(!!config.depositSubmission, config.allowUnprofitable, !!priceFeed, 'Deposit sweep');
-  const priceOracle = config.depositSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier, priceFeed)
-    : undefined;
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -230,16 +210,10 @@ function startL1OperationRelayer(
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
-  publicClient: ViemPublicClient,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
-  priceFeed: EthAddress | undefined,
+  priceOracle: ChainlinkPriceOracle,
 ): L1OperationRelayer {
-  assertProfitGateSupported(!!config.l1OperationsSubmission, config.allowUnprofitable, !!priceFeed, 'L1 operation');
-  const priceOracle = config.l1OperationsSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier, priceFeed)
-    : undefined;
-
   const relayer = L1OperationRelayer.create({
     node,
     store: state,

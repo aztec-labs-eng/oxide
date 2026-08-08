@@ -252,22 +252,6 @@ describe('createCliProgram', () => {
     expect(config.withdrawalMinBatchProfitMarginBps).toBe(100n);
   });
 
-  it('parses the price feed override from CLI flags and env vars', async () => {
-    const fromFlag = await parseRunConfig(
-      [...REQUIRED_ARGS, '--price-feed', '0x4444444444444444444444444444444444444444'],
-      {},
-    );
-    expect(fromFlag.priceFeed?.toString()).toBe('0x4444444444444444444444444444444444444444');
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_PRICE_FEED: '0x5555555555555555555555555555555555555555',
-    });
-    expect(fromEnv.priceFeed?.toString()).toBe('0x5555555555555555555555555555555555555555');
-
-    const unset = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(unset.priceFeed).toBeUndefined();
-  });
-
   it('leaves sanctions screening off when no Predicate options are set', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(config.sanctionsScreening).toBeUndefined();

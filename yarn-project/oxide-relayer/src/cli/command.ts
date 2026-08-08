@@ -111,7 +111,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
-    priceFeed: opts.priceFeed ? EthAddress.fromString(opts.priceFeed) : undefined,
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,

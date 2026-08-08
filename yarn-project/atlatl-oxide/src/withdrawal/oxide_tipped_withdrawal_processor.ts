@@ -7,13 +7,12 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import {
   BatchingPolicy,
-  CachedUnitPriceOracleOptions,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
-  PriceOracle,
   ProfitManagerOptions,
   TransactionPolicy,
   TxSourceOptions,
@@ -42,8 +41,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: L1TxUtils;
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
+  priceOracle: ChainlinkPriceOracle;
   batchingPolicy?: Partial<BatchingPolicy>;
   // Batch withdrawals even when the reward does not cover gas.
   allowUnprofitable?: boolean;
@@ -110,7 +108,6 @@ export class OxideTippedWithdrawalProcessor {
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
-      priceOracleOptions: config.priceOracleOptions,
       allowUnprofitable: config.allowUnprofitable,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,

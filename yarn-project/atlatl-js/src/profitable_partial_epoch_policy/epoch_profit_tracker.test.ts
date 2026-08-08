@@ -4,9 +4,10 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { L1_TRANSACTION_GAS_CAP, portalId } from '../types.js';
 import { EpochProfitTracker, EpochProfitTrackerOptions } from './epoch_profit_tracker.js';
-import { DiscoveredClaim, PriceOracle, ProverPortalConfig } from './types.js';
+import { DiscoveredClaim, ProverPortalConfig } from './types.js';
 
 describe('EpochProfitTracker', () => {
   const l1Portal = EthAddress.random();
@@ -47,7 +48,7 @@ describe('EpochProfitTracker', () => {
     getGasCost: (gas: bigint) => Promise.resolve(gas),
     getNativeTokenPrice: (v: bigint) => Promise.resolve(v),
     getTokenPrice: (_t: EthAddress, v: bigint) => Promise.resolve(v),
-  } as unknown as PriceOracle;
+  } as unknown as ChainlinkPriceOracle;
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.

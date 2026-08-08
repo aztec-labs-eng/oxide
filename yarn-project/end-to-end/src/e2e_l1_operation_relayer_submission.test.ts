@@ -105,8 +105,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           gasSafetyMultiplier: 1.2,
-          // Profit-gating needs a real price oracle (only the identity placeholder exists); run with the
-          // profit check off, matching the deploy default, so the guard in main.ts admits startup.
+          // Profit policy is not this test's subject; run with the profit check off, matching the deploy default.
           allowUnprofitable: true,
           l1OperationsPollIntervalMs: 5_000,
           // No executor override: the relayer defaults to the manifest entry's operationExecutor.

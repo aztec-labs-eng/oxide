@@ -1,7 +1,7 @@
 import { RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch } from '../batch_selection.js';
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ClaimPolicy, ProverPortalConfig } from './types.js';
 
 const BPS_DENOMINATOR = 10_000n;
@@ -24,7 +24,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
 }: {
   portal: ProverPortalConfig;
   claims: T[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   policy: ClaimPolicy;
   batchGasLimit: bigint;
   estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
@@ -87,7 +87,7 @@ function isProfitable({
   return profit >= minProfit && profit * BPS_DENOMINATOR >= rewardValue * minProfitMarginBps;
 }
 
-async function gasValue(priceOracle: PriceOracle, gas: bigint): Promise<bigint> {
+async function gasValue(priceOracle: ChainlinkPriceOracle, gas: bigint): Promise<bigint> {
   const gasCost = await priceOracle.getGasCost(gas);
   return await priceOracle.getNativeTokenPrice(gasCost);
 }

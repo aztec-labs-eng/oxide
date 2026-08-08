@@ -1,15 +1,15 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
+import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
+
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
-import { assertProfitGateSupported, createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
 
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
@@ -19,7 +19,7 @@ export async function startWithdrawalProcessor(
   state: StateStore,
   l1TxUtils: L1TxUtils,
   node: AztecNode,
-  priceFeed: EthAddress | undefined,
+  priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
@@ -31,13 +31,9 @@ export async function startWithdrawalProcessor(
     throw new Error('--withdrawal-subsidy-manager is required when the withdrawals mode submits L1 transactions.');
   }
 
-  // This function only runs when withdrawal submission is enabled, so the gate reduces to feed-or-unprofitable.
-  assertProfitGateSupported(true, config.allowUnprofitable, !!priceFeed, 'Withdrawal batch');
-
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier, priceFeed);
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
   // it exists, so this only applies on a brand-new state database.

@@ -38,12 +38,6 @@ function callArgs(client: any, functionName: string): unknown[] {
 }
 
 describe('estimateDepositReward', () => {
-  it('is the store fee alone when no subsidy manager is configured', async () => {
-    const client = fakeClient({ fee: 100_000n });
-    const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKENS, FEE_STORE);
-    expect(reward).toBe(100_000n);
-  });
-
   it('adds the granted subsidy to the store fee', async () => {
     const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
     const reward = await estimateDepositReward(

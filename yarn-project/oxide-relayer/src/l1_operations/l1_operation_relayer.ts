@@ -5,9 +5,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
-
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';
@@ -23,7 +21,7 @@ export interface L1OperationRelayerConfig {
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
   /**
-   * Submission policy; `executor`, `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it. Undefined
+   * Submission policy; `executor`, `l1TxUtils`, and `l1TxStore` are required alongside it. Undefined
    * runs sync-only: operations are still discovered and persisted (the payload window is short-lived) but never
    * executed.
    */
@@ -32,7 +30,7 @@ export interface L1OperationRelayerConfig {
   executor?: EthAddress;
   l1TxUtils?: QueuedL1TxUtils;
   l1TxStore?: IL1TxStore;
-  priceOracle?: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
   maxFeePerGas?: bigint;
@@ -69,8 +67,8 @@ export class L1OperationRelayer {
 
     let submitter: L1OperationSubmitter | undefined;
     if (config.l1OperationsSubmission) {
-      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle || !config.executor) {
-        throw new Error('L1 operation submission requires l1TxUtils, l1TxStore, a priceOracle, and an executor');
+      if (!config.l1TxUtils || !config.l1TxStore || !config.executor) {
+        throw new Error('L1 operation submission requires l1TxUtils, l1TxStore, and an executor');
       }
       submitter = new L1OperationSubmitter({
         executor: config.executor,

@@ -8,17 +8,16 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { CachedUnitPriceOracle, type CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
 import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
-import { Binding, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
+import { Binding, PortalConfig, TransactionPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
-export type { CachedUnitPriceOracleOptions };
 export type TxSourceOptions = Partial<
   Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
 >;
@@ -30,8 +29,7 @@ export interface WithdrawalProcessorCreateOptions {
   // OperationExecutor batches are submitted through, so the realized reward is floor-checked on-chain.
   operationExecutor: EthAddress;
   portals: PortalConfig[];
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
+  priceOracle: ChainlinkPriceOracle;
   l1TxUtils: L1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
@@ -87,19 +85,12 @@ export class WithdrawalProcessor {
     const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
     const allowUnprofitable = options.allowUnprofitable ?? config.ALLOW_UNPROFITABLE;
 
-    const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {
-      gasCostTtlMs: config.PRICE_ORACLE__GAS_COST_TTL_MS,
-      nativeTokenPriceTtlMs: config.PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
-      tokenPriceTtlMs: config.PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
-      ...options.priceOracleOptions,
-    });
-
     this.publisher = new BatchPublisher({
       store,
       pool: options.pool,
       outbox: options.outbox,
       operationExecutor: options.operationExecutor,
-      priceOracle,
+      priceOracle: options.priceOracle,
       portals: options.portals,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
@@ -116,7 +107,7 @@ export class WithdrawalProcessor {
       pool: options.pool,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
-      priceOracle,
+      priceOracle: options.priceOracle,
       deferralBackoffMs,
       maxRetries,
       allowUnprofitable,

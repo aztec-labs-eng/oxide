@@ -8,7 +8,7 @@ import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interface
 
 import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
 
-import { PriceOracle } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -35,13 +35,12 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 // A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
-const priceOracle: PriceOracle = {
+const priceOracle = {
   getGasCost: () => Promise.resolve(0n),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: value => Promise.resolve(value),
-  getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
-};
+  getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
+  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
+  getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) => Promise.resolve(nativeValue),
+} as unknown as ChainlinkPriceOracle;
 
 describe('e2e_prover_early_submit', () => {
   let rollupSetup: RollupSetup;

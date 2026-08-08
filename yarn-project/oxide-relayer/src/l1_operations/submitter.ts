@@ -3,10 +3,9 @@ import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } f
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -19,7 +18,7 @@ export interface L1OperationSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
   allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */

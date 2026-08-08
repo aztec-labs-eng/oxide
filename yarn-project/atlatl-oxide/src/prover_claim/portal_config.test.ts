@@ -16,7 +16,6 @@ import { createPortalConfig } from './portal_config.js';
 // Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
 const priceOracle = {
   getGasCost: (g: bigint) => Promise.resolve(g),
-  getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: (c: bigint) => Promise.resolve(c),
   getTokenPrice: (_t: EthAddress, amt: bigint) => Promise.resolve(amt),
 } as any;

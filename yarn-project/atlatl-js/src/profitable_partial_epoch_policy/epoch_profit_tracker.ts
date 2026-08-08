@@ -4,6 +4,7 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../withdrawal_processor/types.js';
@@ -12,7 +13,6 @@ import {
   ClaimPolicy,
   DiscoveredClaim,
   PartialProofDecision,
-  PriceOracle,
   ProverPortalConfig,
   ProverProfitEstimate,
 } from './types.js';
@@ -30,7 +30,7 @@ export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
   pool: PoolContract;
   portals: ProverPortalConfig[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   defaultClaimPolicy: ClaimPolicy;
   rollupSubmitEpochProofGas: bigint;
   batchGasLimit: bigint;

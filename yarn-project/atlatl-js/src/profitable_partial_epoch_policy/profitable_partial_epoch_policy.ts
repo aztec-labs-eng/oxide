@@ -5,18 +5,16 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
 import * as config from './config.js';
 import { EpochProfitTracker } from './epoch_profit_tracker.js';
 import {
-  CachedUnitPriceOracle,
-  CachedUnitPriceOracleOptions,
   EarlySubmitPolicy,
   PartialProofDecision,
   PartialProofPolicy,
   PartialProofPolicyInput,
-  PriceOracle,
   ProverPortalConfig,
 } from './types.js';
 
@@ -24,8 +22,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   pool?: PoolContract;
   poolAddress?: EthAddress;
   portals: ProverPortalConfig[];
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
+  priceOracle: ChainlinkPriceOracle;
   l1Client?: ViemClient;
   batchGasLimit?: bigint;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
@@ -50,18 +47,11 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
   constructor(options: ProfitablePartialEpochPolicyOptions) {
     const discoverer = new ProverClaimDiscoverer({ binding: options.binding, portals: options.portals });
 
-    const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {
-      gasCostTtlMs: config.PRICE_ORACLE__GAS_COST_TTL_MS,
-      nativeTokenPriceTtlMs: config.PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
-      tokenPriceTtlMs: config.PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
-      ...options.priceOracleOptions,
-    });
-
     this.tracker = new EpochProfitTracker({
       discoverer,
       pool: options.pool,
       portals: options.portals,
-      priceOracle,
+      priceOracle: options.priceOracle,
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,

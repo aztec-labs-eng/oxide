@@ -14,8 +14,6 @@ import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositSubsidyManagerAbi,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
@@ -42,6 +40,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import { installPriceFeedStub } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -473,17 +472,10 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
-  const priceFeed = await deploy(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    Number(FEED_DECIMALS),
-    FEED_ANSWER,
-  ]);
+  // The same feed the relayer prices with, so the manager's subsidy math and the relayer's profit check agree.
+  const priceFeed = await installPriceFeedStub(l1Client, { answer: FEED_ANSWER });
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(
-      l1Client,
-      owner,
-      EthAddress.fromString(portalAddress),
-      EthAddress.fromString(priceFeed),
-    )
+    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,

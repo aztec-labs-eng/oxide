@@ -4,17 +4,8 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { erc20Abi } from 'viem';
 
-import { PriceOracle } from './price_oracle.js';
-
 /** The read surface of a Chainlink AggregatorV3Interface feed, kept local so this file has no artifact imports. */
 const AGGREGATOR_V3_READ_ABI = [
-  {
-    type: 'function',
-    name: 'decimals',
-    inputs: [],
-    outputs: [{ name: '', type: 'uint8' }],
-    stateMutability: 'view',
-  },
   {
     type: 'function',
     name: 'latestRoundData',
@@ -31,11 +22,11 @@ const AGGREGATOR_V3_READ_ABI = [
 ] as const;
 
 export interface ChainlinkPriceOracleOptions {
-  /** The ETH/USD AggregatorV3 feed the oracle prices the native token with. */
-  feed: EthAddress;
+  /** The L1 chain to price on; picks the ETH/USD feed out of {@link priceFeedForChainId}. */
+  chainId: bigint;
   /** Max age of a feed answer before it is rejected as stale. Defaults to 1 hour, the on-chain `MAX_PRICE_AGE`. */
   maxPriceAgeMs?: number;
-  /** Multiplier applied to the network gas price in `getGasCost`; same semantics as the identity oracle. */
+  /** Multiplier applied to the network gas price in `getGasCost`, as headroom against gas-price movement. */
   gasSafetyMultiplier?: number;
   /** Time source for the staleness check; defaults to wall-clock. Injectable for tests. */
   dateProvider?: DateProvider;
@@ -44,23 +35,40 @@ export interface ChainlinkPriceOracleOptions {
 const DEFAULT_MAX_PRICE_AGE_MS = 60 * 60 * 1000;
 
 /**
- * {@link PriceOracle} backed by a Chainlink ETH/USD feed.
+ * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
+ * managers to (infra/scripts/shared-l1.sh), so the oracle prices with the feed the managers price with.
+ */
+const FEED_BY_CHAIN_ID: Record<string, string> = {
+  '1': '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419',
+  '11155111': '0x694AA1769357215DE4FAC081bf1f309aDC325306',
+};
+
+/** Every ETH/USD feed in {@link FEED_BY_CHAIN_ID} answers with 8 decimals, so the scale is not read on-chain. */
+const FEED_DECIMALS = 8n;
+
+/** A chain without its own feed — a local devnet — prices with the mainnet address, where its tests put a stub. */
+export function priceFeedForChainId(chainId: bigint): EthAddress {
+  return EthAddress.fromString(FEED_BY_CHAIN_ID[chainId.toString()] ?? FEED_BY_CHAIN_ID['1']);
+}
+
+/**
+ * Price oracle backed by a Chainlink ETH/USD feed.
  *
  * Quotes are in USD scaled to 18 decimals.
  */
-export class ChainlinkPriceOracle implements PriceOracle {
-  private readonly feed: EthAddress;
+export class ChainlinkPriceOracle {
+  /** The feed this oracle prices with, resolved from the chain id. */
+  public readonly feed: EthAddress;
   private readonly maxPriceAgeMs: number;
   private readonly gasBps: bigint;
   private readonly dateProvider: DateProvider;
-  private feedDecimals?: number;
   private readonly tokenDecimalsByAddress = new Map<string, number>();
 
   constructor(
     private readonly client: ViemClient,
     options: ChainlinkPriceOracleOptions,
   ) {
-    this.feed = options.feed;
+    this.feed = priceFeedForChainId(options.chainId);
     this.maxPriceAgeMs = options.maxPriceAgeMs ?? DEFAULT_MAX_PRICE_AGE_MS;
     this.gasBps = BigInt(Math.round((options.gasSafetyMultiplier ?? 1) * 10_000));
     this.dateProvider = options.dateProvider ?? new DateProvider();
@@ -71,14 +79,10 @@ export class ChainlinkPriceOracle implements PriceOracle {
     return (gas * gasPrice * this.gasBps) / 10_000n;
   }
 
-  async getBaseFee(): Promise<bigint> {
-    return (await this.client.getBlock()).baseFeePerGas ?? 0n;
-  }
-
   async getNativeTokenPrice(value: bigint): Promise<bigint> {
-    const [usdPerEth, feedDecimals] = await Promise.all([this.#readUsdPerEth(), this.#getFeedDecimals()]);
-    // wei is already 18-decimal, so USD-18 = wei * usdPerEth / 10**feedDecimals.
-    return (value * usdPerEth) / 10n ** BigInt(feedDecimals);
+    const usdPerEth = await this.#readUsdPerEth();
+    // wei is already 18-decimal, so USD-18 = wei * usdPerEth / 10**FEED_DECIMALS.
+    return (value * usdPerEth) / 10n ** FEED_DECIMALS;
   }
 
   async getTokenPrice(token: EthAddress, value: bigint): Promise<bigint> {
@@ -88,13 +92,9 @@ export class ChainlinkPriceOracle implements PriceOracle {
   }
 
   async getTokenAmountForNative(token: EthAddress, nativeValue: bigint, roundUp: boolean): Promise<bigint> {
-    const [usdPerEth, feedDecimals, tokenDecimals] = await Promise.all([
-      this.#readUsdPerEth(),
-      this.#getFeedDecimals(),
-      this.#getTokenDecimals(token),
-    ]);
+    const [usdPerEth, tokenDecimals] = await Promise.all([this.#readUsdPerEth(), this.#getTokenDecimals(token)]);
     const numerator = nativeValue * usdPerEth * 10n ** BigInt(tokenDecimals);
-    const denominator = 10n ** BigInt(feedDecimals) * 10n ** 18n;
+    const denominator = 10n ** FEED_DECIMALS * 10n ** 18n;
     return roundUp ? (numerator + denominator - 1n) / denominator : numerator / denominator;
   }
 
@@ -116,17 +116,6 @@ export class ChainlinkPriceOracle implements PriceOracle {
       );
     }
     return answer;
-  }
-
-  async #getFeedDecimals(): Promise<number> {
-    if (this.feedDecimals === undefined) {
-      this.feedDecimals = await this.client.readContract({
-        address: this.feed.toString(),
-        abi: AGGREGATOR_V3_READ_ABI,
-        functionName: 'decimals',
-      });
-    }
-    return this.feedDecimals;
   }
 
   async #getTokenDecimals(token: EthAddress): Promise<number> {

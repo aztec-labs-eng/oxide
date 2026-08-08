@@ -11,7 +11,8 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } from '@oxide/atlatl-oxide/index.js';
 import { deployOperationExecutor } from '@oxide/l1-contracts';
 
-import { InMemoryWithdrawalJobStore, PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
+import { InMemoryWithdrawalJobStore } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
 import type { Hex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
@@ -45,16 +46,14 @@ const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
 // A trivial oracle: gas is free, native value prices to zero, and token value maps 1:1 — so any positive
 // processor tip makes the batch profitable and the publisher's executor floor is always zero. (The publisher
-// derives its floor from the native and token unit prices through CachedUnitPriceOracle, which is why
-// getNativeTokenPrice must be zero, not just getTokenAmountForNative.) Keeps the tests focused on
-// discovery → finalization rather than pricing.
-const priceOracle: PriceOracle = {
+// derives its floor from getTokenAmountForNative and the job manager prices gas via getNativeTokenPrice, which
+// is why both must be zero.) Keeps the tests focused on discovery → finalization rather than pricing.
+const priceOracle = {
   getGasCost: () => Promise.resolve(0n),
-  getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: () => Promise.resolve(0n),
-  getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, _nativeValue, _roundUp) => Promise.resolve(0n),
-};
+  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
+  getTokenAmountForNative: (_token: EthAddress, _nativeValue: bigint, _roundUp: boolean) => Promise.resolve(0n),
+} as unknown as ChainlinkPriceOracle;
 
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
@@ -330,13 +329,13 @@ describe('e2e_atlatl_oxide_processor', () => {
       // Own portal + processor with an oracle that prices wei 1:1 into the quote currency: the publisher's
       // break-even floor (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
       // free for the selection side so the batch is still handed to the publisher.
-      const floorOracle: PriceOracle = {
+      const floorOracle = {
         getGasCost: () => Promise.resolve(0n),
-        getBaseFee: () => Promise.resolve(0n),
-        getNativeTokenPrice: value => Promise.resolve(value),
-        getTokenPrice: (_token, value) => Promise.resolve(value),
-        getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
-      };
+        getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
+        getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
+        getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) =>
+          Promise.resolve(nativeValue),
+      } as unknown as ChainlinkPriceOracle;
       const floorPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const floorSigner = createExtendedL1Client(
         l1RpcUrls,

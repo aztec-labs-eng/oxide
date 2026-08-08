@@ -2,13 +2,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ChainlinkPriceOracle } from './chainlink_price_oracle.js';
+import { ChainlinkPriceOracle, priceFeedForChainId } from './chainlink_price_oracle.js';
 
-const USD_PER_ETH = 3_000n * 10n ** 8n; // $3000 at the usual 8 feed decimals
-const FEED_DECIMALS = 8;
+const USD_PER_ETH = 3_000n * 10n ** 8n; // $3000 at the 8 decimals every ETH/USD feed answers with
+const MAINNET_CHAIN_ID = 1n;
 
 describe('ChainlinkPriceOracle', () => {
-  let feed: EthAddress;
   let token: EthAddress;
   let answer: bigint;
   let updatedAt: bigint;
@@ -17,27 +16,25 @@ describe('ChainlinkPriceOracle', () => {
   let client: any;
 
   const makeOracle = (options: { maxPriceAgeMs?: number; gasSafetyMultiplier?: number } = {}) =>
-    new ChainlinkPriceOracle(client, { feed, ...options });
+    new ChainlinkPriceOracle(client, { chainId: MAINNET_CHAIN_ID, ...options });
 
   beforeEach(() => {
-    feed = EthAddress.random();
     token = EthAddress.random();
     answer = USD_PER_ETH;
     updatedAt = BigInt(Math.floor(Date.now() / 1000));
     tokenDecimals = 6;
-    readContract = jest.fn(({ address, functionName }: { address: string; functionName: string }) => {
+    readContract = jest.fn(({ functionName }: { address: string; functionName: string }) => {
       if (functionName === 'latestRoundData') {
         return Promise.resolve([1n, answer, 0n, updatedAt, 1n]);
       }
       if (functionName === 'decimals') {
-        return Promise.resolve(address === feed.toString() ? FEED_DECIMALS : tokenDecimals);
+        return Promise.resolve(tokenDecimals);
       }
       throw new Error(`unexpected readContract ${functionName}`);
     });
     client = {
       readContract,
       getGasPrice: jest.fn(() => Promise.resolve(100n)),
-      getBlock: jest.fn(() => Promise.resolve({ baseFeePerGas: 7n })),
     };
   });
 
@@ -93,7 +90,7 @@ describe('ChainlinkPriceOracle', () => {
       await expect(makeOracle().getNativeTokenPrice(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
 
-    it('keeps the per-unit price of one wei non-zero, as CachedUnitPriceOracle requires', async () => {
+    it('keeps the per-unit price of one wei non-zero, as callers that quote per-unit prices require', async () => {
       await expect(makeOracle().getNativeTokenPrice(1n)).resolves.toBe(3_000n);
     });
   });
@@ -102,18 +99,28 @@ describe('ChainlinkPriceOracle', () => {
     it('prices gas at the network gas price scaled by the safety multiplier', async () => {
       await expect(makeOracle({ gasSafetyMultiplier: 1.2 }).getGasCost(1_000n)).resolves.toBe(120_000n);
     });
-
-    it('returns the current basefee', async () => {
-      await expect(makeOracle().getBaseFee()).resolves.toBe(7n);
-    });
   });
 
-  it('caches feed and token decimals forever', async () => {
+  it('caches token decimals forever, and never reads the feed scale', async () => {
     const oracle = makeOracle();
     await oracle.getTokenAmountForNative(token, 10n ** 18n, false);
     await oracle.getTokenAmountForNative(token, 2n * 10n ** 18n, false);
 
     const decimalsReads = readContract.mock.calls.filter(([args]) => (args as any).functionName === 'decimals');
-    expect(decimalsReads).toHaveLength(2); // one for the feed, one for the token
+    expect(decimalsReads).toHaveLength(1); // the token's; the feed's 8 is a constant
+    expect(decimalsReads[0][0].address).toBe(token.toString());
+  });
+
+  describe('priceFeedForChainId', () => {
+    it('resolves the canonical feed per chain', () => {
+      expect(priceFeedForChainId(1n)).toEqual(EthAddress.fromString('0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419'));
+      expect(priceFeedForChainId(11155111n)).toEqual(
+        EthAddress.fromString('0x694AA1769357215DE4FAC081bf1f309aDC325306'),
+      );
+    });
+
+    it('falls back to the mainnet feed on a chain without its own', () => {
+      expect(priceFeedForChainId(31337n)).toEqual(priceFeedForChainId(1n));
+    });
   });
 });

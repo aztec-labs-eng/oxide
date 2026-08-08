@@ -10,7 +10,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
@@ -32,7 +32,7 @@ export interface ProverClaimRewardCollectorCreateOptions {
   l1Signer: L1SignerSource;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   batchGasLimit?: bigint;
   /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
   startCheckpoint?: CheckpointNumber;
