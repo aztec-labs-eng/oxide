@@ -66,8 +66,6 @@ describe('estimateDepositReward', () => {
 describe('evaluateProfit', () => {
   const base = {
     gasCostValue: 1_000_000n,
-    maxFeePerGas: 10n,
-    allowUnprofitable: false as const,
   };
 
   it('rejects a zero-reward sweep that cannot cover gas', () => {
@@ -93,20 +91,6 @@ describe('evaluateProfit', () => {
     // expectedProfit == minProfit must pass: the check is `< minProfit`, not `<=`.
     const result = evaluateProfit({ ...base, rewardValue: 1_000_000n, minProfit: 0n });
     expect(result).toEqual({ ok: true, expectedProfit: 0n });
-  });
-
-  it('submits anyway when allowUnprofitable is set', () => {
-    const result = evaluateProfit({ maxFeePerGas: 10n, allowUnprofitable: true });
-    expect(result).toEqual({ ok: true });
-  });
-
-  it('defers when maxFeePerGas exceeds the cap', () => {
-    const result = evaluateProfit({
-      maxFeePerGas: 100n,
-      allowUnprofitable: true,
-      maxFeePerGasCap: 50n,
-    });
-    expect(result).toMatchObject({ ok: false, reason: 'gas_too_high' });
   });
 });
 
@@ -137,15 +121,6 @@ describe('computeProfitAwareMaxFeePerGas', () => {
   it('falls back to the network estimate when there is no profit budget at all', () => {
     const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 500_000n, minProfit: 500_000n });
     expect(result).toBe(10n);
-  });
-
-  it('respects an operator cap even when the reward could afford more', () => {
-    const result = computeProfitAwareMaxFeePerGas({
-      ...base,
-      rewardValue: 2_000_000n,
-      maxFeePerGasCap: 12n,
-    });
-    expect(result).toBe(12n);
   });
 
   it('falls back to the network estimate when the native unit price is unknown (zero)', () => {

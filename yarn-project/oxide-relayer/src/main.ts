@@ -14,7 +14,7 @@ import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
-import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
+import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -46,7 +46,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       ? createQueuedL1TxUtils(
           createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
           l1TxStore,
-          deriveRelayerL1TxUtilsConfig(config),
+          RELAYER_V1_L1_TX_UTILS_CONFIG,
         )
       : undefined;
     if (l1TxUtils) {
@@ -193,7 +193,6 @@ async function startDepositRelayer(
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
     allowUnprofitable: config.allowUnprofitable,
-    maxFeePerGas: config.maxFeePerGas,
     sanctionsScreening: config.sanctionsScreening,
     pollIntervalMs: config.depositPollIntervalMs,
   });
@@ -222,7 +221,6 @@ function startL1OperationRelayer(
     l1TxStore,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
-    maxFeePerGas: config.maxFeePerGas,
     pollIntervalMs: config.l1OperationsPollIntervalMs,
   });
   relayer.start();

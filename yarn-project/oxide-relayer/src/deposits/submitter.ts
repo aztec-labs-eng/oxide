@@ -46,8 +46,6 @@ export interface DepositSweepSubmitterDeps {
   chainId: bigint;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
-  maxFeePerGas?: bigint;
   config: DepositSubmissionConfig;
   isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
   logger?: Logger;
@@ -255,11 +253,8 @@ export class DepositSweepSubmitter {
     try {
       gasPrice = await this.gasPrice();
       if (this.deps.allowUnprofitable) {
-        profit = evaluateProfit({
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          allowUnprofitable: true,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
+        // Submitting regardless of profit skips the reward quote entirely, so there is nothing to evaluate.
+        profit = { ok: true };
       } else {
         const reward = await estimateDepositReward(
           {
@@ -281,18 +276,10 @@ export class DepositSweepSubmitter {
             gasLimit,
             nativeUnitPrice,
             networkMaxFeePerGas: gasPrice.maxFeePerGas,
-            maxFeePerGasCap: this.deps.maxFeePerGas,
           }),
         };
         const gasCostValue = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
-        profit = evaluateProfit({
-          rewardValue,
-          gasCostValue,
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          minProfit: this.deps.config.minProfit,
-          allowUnprofitable: false,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
+        profit = evaluateProfit({ rewardValue, gasCostValue, minProfit: this.deps.config.minProfit });
       }
     } catch (err) {
       this.log.warn('Profitability check failed; deferring sweep', {

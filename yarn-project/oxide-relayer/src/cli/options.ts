@@ -53,7 +53,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
-  'OXIDE_RELAYER_MAX_FEE_PER_GAS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
@@ -274,12 +273,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_MIN_PROFIT',
     defaultValue: '0',
     parseVal: value => parseNonNegativeIntString(value, 'min profit'),
-  },
-  {
-    flags: '--max-fee-per-gas <wei>',
-    description: 'ceiling on maxFeePerGas in wei; sweeps and L1 operations above it are deferred',
-    env: 'OXIDE_RELAYER_MAX_FEE_PER_GAS',
-    parseVal: value => parseNonNegativeIntString(value, 'max fee per gas'),
   },
   {
     flags: '--allow-unprofitable [value]',

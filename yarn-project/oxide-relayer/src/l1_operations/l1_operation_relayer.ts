@@ -32,8 +32,6 @@ export interface L1OperationRelayerConfig {
   l1TxStore?: IL1TxStore;
   priceOracle: ChainlinkPriceOracle;
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
-  maxFeePerGas?: bigint;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -77,7 +75,6 @@ export class L1OperationRelayer {
         store: config.store,
         priceOracle: config.priceOracle,
         allowUnprofitable: config.allowUnprofitable,
-        maxFeePerGas: config.maxFeePerGas,
         config: config.l1OperationsSubmission,
         logger: log.createChild('l1-operation-submitter'),
       });

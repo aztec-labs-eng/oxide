@@ -75,8 +75,6 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); submissions above it are deferred (deposits and l1-operations). */
-  maxFeePerGas?: bigint;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
@@ -154,7 +152,6 @@ export interface CommanderRunOptions {
   l1OperationsMaxRetries?: number;
   rewardReceiver?: string;
   minProfit?: string;
-  maxFeePerGas?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
   predicateApiKey?: string;

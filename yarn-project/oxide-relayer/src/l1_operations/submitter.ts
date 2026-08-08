@@ -21,8 +21,6 @@ export interface L1OperationSubmitterDeps {
   priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
-  maxFeePerGas?: bigint;
   config: L1OperationsSubmissionConfig;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -114,17 +112,6 @@ export class L1OperationSubmitter {
         ...operationLogFields(operation),
       });
       await this.defer(operation, undefined, summary);
-      return;
-    }
-
-    if (this.deps.maxFeePerGas !== undefined && gasPrice.maxFeePerGas > this.deps.maxFeePerGas) {
-      this.log.info('L1 operation deferred by gas price cap', {
-        event: 'l1_operation_deferred',
-        cause: 'gas_too_high',
-        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
-        ...operationLogFields(operation),
-      });
-      await this.defer(operation, 'gas_too_high', summary);
       return;
     }
 

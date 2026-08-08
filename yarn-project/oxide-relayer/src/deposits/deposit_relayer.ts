@@ -43,8 +43,6 @@ export interface DepositRelayerConfig {
   priceOracle: ChainlinkPriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
-  maxFeePerGas?: bigint;
   /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
   sanctionsScreening?: PredicateScreenerConfig;
   pollIntervalMs?: number;
@@ -135,7 +133,6 @@ export class DepositRelayer {
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,
-        maxFeePerGas: config.maxFeePerGas,
         config: config.depositSubmission,
         isCompliant: screener
           ? async ({ sipa, recoveryAddress }) =>

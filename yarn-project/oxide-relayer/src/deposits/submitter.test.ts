@@ -211,7 +211,6 @@ function makeSubmitter(
     resolver?: ReturnType<typeof fakeResolver>;
     config?: DepositSubmissionConfig;
     allowUnprofitable?: boolean;
-    maxFeePerGas?: bigint;
     dateProvider?: ManualDateProvider;
     priceOracle?: ChainlinkPriceOracle;
     isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
@@ -231,7 +230,6 @@ function makeSubmitter(
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,
-    maxFeePerGas: opts.maxFeePerGas,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
     isCompliant: opts.isCompliant,
@@ -482,20 +480,6 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('still enforces the max fee cap when allow-unprofitable is set', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const l1 = fakeL1TxUtilsAndStore({ gasPrice: { maxFeePerGas: 100n, maxPriorityFeePerGas: 1n } });
-
-      const summary = await makeSubmitter(store, { l1, allowUnprofitable: true, maxFeePerGas: 50n }).runOnce();
-
-      expect(summary.deferred).toBe(1);
-      expect(l1.sendTransaction).not.toHaveBeenCalled();
-      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
-      expect(target?.lastReason).toBe('gas_too_high');
-    });
-  });
-
   it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
     await withStore(async store => {
       await seedTarget(store);
@@ -537,29 +521,6 @@ describe('DepositSweepSubmitter', () => {
 
       expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
         maxFeePerGas: 15n,
-        maxPriorityFeePerGas: 1n,
-      });
-    });
-  });
-
-  it('caps the raised maxFeePerGas at the operator ceiling', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
-      const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ minProfit: 500_000n });
-
-      const summary = await makeSubmitter(store, {
-        client,
-        l1,
-        config,
-        allowUnprofitable: false,
-        maxFeePerGas: 12n,
-      }).runOnce();
-
-      expect(summary.submitted).toBe(1);
-      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        maxFeePerGas: 12n,
         maxPriorityFeePerGas: 1n,
       });
     });
