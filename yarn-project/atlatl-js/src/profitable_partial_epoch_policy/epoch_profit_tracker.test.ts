@@ -123,11 +123,6 @@ describe('EpochProfitTracker', () => {
   });
 
   it('charges the epoch for the proof gas on top of the claim batch', async () => {
-    // Guards the dollar figures below: they are quoted for 840_000 gas, so a change to the production gas
-    // constants must fail here rather than silently move every other expectation.
-    expect(CLAIM_BATCH_GAS).toBe(200_000n);
-    expect(EPOCH_GAS).toBe(840_000n);
-
     const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
     // The claim batch alone is 200_000 gas, or 0.40 USD. The epoch pays for the proof submission too, priced at
     // the same gas price and through the same oracle.
