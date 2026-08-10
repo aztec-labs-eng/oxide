@@ -74,6 +74,9 @@ export interface FleetShared {
   hostedZoneId?: string;
   /** Apex domain beneath which per-version fleet records are created. */
   domainName?: string;
+  /** Full OTLP/HTTP metrics URL of the env's private OTel collector; injected into producer task
+   *  definitions verbatim as OTEL_EXPORTER_OTLP_METRICS_ENDPOINT. */
+  otelCollectorEndpoint: string;
 }
 
 /** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
@@ -426,6 +429,7 @@ export class VersionState {
       certificateArn,
       hostedZoneId,
       domainName,
+      otelCollectorEndpoint,
     ] = await Promise.all([
       this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
@@ -446,6 +450,7 @@ export class VersionState {
       this.getOptional(this.sharedParam('fleet/acm-certificate-arn')),
       this.getOptional(this.sharedParam('fleet/route53-zone-id')),
       this.getOptional(this.sharedParam('fleet/domain-name')),
+      this.getRequiredShared(this.sharedParam('otel/collector-endpoint')),
     ]);
     return {
       eifBucket,
@@ -467,6 +472,7 @@ export class VersionState {
       certificateArn,
       hostedZoneId,
       domainName,
+      otelCollectorEndpoint,
     };
   }
 
