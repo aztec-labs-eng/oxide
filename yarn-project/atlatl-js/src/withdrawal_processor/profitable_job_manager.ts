@@ -7,7 +7,6 @@ import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
 import {
@@ -259,16 +258,10 @@ export class ProfitableJobManager {
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // The price a batch is quoted, checked, and pinned at: the network estimate raised to the model's
-    // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
-    const safeGasPrice = async (): Promise<bigint> =>
-      computeSafeGasPriceWei({
-        networkGasPriceWei: await this.options.getGasPriceWei(),
-        maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
-      });
-
+    // The network estimate is the price the publisher sends at, so the quote and the profit check use it too. A
+    // higher price would overstate the subsidy, because the manager reimburses off the gas price the tx pays.
     // Prices only feed the profitability check, so skip them when the relayer submits regardless of profit.
-    const gasPriceAtSelection = allowUnprofitable ? 0n : await safeGasPrice();
+    const gasPriceAtSelection = allowUnprofitable ? 0n : await this.options.getGasPriceWei();
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,

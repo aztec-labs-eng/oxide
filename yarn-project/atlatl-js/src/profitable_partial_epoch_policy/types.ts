@@ -15,6 +15,8 @@ export type {
   DiscoveredClaim,
 } from '../prover_claim_lib/index.js';
 
+// TODO(benesjan): Fix the incosistent naming here. No reason to call it EarlySubmitPolicy once and
+// ProfitablePartialEpochPolicy the second time.
 export interface EarlySubmitPolicy {
   // Minimum profit of a partial epoch in the oracle's common quote currency.
   // Default to config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT.

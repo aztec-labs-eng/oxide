@@ -18,7 +18,6 @@ describe('ProfitableJobManager', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
   let networkGasPriceWei: bigint;
-  let maxGasPriceWei: bigint | undefined;
   let estimateGas: jest.Mock<() => Promise<bigint>>;
   let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
@@ -69,7 +68,6 @@ describe('ProfitableJobManager', () => {
     adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
     subsidyModel: {
       quoteBatch: (...args: any[]) => quoteBatch(...args),
-      getMaxGasPriceWei: () => Promise.resolve(maxGasPriceWei),
     },
     policy,
   });
@@ -146,7 +144,6 @@ describe('ProfitableJobManager', () => {
       subsidyManager: EthAddress.random(),
     };
     networkGasPriceWei = 1n;
-    maxGasPriceWei = undefined;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
     // Mini-Pool: every entry's Portal call succeeds unless a test overrides this.
     simulateProcessWithdrawals = jest.fn((args: any) => {
@@ -162,14 +159,14 @@ describe('ProfitableJobManager', () => {
   });
 
   describe('findProfitableJobs', () => {
-    it('quotes and prices at the subsidy model ceiling when it exceeds the network estimate', async () => {
-      maxGasPriceWei = 5n;
+    it('quotes and prices at the network gas estimate', async () => {
+      networkGasPriceWei = 10n;
       const manager = makeManager();
 
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
-      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 5n });
-      expect(ethToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 5n);
+      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 10n });
+      expect(ethToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
     });
 
     it('adds the executor overhead to the quoted batch gas, pricing the tx the publisher actually sends', async () => {
@@ -179,16 +176,6 @@ describe('ProfitableJobManager', () => {
 
       // estimateGas returns 200k for the bare Pool call; the profit check prices the executor-wrapped tx.
       expect(ethToUSD).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
-    });
-
-    it('never quotes below the network estimate when the model ceiling is lower', async () => {
-      networkGasPriceWei = 10n;
-      maxGasPriceWei = 5n;
-      const manager = makeManager();
-
-      await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 3_000_000n })]);
-
-      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 10n });
     });
 
     it('with allowUnprofitable, skips all price and subsidy queries', async () => {

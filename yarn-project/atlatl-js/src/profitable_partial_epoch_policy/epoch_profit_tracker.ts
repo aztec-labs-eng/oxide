@@ -31,7 +31,6 @@ export interface EpochProfitTrackerOptions {
   pool: PoolContract;
   portals: ProverPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  /** The L1 gas price an epoch's claims and proof are priced at; read once per profit computation. */
   getGasPriceWei: () => Promise<bigint>;
   defaultClaimPolicy: ClaimPolicy;
   rollupSubmitEpochProofGas: bigint;

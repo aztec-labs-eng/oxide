@@ -1,5 +1,5 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { type GasPrice, type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
@@ -11,7 +11,6 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
@@ -28,13 +27,6 @@ export interface BatchPublisherOptions {
   allowUnprofitable: boolean;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
-}
-
-interface BatchGasPrice {
-  maxFeePerGas: bigint;
-  maxPriorityFeePerGas: bigint;
-  /** Unraised network estimate, used to price the executor floor. */
-  networkMaxFeePerGas: bigint;
 }
 
 export class BatchPublisher {
@@ -97,10 +89,11 @@ export class BatchPublisher {
       // of that exact transaction and not of the zero-floor one that was estimated.
       const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 
-      // Min accepted payout is set to break even floor.
+      // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
+      // carries, so a payout of at least that value keeps the tx from landing at a loss.
       const minPayout = this.options.allowUnprofitable
         ? 0n
-        : await this.options.priceOracle.ethToUSD(gasLimit * gasPrice.networkMaxFeePerGas);
+        : await this.options.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
 
       if (quotedPayout < minPayout) {
         this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);
@@ -177,20 +170,18 @@ export class BatchPublisher {
   }
 
   /**
-   * The network gas estimate raised to the subsidy model's reimbursement ceiling, with the priority fee clamped to
-   * the model's tip cap. The unraised estimate rides along for floor pricing.
+   * The network gas estimate, with the priority fee clamped down to the subsidy model's tip cap. A tip above that
+   * cap is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor floor is
+   * priced off it, so a raise would only widen the payout a batch must clear.
    */
-  async #resolveGasPrice(l1Portal: EthAddress): Promise<BatchGasPrice> {
+  async #resolveGasPrice(l1Portal: EthAddress): Promise<GasPrice> {
     const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
-    const network = await this.options.l1TxUtils.getGasPrice();
-    const maxFeePerGas = computeSafeGasPriceWei({
-      networkGasPriceWei: network.maxFeePerGas,
-      maxGasPriceWei: await subsidyModel?.getMaxGasPriceWei?.(),
-    });
+    const { maxFeePerGas, maxPriorityFeePerGas } = await this.options.l1TxUtils.getGasPrice();
     const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
-    const maxPriorityFeePerGas =
-      tipCap !== undefined && tipCap < network.maxPriorityFeePerGas ? tipCap : network.maxPriorityFeePerGas;
-    return { maxFeePerGas, maxPriorityFeePerGas, networkMaxFeePerGas: network.maxFeePerGas };
+    return {
+      maxFeePerGas,
+      maxPriorityFeePerGas: tipCap !== undefined && tipCap < maxPriorityFeePerGas ? tipCap : maxPriorityFeePerGas,
+    };
   }
 
   /**
@@ -199,20 +190,13 @@ export class BatchPublisher {
    * settles nothing, pays no reward, and would revert on a non-zero floor instead of landing empty (see
    * `PoolContract.processWithdrawals`).
    */
-  async #send(request: L1TxRequest, gasLimit: bigint, gasPrice: BatchGasPrice): Promise<void> {
+  async #send(request: L1TxRequest, gasLimit: bigint, gasPrice: GasPrice): Promise<void> {
     const { l1TxUtils } = this.options;
     if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
       await l1TxUtils.sendAndMonitorTransaction(request, { gasLimit });
       return;
     }
-    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(
-      request,
-      { gasLimit },
-      {
-        maxFeePerGas: gasPrice.maxFeePerGas,
-        maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
-      },
-    );
+    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, { gasLimit }, gasPrice);
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).

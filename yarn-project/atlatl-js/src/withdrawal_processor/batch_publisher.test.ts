@@ -165,13 +165,11 @@ describe('BatchPublisher', () => {
   });
 
   const makePinnedPublisher = (
-    maxGasPriceWei: bigint | undefined,
     maxPriorityFeeWei: bigint | undefined,
     network = { maxFeePerGas: 10n, maxPriorityFeePerGas: 5n },
   ) => {
     const subsidyModel: SubsidyModel = {
       quoteBatch: () => ({ subsidy: 0n }),
-      getMaxGasPriceWei: () => Promise.resolve(maxGasPriceWei),
       getMaxPriorityFeeWei: () => Promise.resolve(maxPriorityFeeWei),
     };
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
@@ -255,27 +253,36 @@ describe('BatchPublisher', () => {
     expect(decodeExecute(request.data).minPayout).toBe(0n);
   });
 
-  it('prices the floor at the network gas estimate even when the model ceiling raises maxFeePerGas', async () => {
+  it('prices the floor at the maxFeePerGas the tx is sent with', async () => {
     ethToUSD.mockResolvedValue(1n);
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(50n, 2n);
+    const network = { maxFeePerGas: 42n, maxPriorityFeePerGas: 5n };
+    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(undefined, network);
     const job = await seedCandidate(1n);
 
     await publish([job], pinnedPublisher);
 
-    // Floor priced at the 10 wei network estimate, not the 50 wei ceiling the tx is sent at.
-    expect(ethToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 10n);
+    expect(ethToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
+    expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
+  });
+
+  it('clamps the priority fee to the subsidy model tip cap', async () => {
+    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(2n);
+    const job = await seedCandidate(1n);
+
+    await publish([job], pinnedPublisher);
+
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
       { gasLimit: SENT_GAS_LIMIT },
       {
-        maxFeePerGas: 50n,
+        maxFeePerGas: 10n,
         maxPriorityFeePerGas: 2n,
       },
     );
   });
 
-  it('never pins below the network estimate', async () => {
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(5n, undefined);
+  it('leaves the priority fee alone when the model has no tip cap', async () => {
+    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(undefined);
     const job = await seedCandidate(1n);
 
     await publish([job], pinnedPublisher);

@@ -3,6 +3,7 @@ import { L1_TRANSACTION_GAS_CAP } from '../types.js';
 export const TRANSACTION_POLICY__MAX_BATCH_GAS = L1_TRANSACTION_GAS_CAP;
 
 // Worst-case gas the OperationExecutor wrapper adds on top of the bare `Pool.processWithdrawals` call.
+// TODO(benesjan): One ERC20 transfer can be optimized away from the executor.
 export const EXECUTOR_MAX_OVERHEAD_GAS = 65_000n;
 
 export const BATCHING_POLICY__MIN_WITHDRAWAL_TIP = 0n;
