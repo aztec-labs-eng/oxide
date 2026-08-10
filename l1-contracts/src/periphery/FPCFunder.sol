@@ -3,6 +3,7 @@
 pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
+import {ReentrancyGuard} from "@oz/utils/ReentrancyGuard.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
@@ -10,7 +11,12 @@ import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IFPCFunder} from "./interfaces/IFPCFunder.sol";
 import {
-  Actions, COMMAND_V4_SWAP, Currency, ExactInputParams, IUniversalRouter, PathKey
+  Actions,
+  COMMAND_V4_SWAP,
+  Currency,
+  ExactInputParams,
+  IUniversalRouter,
+  PathKey
 } from "./interfaces/uniswap/V4Types.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -31,7 +37,7 @@ import {Errors} from "@periphery/Errors.sol";
  *         The Fee Juice deposit uses the Oxide constant-secret pattern, so the resulting L1 -> L2 message is
  *         claimable by anyone but only to the immutable L2 FPC recipient. See engineering-design-docs/fpc_funding.md.
  */
-contract FPCFunder is IFPCFunder, Ownable {
+contract FPCFunder is IFPCFunder, Ownable, ReentrancyGuard {
   using SafeERC20 for IERC20;
 
   /// @notice Bounty percentage immediately after a successful call (1%).
@@ -68,17 +74,18 @@ contract FPCFunder is IFPCFunder, Ownable {
     bytes32 _l2Fpc
   ) Ownable(_owner) {
     require(_l2Fpc != bytes32(0), Errors.FPCFunder__ZeroL2Fpc());
+    require(address(_bold) != address(0), Errors.FPCFunder__ZeroAddress());
+    require(address(_aztec) != address(0), Errors.FPCFunder__ZeroAddress());
+    require(address(_router) != address(0), Errors.FPCFunder__ZeroAddress());
+    require(address(_feeJuicePortal) != address(0), Errors.FPCFunder__ZeroAddress());
     BOLD = _bold;
     AZTEC = _aztec;
     ROUTER = _router;
     FEE_JUICE_PORTAL = _feeJuicePortal;
     L2_FPC = _l2Fpc;
     $lastCallTimestamp = block.timestamp;
-
-    // Standing approvals: per-call approval writes are avoided. The BOLD exposure is bounded by this contract's
-    // balance, which is small by design; the AZTEC approval is spent in the same transaction it is earned.
-    _bold.forceApprove(address(_router), type(uint256).max);
-    _aztec.forceApprove(address(_feeJuicePortal), type(uint256).max);
+    // Approvals are granted per call for exactly the amount in flight (see swapToFeeJuiceAndDeposit), never
+    // standing, so a compromised router can pull at most one in-flight swap's input rather than the whole balance.
   }
 
   /// @inheritdoc IFPCFunder
@@ -103,8 +110,14 @@ contract FPCFunder is IFPCFunder, Ownable {
   function swapToFeeJuiceAndDeposit(SwapArgs calldata _args)
     external
     override(IFPCFunder)
+    nonReentrant
     returns (uint256 bounty, uint256 aztecOut)
   {
+    // The route is caller-supplied and each PathKey carries an arbitrary `hooks` address, so untrusted code can
+    // run inside `ROUTER.execute`. `nonReentrant` plus per-call (never standing) approvals bound that surface;
+    // the owner rate floor below bounds the value a hostile route can extract. Effects precede interactions.
+    require($minAztecPerBold > 0, Errors.FPCFunder__RateUnset());
+
     // Fail-fast checks first: a front-run caller reverts here for a few thousand gas, before any expensive work.
     require(_args.path.length > 0, Errors.FPCFunder__EmptyPath());
     uint256 balance = BOLD.balanceOf(address(this));
@@ -114,6 +127,7 @@ contract FPCFunder is IFPCFunder, Ownable {
 
     uint256 swappedIn = balance - bounty;
     // The caller picks the output floor, but a sandwiching caller must still clear the owner-anchored rate.
+    // `$minAztecPerBold` is AZTEC base units out per 1e18 BOLD in; the owner must scale it to AZTEC's decimals.
     uint256 floor = (swappedIn * $minAztecPerBold) / 1e18;
     require(_args.amountOutMinimum >= floor, Errors.FPCFunder__OutputBelowFloor(_args.amountOutMinimum, floor));
     require(swappedIn <= type(uint128).max, Errors.FPCFunder__BalanceTooLarge());
@@ -122,6 +136,8 @@ contract FPCFunder is IFPCFunder, Ownable {
     $lastCallTimestamp = block.timestamp;
     BOLD.safeTransfer(msg.sender, bounty);
 
+    // Per-call approval for exactly the input; SETTLE_ALL pulls `swappedIn`, leaving the allowance back at zero.
+    BOLD.forceApprove(address(ROUTER), swappedIn);
     uint256 aztecBefore = AZTEC.balanceOf(address(this));
     ROUTER.execute(
       abi.encodePacked(COMMAND_V4_SWAP),
@@ -130,6 +146,7 @@ contract FPCFunder is IFPCFunder, Ownable {
     );
     aztecOut = AZTEC.balanceOf(address(this)) - aztecBefore;
 
+    AZTEC.forceApprove(address(FEE_JUICE_PORTAL), aztecOut);
     (, uint256 messageIndex) =
       FEE_JUICE_PORTAL.depositToAztecPublic(L2_FPC, aztecOut, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
 

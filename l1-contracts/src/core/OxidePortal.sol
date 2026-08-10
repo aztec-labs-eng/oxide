@@ -328,8 +328,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
     // Skim the FPC funding fee from the recipient's share; tip accounting is unchanged. Both withdrawal
     // entrypoints (`withdraw`, `processWithdrawal`) share this body, so the skim lands exactly once.
-    if (FPC_FUNDER != address(0)) {
-      require(recipientAmount > FPC_FUNDING_FEE, Errors.OxidePortal__WithdrawalBelowFpcFee());
+    //
+    // The withdrawal's amount + tips are fixed and TEE-signed on L2, and the burn is already spent, so a hard
+    // revert here would permanently brick any withdrawal whose net does not exceed the fee (the refund paths
+    // only cover un-withdrawn notes). The skim is therefore best-effort: it is taken only when the net strictly
+    // exceeds the fee, so a legitimate small withdrawal always finalizes rather than becoming unrecoverable.
+    if (FPC_FUNDER != address(0) && recipientAmount > FPC_FUNDING_FEE) {
       recipientAmount -= FPC_FUNDING_FEE;
       UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_FEE);
     }
@@ -702,6 +706,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     messageContent = _withdrawalContentHash(_args.content);
     tip = _args.content.proverTip;
+    // The prover claim pays the prover its `proverTip`; `recipientAmount` here is an informational report for the
+    // Pool, not a payout, and the recipient's actual net (fee-adjusted) is settled in the separate processor tx.
+    // Left pre-fee for consistency with the un-skimmed message content the withdrawal was signed over.
     policyData = abi.encode(
       IOxidePortal.OxidePortalProverClaimPolicyData({
         recipient: _args.content.recipient,

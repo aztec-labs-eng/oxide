@@ -53,10 +53,7 @@ contract MockFeeJuicePortal {
     TOKEN = _token;
   }
 
-  function depositToAztecPublic(bytes32 _to, uint256 _amount, bytes32 _secretHash)
-    external
-    returns (bytes32, uint256)
-  {
+  function depositToAztecPublic(bytes32 _to, uint256 _amount, bytes32 _secretHash) external returns (bytes32, uint256) {
     $to = _to;
     $amount = _amount;
     $secretHash = _secretHash;
@@ -91,6 +88,10 @@ contract FPCFunderTest is Test {
       L2_FPC
     );
     aztec.mint(address(router), 1_000_000 ether);
+    // A live funder always has a floor set (the deploy arms it before the portal skims); a minimal rate keeps
+    // the non-floor-specific tests exercising their intended paths. Floor-specific tests override it.
+    vm.prank(OWNER);
+    funder.setMinAztecPerBold(1);
   }
 
   function _path() internal pure returns (PathKey[] memory path) {
@@ -119,7 +120,7 @@ contract FPCFunderTest is Test {
 
   function test_BountyBpsRampsLinearly() external {
     vm.warp(block.timestamp + 3600); // half the ramp
-    // floor + (cap - floor) / 2 = 100 + 950 = 1050
+      // floor + (cap - floor) / 2 = 100 + 950 = 1050
     assertEq(funder.currentBountyBps(), 1050);
   }
 
@@ -144,9 +145,10 @@ contract FPCFunderTest is Test {
     router.setAmountOut(50 ether);
     vm.warp(block.timestamp + 7200); // cap: bounty 20
 
+    // Floor at the minimal setUp rate (1 wei/1e18) is 80 wei on an 80-ether swap; clear it comfortably.
     vm.prank(CALLER);
     (uint256 bounty, uint256 aztecOut) =
-      funder.swapToFeeJuiceAndDeposit(IFPCFunder.SwapArgs({path: _path(), amountOutMinimum: 1, minBounty: 0}));
+      funder.swapToFeeJuiceAndDeposit(IFPCFunder.SwapArgs({path: _path(), amountOutMinimum: 1 ether, minBounty: 0}));
 
     assertEq(bounty, 20 ether);
     assertEq(aztecOut, 50 ether);
@@ -160,6 +162,33 @@ contract FPCFunderTest is Test {
     assertEq(feeJuicePortal.$secretHash(), OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
     // Ramp reset: back to the floor.
     assertEq(funder.currentBountyBps(), funder.BOUNTY_FLOOR_BPS());
+  }
+
+  function test_GivenRateUnset_ItReverts() external {
+    // A fresh funder with no floor armed must reject swaps — the open-swap-at-zero-floor theft vector.
+    FPCFunder fresh = new FPCFunder(
+      OWNER,
+      IERC20(address(bold)),
+      IERC20(address(aztec)),
+      IUniversalRouter(address(router)),
+      IFeeJuicePortal(address(feeJuicePortal)),
+      L2_FPC
+    );
+    bold.mint(address(fresh), 100 ether);
+    vm.expectRevert(Errors.FPCFunder__RateUnset.selector);
+    fresh.swapToFeeJuiceAndDeposit(IFPCFunder.SwapArgs({path: _path(), amountOutMinimum: 1 ether, minBounty: 0}));
+  }
+
+  function test_GivenZeroTokenAddress_ConstructorReverts() external {
+    vm.expectRevert(Errors.FPCFunder__ZeroAddress.selector);
+    new FPCFunder(
+      OWNER,
+      IERC20(address(0)),
+      IERC20(address(aztec)),
+      IUniversalRouter(address(router)),
+      IFeeJuicePortal(address(feeJuicePortal)),
+      L2_FPC
+    );
   }
 
   function test_GivenEmptyPath_ItReverts() external {
@@ -184,7 +213,7 @@ contract FPCFunderTest is Test {
     bold.mint(address(funder), 100 ether);
     vm.prank(OWNER);
     funder.setMinAztecPerBold(2e18); // demand at least 2 AZTEC per BOLD
-    // swappedIn = 99 (floor bounty 1%), floor = 198 ether; a lower caller min-out must revert.
+      // swappedIn = 99 (floor bounty 1%), floor = 198 ether; a lower caller min-out must revert.
     vm.expectRevert(
       abi.encodeWithSelector(Errors.FPCFunder__OutputBelowFloor.selector, uint256(100 ether), uint256(198 ether))
     );

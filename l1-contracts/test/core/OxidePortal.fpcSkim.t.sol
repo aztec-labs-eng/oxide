@@ -67,19 +67,27 @@ contract OxidePortalFpcSkimTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
-  function test_GivenNetAtOrBelowFee_WhenWithdrawIsCalled_ItReverts()
+  function test_GivenNetAtOrBelowFee_WhenWithdrawIsCalled_ItSkipsSkimAndFinalizes()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-skim-small")
   {
+    // A withdrawal whose net does not exceed the fee must still finalize — the burn is spent on L2, so a revert
+    // would permanently brick it. The skim is skipped rather than reverting; the recipient receives the full net.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = portal.FPC_FUNDING_FEE();
     p.withdrawalId = bytes32(uint256(0xF00));
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
+    uint256 recipientBefore = underlying.balanceOf(p.recipient);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Errors.OxidePortal__WithdrawalBelowFpcFee.selector);
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
     _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), recipientBefore + p.amount);
+    assertEq(underlying.balanceOf(FPC_FUNDER), 0);
   }
 }

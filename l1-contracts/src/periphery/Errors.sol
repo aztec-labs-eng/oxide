@@ -108,4 +108,6 @@ library Errors {
   error FPCFunder__OutputBelowFloor(uint256 given, uint256 floor);
   error FPCFunder__BalanceTooLarge();
   error FPCFunder__ZeroL2Fpc();
+  error FPCFunder__ZeroAddress();
+  error FPCFunder__RateUnset();
 }

@@ -74,6 +74,7 @@ contract DeployOxide is Script {
     address feeJuicePortal;
     IERC20 aztecToken;
     bytes32 l2Fpc;
+    uint256 minAztecPerBold;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -98,6 +99,10 @@ contract DeployOxide is Script {
       i.feeJuicePortal = vm.envAddress("OXIDE_FEE_JUICE_PORTAL");
       i.aztecToken = IERC20(vm.envAddress("OXIDE_AZTEC_TOKEN"));
       i.l2Fpc = vm.envBytes32("OXIDE_L2_FPC");
+      // The funder's swap is unprotected until a nonzero slippage floor is set, so require it at deploy and set
+      // it before the portal starts skimming. No default — a wrong number here silently weakens the floor.
+      i.minAztecPerBold = vm.envUint("OXIDE_MIN_AZTEC_PER_BOLD");
+      require(i.minAztecPerBold > 0, "OXIDE_MIN_AZTEC_PER_BOLD must be > 0 when the FPC funder is enabled");
     }
   }
 
@@ -133,16 +138,13 @@ contract DeployOxide is Script {
 
     // The FPCFunder deploys before the portal: the portal pins the funder address immutably.
     if (i.fpcFunderEnabled) {
-      d.fpcFunder = address(
-        new FPCFunder(
-          i.owner,
-          i.token,
-          i.aztecToken,
-          IUniversalRouter(i.universalRouter),
-          IFeeJuicePortal(i.feeJuicePortal),
-          i.l2Fpc
-        )
+      FPCFunder funder = new FPCFunder(
+        i.owner, i.token, i.aztecToken, IUniversalRouter(i.universalRouter), IFeeJuicePortal(i.feeJuicePortal), i.l2Fpc
       );
+      // Arm the slippage floor before the portal (deployed next) can skim anything into the funder, closing the
+      // window where the pool would be sweepable at zero output.
+      funder.setMinAztecPerBold(i.minAztecPerBold);
+      d.fpcFunder = address(funder);
     }
 
     d.portal = address(

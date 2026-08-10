@@ -3,7 +3,7 @@
   "processorPerItemGas": 9847,
   "proverBatchBaseGas": 88328,
   "proverPerItemGas": 44658,
-  "opGas_withdraw": 90441,
+  "opGas_withdraw": 90455,
   "opGas_refundFrozenNotes": 2429546,
   "opGas_refundFrozenDeposit": 2115811,
   "opGas_refundUnprocessedDeposit": 2130683,
