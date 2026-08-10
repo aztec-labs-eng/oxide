@@ -58,7 +58,6 @@ Metric and attribute definitions live in `src/metrics.ts` and `src/attributes.ts
 - finite string/boolean attribute domains, or a validator with an explicit cardinality ceiling
 - a privacy/cardinality rationale
 - ascending explicit boundaries for histograms
-- registry, compile-time, runtime-validation, and in-memory export tests
 
 Do not add raw paths, request IDs, account/TEE/task identifiers, IP addresses, error messages, transaction hashes, or
 other unbounded/private values as metric attributes. Put them in structured logs and correlate through time and
