@@ -39,9 +39,9 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * The executor pays the tx sender, so the operator must trust the deployment it points at. Routing
- * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
- * races and unprofitable executions revert for free.
+ * The executor pays the tx sender, so the operator must trust the deployment it points at. Routing submission
+ * through a private mempool (--use-flashbots-protect) makes lost races and unprofitable executions revert for
+ * free.
  */
 export interface L1OperationsSubmissionConfig {
   /** OperationExecutor override; defaults to the env registry's published executor for the version. */
@@ -61,6 +61,9 @@ export interface RunConfig {
   envRegistryUrl: string;
   version: string;
   l1RpcUrl: string;
+  /** When set, `eth_sendRawTransaction` is sent here instead of
+   *  `l1RpcUrl`. Set via --use-flashbots-protect. */
+  l1SubmissionRpcUrl?: string;
   aztecNodeUrl: string;
   /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
@@ -170,6 +173,8 @@ export interface CommanderRunOptions {
   l1TxTimeoutMs?: number;
   l1MinPriorityFeeGwei?: number;
   l1CancelTxOnTimeout?: boolean;
+  /** `false` when off, `true` for the public URL (bare `--use-flashbots-protect`), or a URL override. */
+  useFlashbotsProtect?: boolean | string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
   predicateApiKey?: string;

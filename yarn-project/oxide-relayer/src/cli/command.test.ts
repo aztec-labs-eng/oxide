@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { type Command, CommanderError } from 'commander';
 
+import { DEFAULT_FLASHBOTS_PROTECT_URL } from '../flashbots_protect.js';
 import { createCliProgram } from './command.js';
 import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
@@ -311,6 +312,47 @@ describe('createCliProgram', () => {
 
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
     expect(fromEnv.depositPollIntervalMs).toBe(30_000);
+  });
+
+  it('defaults Flashbots Protect submission off', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(config.l1SubmissionRpcUrl).toBeUndefined();
+  });
+
+  it('enables Flashbots Protect at the public URL via --use-flashbots-protect', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--use-flashbots-protect'], {});
+    expect(config.l1SubmissionRpcUrl).toBe(DEFAULT_FLASHBOTS_PROTECT_URL);
+  });
+
+  it('enables Flashbots Protect via the --fp alias', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--fp'], {});
+    expect(config.l1SubmissionRpcUrl).toBe(DEFAULT_FLASHBOTS_PROTECT_URL);
+  });
+
+  it('overrides the Flashbots Protect URL via --use-flashbots-protect <url>', async () => {
+    const config = await parseRunConfig(
+      [...REQUIRED_ARGS, '--use-flashbots-protect', 'https://protect.example/fast'],
+      {},
+    );
+    expect(config.l1SubmissionRpcUrl).toBe('https://protect.example/fast');
+  });
+
+  it('enables Flashbots Protect at the public URL from an environment variable', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_USE_FLASHBOTS_PROTECT: 'true' });
+    expect(config.l1SubmissionRpcUrl).toBe(DEFAULT_FLASHBOTS_PROTECT_URL);
+  });
+
+  it('overrides the Flashbots Protect URL from an environment variable', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_USE_FLASHBOTS_PROTECT: 'https://protect.example/fast',
+    });
+    expect(config.l1SubmissionRpcUrl).toBe('https://protect.example/fast');
+  });
+
+  it('rejects a Flashbots Protect override that is not "true", "false", or a URL', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--use-flashbots-protect', 'not-a-url'], {})).rejects.toThrow(
+      /OXIDE_RELAYER_USE_FLASHBOTS_PROTECT must be "true", "false", or a URL/,
+    );
   });
 });
 

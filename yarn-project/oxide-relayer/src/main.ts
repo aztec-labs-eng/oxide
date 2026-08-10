@@ -1,5 +1,4 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
@@ -10,6 +9,7 @@ import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_r
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
+import { createRelayerL1Client } from './flashbots_protect.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
 import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
@@ -42,7 +42,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
       ? createQueuedL1TxUtils(
-          createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
+          createRelayerL1Client(config.l1RpcUrl, config.l1SubmissionRpcUrl, signer.account, publicClient.chain),
           l1TxStore,
           deriveRelayerL1TxUtilsConfig(config),
         )
@@ -62,6 +62,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
+        `l1Submission=${config.l1SubmissionRpcUrl ? '(flashbots protect)' : '(l1-rpc)'}`,
       ].join(' '),
     );
 

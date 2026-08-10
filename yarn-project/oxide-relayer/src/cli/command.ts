@@ -5,6 +5,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 
 import { Command } from 'commander';
 
+import { DEFAULT_FLASHBOTS_PROTECT_URL } from '../flashbots_protect.js';
 import {
   type CommanderRunOptions,
   type DepositSubmissionConfig,
@@ -71,6 +72,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     throw new Error('--resolver-allowlist is required when --resolver-scope allowlist is selected.');
   }
 
+  const l1SubmissionRpcUrl = toL1SubmissionRpcUrl(opts);
+
   const modes = parseModes(opts.modes!);
 
   const withdrawalSubsidyManager =
@@ -86,6 +89,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
+    l1SubmissionRpcUrl,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     proverNodeUrl: opts.proverNodeUrl,
     earlyProofPolicy: toEarlyProofPolicy(opts),
@@ -125,6 +129,15 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
+}
+
+/** Resolve the Flashbots Protect submission URL, or `undefined` when --use-flashbots-protect is unset/off. */
+function toL1SubmissionRpcUrl(opts: CommanderRunOptions): string | undefined {
+  const { useFlashbotsProtect } = opts;
+  if (!useFlashbotsProtect) {
+    return undefined;
+  }
+  return useFlashbotsProtect === true ? DEFAULT_FLASHBOTS_PROTECT_URL : useFlashbotsProtect;
 }
 
 /**

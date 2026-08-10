@@ -5,6 +5,7 @@ import { schemas } from '@aztec/foundation/schemas';
 import { type Command, InvalidArgumentError } from 'commander';
 
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
+import { DEFAULT_FLASHBOTS_PROTECT_URL } from '../flashbots_protect.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
@@ -64,6 +65,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_TX_TIMEOUT_MS',
   'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT',
+  'OXIDE_RELAYER_USE_FLASHBOTS_PROTECT',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -320,6 +322,15 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_L1_CANCEL_TX_ON_TIMEOUT'),
   },
   {
+    flags: '--fp, --use-flashbots-protect [url]',
+    description:
+      'submit L1 transactions through Flashbots Protect instead of --l1-rpc.' +
+      'Optionally pass a URL to use instead of the public endpoint; see https://docs.flashbots.net/flashbots-protect/settings-guide',
+    env: 'OXIDE_RELAYER_USE_FLASHBOTS_PROTECT',
+    defaultValue: false,
+    parseVal: value => parseFlashbotsProtectUrl(value, 'OXIDE_RELAYER_USE_FLASHBOTS_PROTECT'),
+  },
+  {
     flags: '--allow-unprofitable [value]',
     description: 'submit sweeps and withdrawal batches even when unprofitable',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
@@ -397,6 +408,23 @@ function parseBoolean(value: string | boolean, source: string): boolean {
     throw new InvalidArgumentError(`${source} must be one of: true, false, 1, 0.`);
   }
   return result.data;
+}
+
+/** "true"/"false" toggle the public Flashbots Protect URL; any other value is used as a URL override. */
+function parseFlashbotsProtectUrl(value: string | boolean, source: string): string | boolean {
+  const asBoolean = schemas.Boolean.safeParse(value);
+  if (asBoolean.success) {
+    return asBoolean.data ? DEFAULT_FLASHBOTS_PROTECT_URL : false;
+  }
+  if (typeof value !== 'string') {
+    throw new InvalidArgumentError(`${source} must be "true", "false", or a URL.`);
+  }
+  try {
+    new URL(value);
+  } catch {
+    throw new InvalidArgumentError(`${source} must be "true", "false", or a URL.`);
+  }
+  return value;
 }
 
 function parsePositiveInteger(value: string | boolean, label: string): number {
