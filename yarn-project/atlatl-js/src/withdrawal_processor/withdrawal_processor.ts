@@ -35,8 +35,7 @@ export interface WithdrawalProcessorCreateOptions {
   getGasPriceWei?: () => Promise<bigint>;
   transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
-  // Defaults to config.ALLOW_UNPROFITABLE.
-  allowUnprofitable?: boolean;
+  allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
@@ -84,7 +83,6 @@ export class WithdrawalProcessor {
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
     const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
-    const allowUnprofitable = options.allowUnprofitable ?? config.ALLOW_UNPROFITABLE;
 
     this.publisher = new BatchPublisher({
       store,
@@ -94,7 +92,7 @@ export class WithdrawalProcessor {
       priceOracle: options.priceOracle,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
-      allowUnprofitable,
+      allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,
     });
 
@@ -111,7 +109,7 @@ export class WithdrawalProcessor {
       getGasPriceWei: options.getGasPriceWei ?? (() => options.l1TxUtils.client.getGasPrice()),
       deferralBackoffMs,
       maxRetries,
-      allowUnprofitable,
+      allowUnprofitable: options.allowUnprofitable,
       defaultBatchingPolicy: {
         minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,

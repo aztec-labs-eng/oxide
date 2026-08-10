@@ -46,7 +46,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   getGasPriceWei?: () => Promise<bigint>;
   batchingPolicy?: Partial<BatchingPolicy>;
   // Batch withdrawals even when the reward does not cover gas.
-  allowUnprofitable?: boolean;
+  allowUnprofitable: boolean;
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;

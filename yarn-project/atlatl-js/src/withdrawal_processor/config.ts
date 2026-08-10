@@ -12,9 +12,6 @@ export const BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS = 0n;
 export const BATCHING_POLICY__MIN_BATCH_PROFIT = 0n;
 export const BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS = 0n;
 
-// Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
-export const ALLOW_UNPROFITABLE = false;
-
 export const PROFIT_MANAGER__POLLING_INTERVAL_MS = 5_000;
 // How long an unprofitable batch is held out of re-pricing. Long enough that gas and feed quotes have
 // genuinely moved before the next attempt re-prices the batch.

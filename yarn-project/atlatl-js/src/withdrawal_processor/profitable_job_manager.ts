@@ -26,11 +26,9 @@ export interface ProfitableJobManagerOptions {
   pool: PoolContract;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  /** The L1 gas price selection prices batches at. */
   getGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
-  /** Batch withdrawals even when the reward does not cover gas; skips all pricing and profit checks. */
   allowUnprofitable: boolean;
   intervalMs: number;
   deferralBackoffMs: number;

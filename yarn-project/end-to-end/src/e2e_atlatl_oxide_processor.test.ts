@@ -94,6 +94,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       l1TxUtils,
       priceOracle,
       getGasPriceWei,
+      allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
       profitManagerOptions: { intervalMs: 500 },

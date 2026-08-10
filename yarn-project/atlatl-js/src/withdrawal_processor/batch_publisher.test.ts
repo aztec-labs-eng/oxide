@@ -16,12 +16,12 @@ import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
-const GAS_LIMIT = 100_000n;
+/** What `estimateGas` returns: the estimate for the `minPayout = 0` execute the publisher quotes with. */
+const MIN_PAYOUT_0_GAS_ESTIMATE = 100_000n;
 /**
- * The gas limit the batch is sent with: gas is estimated against `minPayout = 0`, and the sent transaction has a
- * non-zero `minPayout`, whose extra calldata gas the publisher adds back.
+ * The gas limit the batch is sent with: the `minPayout = 0` estimate plus the gas the real minPayout adds to calldata.
  */
-const SENT_GAS_LIMIT = GAS_LIMIT + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+const SENT_GAS_LIMIT = MIN_PAYOUT_0_GAS_ESTIMATE + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 const QUOTED_PAYOUT = 500n;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
@@ -167,7 +167,7 @@ describe('BatchPublisher', () => {
     operationExecutor = EthAddress.random();
     poolAddress = EthAddress.random();
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
-    estimateGas = jest.fn(() => Promise.resolve(GAS_LIMIT));
+    estimateGas = jest.fn(() => Promise.resolve(MIN_PAYOUT_0_GAS_ESTIMATE));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 5n }));
     sendWithGasPrice = jest.fn(() => Promise.resolve({ receipt: {}, state: {} }));
     ethToUSD = jest.fn(() => Promise.resolve(0n));

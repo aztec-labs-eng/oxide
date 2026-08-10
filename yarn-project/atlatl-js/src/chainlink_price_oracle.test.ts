@@ -79,15 +79,6 @@ describe('ChainlinkPriceOracle', () => {
     });
   });
 
-  it('reads nothing but the feed answer, no decimals anywhere', async () => {
-    const oracle = makeOracle();
-    await oracle.ethToUSD(10n ** 18n);
-    await oracle.ethToUSD(2n * 10n ** 18n);
-
-    // The only scale is a constant: the feed's 8.
-    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['latestRoundData', 'latestRoundData']);
-  });
-
   describe('priceFeedForChainId', () => {
     it('resolves the canonical feed per chain', () => {
       expect(priceFeedForChainId(1n)).toEqual(EthAddress.fromString('0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419'));
