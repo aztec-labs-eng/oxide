@@ -23,14 +23,6 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import {
-  buildFrozenDepositRefundFinalDigest,
-  buildFrozenNotesRefundFinalDigest,
-  buildNoteOperationDigest,
-  buildUnprocessedDepositRefundFinalDigest,
-  buildWithdrawalFinalDigest,
-  buildWithdrawalOperationDigest,
-} from '@oxide/oxide-lib/digest.js';
 import { PermanentError } from '@oxide/oxide-lib/errors.js';
 import {
   computeNoteNullifier,
@@ -75,6 +67,14 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
+import {
+  buildFrozenDepositRefundFinalDigest,
+  buildFrozenNotesRefundFinalDigest,
+  buildNoteOperationDigest,
+  buildUnprocessedDepositRefundFinalDigest,
+  buildWithdrawalFinalDigest,
+  buildWithdrawalOperationDigest,
+} from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
@@ -598,7 +598,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   private validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void {
     if (!withdrawalMessageHashes.some(withdrawalMessageHash => withdrawalMessageHash.equals(messageHash))) {
-      throw new Error(`Message hash ${messageHash} not found in withdrawal message hashes`);
+      throw new PermanentError(`Message hash ${messageHash} not found in withdrawal message hashes`);
     }
   }
 

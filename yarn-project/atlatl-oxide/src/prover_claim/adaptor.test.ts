@@ -194,8 +194,8 @@ describe('ProverClaimAdaptor buildProverClaimData error classification', () => {
     ProverClaimAdaptor.create({
       ...deps(livePortal()),
       // Fail on the first RPC in the assembly path so we exercise the try/catch without wiring up the whole
-      // node/signer scaffolding. Any throw before the TEE call is what the pre-flight and RPC paths look like
-      // from this classifier's point of view.
+      // node/signer scaffolding. Any throw from that path exercises the same classifier the enclave's refusals
+      // land in.
       rollup: { archiveAt: () => Promise.reject(rollupErr) } as any,
     });
 

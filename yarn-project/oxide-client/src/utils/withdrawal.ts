@@ -7,13 +7,7 @@ import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import {
-  extractMetadata,
-  extractRequiredNullifiers,
-  extractTeeNotes,
-  extractWithdrawalMessageHashes,
-} from '@oxide/oxide-lib/da_extractors.js';
-import { buildWithdrawalOperationDigest } from '@oxide/oxide-lib/digest.js';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import type {
   K1NoteSignature,
@@ -28,7 +22,6 @@ import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
 import { fetchSignerApprovalWitness } from '../signer_approval.js';
 import type { L1SubmitContext } from '../types.js';
-import { verifyK1NoteSignature, verifySignerApprovalWitness } from '../withdrawal_verification.js';
 
 /**
  * Output of an L2 burn: the receipt, the signed `TokenOperation`, and the TEE sign output (whose
@@ -292,48 +285,12 @@ export async function signWithdrawFinalization(
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
   }
   const creationMetadata = await extractMetadata(burnEffect.data, l2Token);
-  const publicKey = creationMetadata.publicKey();
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,
     l2Token,
-    publicKey,
+    creationMetadata.publicKey(),
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
-
-  const portalContext = {
-    l2Portal: l2Token,
-    l1Portal: portal.address,
-    rollupVersion: await portal.getRollupVersion(),
-    l1ChainId: portal.getChainId(),
-  };
-  const messageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
-  });
-
-  // Pre-flight the two checks the enclave runs before it signs, so an unsignable withdrawal (e.g. a poison log
-  // whose signature was never produced by the TEE) fails here with a PermanentError instead of costing a TEE
-  // round-trip. See `withdrawal_verification.ts` for the invariants and their enclave counterparts.
-  await verifySignerApprovalWitness({
-    tokenAddress: l2Token,
-    publicKey,
-    witness: signerApprovalWitness,
-    publicDataTreeRoot: hints.txEffectsHints.txBlockHeader.state.partial.publicDataTree.root,
-  });
-  const digest = await buildWithdrawalOperationDigest({
-    anchorBlockHash: creationMetadata.anchorBlockHash,
-    tokenAddress: l2Token,
-    requiredNullifiers: await extractRequiredNullifiers(burnEffect.data, l2Token),
-    siloedNoteHashes: await extractTeeNotes(burnEffect.data, l2Token),
-    withdrawalMessageHashes: await extractWithdrawalMessageHashes(burnEffect.data, l2Token),
-    messageHash,
-  });
-  if (!verifyK1NoteSignature(args.withdrawalSignature, digest, publicKey)) {
-    throw new PermanentError('Withdrawal signature does not verify against the approved TEE pubkey.');
-  }
 
   const finalization = await signer.signWithdrawalFinalization({
     archiveRoot: args.archive.root,
@@ -350,7 +307,20 @@ export async function signWithdrawFinalization(
     signerApprovalWitness,
   });
 
-  if (!finalization.messageHash.equals(messageHash)) {
+  const portalContext = {
+    l2Portal: l2Token,
+    l1Portal: portal.address,
+    rollupVersion: await portal.getRollupVersion(),
+    l1ChainId: portal.getChainId(),
+  };
+  const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
+    randomness: args.randomness,
+  });
+  if (!finalization.messageHash.equals(expectedMessageHash)) {
     throw new PermanentError('Finalization message hash does not match expected L2→L1 message hash.');
   }
   return finalization;

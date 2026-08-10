@@ -150,9 +150,9 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       );
       return { status: 'success', proverClaim };
     } catch (error: any) {
-      // Deterministic refusals (enclave rejects, invalid withdrawal signature caught by the pre-flight,
-      // inconsistent witness inputs) are permanent; everything else — RPC hiccups, enclave temporarily
-      // unreachable — is retryable so the collector doesn't advance its checkpoint past a still-claimable tip.
+      // Deterministic refusals (enclave rejects on a bogus withdrawal signature, inconsistent witness inputs)
+      // are permanent; everything else — RPC hiccups, enclave temporarily unreachable — is retryable so the
+      // collector doesn't advance its checkpoint past a still-claimable tip.
       const status = error instanceof PermanentError ? 'error' : 'retry';
       return { status, reason: error.message };
     }
