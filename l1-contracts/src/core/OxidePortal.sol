@@ -53,6 +53,14 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   /// @notice Reward Pool authorised to submit tipped withdrawals and to drain accrued processor / prover tips.
   address public immutable POOL;
 
+  /// @notice Receiver of the FPC funding fee skimmed from deposits and withdrawals. `address(0)` disables skimming
+  ///         (deployment environments that do not provision the FPC funding mechanism behave exactly as before).
+  ///         See engineering-design-docs/fpc_funding.md.
+  address public immutable FPC_FUNDER;
+
+  /// @notice Constant FPC funding fee: 0.25 USD in the 18-decimal portal token.
+  uint256 public constant FPC_FUNDING_FEE = 25e16;
+
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
   /// @notice Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
@@ -109,9 +117,11 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _rollupVersion,
     RefundVerifiers memory _verifiers,
     uint256 _rate,
-    uint256 _globalLimit
+    uint256 _globalLimit,
+    address _fpcFunder
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
     POOL = _pool;
+    FPC_FUNDER = _fpcFunder;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     UNDERLYING = _underlying;
@@ -260,15 +270,26 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     require(_amount <= type(uint128).max, Errors.OxidePortal__AmountTooLarge());
     _markUsage(_amount);
 
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _amount));
+    // The FPC funding fee is skimmed before the message content is built, so L2 is credited net of fee and the
+    // escrow stays exactly equal to the sum of future L2 claims. Caps stay on the gross amount above.
+    uint256 creditedAmount = _amount;
+    if (FPC_FUNDER != address(0)) {
+      require(_amount > FPC_FUNDING_FEE, Errors.OxidePortal__DepositBelowFpcFee());
+      creditedAmount = _amount - FPC_FUNDING_FEE;
+    }
+
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", creditedAmount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+    if (FPC_FUNDER != address(0)) {
+      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_FEE);
+    }
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
 
-    emit Deposit(_recipientCommitment, _amount, key, index);
+    emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
 
   /**
@@ -305,6 +326,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path);
 
     recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    // Skim the FPC funding fee from the recipient's share; tip accounting is unchanged. Both withdrawal
+    // entrypoints (`withdraw`, `processWithdrawal`) share this body, so the skim lands exactly once.
+    if (FPC_FUNDER != address(0)) {
+      require(recipientAmount > FPC_FUNDING_FEE, Errors.OxidePortal__WithdrawalBelowFpcFee());
+      recipientAmount -= FPC_FUNDING_FEE;
+      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_FEE);
+    }
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);

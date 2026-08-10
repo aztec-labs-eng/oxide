@@ -104,7 +104,9 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      // Zero FPC funder: skimming disabled, pre-existing test semantics unchanged.
+      address(0)
     );
   }
 

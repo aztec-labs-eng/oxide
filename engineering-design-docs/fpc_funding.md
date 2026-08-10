@@ -172,7 +172,7 @@ The floor means the pool is instantly worth calling after a deposit burst (no de
 
 **`swapToFeeJuiceAndDeposit` order of operations (fail-fast first, checks-effects-interactions):**
 
-1. `balance = BOLD.balanceOf(this)`; revert `FPCFunder__EmptyPool` when zero.
+1. `require(args.path.length > 0)` (else `FPCFunder__EmptyPath`); `balance = BOLD.balanceOf(this)`; revert `FPCFunder__EmptyPool` when zero.
 2. `bounty = balance * bps / 10_000`; revert `FPCFunder__BountyBelowMin` when `bounty < args.minBounty`. These two checks cost a few thousand gas, so a front-run relayer loses almost nothing (parent note 3).
 3. Slippage floor: `floor = (balance - bounty) * $minAztecPerBold / 1e18`; revert `FPCFunder__OutputBelowFloor` when `args.amountOutMinimum < floor`. See "Swap safety" below.
 4. Effects: `$lastCallTimestamp = block.timestamp`.

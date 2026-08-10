@@ -9,6 +9,9 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {FPCFunder} from "@periphery/FPCFunder.sol";
+import {IUniversalRouter} from "@periphery/interfaces/uniswap/V4Types.sol";
+import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -66,6 +69,11 @@ contract DeployOxide is Script {
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
+    bool fpcFunderEnabled;
+    address universalRouter;
+    address feeJuicePortal;
+    IERC20 aztecToken;
+    bytes32 l2Fpc;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -83,6 +91,14 @@ contract DeployOxide is Script {
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
     // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
+    // FPC funding is opt-in per environment: when disabled the portal deploys with a zero funder and skims nothing.
+    i.fpcFunderEnabled = vm.envOr("OXIDE_FPC_FUNDER_ENABLED", false);
+    if (i.fpcFunderEnabled) {
+      i.universalRouter = vm.envAddress("OXIDE_UNIVERSAL_ROUTER");
+      i.feeJuicePortal = vm.envAddress("OXIDE_FEE_JUICE_PORTAL");
+      i.aztecToken = IERC20(vm.envAddress("OXIDE_AZTEC_TOKEN"));
+      i.l2Fpc = vm.envBytes32("OXIDE_L2_FPC");
+    }
   }
 
   /**
@@ -91,6 +107,7 @@ contract DeployOxide is Script {
   struct Deployment {
     address portal;
     address pool;
+    address fpcFunder;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -114,6 +131,20 @@ contract DeployOxide is Script {
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
     d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
 
+    // The FPCFunder deploys before the portal: the portal pins the funder address immutably.
+    if (i.fpcFunderEnabled) {
+      d.fpcFunder = address(
+        new FPCFunder(
+          i.owner,
+          i.token,
+          i.aztecToken,
+          IUniversalRouter(i.universalRouter),
+          IFeeJuicePortal(i.feeJuicePortal),
+          i.l2Fpc
+        )
+      );
+    }
+
     d.portal = address(
       new OxidePortal(
         i.owner,
@@ -129,7 +160,8 @@ contract DeployOxide is Script {
           unprocessedDeposit: IVerifier(d.unprocessedDeposit)
         }),
         i.rate,
-        i.globalLimit
+        i.globalLimit,
+        d.fpcFunder
       )
     );
     {
@@ -166,6 +198,7 @@ contract DeployOxide is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "pool", d.pool);
+    vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);

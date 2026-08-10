@@ -69,7 +69,9 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      // Zero FPC funder: skimming disabled, pre-existing test semantics unchanged.
+      address(0)
     );
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(boldPortal)));
