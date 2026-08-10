@@ -23,7 +23,6 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import { PermanentError } from '@oxide/oxide-lib/errors.js';
 import {
   computeNoteNullifier,
   computeSignerApprovalLeafSlot,
@@ -429,7 +428,7 @@ export class LocalTeeSigner implements TeeSigner {
       });
       const publicKey = creationMetadata.publicKey();
       if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
-        throw new PermanentError(`Signature verification failed for note ${siloedNoteHash}`);
+        throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
       }
 
       const nullifier = await computeNoteNullifier(uniqueNoteHash, this.tokenAddress, spend.masterNullifierHidingKey);
@@ -598,7 +597,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   private validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void {
     if (!withdrawalMessageHashes.some(withdrawalMessageHash => withdrawalMessageHash.equals(messageHash))) {
-      throw new PermanentError(`Message hash ${messageHash} not found in withdrawal message hashes`);
+      throw new Error(`Message hash ${messageHash} not found in withdrawal message hashes`);
     }
   }
 
@@ -646,7 +645,7 @@ export class LocalTeeSigner implements TeeSigner {
     });
     const publicKey = creationMetadata.publicKey();
     if (!verifyK1NoteSignature(input.signature, digest, publicKey)) {
-      throw new PermanentError(`Signature verification failed for withdrawal ${messageHash}`);
+      throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
     }
 
     // L1 stores this opaque id in `$isWithdrawalSpent` to prevent replay of the same withdrawal.
