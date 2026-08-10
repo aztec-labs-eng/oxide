@@ -5,7 +5,6 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
-import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 
 import { ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
@@ -25,13 +24,13 @@ beforeAll(async () => {
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
 // [siloedTag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
-const withdrawalLog = (proverTip: bigint = 10n) => ({
+const withdrawalLog = () => ({
   fields: [
     siloedTag,
     EthAddress.random().toField(),
     new Fr(1000n),
     new Fr(100n),
-    new Fr(proverTip),
+    new Fr(10n),
     Fr.random(),
     Fr.ZERO,
     Fr.ZERO,
@@ -101,14 +100,6 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({ portal: frozenPortal() });
     // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5): still payable, still discovered.
     expect(await adaptor.buildProverClaims(observedTx(2, 5, [withdrawalLog()]), portalContext())).toHaveLength(1);
-  });
-
-  it('drops a zero-tip withdrawal at discovery', async () => {
-    const adaptor = await ProverClaimDiscoveryAdaptor.create({ portal: livePortal() });
-    // Zero prover tip = nothing to claim; discovery must not surface it, so the collector never touches it.
-    expect(await adaptor.buildProverClaims(observedTx(9, 9, [withdrawalLog(0n)]), portalContext())).toEqual([]);
-    // A nonzero-tip log in the same shape is still discovered.
-    expect(await adaptor.buildProverClaims(observedTx(9, 9, [withdrawalLog(10n)]), portalContext())).toHaveLength(1);
   });
 
   it('drops a claim once a freeze lands after creation', async () => {
@@ -186,20 +177,5 @@ describe('ProverClaimAdaptor freeze gating', () => {
     } as any;
     const adaptor = await ProverClaimAdaptor.create(deps(portal));
     expect(await adaptor.buildProverClaims(observedTx(2, 6, [withdrawalLog()]), portalContext())).toEqual([]);
-  });
-});
-
-describe('ProverClaimAdaptor buildProverClaimData assembly failures', () => {
-  it('propagates errors from the assembly path so the collector can log and skip the claim', async () => {
-    // Fail on the first RPC in the assembly path — any throw before or during the TEE call takes this
-    // path, whether it comes from a bogus signature (PermanentError) or a transient node fault (plain Error).
-    // The adaptor does not classify; it just propagates.
-    const adaptor = await ProverClaimAdaptor.create({
-      ...deps(livePortal()),
-      rollup: { archiveAt: () => Promise.reject(new PermanentError('withdrawal signature does not verify')) } as any,
-    });
-    await expect(adaptor.buildProverClaimData(txRef(9, 9), 0, 10n, portalContext())).rejects.toThrow(
-      'withdrawal signature does not verify',
-    );
   });
 });

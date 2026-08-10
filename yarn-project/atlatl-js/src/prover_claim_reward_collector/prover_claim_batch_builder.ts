@@ -5,6 +5,7 @@ import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
 import { PriceOracle } from '../price_oracle/index.js';
 import {
+  BuildProverClaimResult,
   ClaimPolicy,
   DiscoveredClaim,
   ProverClaimDiscoverer,
@@ -101,7 +102,7 @@ export class ProverClaimBatchBuilder {
 
     const assembled = await Promise.all(
       unclaimed.map(async claim => {
-        let result;
+        let result: BuildProverClaimResult;
         try {
           result = await portal.adaptor.buildProverClaimData(
             claim.txRef,
@@ -111,7 +112,7 @@ export class ProverClaimBatchBuilder {
           );
         } catch (err) {
           // Anyone can publish a withdrawal log the signer refuses, so exclude just that claim and keep its honest
-          // siblings. The tip is then dropped for good — log loud enough to hand-claim it through the Pool.
+          // siblings. The tip stays unclaimable — log loud enough to hand-claim it through the Pool.
           this.log.error(
             `Dropping prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash} ` +
               `(tip ${claim.rewardContext.tip}): ${err}`,

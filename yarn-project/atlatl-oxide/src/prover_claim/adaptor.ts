@@ -72,30 +72,22 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
       return [];
     }
     const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
-    // Zero-tip withdrawals are worthless to the prover by definition; skip them at discovery so the
-    // collector never fetches or verifies them. Also strips the cheapest "free-poison" primitive.
-    return extractWithdrawalMessages(tx.txEffect, siloedTag).flatMap((withdrawal, withdrawalIndex) =>
-      withdrawal.proverTip === 0n
-        ? []
-        : [
-            {
-              content: getWithdrawContentHash(
-                withdrawal.l1Recipient,
-                withdrawal.amount,
-                withdrawal.processorTip,
-                withdrawal.proverTip,
-                withdrawal.randomness,
-              ),
-              operationSelector: WITHDRAW_SELECTOR,
-              proverTip: withdrawal.proverTip,
-              policyData: encodeProverClaimPolicyData(
-                withdrawal.l1Recipient,
-                withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
-              ),
-              withdrawalIndex,
-            },
-          ],
-    );
+    return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
+      content: getWithdrawContentHash(
+        withdrawal.l1Recipient,
+        withdrawal.amount,
+        withdrawal.processorTip,
+        withdrawal.proverTip,
+        withdrawal.randomness,
+      ),
+      operationSelector: WITHDRAW_SELECTOR,
+      proverTip: withdrawal.proverTip,
+      policyData: encodeProverClaimPolicyData(
+        withdrawal.l1Recipient,
+        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
+      ),
+      withdrawalIndex,
+    }));
   }
 
   protected isCutOffByFreeze(tx: Pick<TxRef, 'epochNumber' | 'checkpointNumber'>): boolean {
@@ -140,7 +132,6 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       proofLength > this.freeze.freezeCheckpointCount
         ? this.freeze.freezeCheckpointCount
         : proofLength;
-
     const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
     const proverClaim = await buildProverClaim(
       { ...this.deps, l2Token: portal.l2Portal },
