@@ -5,6 +5,8 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
+import {FPCFunderBOLD} from "@periphery/fpc_funder/FPCFunderBOLD.sol";
+import {FPCFunderTestnet} from "@periphery/fpc_funder/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -66,6 +68,8 @@ contract DeployOxide is Script {
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
+    bytes32 fpcBeneficiary;
+    uint256 fpcFundingCut;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -83,6 +87,10 @@ contract DeployOxide is Script {
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
     // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
+    // No placeholder: the FPCFunder rejects a zero beneficiary.
+    i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
+    // 0.25 USD in an 18-decimal stablecoin.
+    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(25e16));
   }
 
   /**
@@ -97,6 +105,7 @@ contract DeployOxide is Script {
     address unprocessedDeposit;
     address operationExecutor;
     address firstProverProofSubmitter;
+    address fpcFunder;
   }
 
   function run() external returns (Deployment memory d) {
@@ -113,11 +122,14 @@ contract DeployOxide is Script {
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
     d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
+    d.fpcFunder = _deployFpcFunder(i);
 
     d.portal = address(
       new OxidePortal(
         i.owner,
         d.pool,
+        d.fpcFunder,
+        i.fpcFundingCut,
         i.certManager,
         i.nitroValidator,
         i.token,
@@ -156,9 +168,20 @@ contract DeployOxide is Script {
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
     console.log("OperationExecutor                ", d.operationExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
+    console.log("FPCFunder                        ", d.fpcFunder);
     console.log("OxidePortal                        ", d.portal);
 
     _writeManifest(d);
+  }
+
+  /// @dev Mainnet gets the fully code-fixed BOLD route (`FPCFunderBOLD`); every other chain gets the single-pool
+  ///      `FPCFunderTestnet` from the portal underlying to the fee asset, with the router and pool key hardcoded
+  ///      in the contract.
+  function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
+    if (block.chainid == 1) {
+      return address(new FPCFunderBOLD(i.registry, i.rollupVersion, i.fpcBeneficiary));
+    }
+    return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }
 
   function _writeManifest(Deployment memory d) internal {
@@ -171,6 +194,7 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
+    vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
     string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }

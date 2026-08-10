@@ -24,7 +24,7 @@ export async function readSipaSwept(publicClient: PublicClient, sipa: Address): 
   return await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' });
 }
 
-/** A SIPA `Sweep(index, amount)` event. `index` is the L1→L2 inbox leaf. */
+/** A SIPA `Sweep(index, amount)` event. `index` is the L1→L2 inbox leaf; `amount` is the L2-credited amount. */
 export interface SweepEvent {
   index: bigint;
   amount: bigint;

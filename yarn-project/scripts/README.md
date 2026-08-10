@@ -30,7 +30,8 @@ per-version tuple — the refund verifiers + `OxidePortal` on L1 (forge), then
 and writes every address to version-scoped SSM (`/oxide/<deployment-env>/versions/<version>/*`):
 
 ```bash
-deploy/deploy seed --deployment-env dev --version v4 --aztec-node-url https://<node>/
+deploy/deploy seed --deployment-env dev --version v4 --aztec-node-url https://<node>/ \
+  --fpc-beneficiary 0x<bytes32 L2 address the FPCFunder deposits fee juice to>
 deploy/deploy --deployment-env dev --version v4
 ```
 

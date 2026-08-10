@@ -15,7 +15,7 @@ library Errors {
   error OxidePortal__Uninitialized();
   error OxidePortal__ZeroL2Portal();
   error OxidePortal__ZeroRecipientCommitment();
-  error OxidePortal__ZeroAmount();
+  error OxidePortal__AmountNotAboveFpcFundingCut();
   error OxidePortal__ZeroReleaseTarget();
   error OxidePortal__WithdrawalAlreadyClaimed();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);

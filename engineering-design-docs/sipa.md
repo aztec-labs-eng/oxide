@@ -140,6 +140,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2.
 
 #### Trust model
+
 The resolver holds the resolver private key and is the only party (other than the recipient) that can derive the `sharedSecretSalt` that is used to hide `recipient` on L1 and whose knowledge is essential to be able to predict the SIPA.
 We need to constrain this salt to be derived from the recipient and resolver keys, given day and bounded nonce as that is the only way we can guarantee the recipient to get be able to find his money if the resolver doesn't cooperate by broadcasting on L2 (that L2 tx sends recipient a note with the `sharedSecretSalt`).
 This gives us this guarantee because that allows the recipient to brute-force SIPAs for a given day and find the money in a reasonable time.
@@ -247,7 +248,8 @@ A SIPA contract hands its entire balance to the pool's `relayedDeposit`:
 interface IDepositPool {
     // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
     // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
-    // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
+    // Forward the remaining amount to the token's portal; return the inbox key, index, and the
+    // L2-credited amount the portal reports (net of its FPC funding cut).
     function relayedDeposit(
         address token,
         address relayer,
@@ -256,7 +258,7 @@ interface IDepositPool {
         address subsidyManager,
         address depositFeeStore
     )
-        external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
+        external returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
     function rollupVersion() external view returns (uint256);
 }
@@ -265,6 +267,8 @@ interface IDepositFeeStore {
     function depositFee(address token) external view returns (uint256);
 }
 ```
+
+The portal itself skims a second amount, the FPC funding cut (see [oxide.md](./oxide.md#fpc-funding-cut)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
 The portal escrows a single token (mainnet: BOLD) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
 This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
@@ -319,7 +323,7 @@ contract SIPA {
         assert(balance > 0);
 
         ERC20(token).approve(address(args.depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = args.depositPool.relayedDeposit(
+        (, uint256 index, uint256 creditedAmount) = args.depositPool.relayedDeposit(
             token,
             relayer,
             balance,
@@ -328,7 +332,7 @@ contract SIPA {
             args.depositFeeStore
         );
 
-        emit Sweep(index, forwardedAmount);
+        emit Sweep(index, creditedAmount);
     }
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {

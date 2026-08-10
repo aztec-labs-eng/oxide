@@ -93,6 +93,8 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
     portal = new OxidePortal(
       OWNER,
       address(new Pool(IRollup(address(rollup)), OWNER, address(new AccountRegistry(new MockVerifier(), OWNER)))),
+      address(0xF9C),
+      0,
       awsCertManager,
       nitroValidator,
       IERC20(address(underlying)),

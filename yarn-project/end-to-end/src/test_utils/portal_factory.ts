@@ -163,6 +163,8 @@ export interface DeployedPortalL1Contracts {
   pool: PoolContract;
   withdrawalSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
+  /** Receives the portal's FPC funding cut. */
+  fpcFunderAddress: EthAddress;
 }
 
 /**
@@ -219,6 +221,7 @@ export class PortalFactory {
     subsidyBudget = 0n,
     gasPriceCeilingWei = 0n,
     tokenWeiPerEth = 0n,
+    fpcFundingCut = 0n,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -260,6 +263,8 @@ export class PortalFactory {
     gasPriceCeilingWei?: bigint;
     /** Token-per-ETH rate for pricing gas. Ignored when the ceiling is 0. */
     tokenWeiPerEth?: bigint;
+    /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
+    fpcFundingCut?: bigint;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
@@ -312,9 +317,13 @@ export class PortalFactory {
 
     const owner = EthAddress.fromString(l1Client.account.address);
     const pool = existingPool ?? this.rollupSetup.pool;
+    // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
+    const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
       pool: pool.address,
+      fpcFunder: fpcFunderAddress,
+      fpcFundingCut,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),
@@ -404,6 +413,7 @@ export class PortalFactory {
       pool,
       withdrawalSubsidyManagerAddress,
       token,
+      fpcFunderAddress,
     };
     const portalInstance = new Portal(
       this.rollupSetup,

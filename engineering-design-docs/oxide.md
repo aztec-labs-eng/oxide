@@ -46,6 +46,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext (and message sizes) on requests and a single plaintext "fetch attestation" RPC.                                                     |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
 | **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                    |
+| **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that receives the FPC funding cut the portal skims from deposits and non-frozen withdrawals, and converts it into fee juice for a fixed L2 beneficiary FPC. |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                      |
 
@@ -187,7 +188,7 @@ $$
 
 > **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via the stealth-address scheme described in [the SIPA design doc](./sipa.md#deposit-stealth-address-cryptography) — periphery infrastructure layered on top of the portal, not part of the core protocol.
 
-The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract, the contract checks `amount` is within initial limits and then it transfers `amount` to itself and deposits to Aztec using the standard flow (calling `Inbox` contract).
+The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is above the FPC funding cut and within initial limits, transfers `amount` to itself, sends the flat cut to the FPC Funder, and deposits the remainder (`amount - FPC_FUNDING_CUT`) to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is therefore the net amount, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
 
 Then the network makes the message available in the network state and then when the user wants to spend the deposit the user provides to the TEE:
 
@@ -322,7 +323,15 @@ When processing a withdrawal, the L1 portal performs four checks:
 3. **Archive root.** The portal re-derives the archive root from the caller-named checkpoint, which must be proven, so callers cannot name an unrecorded or unproven root. Enclaves sign over block hashes chaining to prior ones, so the anchor inherently ties the withdrawal to the whole history of funds that led to it. The withdrawal's backing comes from the outbox check above.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
-All must pass. The portal then transfers `amount - processorTip - proverTip` to the destination address. The two tip amounts stay in the portal's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable.
+All must pass. The portal then transfers `amount - processorTip - proverTip - FPC_FUNDING_CUT` to the destination address. The two tip amounts stay in the portal's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable. The FPC funding cut goes directly to the FPC funder contract. It's capped at the post-tip net amount (a small withdrawal transfers zero to the user) and is waived if the portal is frozen.
+
+## FPC funding cut
+
+The portal skims a flat `FPC_FUNDING_CUT` (an immutable, denominated in the underlying token) from each deposit and each non-frozen withdrawal, and transfers it to the `FPCFunder` periphery contract. Refund flows never pay the cut.
+
+The FPC Funder converts its balance into the rollup's fee asset and deposits the result through the fee juice portal for a fixed L2 beneficiary FPC. The contract is ownerless and fully permissionless: the swap route is fixed in code per deployment. The fee juice claim uses the public constant secret, so anyone can complete it on L2.
+
+`swapAndDepositAsFeeJuice()` pays the caller a bounty from the balance, in the input token, before the swap. The bounty share ramps linearly from a minimum to a maximum over a fixed window after the last `swapAndDepositAsFeeJuice()`, so the reward grows until a call becomes profitable.
 
 ## Forced Rollup Migration
 

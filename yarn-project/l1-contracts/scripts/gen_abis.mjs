@@ -28,6 +28,7 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
+  IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   IDepositSubsidyManager: {
     root: FOUNDRY_OUT,
     rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',

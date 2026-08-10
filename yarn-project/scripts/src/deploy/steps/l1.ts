@@ -36,6 +36,12 @@ import { readPricingConfigEnv } from './config.js';
  * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
+ *
+ * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
+ * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
+ * deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
+ * FPCFunderBOLD hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
+ * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -61,6 +67,8 @@ interface DeployManifest {
   operationExecutor: string;
   /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
   firstProverProofSubmitter: string;
+  /** The FPCFunder the portal skims its FPC funding cut to. */
+  fpcFunder: string;
 }
 
 /** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
@@ -116,6 +124,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     pin,
     l1RpcUrl,
     etherscanKey,
+    fpcBeneficiary,
   ] = await Promise.all([
     state.token(),
     state.certManager(),
@@ -127,6 +136,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
+    state.fpcBeneficiary(),
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
@@ -151,6 +161,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_ACCOUNT_REGISTRY: accountRegistry,
+    OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
+    OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {
@@ -239,6 +251,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
+    await state.setFpcFunder(manifest.fpcFunder);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -299,6 +312,7 @@ function readManifest(): DeployManifest {
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
+    'fpcFunder',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
@@ -337,6 +351,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     withdrawalSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
+    fpcFunder,
     verifiers,
   ] = await Promise.all([
     state.chainId(),
@@ -348,6 +363,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
+    state.getFpcFunder(),
     state.getVerifiers(),
   ]);
   if (!portal) {
@@ -368,6 +384,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     withdrawalSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
+    fpcFunder,
     ...verifiers,
   });
 }
@@ -382,6 +399,13 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
+    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed BOLD route.
+    [
+      'fpcFunder',
+      chainId === '1'
+        ? 'src/periphery/fpc_funder/FPCFunderBOLD.sol:FPCFunderBOLD'
+        : 'src/periphery/fpc_funder/FPCFunderTestnet.sol:FPCFunderTestnet',
+    ],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

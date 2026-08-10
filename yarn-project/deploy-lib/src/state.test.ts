@@ -447,6 +447,28 @@ describe('VersionState relayer key', () => {
   });
 });
 
+describe('VersionState FPC beneficiary', () => {
+  const value = `0x${'11'.repeat(32)}`;
+
+  it('round-trips the value', async () => {
+    const { st } = newState('v9');
+    await st.writeFpcBeneficiary(value);
+    expect(await st.fpcBeneficiary()).toBe(value);
+  });
+
+  it('points at the seed command when the value is missing', async () => {
+    const { st } = newState('v9');
+    expect(await st.getFpcBeneficiary()).toBeUndefined();
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --deployment-env dev --version v9 --fpc-beneficiary/);
+  });
+
+  it('rejects a malformed stored value', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.versionParam('fpc-beneficiary'), '0xdead');
+    await expect(st.getFpcBeneficiary()).rejects.toThrow(/bytes32/);
+  });
+});
+
 describe('isParameterNotFound', () => {
   it('matches the SDK ParameterNotFound shape only', () => {
     expect(isParameterNotFound(named('ParameterNotFound', 'x'))).toBe(true);

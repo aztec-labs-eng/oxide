@@ -455,6 +455,8 @@ async function deployDepositL1(
   const portal = await deployOxidePortal(l1Client, {
     owner,
     pool: depositPool,
+    fpcFunder: EthAddress.random(),
+    fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),

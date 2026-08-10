@@ -58,6 +58,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     boldPortal = new OxidePortal(
       OWNER,
       address(pool),
+      FPC_FUNDER,
+      fpcFundingCut,
       certManager,
       nitroValidator,
       BOLD,
