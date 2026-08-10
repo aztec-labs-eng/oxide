@@ -10,6 +10,24 @@ It reads the contract deployment addresses from the deployment env manifest (`--
 
 Run `oxide-relayer run --help` for the full option list.
 
+## How to run it
+
+The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the version to serve, a funded L1 signer, and a writable path for its SQLite state:
+
+```bash
+oxide-relayer run \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
+  --version v4 \
+  --l1-rpc https://<ethereum-rpc> \
+  --aztec-node https://<aztec-node> \
+  --signer keystore \
+  --keystore /data/relayer.json \
+  --keystore-password-file /run/secrets/relayer-keystore-password \
+  --modes deposits,withdrawals
+```
+
+Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
+
 ## User flows
 
 The relayer runs one or more modes, selected with `--modes`. Each mode is one user flow.
