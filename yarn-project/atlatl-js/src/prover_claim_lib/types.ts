@@ -30,9 +30,8 @@ export interface ProverClaimDiscoveryPortalAdaptor {
   buildProverClaims(tx: ObservedTx, portal: PortalContext): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
-/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. a freeze cuts
- *  off the burn). For any other failure mode (RPC hiccup, enclave refusal on a bogus signature) the adaptor
- *  throws; the collector logs and skips the claim, and the checkpoint still advances. */
+/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
+ *  cut off by a freeze). */
 export type BuildProverClaimResult =
   | { status: 'success'; proverClaim: ProverClaim }
   | { status: 'error'; reason: string };
