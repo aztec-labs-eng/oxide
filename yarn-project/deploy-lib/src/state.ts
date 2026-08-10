@@ -66,6 +66,9 @@ export interface FleetShared {
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
   privateSubnetIds: string[];
+  /** Full OTLP/HTTP metrics URL of the env's private OTel collector; injected into producer task
+   *  definitions verbatim as OTEL_EXPORTER_OTLP_METRICS_ENDPOINT. */
+  otelCollectorEndpoint: string;
 }
 
 /** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
@@ -404,6 +407,7 @@ export class VersionState {
       alarmsTopicArn,
       subnetIds,
       privateSubnetIds,
+      otelCollectorEndpoint,
     ] = await Promise.all([
       this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
@@ -420,6 +424,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
+      this.getRequiredShared(this.sharedParam('otel/collector-endpoint')),
     ]);
     return {
       eifBucket,
@@ -437,6 +442,7 @@ export class VersionState {
       alarmsTopicArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
+      otelCollectorEndpoint,
     };
   }
 

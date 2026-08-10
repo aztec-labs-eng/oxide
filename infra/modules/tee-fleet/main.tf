@@ -299,16 +299,6 @@ data "aws_iam_policy_document" "router_task" {
     resources = ["*"]
   }
   statement {
-    sid       = "PublishFleetLoad"
-    actions   = ["cloudwatch:PutMetricData"]
-    resources = ["*"]
-    condition {
-      test     = "StringEquals"
-      variable = "cloudwatch:namespace"
-      values   = ["Oxide/TeeFleet"]
-    }
-  }
-  statement {
     sid       = "MeterIpBudget"
     actions   = ["dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.ip_budget.arn]
