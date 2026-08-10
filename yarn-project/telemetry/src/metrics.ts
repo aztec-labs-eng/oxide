@@ -81,6 +81,18 @@ export const TEE_ROUTER_UPSTREAM_FAILURE = defineMetric({
   optionalAttributes: [],
 });
 
+// A gauge, not a counter: the awsemf exporter converts cumulative counters to deltas and uses the
+// first observation as the baseline, so a one-shot counter increment would arrive in CloudWatch as 0.
+export const TELEMETRY_SYNTHETIC = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.telemetry.synthetic',
+  description: 'Synthetic datapoints sent to verify the collector-to-CloudWatch pipeline end to end.',
+  unit: '{datapoint}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const METRIC_DEFINITIONS = [
   TEE_ROUTER_REQUEST_COUNT,
   TEE_ROUTER_REQUEST_DURATION,
@@ -89,6 +101,7 @@ export const METRIC_DEFINITIONS = [
   TEE_ROUTER_DISCOVERY_AGE,
   TEE_ROUTER_DISCOVERY_FAILURE,
   TEE_ROUTER_UPSTREAM_FAILURE,
+  TELEMETRY_SYNTHETIC,
 ] as const;
 
 validateRegistry(ATTRIBUTE_DEFINITIONS, METRIC_DEFINITIONS);
