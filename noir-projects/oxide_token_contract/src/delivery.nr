@@ -55,7 +55,7 @@ pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedN
         ),
         Option::some(new_note.note_hash_counter),
         new_note.owner,
-        MessageDelivery::onchain_constrained(),
+        MessageDelivery::onchain_unconstrained(),
     );
 
     // Safety: Offchain effects are by definition unconstrained.
