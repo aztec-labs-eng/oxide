@@ -130,7 +130,7 @@ pub contract OxideToken {
         // Emit an onchain event to the recipient for discovery
         self.emit(Transfer { from, to, amount }).deliver_to(
             to,
-            MessageDelivery::onchain_constrained(),
+            MessageDelivery::onchain_unconstrained(),
         );
     }
 
