@@ -285,7 +285,7 @@ export class ProfitableJobManager {
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
     // The reward is in the 18-decimal USD-pegged Portal underlying, so it is already on the oracle's quote scale.
-    const gasCostValue = await this.options.priceOracle.ethToUSD(gas * gasPriceWei);
+    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * gasPriceWei);
     const profit = reward - gasCostValue;
 
     if (profit < minProfit) {

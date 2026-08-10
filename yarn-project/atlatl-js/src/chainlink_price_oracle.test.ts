@@ -35,47 +35,47 @@ describe('ChainlinkPriceOracle', () => {
     };
   });
 
-  describe('ethToUSD', () => {
+  describe('weiToUSD', () => {
     it('converts wei to USD-18 with the DepositSubsidyManager formula', async () => {
       // 1 ETH at $3000 is 3000 USD, i.e. 3000e18 — which is also 3000 units of the 18-decimal USD-pegged token.
-      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
 
     it('rounds a sub-unit remainder up', async () => {
       // A price with a sub-cent tail leaves a remainder on 1 wei, which the ceiling keeps as a full unit.
       answer = USD_PER_ETH + 1n;
-      await expect(makeOracle().ethToUSD(1n)).resolves.toBe(3_001n);
+      await expect(makeOracle().weiToUSD(1n)).resolves.toBe(3_001n);
     });
 
     it('keeps the per-unit price of one wei non-zero, as callers that quote per-unit prices require', async () => {
-      await expect(makeOracle().ethToUSD(1n)).resolves.toBe(3_000n);
+      await expect(makeOracle().weiToUSD(1n)).resolves.toBe(3_000n);
     });
 
     it('throws on a non-positive feed answer', async () => {
       answer = 0n;
-      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
       answer = -1n;
-      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).rejects.toThrow(/refusing to price/);
     });
 
     it('ages the answer against the L1 timestamp, not the wall clock', async () => {
       // Fresh by wall clock, 2h old by L1 time: the L1 clock is the one `updatedAt` is on, so this is stale.
       updatedAt = BigInt(Math.floor(Date.now() / 1000));
       l1Timestamp = updatedAt + 2n * HOUR;
-      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/stale/);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).rejects.toThrow(/stale/);
     });
 
     it('takes the max price age as its boundary, as the subsidy managers do', async () => {
       updatedAt = l1Timestamp - HOUR; // exactly the 1h max age, which the `>` comparison still calls fresh
-      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
 
       updatedAt -= 1n;
-      await expect(makeOracle().ethToUSD(10n ** 18n)).rejects.toThrow(/stale/);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).rejects.toThrow(/stale/);
     });
 
     it('reads an answer from a block after the one it aged against as fresh', async () => {
       updatedAt = l1Timestamp + 12n; // the feed updated in the next block, so the age is negative
-      await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
+      await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
   });
 

@@ -102,7 +102,7 @@ export class L1OperationSubmitter {
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
       if (!this.deps.allowUnprofitable) {
         // Break-even for the exact tx being sent, in payout-token units.
-        minPayout = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
+        minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
       }
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {

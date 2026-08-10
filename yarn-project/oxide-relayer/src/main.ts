@@ -52,7 +52,6 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     if (l1TxUtils) {
       await l1TxUtils.loadStateAndResumeMonitoring();
     }
-    // One oracle serves every mode, priced with the chain's canonical ETH/USD feed.
     const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, { chainId });
     console.log(
       [

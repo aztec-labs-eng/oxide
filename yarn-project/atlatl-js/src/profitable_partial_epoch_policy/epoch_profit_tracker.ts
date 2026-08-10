@@ -210,7 +210,7 @@ export class EpochProfitTracker {
     );
 
     const gas = batchGas + this.options.rollupSubmitEpochProofGas;
-    const gasCostValue = await this.options.priceOracle.ethToUSD(gas * gasPriceWei);
+    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * gasPriceWei);
     const provingCostValue = this.options.provingCostPerCheckpoint * BigInt(checkpointCount);
     const profit = rewardValue - gasCostValue - provingCostValue;
 

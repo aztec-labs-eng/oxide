@@ -65,8 +65,8 @@ interface ProfitAwareFeeCapParams {
   minProfit: bigint;
   /** Gas units the sweep is expected to consume. */
   gasLimit: bigint;
-  /** Quote-currency value of one wei of the native gas token (the oracle's per-wei native-token price). */
-  nativeUnitPrice: bigint;
+  /** Value of one wei in the oracle's common quote currency, so a wei count divides out of a quoted value. */
+  usdPerWei: bigint;
   networkMaxFeePerGas: bigint;
 }
 
@@ -77,8 +77,8 @@ interface ProfitAwareFeeCapParams {
  * Floor at `networkMaxFeePerGas` as minimum needed for inclusion.
  */
 export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams): bigint {
-  const { rewardValue, minProfit, gasLimit, nativeUnitPrice, networkMaxFeePerGas } = params;
-  if (gasLimit <= 0n || nativeUnitPrice <= 0n) {
+  const { rewardValue, minProfit, gasLimit, usdPerWei, networkMaxFeePerGas } = params;
+  if (gasLimit <= 0n || usdPerWei <= 0n) {
     return networkMaxFeePerGas;
   }
 
@@ -87,7 +87,7 @@ export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams):
     return networkMaxFeePerGas;
   }
 
-  const feeCeiling = affordableValue / nativeUnitPrice / gasLimit;
+  const feeCeiling = affordableValue / usdPerWei / gasLimit;
   return feeCeiling > networkMaxFeePerGas ? feeCeiling : networkMaxFeePerGas;
 }
 

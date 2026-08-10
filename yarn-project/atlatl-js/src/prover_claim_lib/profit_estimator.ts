@@ -46,7 +46,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
 
   // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
-    const gasCostValue = await priceOracle.ethToUSD(gas * gasPriceWei);
+    const gasCostValue = await priceOracle.weiToUSD(gas * gasPriceWei);
     return isProfitable({
       profit: reward - gasCostValue,
       rewardValue: reward,

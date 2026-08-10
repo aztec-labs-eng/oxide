@@ -267,18 +267,18 @@ export class DepositSweepSubmitter {
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
-        const nativeUnitPrice = await this.deps.priceOracle.ethToUSD(1n);
+        const usdPerWei = await this.deps.priceOracle.weiToUSD(1n);
         gasPrice = {
           ...gasPrice,
           maxFeePerGas: computeProfitAwareMaxFeePerGas({
             rewardValue,
             minProfit: this.deps.config.minProfit,
             gasLimit,
-            nativeUnitPrice,
+            usdPerWei,
             networkMaxFeePerGas: gasPrice.maxFeePerGas,
           }),
         };
-        const gasCostValue = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
+        const gasCostValue = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
         profit = evaluateProfit({ rewardValue, gasCostValue, minProfit: this.deps.config.minProfit });
       }
     } catch (err) {

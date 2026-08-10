@@ -93,7 +93,7 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
 }
 
 const identityOracle = {
-  ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as unknown as ChainlinkPriceOracle;
 
 function buildSubmitter(

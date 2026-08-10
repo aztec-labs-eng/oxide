@@ -45,10 +45,10 @@ const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
 // A trivial oracle: gas is free and ETH prices to zero — so any positive processor tip makes the batch profitable
 // and the publisher's executor minPayout is always zero. (Both the publisher's minPayout and the job manager's gas
-// pricing come from ethToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization
+// pricing come from weiToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization
 // rather than pricing.
 const priceOracle = {
-  ethToUSD: () => Promise.resolve(0n),
+  weiToUSD: () => Promise.resolve(0n),
 } as unknown as ChainlinkPriceOracle;
 
 /** Free gas at selection, so a batch reaches the publisher on its tip alone rather than on real anvil gas prices. */
@@ -336,7 +336,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       // break-even minPayout (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
       // free for the selection side so the batch is still handed to the publisher.
       const minPayoutOracle = {
-        ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
+        weiToUSD: (wei: bigint) => Promise.resolve(wei),
       } as unknown as ChainlinkPriceOracle;
       const minPayoutPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const minPayoutSigner = createExtendedL1Client(

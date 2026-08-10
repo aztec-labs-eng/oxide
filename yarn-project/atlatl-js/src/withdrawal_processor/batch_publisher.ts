@@ -85,7 +85,7 @@ export class BatchPublisher {
       // carries, so a payout of at least that value keeps the tx from landing at a loss.
       const minPayout = this.options.allowUnprofitable
         ? 0n
-        : await this.options.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
+        : await this.options.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
 
       if (quotedPayout < minPayout) {
         this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);

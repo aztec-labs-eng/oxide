@@ -58,7 +58,7 @@ describe('EpochProfitTracker', () => {
   // 10^18 wei is one ETH, which is `ETH_USD_RATE` dollars, or `ETH_USD_RATE * 10^18` in the 18-decimal quote
   // currency. The 10^18 cancels, so the rate alone converts wei to the quote scale.
   const priceOracle = {
-    ethToUSD: (wei: bigint) => Promise.resolve(wei * ETH_USD_RATE),
+    weiToUSD: (wei: bigint) => Promise.resolve(wei * ETH_USD_RATE),
   } as unknown as ChainlinkPriceOracle;
 
   const getGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);

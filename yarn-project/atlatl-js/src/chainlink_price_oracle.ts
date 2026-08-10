@@ -47,13 +47,7 @@ export function priceFeedForChainId(chainId: bigint): EthAddress {
   return EthAddress.fromString(FEED_BY_CHAIN_ID[chainId.toString()] ?? FEED_BY_CHAIN_ID['1']);
 }
 
-/**
- * Price oracle backed by a Chainlink ETH/USD feed.
- *
- * Quotes are in USD scaled to 18 decimals. That scale doubles as an amount of the Portal underlying, because the
- * underlying is USD-pegged and 18-decimal (BOLD on prod, a TestERC20 on every other deployment env), so a caller
- * that wants a payout in token units reads the same quote.
- */
+/** Price oracle backed by a Chainlink ETH/USD feed. */
 export class ChainlinkPriceOracle {
   /** The feed this oracle prices with, resolved from the chain id. */
   public readonly feed: EthAddress;
@@ -65,14 +59,12 @@ export class ChainlinkPriceOracle {
     this.feed = priceFeedForChainId(options.chainId);
   }
 
-  /**
-   * The USD value of `ethAmount` wei, scaled to 18 decimals. Rounds up.
-   */
-  async ethToUSD(ethAmount: bigint): Promise<bigint> {
+  /** The USD value of `wei`, scaled to 18 decimals. Rounds up. */
+  async weiToUSD(wei: bigint): Promise<bigint> {
     const usdPerEth = await this.#readUsdPerEth();
     // wei is already 18-decimal, so USD-18 = wei * usdPerEth / 10**FEED_DECIMALS.
     const denominator = 10n ** FEED_DECIMALS;
-    return (ethAmount * usdPerEth + denominator - 1n) / denominator;
+    return (wei * usdPerEth + denominator - 1n) / denominator;
   }
 
   /** The latest ETH/USD answer, scaled by `10**feedDecimals`. Throws on a non-positive or stale answer. */

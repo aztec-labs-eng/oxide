@@ -15,7 +15,7 @@ import { createPortalConfig } from './portal_config.js';
 
 // Identity price oracle: token/native prices pass through and gas costs 1 wei, so profit is exactly tip - gas.
 const priceOracle = {
-  ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as any;
 
 const getGasPriceWei = () => Promise.resolve(1n);

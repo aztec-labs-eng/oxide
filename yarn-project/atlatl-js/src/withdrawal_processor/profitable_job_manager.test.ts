@@ -22,7 +22,7 @@ describe('ProfitableJobManager', () => {
   let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
   let getGasPriceWei: jest.Mock<() => Promise<bigint>>;
-  let ethToUSD: jest.Mock<(ethAmount: bigint) => Promise<bigint>>;
+  let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[]) => void>;
   let onError: jest.Mock<(error: unknown) => void>;
@@ -86,7 +86,7 @@ describe('ProfitableJobManager', () => {
         }),
       } as any,
       senderAddress: EthAddress.random(),
-      priceOracle: (priceOracle ?? { ethToUSD }) as any,
+      priceOracle: (priceOracle ?? { weiToUSD }) as any,
       getGasPriceWei,
       transactionPolicy: { maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
@@ -152,7 +152,7 @@ describe('ProfitableJobManager', () => {
     });
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
     getGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
-    ethToUSD = jest.fn((ethAmount: bigint) => Promise.resolve(ethAmount));
+    weiToUSD = jest.fn((wei: bigint) => Promise.resolve(wei));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     addBatch = jest.fn();
     onError = jest.fn();
@@ -166,7 +166,7 @@ describe('ProfitableJobManager', () => {
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
       expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 10n });
-      expect(ethToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
+      expect(weiToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
     });
 
     it('adds the executor overhead to the quoted batch gas, pricing the tx the publisher actually sends', async () => {
@@ -175,7 +175,7 @@ describe('ProfitableJobManager', () => {
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
       // estimateGas returns 200k for the bare Pool call; the profit check prices the executor-wrapped tx.
-      expect(ethToUSD).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
+      expect(weiToUSD).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
     });
 
     it('with allowUnprofitable, skips all price and subsidy queries', async () => {

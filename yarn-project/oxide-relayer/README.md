@@ -74,7 +74,7 @@ An EIP-1559 transaction can never cost more than `gasLimit * maxFeePerGas`.
 The relayer therefore knows the worst-case cost of a transaction before it signs it.
 
 The gas limit is estimated using `eth_estimateGas`.
-Then based on that we can compute the minimum USD payoud as `minPayout = ethToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
+Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
 Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
 This is then used along with Flasbots protect that drops reverting transactions to guarantee that a relayer doesn't turn a loss.

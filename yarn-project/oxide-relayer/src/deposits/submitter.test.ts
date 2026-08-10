@@ -196,10 +196,10 @@ function fakeResolver(inScope = true) {
   return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
-function fakePriceOracle(opts: { nativePrice?: bigint } = {}): ChainlinkPriceOracle {
-  const nativePrice = opts.nativePrice ?? 1n;
+function fakePriceOracle(opts: { usdPerWei?: bigint } = {}): ChainlinkPriceOracle {
+  const usdPerWei = opts.usdPerWei ?? 1n;
   return {
-    ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount * nativePrice),
+    weiToUSD: (wei: bigint) => Promise.resolve(wei * usdPerWei),
   } as unknown as ChainlinkPriceOracle;
 }
 
@@ -464,7 +464,7 @@ describe('DepositSweepSubmitter', () => {
       const client = fakeClient();
       const l1 = fakeL1TxUtilsAndStore();
       const priceOracle = {
-        ethToUSD: jest.fn((_ethAmount: bigint) => Promise.reject(new Error('unused'))),
+        weiToUSD: jest.fn((_wei: bigint) => Promise.reject(new Error('unused'))),
       };
 
       const summary = await makeSubmitter(store, {
@@ -475,7 +475,7 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      expect(priceOracle.ethToUSD).not.toHaveBeenCalled();
+      expect(priceOracle.weiToUSD).not.toHaveBeenCalled();
       expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
     });
   });
@@ -499,7 +499,7 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const client = fakeClient({ depositFee: 2_000_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const priceOracle = fakePriceOracle({ nativePrice: 3n });
+      const priceOracle = fakePriceOracle({ usdPerWei: 3n });
 
       await makeSubmitter(store, { client, l1, priceOracle, allowUnprofitable: false }).runOnce();
 

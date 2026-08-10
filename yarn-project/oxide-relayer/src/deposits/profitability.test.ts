@@ -98,7 +98,7 @@ describe('computeProfitAwareMaxFeePerGas', () => {
   const base = {
     minProfit: 0n,
     gasLimit: 100_000n,
-    nativeUnitPrice: 1n,
+    usdPerWei: 1n,
     networkMaxFeePerGas: 10n,
   };
 
@@ -113,7 +113,7 @@ describe('computeProfitAwareMaxFeePerGas', () => {
     const result = computeProfitAwareMaxFeePerGas({
       ...base,
       rewardValue: 2_000_000n,
-      nativeUnitPrice: 3n,
+      usdPerWei: 3n,
     });
     expect(result).toBe(10n);
   });
@@ -124,7 +124,7 @@ describe('computeProfitAwareMaxFeePerGas', () => {
   });
 
   it('falls back to the network estimate when the native unit price is unknown (zero)', () => {
-    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, nativeUnitPrice: 0n });
+    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, usdPerWei: 0n });
     expect(result).toBe(10n);
   });
 });

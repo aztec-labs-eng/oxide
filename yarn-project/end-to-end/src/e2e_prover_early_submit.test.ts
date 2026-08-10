@@ -36,7 +36,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
 const priceOracle = {
-  ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as unknown as ChainlinkPriceOracle;
 
 /** The other half of "gas is free": without it the epoch would be priced at real anvil gas prices. */
