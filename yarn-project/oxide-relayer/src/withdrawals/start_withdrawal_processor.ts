@@ -1,12 +1,11 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -17,7 +16,7 @@ export async function startWithdrawalProcessor(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
-  l1TxUtils: L1TxUtils,
+  l1TxUtils: QueuedL1TxUtils,
   node: AztecNode,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideTippedWithdrawalProcessor> {

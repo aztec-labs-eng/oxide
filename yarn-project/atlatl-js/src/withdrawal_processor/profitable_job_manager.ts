@@ -280,7 +280,7 @@ export class ProfitableJobManager {
     minProfitMarginBps,
   }: {
     gas: bigint;
-    /** Same price the batch was quoted and will be pinned at; keeps this check consistent with the quote. */
+    /** Same price the batch was quoted at; keeps this check consistent with the quote. */
     gasPriceWei: bigint;
     reward: bigint;
     minProfit: bigint;

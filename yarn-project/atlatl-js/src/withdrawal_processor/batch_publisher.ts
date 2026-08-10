@@ -1,5 +1,5 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { type GasPrice, type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
@@ -10,9 +10,9 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
-import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
+import { CandidateWithdrawalJob, ProvenWithdrawalJob, WithdrawalJob } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export interface BatchPublisherOptions {
@@ -21,8 +21,9 @@ export interface BatchPublisherOptions {
   outbox: OutboxContract;
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  portals: PortalConfig[];
-  l1TxUtils: L1TxUtils;
+  /** The highest priority fee (wei) reimbursed by the subsidy. */
+  getMaxReimbursedPriorityFeeWei: () => Promise<bigint>;
+  l1TxUtils: QueuedL1TxUtils;
   maxRetries: number;
   allowUnprofitable: boolean;
   onError?: (error: unknown) => void | Promise<void>;
@@ -31,13 +32,9 @@ export interface BatchPublisherOptions {
 
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
-  private readonly subsidyModelByPortal = new Map<string, PortalConfig['subsidyModel']>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
-    for (const { context, subsidyModel } of options.portals) {
-      this.subsidyModelByPortal.set(portalId(context.l1Portal), subsidyModel);
-    }
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
   }
 
@@ -78,7 +75,7 @@ export class BatchPublisher {
       // Get the batch payout, gas price and estimate gas limit
       const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
         this.#quotePayout(data, token),
-        this.#resolveGasPrice(l1Portal),
+        this.#resolveGasPrice(),
         this.options.l1TxUtils.estimateGas(this.options.l1TxUtils.getSenderAddress().toString(), {
           to: this.options.operationExecutor.toString(),
           data: this.#executeCalldata(data, token, 0n),
@@ -99,9 +96,9 @@ export class BatchPublisher {
         return;
       }
 
-      await this.#send(
+      await this.options.l1TxUtils.sendAndMonitorTransactionWithGasPrice(
         { to: this.options.operationExecutor.toString(), data: this.#executeCalldata(data, token, minPayout) },
-        gasLimit,
+        { gasLimit },
         gasPrice,
       );
     } catch (error) {
@@ -168,33 +165,23 @@ export class BatchPublisher {
   }
 
   /**
-   * The network gas estimate, with the priority fee clamped down to the subsidy model's tip cap. A tip above that
-   * cap is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor `minPayout`
-   * is priced off it, so a raise would only widen the payout a batch must clear.
+   * The network gas estimate, with the priority fee clamped down to the highest one that gets reimbursed. A priority
+   * fee above that is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor
+   * `minPayout` is priced off it, so a raise would only widen the payout a batch must clear.
+   * 
+   * TODO(benesjan): GasPrice is a terrble name here. Updte it once
+   * https://github.com/AztecProtocol/aztec-packages/pull/25152 is hopefully merged.
+   * 
+   * TODO(benesjan): Isn't fiddling with the priority fee a complexity with no real gain? I don't think it fluctuates
+   * much. Can't we have the max be simply a constant?
    */
-  async #resolveGasPrice(l1Portal: EthAddress): Promise<GasPrice> {
-    const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
+  async #resolveGasPrice(): Promise<GasPrice> {
     const { maxFeePerGas, maxPriorityFeePerGas } = await this.options.l1TxUtils.getGasPrice();
-    const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
+    const priorityFeeCap = await this.options.getMaxReimbursedPriorityFeeWei();
     return {
       maxFeePerGas,
-      maxPriorityFeePerGas: tipCap !== undefined && tipCap < maxPriorityFeePerGas ? tipCap : maxPriorityFeePerGas,
+      maxPriorityFeePerGas: priorityFeeCap < maxPriorityFeePerGas ? priorityFeeCap : maxPriorityFeePerGas,
     };
-  }
-
-  /**
-   * Send with the gas limit pinned to the `minPayout = 0` estimate, raised by
-   * {@link EXECUTOR_MIN_PAYOUT_CALLDATA_GAS} for the non-zero `minPayout` of this transaction. The estimate must run
-   * with `minPayout = 0` because a starved batch settles nothing, pays no reward, and would revert on a non-zero
-   * `minPayout` instead of landing empty (see `PoolContract.processWithdrawals`).
-   */
-  async #send(request: L1TxRequest, gasLimit: bigint, gasPrice: GasPrice): Promise<void> {
-    const { l1TxUtils } = this.options;
-    if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
-      await l1TxUtils.sendAndMonitorTransaction(request, { gasLimit });
-      return;
-    }
-    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, { gasLimit }, gasPrice);
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
@@ -206,6 +193,7 @@ export class BatchPublisher {
   }
 }
 
+// TODO(benesjan): This is not a place for a utility function like this.
 export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {
   return {
     processData: job.processData!,

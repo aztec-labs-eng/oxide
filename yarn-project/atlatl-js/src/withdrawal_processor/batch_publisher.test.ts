@@ -10,10 +10,9 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import type { SubsidyModel } from '../subsidy_model.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, PortalConfig, PortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
@@ -39,7 +38,7 @@ describe('BatchPublisher', () => {
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let getGasPrice: jest.Mock<() => Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>>;
-  let sendAndMonitorTransaction: jest.Mock<(...args: any[]) => Promise<unknown>>;
+  let sendWithGasPrice: jest.Mock<(...args: any[]) => Promise<unknown>>;
   let ethToUSD: jest.Mock<(ethAmount: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let onError: jest.Mock<(error: unknown) => void>;
@@ -111,8 +110,25 @@ describe('BatchPublisher', () => {
   const publish = (batch: CandidateWithdrawalJob[], target: BatchPublisher = publisher) =>
     (target as any).publishBatch(batch);
 
-  const makePublisher = (overrides: Partial<BatchPublisherOptions> = {}) =>
-    new BatchPublisher({
+  const makePublisher = (overrides: Partial<BatchPublisherOptions> = {}) => {
+    const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
+    const l1TxUtils = new QueuedL1TxUtils(
+      { simulateContract: (...args: any[]) => (simulateContract as any)(...args) } as any,
+      EthAddress.random(),
+      signer,
+      undefined,
+      undefined,
+      {},
+      false,
+      undefined,
+    );
+    jest.spyOn(l1TxUtils, 'getGasPrice').mockImplementation((() => getGasPrice()) as any);
+    jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation(((...args: any[]) => estimateGas(...args)) as any);
+    jest
+      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
+      .mockImplementation(((...args: any[]) => sendWithGasPrice(...args)) as any);
+
+    return new BatchPublisher({
       store,
       pool: { address: poolAddress } as any,
       outbox: {
@@ -120,19 +136,15 @@ describe('BatchPublisher', () => {
       } as any,
       operationExecutor,
       priceOracle: { ethToUSD: (...args: any[]) => (ethToUSD as any)(...args) } as any,
-      portals: [],
-      l1TxUtils: {
-        getSenderAddress: () => EthAddress.random(),
-        getGasPrice: (...args: any[]) => (getGasPrice as any)(...args),
-        estimateGas: (...args: any[]) => (estimateGas as any)(...args),
-        sendAndMonitorTransaction: (...args: any[]) => (sendAndMonitorTransaction as any)(...args),
-        client: { simulateContract: (...args: any[]) => (simulateContract as any)(...args) },
-      } as any,
+      // A cap far above the network priority fee by default; the clamp tests override this.
+      getMaxReimbursedPriorityFeeWei: () => Promise.resolve(1_000n),
+      l1TxUtils,
       maxRetries: MAX_RETRIES,
       allowUnprofitable: false,
       onError,
       ...overrides,
     });
+  };
 
   // Decode the `execute(target, data, payoutToken, minPayout)` calldata of a captured send request.
   const decodeExecute = (data: Hex) => {
@@ -159,7 +171,7 @@ describe('BatchPublisher', () => {
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
     estimateGas = jest.fn(() => Promise.resolve(GAS_LIMIT));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 5n }));
-    sendAndMonitorTransaction = jest.fn(() => Promise.resolve({}));
+    sendWithGasPrice = jest.fn(() => Promise.resolve({ receipt: {}, state: {} }));
     ethToUSD = jest.fn(() => Promise.resolve(0n));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onError = jest.fn();
@@ -167,47 +179,14 @@ describe('BatchPublisher', () => {
     publisher = makePublisher();
   });
 
-  const makePinnedPublisher = (
-    maxPriorityFeeWei: bigint | undefined,
-    network = { maxFeePerGas: 10n, maxPriorityFeePerGas: 5n },
-  ) => {
-    const subsidyModel: SubsidyModel = {
-      quoteBatch: () => ({ subsidy: 0n }),
-      getMaxPriorityFeeWei: () => Promise.resolve(maxPriorityFeeWei),
-    };
-    const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    const l1TxUtils = new QueuedL1TxUtils(
-      { simulateContract: (...args: any[]) => (simulateContract as any)(...args) } as any,
-      EthAddress.random(),
-      signer,
-      undefined,
-      undefined,
-      {},
-      false,
-      undefined,
-    );
-    jest.spyOn(l1TxUtils, 'getGasPrice').mockResolvedValue(network as any);
-    jest.spyOn(l1TxUtils, 'estimateGas').mockResolvedValue(GAS_LIMIT);
-    const sendWithGasPrice = jest
-      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
-      .mockResolvedValue({ receipt: {}, state: {} } as any);
-    const portal: PortalConfig = {
-      context,
-      adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
-      subsidyModel,
-    };
-    const pinnedPublisher = makePublisher({ portals: [portal], l1TxUtils });
-    return { pinnedPublisher, sendWithGasPrice };
-  };
-
   it('submits execute(pool, poolCalldata, portalToken, minPayout) to the executor', async () => {
     ethToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
     await publish([job]);
 
-    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
-    const [request] = sendAndMonitorTransaction.mock.calls[0] as [{ to: string; data: Hex }];
+    expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
+    const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
     expect(request.to.toLowerCase()).toBe(operationExecutor.toString());
     const decoded = decodeExecute(request.data);
     expect(decoded.target.toLowerCase()).toBe(poolAddress.toString());
@@ -241,7 +220,7 @@ describe('BatchPublisher', () => {
     const [, estimateRequest] = estimateGas.mock.calls[0] as [unknown, { to: string; data: Hex }];
     expect(estimateRequest.to.toLowerCase()).toBe(operationExecutor.toString());
     expect(decodeExecute(estimateRequest.data).minPayout).toBe(0n);
-    const [, gasConfig] = sendAndMonitorTransaction.mock.calls[0] as [unknown, { gasLimit: bigint }];
+    const [, gasConfig] = sendWithGasPrice.mock.calls[0] as [unknown, { gasLimit: bigint }];
     expect(gasConfig.gasLimit).toBe(SENT_GAS_LIMIT);
   });
 
@@ -252,27 +231,27 @@ describe('BatchPublisher', () => {
     await publish([job], permissivePublisher);
 
     expect(ethToUSD).not.toHaveBeenCalled();
-    const [request] = sendAndMonitorTransaction.mock.calls[0] as [{ to: string; data: Hex }];
+    const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
     expect(decodeExecute(request.data).minPayout).toBe(0n);
   });
 
   it('prices minPayout at the maxFeePerGas the tx is sent with', async () => {
     ethToUSD.mockResolvedValue(1n);
     const network = { maxFeePerGas: 42n, maxPriorityFeePerGas: 5n };
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(undefined, network);
+    getGasPrice.mockResolvedValue(network);
     const job = await seedCandidate(1n);
 
-    await publish([job], pinnedPublisher);
+    await publish([job]);
 
     expect(ethToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
   });
 
-  it('clamps the priority fee to the subsidy model tip cap', async () => {
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(2n);
+  it('clamps the priority fee to the reimbursed maximum', async () => {
+    const cappedPublisher = makePublisher({ getMaxReimbursedPriorityFeeWei: () => Promise.resolve(2n) });
     const job = await seedCandidate(1n);
 
-    await publish([job], pinnedPublisher);
+    await publish([job], cappedPublisher);
 
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
@@ -284,11 +263,11 @@ describe('BatchPublisher', () => {
     );
   });
 
-  it('leaves the priority fee alone when the model has no tip cap', async () => {
-    const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(undefined);
+  it('leaves the priority fee alone when the cap is above the network fee', async () => {
+    const uncappedPublisher = makePublisher({ getMaxReimbursedPriorityFeeWei: () => Promise.resolve(100n) });
     const job = await seedCandidate(1n);
 
-    await publish([job], pinnedPublisher);
+    await publish([job], uncappedPublisher);
 
     expect(sendWithGasPrice).toHaveBeenCalledWith(
       expect.anything(),
@@ -307,7 +286,7 @@ describe('BatchPublisher', () => {
 
     await publish([job]);
 
-    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+    expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
     // A payout below break-even is a price event: the job goes back to proven with the retry budget intact.
     const [deferred] = await store.getJobs();
@@ -316,11 +295,21 @@ describe('BatchPublisher', () => {
     expect(deferred.deferredUntil).toBeUndefined();
   });
 
+  it('does nothing for an empty batch', async () => {
+    await publish([]);
+
+    // No store read either: an empty batch never reaches the staleness check.
+    expect(simulateContract).not.toHaveBeenCalled();
+    expect(estimateGas).not.toHaveBeenCalled();
+    expect(sendWithGasPrice).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it('skips a stale batch before simulating or sending', async () => {
     await publish([detachedCandidate(1n)]);
 
     expect(simulateContract).not.toHaveBeenCalled();
-    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+    expect(sendWithGasPrice).not.toHaveBeenCalled();
   });
 
   it('returns a stale batch survivor to proven, ready for the next poll', async () => {
@@ -343,7 +332,7 @@ describe('BatchPublisher', () => {
     await publish([job]);
 
     expect(simulateContract).toHaveBeenCalledTimes(1);
-    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
+    expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
     // Reconciliation deletes the consumed job.
     expect(await store.getJobs()).toHaveLength(0);
   });
@@ -354,7 +343,7 @@ describe('BatchPublisher', () => {
 
     await publish([job]);
 
-    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+    expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
     const [reconciled] = await store.getJobs();
     expect(reconciled.status).toBe('retrying');
@@ -366,7 +355,7 @@ describe('BatchPublisher', () => {
     // At the retry cap; a real send failure (not a profitability skip) is what spends the last of the budget.
     const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
     await store.updateJobs([job]);
-    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
+    sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
 
     await publish([job]);
 
@@ -377,6 +366,22 @@ describe('BatchPublisher', () => {
     expect((reconciled as any).failureReason).toMatch(/submission retries/);
   });
 
+  it('keeps a job retrying on the attempt that spends its last retry', async () => {
+    const seeded = await seedCandidate(1n);
+    // One attempt below the cap: this failure takes `retries` to exactly `maxRetries`, which is still within budget.
+    const job = { ...seeded, retries: MAX_RETRIES - 1 } as CandidateWithdrawalJob;
+    await store.updateJobs([job]);
+    sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
+
+    await publish([job]);
+
+    // Only the send failure is reported: the job is not tombstoned yet.
+    expect(onError).toHaveBeenCalledTimes(1);
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('retrying');
+    expect(reconciled.retries).toBe(MAX_RETRIES);
+  });
+
   it('reconciles a mixed batch: consumed jobs deleted, the rest marked retrying', async () => {
     const consumed = await seedCandidate(1n);
     const pending = await seedCandidate(2n);
@@ -385,7 +390,7 @@ describe('BatchPublisher', () => {
 
     await publish([consumed, pending]);
 
-    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
+    expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
     const remaining = await store.getJobs();
     expect(remaining).toHaveLength(1);
     expect(remaining[0].id).toBe(pending.id);
@@ -394,7 +399,7 @@ describe('BatchPublisher', () => {
 
   it('recovers from a failed send: reports the error, marks jobs retrying, and still publishes the next batch', async () => {
     const first = await seedCandidate(1n);
-    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
+    sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
 
     await publish([first]);
 
@@ -408,12 +413,12 @@ describe('BatchPublisher', () => {
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
     await publish([second]);
 
-    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(2);
+    expect(sendWithGasPrice).toHaveBeenCalledTimes(2);
   });
 
   it('a failing batch does not wedge the serial publish queue', async () => {
     publisher.start();
-    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('boom'));
+    sendWithGasPrice.mockRejectedValueOnce(new Error('boom'));
     const a = await seedCandidate(1n);
     const b = await seedCandidate(2n);
 
@@ -422,7 +427,7 @@ describe('BatchPublisher', () => {
     // Drain by enqueuing a trailing no-op behind both batches.
     await (publisher as any).publishQueue.put(() => {});
 
-    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(2);
+    expect(sendWithGasPrice).toHaveBeenCalledTimes(2);
     await publisher.stop();
   });
 });

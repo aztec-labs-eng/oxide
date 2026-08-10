@@ -3,8 +3,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { type L1TxUtilsConfig, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
-import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -12,6 +10,7 @@ import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } 
 import { deployOperationExecutor } from '@oxide/l1-contracts';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
+import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
 import { InMemoryWithdrawalJobStore } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
 import type { Hex } from 'viem';
@@ -70,6 +69,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   // profit) and a single processor, sharing the same rollup as the tip test.
   let profitPortal: Portal;
   let profitProcessor: OxideTippedWithdrawalProcessor;
+  let profitL1TxUtils: QueuedL1TxUtils;
   let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
@@ -79,20 +79,19 @@ describe('e2e_atlatl_oxide_processor', () => {
 
   jest.setTimeout(TIMEOUT);
 
-  const createProcessor = async (
+  const createProcessor = (
     portalUnderTest: Portal,
-    l1Signer: ExtendedViemWalletClient,
-    l1TxConfig?: Partial<L1TxUtilsConfig>,
+    l1TxUtils: QueuedL1TxUtils,
     overrides: Partial<OxideTippedWithdrawalProcessorConfig> = {},
-  ) =>
-    await OxideTippedWithdrawalProcessor.create({
+  ): Promise<OxideTippedWithdrawalProcessor> =>
+    OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
       poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
       operationExecutor,
       teeSigner: portalUnderTest.signer,
-      l1TxUtils: createL1TxUtils(l1Signer, undefined, l1TxConfig),
+      l1TxUtils,
       priceOracle,
       getGasPriceWei,
       // Poll quickly so the test finalizes without waiting on the production cadence.
@@ -130,7 +129,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     logger.info('Starting two competing OxideTippedWithdrawalProcessors');
     for (const l1Signer of l1Signers) {
-      processors.push(await createProcessor(portal, l1Signer));
+      processors.push(await createProcessor(portal, createQueuedL1TxUtils(l1Signer)));
     }
     await Promise.all(processors.map(p => p.start()));
 
@@ -152,7 +151,8 @@ describe('e2e_atlatl_oxide_processor', () => {
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
     // Local chain rises too high the priority fees, cap it.
-    profitProcessor = await createProcessor(profitPortal, profitL1Signer, { maxGwei: 10 });
+    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, undefined, { maxGwei: 10 });
+    profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
     logger.info('Alice deposits into both portals');
@@ -281,6 +281,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
       const recipient = profitProcessorAddress.toString() as Hex;
 
+      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendAndMonitorTransactionWithGasPrice');
+
       const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
       const ethBefore = await l1Client.getBalance({ address: recipient });
 
@@ -298,6 +300,8 @@ describe('e2e_atlatl_oxide_processor', () => {
         120,
         1,
       );
+
+      expect(sendSpy).toHaveBeenCalledTimes(1);
 
       const tokensReceived = (await profitPortal.getPublicTokenBalance(profitProcessorAddress)) - tokenBefore;
       // The executor forwarded the whole payout (tip + subsidy) to the processor EOA and kept nothing.
@@ -342,7 +346,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const minPayoutProcessorAddress = EthAddress.fromString(minPayoutSigner.account.address);
       await rollupSetup.context.ethCheatCodes.setBalance(minPayoutProcessorAddress, 10n ** 20n);
       const minPayoutStore = new InMemoryWithdrawalJobStore();
-      const minPayoutProcessor = await createProcessor(minPayoutPortal, minPayoutSigner, undefined, {
+      const minPayoutProcessor = await createProcessor(minPayoutPortal, createQueuedL1TxUtils(minPayoutSigner), {
         priceOracle: minPayoutOracle,
         createStore: () => minPayoutStore,
       });

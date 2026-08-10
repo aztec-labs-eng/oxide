@@ -1,5 +1,4 @@
 import { OutboxContract, RollupContract } from '@aztec/ethereum/contracts';
-import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -9,6 +8,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
@@ -30,9 +30,11 @@ export interface WithdrawalProcessorCreateOptions {
   operationExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  l1TxUtils: L1TxUtils;
+  l1TxUtils: QueuedL1TxUtils;
   // The L1 gas price batch selection prices against. Defaults to the network price read from `l1TxUtils.client`.
   getGasPriceWei?: () => Promise<bigint>;
+  /** The highest priority fee (wei) reimbursed by the subsidy. */
+  getMaxReimbursedPriorityFeeWei: () => Promise<bigint>;
   transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   // Defaults to config.ALLOW_UNPROFITABLE.
@@ -52,7 +54,6 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
   pool: PoolContract;
   outbox: OutboxContract;
   binding: Binding;
-  l1TxUtils: L1TxUtils;
 }
 
 export class WithdrawalProcessor {
@@ -93,7 +94,7 @@ export class WithdrawalProcessor {
       outbox: options.outbox,
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
-      portals: options.portals,
+      getMaxReimbursedPriorityFeeWei: options.getMaxReimbursedPriorityFeeWei,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
       allowUnprofitable,

@@ -110,6 +110,8 @@ interface WithdrawalJobBase {
   deferredUntil?: number;
 }
 
+// TODO(benesjan): This type looks bizzare. Why have this union and not just one type with an enum for status and some
+// optional fields? This is type system torture.
 export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
