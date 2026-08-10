@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations'] as const;
+export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
@@ -90,6 +90,22 @@ export interface RunConfig {
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  /** FPCFunder address override; the deployment env manifest's `fpcFunder` is the default. */
+  fpcFunder?: EthAddress;
+  /** Uniswap v4 Quoter used for off-chain route quotes (fpc-funding mode). */
+  fpcFundingQuoter?: EthAddress;
+  /** Chainlink ETH/USD feed, read TS-side for fpc-funding profitability. */
+  fpcFundingEthUsdFeed?: EthAddress;
+  /** Optional Chainlink BOLD/USD feed; the portal token prices at exactly $1 when absent. */
+  fpcFundingBoldUsdFeed?: EthAddress;
+  /** Minimum net USD profit (1e18 fixed point) to submit the fpc-funding swap. */
+  fpcFundingMinProfitUsd?: bigint;
+  /** Slippage tolerance in bps applied to the quoted swap output. */
+  fpcFundingSlippageBps?: number;
+  /** Interval between fpc-funding poll cycles. */
+  fpcFundingPollIntervalMs?: number;
+  /** JSON-encoded intermediate hop candidates for the BOLD->AZTEC route. */
+  fpcFundingIntermediatesJson?: string;
   /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
@@ -147,6 +163,14 @@ export interface CommanderRunOptions {
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  fpcFunder?: string;
+  fpcFundingQuoter?: string;
+  fpcFundingEthUsdFeed?: string;
+  fpcFundingBoldUsdFeed?: string;
+  fpcFundingMinProfitUsd?: string;
+  fpcFundingSlippageBps?: number;
+  fpcFundingPollIntervalMs?: number;
+  fpcFundingIntermediates?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;

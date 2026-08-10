@@ -75,6 +75,13 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
+  const fpcFunder = opts.fpcFunder !== undefined ? EthAddress.fromString(opts.fpcFunder) : undefined;
+  const fpcFundingQuoter =
+    opts.fpcFundingQuoter !== undefined ? EthAddress.fromString(opts.fpcFundingQuoter) : undefined;
+  const fpcFundingEthUsdFeed =
+    opts.fpcFundingEthUsdFeed !== undefined ? EthAddress.fromString(opts.fpcFundingEthUsdFeed) : undefined;
+  const fpcFundingBoldUsdFeed =
+    opts.fpcFundingBoldUsdFeed !== undefined ? EthAddress.fromString(opts.fpcFundingBoldUsdFeed) : undefined;
 
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
@@ -115,6 +122,14 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     withdrawalSubsidyManager,
+    fpcFunder,
+    fpcFundingQuoter,
+    fpcFundingEthUsdFeed,
+    fpcFundingBoldUsdFeed,
+    fpcFundingMinProfitUsd: opts.fpcFundingMinProfitUsd !== undefined ? BigInt(opts.fpcFundingMinProfitUsd) : undefined,
+    fpcFundingSlippageBps: opts.fpcFundingSlippageBps,
+    fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs,
+    fpcFundingIntermediatesJson: opts.fpcFundingIntermediates,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,

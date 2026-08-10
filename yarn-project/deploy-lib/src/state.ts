@@ -158,6 +158,9 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  /** The version's FPCFunder; relayers default their fpc-funding mode to it. Absent on versions that
+   *  do not provision the FPC funding mechanism. */
+  fpcFunder?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Pool. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
@@ -668,6 +671,14 @@ export class VersionState {
   setWithdrawalSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('withdrawal-subsidy-manager'), address);
   }
+  /** The FPCFunder — accumulates the portal's FPC funding fee skims; balance-monitored only, never topped up
+   * by Labs (user-fee funded by design; see engineering-design-docs/fpc_funding.md). */
+  getFPCFunder(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('fpc-funder'));
+  }
+  setFPCFunder(address: string): Promise<void> {
+    return this.put(this.versionParam('fpc-funder'), address);
+  }
   /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
   getOperationExecutor(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('operation-executor'));
@@ -803,6 +814,7 @@ export class VersionState {
     }
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
+    const fpcFunder = await this.getFPCFunder();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -821,6 +833,7 @@ export class VersionState {
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
+      ...(fpcFunder ? { fpcFunder } : {}),
     };
   }
 }

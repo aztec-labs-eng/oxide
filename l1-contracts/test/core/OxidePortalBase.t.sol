@@ -116,6 +116,11 @@ abstract contract OxidePortalBase is Test {
     bytes32 withdrawalId;
   }
 
+  /// @dev The FPC funder the fixture portal is constructed with; zero disables skimming.
+  function _fpcFunder() internal view virtual returns (address) {
+    return address(0);
+  }
+
   function setUp() public virtual {
     underlying = new TestERC20("Test", "TST", address(this));
     rollup = new MockRollup();
@@ -152,8 +157,9 @@ abstract contract OxidePortalBase is Test {
       }),
       RATE,
       GLOBAL_LIMIT,
-      // Zero FPC funder: skimming disabled, pre-existing test semantics unchanged.
-      address(0)
+      // Zero by default: skimming disabled, pre-existing test semantics unchanged. Fixtures that exercise
+      // the skim (fpcSkim tests, the gas model) override `_fpcFunder`.
+      _fpcFunder()
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));

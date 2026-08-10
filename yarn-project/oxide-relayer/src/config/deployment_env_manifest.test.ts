@@ -77,6 +77,28 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
 
+  it('defaults a missing fpcFunder field to the zero address', async () => {
+    // CURRENT predates the field entirely, so the plain fixture exercises the absent case.
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: { v4: { current: CURRENT, history: [] } },
+    });
+    const { publicConfig } = await resolve(body);
+    expect(publicConfig.fpcFunder.isZero()).toBe(true);
+  });
+
+  it('reads a provisioned fpcFunder', async () => {
+    const FPC_FUNDER = '0x00000000000000000000000000000000000f9cf1';
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: { v4: { current: { ...CURRENT, fpcFunder: FPC_FUNDER }, history: [] } },
+    });
+    const { publicConfig } = await resolve(body);
+    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+  });
+
   it('defaults a missing subsidy manager field to the zero address', async () => {
     const {
       depositSubsidyManager: _deposit,

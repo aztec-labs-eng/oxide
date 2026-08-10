@@ -36,6 +36,7 @@ export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeSt
 export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
 export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
+export { FPCFunderAbi, FPCFunderBytecode } from './abis/FPCFunder.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 

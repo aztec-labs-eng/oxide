@@ -49,8 +49,9 @@ contract WithdrawalSubsidyManagerGasTest is GasModelBase {
     assertGt(processorColdStartGasPremium, 0, "processorColdStartGasPremium");
     assertGt(proverColdStartGasPremium, 0, "proverColdStartGasPremium");
     // Both rails resolve the withdrawal anchor with the same `archiveAt` + `getProvenCheckpointNumber` reads and
-    // cool the same shared account set, so their once-per-batch cold-start premiums match.
-    assertEq(processorColdStartGasPremium, proverColdStartGasPremium, "processor cold-start == prover cold-start");
+    // cool the same shared account set. The processor rail additionally cold-touches the FPC funder's token
+    // balance slot (the `_runWithdraw` skim), so its once-per-batch cold-start premium is at least the prover's.
+    assertGe(processorColdStartGasPremium, proverColdStartGasPremium, "processor cold-start >= prover cold-start");
 
     // The batch-base and per-item sums the on-chain manager consumes decompose exactly into their Pool
     // and subsidy-manager parts, for both rails (verified here since this test holds all three slices).

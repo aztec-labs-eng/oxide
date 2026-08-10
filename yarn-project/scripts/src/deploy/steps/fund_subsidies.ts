@@ -40,10 +40,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [token, depositSubsidyManager, withdrawalSubsidyManager, chainId, l1RpcUrl] = await Promise.all([
+  const [token, depositSubsidyManager, withdrawalSubsidyManager, fpcFunder, chainId, l1RpcUrl] = await Promise.all([
     state.token(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
+    state.getFPCFunder(),
     state.chainId(),
     state.l1RpcUrl(),
   ]);
@@ -65,6 +66,19 @@ export async function run(opts?: StepOpts): Promise<void> {
     ['DepositSubsidyManager', depositSubsidyManager as Address],
     ['WithdrawalSubsidyManager', withdrawalSubsidyManager as Address],
   ];
+  // The FPCFunder is report-only: it is user-fee funded by design and is never topped up by Labs (the legal
+  // constraint behind the FPC funding mechanism). Its balance is printed for visibility, not funded.
+  if (fpcFunder) {
+    const funderBalance = await publicClient.readContract({
+      address: token as Address,
+      abi: TestERC20Abi,
+      functionName: 'balanceOf',
+      args: [fpcFunder as Address],
+    });
+    console.log(
+      `FPCFunder ${fpcFunder} holds ${formatUnits(funderBalance, decimals)} tokens (report-only; never funded).`,
+    );
+  }
   const shortfalls: [string, Address, bigint][] = [];
   for (const [label, address] of managers) {
     const balance = await publicClient.readContract({

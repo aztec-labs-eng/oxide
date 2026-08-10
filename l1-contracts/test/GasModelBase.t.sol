@@ -46,6 +46,18 @@ interface VmCool {
 ///         is the selector's Portal execution (plus real verifier gas for refund-proof paths), measured
 ///         path/frozen-note free so the off-chain fold can re-add those at fixed assumed counts.
 abstract contract GasModelBase is OxidePortalBase {
+  /// @dev Measure the production configuration: a live FPC funder, so every priced path carries the skim
+  ///      transfer. Pricing the dearer path keeps subsidy reimbursement whole on mainnet.
+  function _fpcFunder() internal pure override returns (address) {
+    return address(0xF9CF);
+  }
+
+  /// @dev The skim `_runWithdraw` takes off the recipient's share with a live funder; the expected
+  ///      withdraw-path policy contexts must subtract it. Refund paths never skim.
+  function _fpcFee() internal view returns (uint256) {
+    return _fpcFunder() == address(0) ? 0 : portal.FPC_FUNDING_FEE();
+  }
+
   using stdJson for string;
 
   address internal constant PROCESSOR = address(0xC0FFEE);
@@ -1283,7 +1295,7 @@ abstract contract GasModelBase is OxidePortalBase {
           policyData: abi.encode(
             IOxidePortal.OxidePortalWithdrawPolicyData({
               recipient: params[i].recipient,
-              recipientAmount: params[i].amount - params[i].processorTip - params[i].proverTip
+              recipientAmount: params[i].amount - params[i].processorTip - params[i].proverTip - _fpcFee()
             })
           )
         })
@@ -1464,7 +1476,9 @@ abstract contract GasModelBase is OxidePortalBase {
         pathLength: _path.length,
         tip: _tip,
         policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _p.recipient, recipientAmount: _p.amount - _tip})
+          IOxidePortal.OxidePortalWithdrawPolicyData({
+            recipient: _p.recipient, recipientAmount: _p.amount - _tip - _fpcFee()
+          })
         )
       })
     });

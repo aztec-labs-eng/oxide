@@ -56,6 +56,8 @@ export {
 export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 export { WithdrawalSubsidyManagerContract } from './withdrawal_subsidy_manager.js';
+export { FPCFunderContract } from './fpc_funder.js';
+export type { FpcFunderPathKey, FpcFunderSwapArgs } from './fpc_funder.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

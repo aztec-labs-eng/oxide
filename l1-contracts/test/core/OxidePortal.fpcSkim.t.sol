@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {OxidePortal} from "@core/OxidePortal.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -15,29 +10,9 @@ import {Errors} from "@core/lib/Errors.sol";
 contract OxidePortalFpcSkimTest is OxidePortalBase {
   address internal constant FPC_FUNDER = address(0xF9C);
 
-  function setUp() public override {
-    super.setUp();
-    // Redeploy the portal with a live FPC funder; everything else identical to the base fixture.
-    portal = new OxidePortal(
-      OWNER,
-      address(pool),
-      certManager,
-      nitroValidator,
-      IERC20(address(underlying)),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      RATE,
-      GLOBAL_LIMIT,
-      FPC_FUNDER
-    );
-    // The base fixture's USER approval targets the base portal; re-approve the redeployed one.
-    vm.prank(USER);
-    underlying.approve(address(portal), type(uint256).max);
+  /// @dev Construct the fixture portal with a live funder; everything else identical to the base fixture.
+  function _fpcFunder() internal pure override returns (address) {
+    return FPC_FUNDER;
   }
 
   function test_GivenLiveFunder_WhenDepositIsCalled_ItSkimsAndCreditsNet() external givenPortalIsInitialized {

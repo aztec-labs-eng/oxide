@@ -52,6 +52,8 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   pool: string;
+  /** The FPCFunder DeployOxide deploys before the portal; the zero address when the mechanism is disabled. */
+  fpcFunder?: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -236,6 +238,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
+    if (manifest.fpcFunder && manifest.fpcFunder !== '0x0000000000000000000000000000000000000000') {
+      await state.setFPCFunder(manifest.fpcFunder);
+    }
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);

@@ -13,6 +13,7 @@ import {
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
+import { startFpcFundingRelayer } from './fpc_funding/start_fpc_funding_relayer.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
 import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
@@ -97,6 +98,15 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
     }
 
+    const fpcFunding = config.modes.includes('fpc-funding')
+      ? startFpcFundingRelayer(
+          config,
+          manifest.publicConfig,
+          publicClient,
+          config.disableSubmission ? undefined : l1TxUtils,
+        )
+      : undefined;
+
     const earlyProofs =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
         ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils)
@@ -106,7 +116,13 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
 
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([deposits?.stop(), l1Operations?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
+    await Promise.all([
+      deposits?.stop(),
+      l1Operations?.stop(),
+      withdrawals?.stop(),
+      earlyProofs?.stop(),
+      fpcFunding?.stop(),
+    ]);
   } finally {
     await state.close();
   }
