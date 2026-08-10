@@ -412,6 +412,21 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('drops a below-fee SIPA sweep after the Pool reports its terminal custom error', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const simulationError = new Error('execution reverted') as Error & { cause: unknown };
+      simulationError.cause = { data: { errorName: 'Pool__DepositBelowFee' } };
+      const l1 = fakeL1TxUtilsAndStore({ estimateGas: simulationError });
+
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(summary.deferred).toBe(0);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
   it('defers a target whose pool no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);

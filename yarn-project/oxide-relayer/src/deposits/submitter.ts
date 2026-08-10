@@ -214,8 +214,19 @@ export class DepositSweepSubmitter {
     try {
       gasLimit = await this.estimateGas(call, sender);
     } catch (err) {
-      // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
-      if ((await this.readBalance(target)) === 0n) {
+      // A Pool fee-floor revert is permanent until a later transfer tops the SIPA up. Drop this work item rather
+      // than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
+      if (isDepositBelowFeeRevert(err)) {
+        this.log.info('Sweep is below the deposit fee; dropping sweep target until it is topped up', {
+          event: 'deposit_sweep_dropped',
+          cause: 'below_fee',
+          balance: balance.toString(),
+          ...sweepLogFields(target),
+        });
+        await this.deleteTarget(target);
+        summary.deleted++;
+        // Re-read: a concurrent sweep draining the balance is also terminal; other failures are transient.
+      } else if ((await this.readBalance(target)) === 0n) {
         this.log.info('Balance drained after failed gas estimate; dropping sweep target', {
           event: 'deposit_sweep_dropped',
           cause: 'zero_balance',
@@ -565,6 +576,20 @@ function isMinedSuccess(state: L1TxState): boolean {
   // balance check in `reconcile` still sees a nonzero balance for that case and defers to re-sweep instead of
   // deleting the target.
   return state.receipt?.status === 'success';
+}
+
+/**
+ * Viem exposes decoded custom errors either on `data.errorName` or in the cause-chain message, depending on the RPC
+ * provider and whether the sweep was sent directly or through Multicall3.
+ */
+function isDepositBelowFeeRevert(error: unknown): boolean {
+  for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
+    const text = `${current.data?.errorName ?? ''} ${current.message ?? ''}`;
+    if (text.includes('Pool__DepositBelowFee')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function errMessage(err: unknown): string {
