@@ -81,10 +81,10 @@ export const TEE_ROUTER_UPSTREAM_FAILURE = defineMetric({
   optionalAttributes: [],
 });
 
-export const TELEMETRY_SYNTHETIC = defineMetric({
+export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
-  name: 'oxide.telemetry.synthetic',
-  description: 'Synthetic datapoints sent to verify the collector-to-CloudWatch pipeline end to end.',
+  name: 'oxide.telemetry.e2e_verification',
+  description: 'Datapoints sent to verify the metrics pipeline end to end.',
   unit: '{datapoint}',
   valueType: 'int',
   requiredAttributes: [],
@@ -99,7 +99,7 @@ export const METRIC_DEFINITIONS = [
   TEE_ROUTER_DISCOVERY_AGE,
   TEE_ROUTER_DISCOVERY_FAILURE,
   TEE_ROUTER_UPSTREAM_FAILURE,
-  TELEMETRY_SYNTHETIC,
+  TELEMETRY_E2E_VERIFICATION,
 ] as const;
 
 validateRegistry(ATTRIBUTE_DEFINITIONS, METRIC_DEFINITIONS);

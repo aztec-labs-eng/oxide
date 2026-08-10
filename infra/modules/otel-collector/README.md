@@ -4,7 +4,7 @@ The env's private OpenTelemetry collector: one Fargate task that receives OTLP/H
 
 The image is the upstream Contrib release pinned by digest, unmodified. The whole collector configuration is rendered by Terraform ([config.yaml.tftpl](./config.yaml.tftpl)) into the task definition's `OTEL_CONFIG` environment variable, so a config change is a plain Terraform diff and no image is ever built. The collector stamps `deployment.environment.name` authoritatively and bounds CloudWatch dimensions to `service.name` / `deployment.environment.name` / `service.version` — a producer that omits its version lands as `service.version=unknown` (awsemf would otherwise silently skip extraction). Units are normalized for CloudWatch in the same config: plain UCUM units translate natively, `{annotation}` units become `Count`.
 
-Two accepted limitations, documented in the config template: awsemf exposes no exporter sending queue (delivery is synchronous with AWS SDK retries; the batch processor is the only buffering), and cumulative counters lose their first observation per producer run to the delta baseline — which is why the synthetic verification metric is a gauge.
+Two accepted limitations, documented in the config template: awsemf exposes no exporter sending queue (delivery is synchronous with AWS SDK retries; the batch processor is the only buffering), and cumulative counters lose their first observation per producer run to the delta baseline — which is why the e2e verification metric is a gauge.
 
 Producers reach the collector at a Cloud Map private DNS name (no load balancer; the OTLP exporter's retries absorb the brief DNS gap when the task is replaced). Ingress is an explicit allowlist: the producer security groups plus the CIDRs of peered VPCs, whose private-hosted-zone associations this module also creates.
 
@@ -20,10 +20,10 @@ After an apply, verify the pipeline end to end before any service depends on it:
    aws ssm start-session --target <svc-host-instance-id> \
      --document-name AWS-StartPortForwardingSessionToRemoteHost \
      --parameters host=collector.oxide-otel-<env>.internal,portNumber=4318,localPortNumber=4318
-   yarn workspace @oxide/scripts ops:telemetry-synthetic http://localhost:4318/v1/metrics
+   yarn workspace @oxide/scripts ops:telemetry-e2e-verification http://localhost:4318/v1/metrics
    ```
 
-2. Confirm the metric in CloudWatch: namespace `Oxide`, metric `oxide.telemetry.synthetic`, dimensions `service.name=oxide-telemetry-synthetic`, `deployment.environment.name=<env>`, `service.version=0.0.0`.
+2. Confirm the metric in CloudWatch: namespace `Oxide`, metric `oxide.telemetry.e2e_verification`, dimensions `service.name=oxide-telemetry-e2e-verification`, `deployment.environment.name=<env>`, `service.version=0.0.0`.
 3. Exercise the alarm: scale the ECS service to zero (`aws ecs update-service --cluster oxide-otel-collector-<env> --service oxide-otel-collector-<env> --desired-count 0`); a stopped task alone is replaced before the missing-data window expires. Wait for `oxide-otel-collector-heartbeat-<env>` to go ALARM, restore `--desired-count 1`, and confirm it returns to OK. The scale-down is temporary drift from Terraform state; the restore is part of the procedure.
 
 ## Upgrading the collector

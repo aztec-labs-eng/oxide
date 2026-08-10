@@ -38,7 +38,7 @@
     "ops:refund-frozen-deposit": "yarn build && node ./dest/ops/refund_frozen_deposit.js",
     "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js",
     "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js",
-    "ops:telemetry-synthetic": "yarn build && node ./dest/ops/telemetry_synthetic.js",
+    "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js",
     "tee-loadtest:generate": "yarn build && node ./dest/tee_loadtest/generate.js",
     "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js"
   },
