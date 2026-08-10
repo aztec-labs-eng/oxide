@@ -412,7 +412,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('drops a below-fee target after the Pool reports its terminal custom error', async () => {
+  it('drops a below-fee SIPA sweep after the Pool reports its terminal custom error', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
