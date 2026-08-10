@@ -2,7 +2,13 @@
 
 The purpose of oxide relayer is to finish actions on L1 on behalf of users without them needing to own ETH for gas.
 
-Users pay the relayer in the token that moves, or the relayer gets paid by a subsidy manager. The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
+Users pay the relayer in USD (BOLD stablecoin).
+The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
+
+The relayer is a single long-running process.
+It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`), keeps its cursors, pending work, and in-flight L1 transactions in SQLite (`--sqlite-path`), and resumes monitoring of unconfirmed transactions after a restart.
+
+Run `oxide-relayer run --help` for the full option list.
 
 ## User flows
 
@@ -38,7 +44,9 @@ The relayer keeps the processor tips plus the subsidy that the withdrawal subsid
 
 A withdrawal can only be finalized once the epoch that contains it is proven. Waiting for the full epoch delays every withdrawal in it.
 
-The relayer watches the accumulating prover tips of the current epoch prefix and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove that prefix now. The user gets paid earlier, and the relayer collects the prover claim reward.
+A partial epoch proof covers the epoch from its first checkpoint to the most recent one, and not the full epoch. The withdrawals in those checkpoints are then finalized before the epoch closes.
+
+The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the relayer collects the prover claim reward.
 
 This runs inside the withdrawals mode. Without `--prover-node-url` the relayer does not start it and withdrawals wait for the normal epoch proof.
 
@@ -48,7 +56,7 @@ A user needs an L1 call made from a rollup version that no longer has sequencers
 
 The relayer:
 
-1. Watches the small `L1Operation` public logs of the L2 SIPA broadcaster through the *pending* L2 head,
+1. Watches the small `L1Operation` public logs of the L2 SIPA broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
 3. simulates the call, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 
@@ -56,11 +64,30 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 
 See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
-## Operation
+## Economic model
 
-The relayer is a single long-running process. It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`), keeps its cursors, pending work, and in-flight L1 transactions in SQLite (`--sqlite-path`), and resumes monitoring of unconfirmed transactions after a restart.
+The relayer pays for gas in ETH and gets paid in BOLD, a USD-pegged 18-decimal token.
 
-`--disable-submission` is the kill switch: the relayer still syncs and persists everything, but it loads no signer and broadcasts no L1 transaction.
+### Deposits, Withdrawals, L1 Operations
 
-Run `oxide-relayer run --help` for the full option list.
+An EIP-1559 transaction can never cost more than `gasLimit * maxFeePerGas`.
+The relayer therefore knows the worst-case cost of a transaction before it signs it.
+
+The gas limit is estimated using `eth_estimateGas`.
+Then based on that we can compute the minimum USD payoud as `minPayout = ethToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
+
+Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
+This is then used along with Flasbots protect that drops reverting transactions to guarantee that a relayer doesn't turn a loss.
+
+In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.
+In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.
+
+### Early EpochProofs
+
+In the case of early epoch proofs the spend happens before the relayer can be paid.
+A partial epoch proof costs off-chain compute, and the prover claim that pays for it is a later, separate transaction.
+There is no floor that can make that spend conditional, so the relayer starts a partial epoch proof only when the accumulated prover tips plus the subsidy cover the gas of the claim transaction, the modelled proving cost per checkpoint (`--early-proof-proving-cost-per-checkpoint`), `--early-proof-min-profit`, and a profit margin (`--early-proof-min-profit-margin-bps`).
+The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
+
+The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
 
