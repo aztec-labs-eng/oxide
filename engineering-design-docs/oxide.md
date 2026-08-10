@@ -333,6 +333,8 @@ The FPC Funder converts its balance into the rollup's fee asset and deposits the
 
 `swapAndDepositAsFeeJuice()` pays the caller a bounty from the balance, in the input token, before the swap. The bounty share ramps linearly from a minimum to a maximum over a fixed window after the last `swapAndDepositAsFeeJuice()`, so the reward grows until a call becomes profitable.
 
+The relayer's `fpc-funding` mode polls `quoteBounty()` and, when the bounty covers the gas cost, calls `swapAndDepositAsFeeJuice()` through the `OperationExecutor` with the break-even floor as `minPayout`, depositing the `balance - bounty` amount as fee juice for the L2 FPC.
+
 ## Forced Rollup Migration
 
 As part of the design, we need a migration path for when a new rollup replaces an old one.

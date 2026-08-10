@@ -13,6 +13,13 @@ interface IFPCFunder {
   ///         pays the caller a bounty share of the balance that ramps up with time since the last call.
   function swapAndDepositAsFeeJuice() external returns (bytes32 key, uint256 index);
 
+  /// @notice Balance of the input token and the caller bounty a `swapAndDepositAsFeeJuice()` in this block pays.
+  ///         The bounty is zero when the balance is below the fundable minimum: the call would revert.
+  function quoteBounty() external view returns (uint256 balance, uint256 bounty);
+
+  /// @notice The route's input token; the bounty is paid in it.
+  function inputToken() external view returns (IERC20);
+
   function FEE_ASSET() external view returns (IERC20);
 
   function FEE_JUICE_PORTAL() external view returns (IFeeJuicePortal);

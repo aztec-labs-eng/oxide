@@ -292,6 +292,24 @@ contract FPCFunderTestnetTest is FPCFunderBase {
     assertEq(tokenIn.balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
   }
 
+  function test_QuoteBountyMatchesThePaidBounty() external {
+    assertEq(address(funder.inputToken()), TOKEN_IN);
+
+    tokenIn.mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
+    (uint256 balance, uint256 bounty) = funder.quoteBounty();
+    assertEq(balance, MIN_FUNDABLE_BALANCE - 1);
+    // Below the minimum the call reverts, so the quote is zero.
+    assertEq(bounty, 0);
+
+    tokenIn.mint(address(funder), 1 + 100e18);
+    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
+    (balance, bounty) = funder.quoteBounty();
+    assertEq(balance, MIN_FUNDABLE_BALANCE + 100e18);
+
+    funder.swapAndDepositAsFeeJuice();
+    assertEq(tokenIn.balanceOf(address(this)), bounty);
+  }
+
   function test_GivenTokenAboveFeeAsset_WhenSwapAndDepositIsCalled() external {
     // A token sorting above the fee asset flips the pool key ordering and the swap direction.
     address highToken = address(0x3333);

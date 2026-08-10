@@ -24,6 +24,7 @@ export {
   DepositSubsidyManagerAbi,
   DepositSubsidyManagerBytecode,
   IDepositSubsidyManagerAbi,
+  IFPCFunderAbi,
   WithdrawalSubsidyManagerAbi,
   WithdrawalSubsidyManagerBytecode,
   OxidePortalAbi,

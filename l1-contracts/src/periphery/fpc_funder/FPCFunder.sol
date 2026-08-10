@@ -51,13 +51,11 @@ abstract contract FPCFunder is IFPCFunder {
    *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
    */
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
-    IERC20 token = _token();
-    uint256 balance = token.balanceOf(address(this));
+    (uint256 balance, uint256 bounty) = quoteBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
-    uint256 bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
     $lastFundedAt = block.timestamp;
-    token.safeTransfer(msg.sender, bounty);
+    _token().safeTransfer(msg.sender, bounty);
     _swapToFeeAsset(balance - bounty);
 
     uint256 amount = FEE_ASSET.balanceOf(address(this));
@@ -66,6 +64,21 @@ abstract contract FPCFunder is IFPCFunder {
       FEE_JUICE_PORTAL.depositToAztecPublic(L2_BENEFICIARY, amount, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
 
     emit Funded(amount, bounty, key, index);
+  }
+
+  /// @notice The route's input token; the bounty is paid in it.
+  function inputToken() public view override returns (IERC20) {
+    return _token();
+  }
+
+  /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
+  ///         zero when the balance is below the fundable minimum.
+  function quoteBounty() public view override returns (uint256 balance, uint256 bounty) {
+    balance = _token().balanceOf(address(this));
+    if (balance < MIN_FUNDABLE_BALANCE) {
+      return (balance, 0);
+    }
+    bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
   }
 
   /// @dev Linear ramp from `MIN_BOUNTY_BPS` to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last
