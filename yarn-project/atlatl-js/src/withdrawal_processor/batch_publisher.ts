@@ -1,5 +1,4 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
@@ -21,8 +20,6 @@ export interface BatchPublisherOptions {
   outbox: OutboxContract;
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  /** The highest priority fee (wei) reimbursed by the subsidy. */
-  getMaxReimbursedPriorityFeeWei: () => Promise<bigint>;
   l1TxUtils: QueuedL1TxUtils;
   maxRetries: number;
   allowUnprofitable: boolean;
@@ -75,7 +72,7 @@ export class BatchPublisher {
       // Get the batch payout, gas price and estimate gas limit
       const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
         this.#quotePayout(data, token),
-        this.#resolveGasPrice(),
+        this.options.l1TxUtils.getGasPrice(),
         this.options.l1TxUtils.estimateGas(this.options.l1TxUtils.getSenderAddress().toString(), {
           to: this.options.operationExecutor.toString(),
           data: this.#executeCalldata(data, token, 0n),
@@ -162,26 +159,6 @@ export class BatchPublisher {
       functionName: 'execute',
       args: [this.options.pool.address.toString(), data, token.toString(), minPayout],
     });
-  }
-
-  /**
-   * The network gas estimate, with the priority fee clamped down to the highest one that gets reimbursed. A priority
-   * fee above that is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor
-   * `minPayout` is priced off it, so a raise would only widen the payout a batch must clear.
-   * 
-   * TODO(benesjan): GasPrice is a terrble name here. Updte it once
-   * https://github.com/AztecProtocol/aztec-packages/pull/25152 is hopefully merged.
-   * 
-   * TODO(benesjan): Isn't fiddling with the priority fee a complexity with no real gain? I don't think it fluctuates
-   * much. Can't we have the max be simply a constant?
-   */
-  async #resolveGasPrice(): Promise<GasPrice> {
-    const { maxFeePerGas, maxPriorityFeePerGas } = await this.options.l1TxUtils.getGasPrice();
-    const priorityFeeCap = await this.options.getMaxReimbursedPriorityFeeWei();
-    return {
-      maxFeePerGas,
-      maxPriorityFeePerGas: priorityFeeCap < maxPriorityFeePerGas ? priorityFeeCap : maxPriorityFeePerGas,
-    };
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).

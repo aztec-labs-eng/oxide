@@ -111,7 +111,6 @@ export class OxideTippedWithdrawalProcessor {
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
       getGasPriceWei: config.getGasPriceWei,
-      getMaxReimbursedPriorityFeeWei: () => subsidyModel.getMaxPriorityFeeWei(),
       allowUnprofitable: config.allowUnprofitable,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,

@@ -32,10 +32,6 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
       : await this.manager.batchWithdrawalSubsidy(this.portal, contexts, this.rewardRecipient, options);
     return { subsidy };
   }
-
-  async getMaxPriorityFeeWei(): Promise<bigint> {
-    return (await this.manager.getPricing()).maxPriorityFeeWei;
-  }
 }
 
 /**

@@ -33,8 +33,6 @@ export interface WithdrawalProcessorCreateOptions {
   l1TxUtils: QueuedL1TxUtils;
   // The L1 gas price batch selection prices against. Defaults to the network price read from `l1TxUtils.client`.
   getGasPriceWei?: () => Promise<bigint>;
-  /** The highest priority fee (wei) reimbursed by the subsidy. */
-  getMaxReimbursedPriorityFeeWei: () => Promise<bigint>;
   transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   // Defaults to config.ALLOW_UNPROFITABLE.
@@ -94,7 +92,6 @@ export class WithdrawalProcessor {
       outbox: options.outbox,
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
-      getMaxReimbursedPriorityFeeWei: options.getMaxReimbursedPriorityFeeWei,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
       allowUnprofitable,

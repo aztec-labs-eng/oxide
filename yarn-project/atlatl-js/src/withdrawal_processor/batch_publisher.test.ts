@@ -136,8 +136,6 @@ describe('BatchPublisher', () => {
       } as any,
       operationExecutor,
       priceOracle: { ethToUSD: (...args: any[]) => (ethToUSD as any)(...args) } as any,
-      // A cap far above the network priority fee by default; the clamp tests override this.
-      getMaxReimbursedPriorityFeeWei: () => Promise.resolve(1_000n),
       l1TxUtils,
       maxRetries: MAX_RETRIES,
       allowUnprofitable: false,
@@ -245,38 +243,6 @@ describe('BatchPublisher', () => {
 
     expect(ethToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
-  });
-
-  it('clamps the priority fee to the reimbursed maximum', async () => {
-    const cappedPublisher = makePublisher({ getMaxReimbursedPriorityFeeWei: () => Promise.resolve(2n) });
-    const job = await seedCandidate(1n);
-
-    await publish([job], cappedPublisher);
-
-    expect(sendWithGasPrice).toHaveBeenCalledWith(
-      expect.anything(),
-      { gasLimit: SENT_GAS_LIMIT },
-      {
-        maxFeePerGas: 10n,
-        maxPriorityFeePerGas: 2n,
-      },
-    );
-  });
-
-  it('leaves the priority fee alone when the cap is above the network fee', async () => {
-    const uncappedPublisher = makePublisher({ getMaxReimbursedPriorityFeeWei: () => Promise.resolve(100n) });
-    const job = await seedCandidate(1n);
-
-    await publish([job], uncappedPublisher);
-
-    expect(sendWithGasPrice).toHaveBeenCalledWith(
-      expect.anything(),
-      { gasLimit: SENT_GAS_LIMIT },
-      {
-        maxFeePerGas: 10n,
-        maxPriorityFeePerGas: 5n,
-      },
-    );
   });
 
   it('returns the batch to proven without burning a retry when the quoted payout misses minPayout', async () => {
