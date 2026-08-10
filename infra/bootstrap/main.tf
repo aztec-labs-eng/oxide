@@ -701,15 +701,16 @@ module "relayer_host" {
 # version.
 
 module "tee_fleet" {
-  source              = "../modules/tee-fleet"
-  deployment_env_name = var.deployment_env_name
-  account_id          = var.account_id
-  region              = var.region
-  kms_key_arn         = module.app_kms.arn
-  vpc_id              = data.aws_vpc.default.id
-  host_role_name      = module.tee_host.host_role_name
-  deploy_role_arn     = local.deploy_role_arn
-  container_insights  = var.tee_fleet_container_insights
+  source                = "../modules/tee-fleet"
+  deployment_env_name   = var.deployment_env_name
+  account_id            = var.account_id
+  region                = var.region
+  kms_key_arn           = module.app_kms.arn
+  vpc_id                = data.aws_vpc.default.id
+  host_role_name        = module.tee_host.host_role_name
+  deploy_role_arn       = local.deploy_role_arn
+  container_insights    = var.tee_fleet_container_insights
+  geo_blocked_countries = var.geo_blocked_countries
 }
 
 # =============================================================================
@@ -910,6 +911,8 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
+
+  geo_blocked_countries = var.geo_blocked_countries
 }
 
 module "resolver_db" {
@@ -1210,6 +1213,10 @@ module "shared_config" {
     "shared/fleet/alarms-topic-arn" = {
       description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
       value       = module.tee_fleet.alarms_topic_arn
+    }
+    "shared/fleet/web-acl-arn" = {
+      description = "Regional WAF Web ACL ARN. The per-version deploy associates it with the ALB it creates. The geo-block rule is empty unless tee_fleet_geo_blocked_countries is set."
+      value       = module.tee_fleet.web_acl_arn
     }
     "shared/tee-host/ami" = {
       description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."

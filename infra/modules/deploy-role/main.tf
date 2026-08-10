@@ -474,6 +474,17 @@ data "aws_iam_policy_document" "fleet" {
   }
 
   statement {
+    sid    = "AssociateFleetWaf"
+    effect = "Allow"
+    actions = [
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:GetWebACLForResource",
+    ]
+    resources = ["*"] # AssociateWebACL takes two resource ARNs (Web ACL + ALB); both carry generated ids the deploy names into place.
+  }
+
+  statement {
     effect = "Allow"
     actions = [
       "ecs:RegisterTaskDefinition",

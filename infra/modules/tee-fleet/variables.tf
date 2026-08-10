@@ -83,6 +83,16 @@ variable "registrar_eth_low_threshold" {
   default     = 1
 }
 
+variable "geo_blocked_countries" {
+  description = "ISO 3166-1 alpha-2 country codes blocked at the fleet ALB via an AWS WAF geo-match rule. Empty list keeps the Web ACL live (default allow) but installs no rule."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.geo_blocked_countries : can(regex("^[A-Z]{2}$", c))])
+    error_message = "each geo_blocked_countries entry must be a two-letter uppercase ISO 3166-1 alpha-2 code."
+  }
+}
+
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

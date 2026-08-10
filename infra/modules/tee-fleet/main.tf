@@ -613,6 +613,51 @@ resource "aws_ssm_parameter" "ip_budget_mb" {
   }
 }
 
+# ---------- Fleet ALB WAF (managed geo-block) ----------
+
+# One deployment-env-level regional Web ACL, associated with each version's ALB by the per-version
+# deploy. The Web ACL exists on every env so the deploy's associate call is uniform; the geo-match
+# rule itself only materializes when the country list is non-empty, so an env with no policy set
+# stays effectively open. Tuning is a `terraform apply` on the variable, not a runtime knob — WAF
+# lookups are AWS-managed, so there is no MaxMind DB to maintain in this repo.
+resource "aws_wafv2_web_acl" "tee_fleet" {
+  name  = "oxide-tee-fleet-${var.deployment_env_name}"
+  scope = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "geo-block"
+      priority = 1
+      action {
+        block {}
+      }
+      statement {
+        geo_match_statement {
+          country_codes = var.geo_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "oxide-tee-fleet-geo-block-${var.deployment_env_name}"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "oxide-tee-fleet-webacl-${var.deployment_env_name}"
+    sampled_requests_enabled   = true
+  }
+
+  tags = var.tags
+}
+
 # ---------- Alarm topic + registrar balance alarm ----------
 
 # All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)

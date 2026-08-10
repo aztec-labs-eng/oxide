@@ -223,3 +223,49 @@ resource "aws_apigatewayv2_stage" "default" {
 
   tags = var.tags
 }
+
+# Regional Web ACL for managed geo-blocking at the API Gateway stage. The rule only materializes when
+# the country list is non-empty, so an env with no policy set stays effectively open; the Web ACL
+# still exists so the stage's association is uniform across envs.
+resource "aws_wafv2_web_acl" "geo" {
+  name  = "oxide-${var.name}-geo"
+  scope = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "geo-block"
+      priority = 1
+      action {
+        block {}
+      }
+      statement {
+        geo_match_statement {
+          country_codes = var.geo_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "oxide-${var.name}-geo-block"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "oxide-${var.name}-webacl"
+    sampled_requests_enabled   = true
+  }
+
+  tags = var.tags
+}
+
+resource "aws_wafv2_web_acl_association" "stage" {
+  resource_arn = aws_apigatewayv2_stage.default.arn
+  web_acl_arn  = aws_wafv2_web_acl.geo.arn
+}

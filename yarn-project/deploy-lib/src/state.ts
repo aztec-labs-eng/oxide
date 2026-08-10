@@ -62,6 +62,8 @@ export interface FleetShared {
   teeHostAmiId: string;
   /** SNS topic the per-version fleet alarms publish to. */
   alarmsTopicArn: string;
+  /** Regional WAF Web ACL associated with each version's ALB (managed geo-block). */
+  webAclArn: string;
   /** Public subnets: the ALB and the router tasks. */
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
@@ -402,6 +404,7 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      webAclArn,
       subnetIds,
       privateSubnetIds,
     ] = await Promise.all([
@@ -418,6 +421,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
       this.getRequiredShared(this.sharedParam('tee-host/ami')),
       this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
     ]);
@@ -435,6 +439,7 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      webAclArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
     };

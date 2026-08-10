@@ -150,6 +150,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     subnetIds: shared.subnetIds,
     albSecurityGroupId: shared.albSecurityGroupId,
     routerPort: ROUTER_PORT,
+    webAclArn: shared.webAclArn,
   });
   console.log(`ALB: http://${alb.albDns}`);
 
