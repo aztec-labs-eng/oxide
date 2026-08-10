@@ -57,7 +57,7 @@ processors:
 
 exporters:
   # awsemf writes EMF documents through CloudWatch Logs; CloudWatch extracts the metrics. Only the
-  # declared dimension set becomes CloudWatch dimensions — service.instance.id deliberately stays a
+  # declared dimension sets become CloudWatch dimensions — service.instance.id deliberately stays a
   # plain attribute so task churn does not mint new time series. NoDimensionRollup stops the exporter
   # from multiplying the custom-metric count across dimension subsets.
   #
@@ -76,6 +76,21 @@ exporters:
     resource_to_telemetry_conversion:
       enabled: true
     metric_declarations:
+      # A metric collects the dimension sets of every declaration it matches. The catch-all supplies the
+      # base service/env/version set for every metric; the declarations above it add only the attribute
+      # breakdowns (bounded enums from the @oxide/telemetry registry). The base set stays on the
+      # attributed metrics because CloudWatch alarms cannot use SEARCH expressions: totals and alarms
+      # query the base set, dashboards break down on the extended one.
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             http.route, http.response.status_code, oxide.tee_router.outcome]
+        metric_name_selectors: ["^oxide\\.tee_router\\.request\\.(count|duration)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.discovery_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.discovery\\.failure$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
   awsemf/internal:
