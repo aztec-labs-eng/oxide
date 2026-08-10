@@ -29,10 +29,10 @@ const DEPOSIT_AMOUNT = 1_000n;
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 // Distinct mnemonic indices for the two competing processors (tip test), the single profit-test processor, and
-// the floor-test processor, so their L1 reward addresses differ.
+// the minPayout-test processor, so their L1 reward addresses differ.
 const PROCESSOR_ADDRESS_INDICES = [50, 51];
 const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
-const FLOOR_PROCESSOR_ADDRESS_INDEX = 53;
+const MIN_PAYOUT_PROCESSOR_ADDRESS_INDEX = 53;
 
 // Fixed-profit-subsidy test: the manager is loaded with the real gas model plus a gas-price ceiling and
 // token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
@@ -45,9 +45,9 @@ const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any tes
 const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 
 // A trivial oracle: gas is free and ETH prices to zero — so any positive processor tip makes the batch profitable
-// and the publisher's executor floor is always zero. (Both the publisher's floor and the job manager's gas pricing
-// come from ethToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization rather
-// than pricing.
+// and the publisher's executor minPayout is always zero. (Both the publisher's minPayout and the job manager's gas
+// pricing come from ethToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization
+// rather than pricing.
 const priceOracle = {
   ethToUSD: () => Promise.resolve(0n),
 } as unknown as ChainlinkPriceOracle;
@@ -325,64 +325,64 @@ describe('e2e_atlatl_oxide_processor', () => {
   );
 
   it(
-    'defers a batch whose quoted payout is below the executor floor, submitting nothing',
+    'defers a batch whose quoted payout is below the executor minPayout, submitting nothing',
     async () => {
       // Own portal + processor with an oracle that prices wei 1:1 into the quote currency: the publisher's
-      // break-even floor (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
+      // break-even minPayout (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
       // free for the selection side so the batch is still handed to the publisher.
-      const floorOracle = {
+      const minPayoutOracle = {
         ethToUSD: (ethAmount: bigint) => Promise.resolve(ethAmount),
       } as unknown as ChainlinkPriceOracle;
-      const floorPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-      const floorSigner = createExtendedL1Client(
+      const minPayoutPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      const minPayoutSigner = createExtendedL1Client(
         l1RpcUrls,
-        mnemonicToAccount(MNEMONIC, { addressIndex: FLOOR_PROCESSOR_ADDRESS_INDEX }),
+        mnemonicToAccount(MNEMONIC, { addressIndex: MIN_PAYOUT_PROCESSOR_ADDRESS_INDEX }),
         foundry,
       );
-      const floorProcessorAddress = EthAddress.fromString(floorSigner.account.address);
-      await rollupSetup.context.ethCheatCodes.setBalance(floorProcessorAddress, 10n ** 20n);
-      const floorStore = new InMemoryWithdrawalJobStore();
-      const floorProcessor = await createProcessor(floorPortal, floorSigner, undefined, {
-        priceOracle: floorOracle,
-        createStore: () => floorStore,
+      const minPayoutProcessorAddress = EthAddress.fromString(minPayoutSigner.account.address);
+      await rollupSetup.context.ethCheatCodes.setBalance(minPayoutProcessorAddress, 10n ** 20n);
+      const minPayoutStore = new InMemoryWithdrawalJobStore();
+      const minPayoutProcessor = await createProcessor(minPayoutPortal, minPayoutSigner, undefined, {
+        priceOracle: minPayoutOracle,
+        createStore: () => minPayoutStore,
       });
-      await floorProcessor.start();
+      await minPayoutProcessor.start();
 
       try {
         const sharedSecretSalt = Fr.random();
-        const { event } = await floorPortal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+        const { event } = await minPayoutPortal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await floorPortal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+        await minPayoutPortal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
-        logger.info('Alice initiates a floor-test withdraw whose tip cannot cover the executor floor');
-        const init = await floorPortal.withdraw(alice, BOB_L1_RECIPIENT, 400n, 70n, 20n);
+        logger.info('Alice initiates a minPayout-test withdraw whose tip cannot cover the executor minPayout');
+        const init = await minPayoutPortal.withdraw(alice, BOB_L1_RECIPIENT, 400n, 70n, 20n);
         await rollupSetup.waitForReceiptProven(init.receipt);
 
-        logger.info('Polling until the executor floor sends the batch back to proven');
-        // A staged candidate that reappears as proven was declined by the publisher's floor check: a submitted job
+        logger.info('Polling until the executor minPayout sends the batch back to proven');
+        // A staged candidate that reappears as proven was declined by the publisher's minPayout check: a submitted job
         // would have been deleted (consumed) or marked retrying instead.
         let sawCandidate = false;
         await retryUntil(
           async () => {
-            const jobs = await floorStore.getJobs();
+            const jobs = await minPayoutStore.getJobs();
             sawCandidate ||= jobs.some(job => job.status === 'candidate');
             return sawCandidate && jobs.some(job => job.status === 'proven');
           },
-          'batch declined by executor floor',
+          'batch declined by executor minPayout',
           120,
           1,
         );
 
-        // A floor miss is a price event, not a submission failure: the retry budget is untouched.
-        const [deferred] = await floorStore.getJobs();
+        // A minPayout miss is a price event, not a submission failure: the retry budget is untouched.
+        const [deferred] = await minPayoutStore.getJobs();
         expect(deferred.retries).toBe(0);
         // Nothing was submitted: the recipient is unpaid and no payout moved to the processor or the executor.
-        expect(await floorPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-        expect(await floorPortal.getPublicTokenBalance(floorProcessorAddress)).toBe(0n);
-        expect(await floorPortal.getPublicTokenBalance(operationExecutor)).toBe(0n);
+        expect(await minPayoutPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
+        expect(await minPayoutPortal.getPublicTokenBalance(minPayoutProcessorAddress)).toBe(0n);
+        expect(await minPayoutPortal.getPublicTokenBalance(operationExecutor)).toBe(0n);
       } finally {
-        await floorProcessor.stop();
+        await minPayoutProcessor.stop();
       }
     },
     TIMEOUT,

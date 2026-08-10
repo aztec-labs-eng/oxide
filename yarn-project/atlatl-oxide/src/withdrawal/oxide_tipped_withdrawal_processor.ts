@@ -37,7 +37,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   poolAddress: EthAddress;
   portalAddress: EthAddress;
   subsidyManagerAddress: EthAddress;
-  // OperationExecutor batches are submitted through, so the realized reward is floor-checked on-chain.
+  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: L1TxUtils;

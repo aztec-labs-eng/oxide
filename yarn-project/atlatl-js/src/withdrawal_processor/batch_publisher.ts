@@ -75,8 +75,8 @@ export class BatchPublisher {
     const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
     try {
-      // A zero-floor quote screens reverts and returns the payout (tips + subsidy) the batch realizes right now.
-      // The quote, the gas price and the zero-floor gas estimate do not depend on each other, so they run in parallel.
+      // A `minPayout = 0` quote screens reverts and returns the payout (tips + subsidy) the batch realizes right now.
+      // The quote, the gas price and the gas estimate do not depend on each other, so they run in parallel.
       const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
         this.#quotePayout(data, token),
         this.#resolveGasPrice(l1Portal),
@@ -85,8 +85,8 @@ export class BatchPublisher {
           data: this.#executeCalldata(data, token, 0n),
         }),
       ]);
-      // Raise the estimate to cover the floor the sent transaction carries, so the floor below is the break-even
-      // of that exact transaction and not of the zero-floor one that was estimated.
+      // Raise the estimate to cover the non-zero `minPayout` of the sent transaction, so the `minPayout` below is
+      // the break-even of that exact transaction and not of the `minPayout = 0` one that was estimated.
       const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 
       // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
@@ -149,7 +149,7 @@ export class BatchPublisher {
     );
   }
 
-  /** `eth_call` the exact execution with a zero floor; returns the payout the batch yields now. */
+  /** `eth_call` the exact execution with `minPayout = 0`; returns the payout the batch yields now. */
   async #quotePayout(data: Hex, token: EthAddress): Promise<bigint> {
     const { result } = await this.options.l1TxUtils.client.simulateContract({
       address: this.options.operationExecutor.toString(),
@@ -171,8 +171,8 @@ export class BatchPublisher {
 
   /**
    * The network gas estimate, with the priority fee clamped down to the subsidy model's tip cap. A tip above that
-   * cap is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor floor is
-   * priced off it, so a raise would only widen the payout a batch must clear.
+   * cap is not reimbursed, so bidding it is pure cost. The estimate itself is never raised: the executor `minPayout`
+   * is priced off it, so a raise would only widen the payout a batch must clear.
    */
   async #resolveGasPrice(l1Portal: EthAddress): Promise<GasPrice> {
     const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
@@ -185,10 +185,10 @@ export class BatchPublisher {
   }
 
   /**
-   * Send with the gas limit pinned to the zero-floor estimate, raised by {@link EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}
-   * for the non-zero floor this transaction carries. The estimate must run with a zero floor because a starved batch
-   * settles nothing, pays no reward, and would revert on a non-zero floor instead of landing empty (see
-   * `PoolContract.processWithdrawals`).
+   * Send with the gas limit pinned to the `minPayout = 0` estimate, raised by
+   * {@link EXECUTOR_MIN_PAYOUT_CALLDATA_GAS} for the non-zero `minPayout` of this transaction. The estimate must run
+   * with `minPayout = 0` because a starved batch settles nothing, pays no reward, and would revert on a non-zero
+   * `minPayout` instead of landing empty (see `PoolContract.processWithdrawals`).
    */
   async #send(request: L1TxRequest, gasLimit: bigint, gasPrice: GasPrice): Promise<void> {
     const { l1TxUtils } = this.options;

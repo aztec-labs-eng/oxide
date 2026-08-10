@@ -143,7 +143,7 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = gasLimit (the 100k estimate plus the floor's calldata gas) x
+      // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
       // maxFeePerGas (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
@@ -241,7 +241,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('defers an operation below the payout floor without burning an attempt', async () => {
+  it('defers an operation below the minimum payout without burning an attempt', async () => {
     await withStore(async store => {
       // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
       const { submitter, sendTransaction } = buildSubmitter(store, {

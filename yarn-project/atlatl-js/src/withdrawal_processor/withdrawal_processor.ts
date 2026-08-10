@@ -26,7 +26,7 @@ export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'in
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
   poolAddress: EthAddress;
-  // OperationExecutor batches are submitted through, so the realized reward is floor-checked on-chain.
+  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
   operationExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;

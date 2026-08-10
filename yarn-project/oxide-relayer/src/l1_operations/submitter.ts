@@ -90,9 +90,9 @@ export class L1OperationSubmitter {
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let minPayout = 0n;
     try {
-      // Estimate against a zero floor: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here. Raise it to cover the floor the sent transaction
-      // carries, so the floor below is the break-even of that exact transaction.
+      // Estimate against `minPayout = 0`: the execution path is identical, and estimation cannot be raced into
+      // a revert by a payout change between the quote and here. Raise it to cover the non-zero `minPayout` of the
+      // sent transaction, so the `minPayout` below is the break-even of that exact transaction.
       const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, 0n),
@@ -105,7 +105,7 @@ export class L1OperationSubmitter {
         minPayout = await this.deps.priceOracle.ethToUSD(gasLimit * gasPrice.maxFeePerGas);
       }
     } catch (err) {
-      this.log.warn('L1 operation gas/floor evaluation failed; deferring', {
+      this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
         cause: 'evaluation_error',
         error: errMessage(err),
@@ -116,7 +116,7 @@ export class L1OperationSubmitter {
     }
 
     if (payout < minPayout) {
-      this.log.info('L1 operation deferred by payout floor', {
+      this.log.info('L1 operation deferred by minimum payout', {
         event: 'l1_operation_deferred',
         cause: 'unprofitable',
         payout: payout.toString(),
@@ -272,7 +272,7 @@ export class L1OperationSubmitter {
     await this.defer(operation, 'simulation_reverted', summary, { incrementAttempts: true });
   }
 
-  /** `eth_call` the exact execution with a zero floor: the return value is the payout the operation yields now. */
+  /** `eth_call` the exact execution with `minPayout = 0`: the return value is the payout the operation yields now. */
   private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
     const { result } = await this.deps.l1TxUtils.client.simulateContract({
       address: this.deps.executor.toString(),

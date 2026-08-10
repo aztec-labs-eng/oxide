@@ -18,7 +18,10 @@ import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
 const GAS_LIMIT = 100_000n;
-/** What the batch is sent with: the zero-floor estimate plus the calldata gas of the floor it carries. */
+/**
+ * The gas limit the batch is sent with: gas is estimated against `minPayout = 0`, and the sent transaction has a
+ * non-zero `minPayout`, whose extra calldata gas the publisher adds back.
+ */
 const SENT_GAS_LIMIT = GAS_LIMIT + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 const QUOTED_PAYOUT = 500n;
 
@@ -216,7 +219,7 @@ describe('BatchPublisher', () => {
     expect((inner.args![0] as string).toLowerCase()).toBe(context.l1Portal.toString());
   });
 
-  it('quotes the payout through the executor with a zero floor before sending', async () => {
+  it('quotes the payout through the executor with minPayout 0 before sending', async () => {
     ethToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
@@ -229,12 +232,12 @@ describe('BatchPublisher', () => {
     expect(call.args[3]).toBe(0n);
   });
 
-  it('pins the zero-floor gas estimate plus the floor calldata gas on the send', async () => {
+  it('pins the minPayout-0 gas estimate plus the minPayout calldata gas on the send', async () => {
     const job = await seedCandidate(1n);
 
     await publish([job]);
 
-    // The estimate targets the executor with a zero-floor execute, so it covers the wrapper's overhead.
+    // The estimate targets the executor with a `minPayout = 0` execute, so it covers the wrapper's overhead.
     const [, estimateRequest] = estimateGas.mock.calls[0] as [unknown, { to: string; data: Hex }];
     expect(estimateRequest.to.toLowerCase()).toBe(operationExecutor.toString());
     expect(decodeExecute(estimateRequest.data).minPayout).toBe(0n);
@@ -242,7 +245,7 @@ describe('BatchPublisher', () => {
     expect(gasConfig.gasLimit).toBe(SENT_GAS_LIMIT);
   });
 
-  it('sends with a zero floor when the publisher allows unprofitable batches', async () => {
+  it('sends with minPayout 0 when the publisher allows unprofitable batches', async () => {
     const permissivePublisher = makePublisher({ allowUnprofitable: true });
     const job = await seedCandidate(1n);
 
@@ -253,7 +256,7 @@ describe('BatchPublisher', () => {
     expect(decodeExecute(request.data).minPayout).toBe(0n);
   });
 
-  it('prices the floor at the maxFeePerGas the tx is sent with', async () => {
+  it('prices minPayout at the maxFeePerGas the tx is sent with', async () => {
     ethToUSD.mockResolvedValue(1n);
     const network = { maxFeePerGas: 42n, maxPriorityFeePerGas: 5n };
     const { pinnedPublisher, sendWithGasPrice } = makePinnedPublisher(undefined, network);
@@ -297,7 +300,7 @@ describe('BatchPublisher', () => {
     );
   });
 
-  it('returns the batch to proven without burning a retry when the quoted payout misses the floor', async () => {
+  it('returns the batch to proven without burning a retry when the quoted payout misses minPayout', async () => {
     simulateContract.mockResolvedValue({ result: 100n });
     ethToUSD.mockResolvedValue(200n);
     const job = await seedCandidate(1n);
@@ -345,7 +348,7 @@ describe('BatchPublisher', () => {
     expect(await store.getJobs()).toHaveLength(0);
   });
 
-  it('still burns retry budget on a non-floor simulation revert', async () => {
+  it('still burns retry budget on a simulation revert that is not a payout miss', async () => {
     const job = await seedCandidate(1n);
     simulateContract.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
 

@@ -41,7 +41,7 @@ describe('ChainlinkPriceOracle', () => {
       await expect(makeOracle().ethToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
     });
 
-    it('rounds a sub-unit remainder up, so a floor priced with it is never underestimated', async () => {
+    it('rounds a sub-unit remainder up', async () => {
       // A price with a sub-cent tail leaves a remainder on 1 wei, which the ceiling keeps as a full unit.
       answer = USD_PER_ETH + 1n;
       await expect(makeOracle().ethToUSD(1n)).resolves.toBe(3_001n);
