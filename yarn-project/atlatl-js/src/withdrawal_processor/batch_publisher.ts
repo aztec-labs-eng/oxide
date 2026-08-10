@@ -75,8 +75,7 @@ export class BatchPublisher {
     const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
     try {
-      // A `minPayout = 0` quote screens reverts and returns the payout (tips + subsidy) the batch realizes right now.
-      // The quote, the gas price and the gas estimate do not depend on each other, so they run in parallel.
+      // Get the batch payout, gas price and estimate gas limit
       const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
         this.#quotePayout(data, token),
         this.#resolveGasPrice(l1Portal),
@@ -85,8 +84,7 @@ export class BatchPublisher {
           data: this.#executeCalldata(data, token, 0n),
         }),
       ]);
-      // Raise the estimate to cover the non-zero `minPayout` of the sent transaction, so the `minPayout` below is
-      // the break-even of that exact transaction and not of the `minPayout = 0` one that was estimated.
+      // Non-zero `minPayout` costs extra gas so we need to manually add it here.
       const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 
       // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
