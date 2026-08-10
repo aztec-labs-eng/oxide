@@ -67,11 +67,14 @@ describe('EpochProfitTracker', () => {
   const CLAIM_BATCH_GAS = EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS;
   const EPOCH_GAS = CLAIM_BATCH_GAS + ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
 
-  // 840_000 gas at 1 gwei is 0.00084 ETH, which is 1.68 USD at 2_000 USD per ETH.
+  // The same gas, priced through the rates above: 840_000 gas at 1 gwei is 0.00084 ETH, or 1.68 USD at 2_000 USD
+  // per ETH.
   const EPOCH_GAS_COST = usd(1n, 68n);
-  // A tipped withdrawal worth far more than the gas to capture it, so the prefix is profitable before proving cost.
+  // The tip on the discovered withdrawal, the only income. It is far above the gas to capture it, so the prefix
+  // is profitable until an off-chain proving cost is charged.
   const REWARD = usd(100n);
-  // 100.00 reward − 1.68 gas.
+  // 100.00 reward − 1.68 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
+  // from the chain, and each test sets its own.
   const PROFIT_BEFORE_PROVING = usd(98n, 32n);
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
