@@ -4,7 +4,6 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
-import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -142,19 +141,11 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
         ? this.freeze.freezeCheckpointCount
         : proofLength;
 
-    try {
-      const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
-      const proverClaim = await buildProverClaim(
-        { ...this.deps, l2Token: portal.l2Portal },
-        { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
-      );
-      return { status: 'success', proverClaim };
-    } catch (error: any) {
-      // Deterministic refusals (enclave rejects on a bogus withdrawal signature, inconsistent witness inputs)
-      // are permanent; everything else — RPC hiccups, enclave temporarily unreachable — is retryable so the
-      // collector doesn't advance its checkpoint past a still-claimable tip.
-      const status = error instanceof PermanentError ? 'error' : 'retry';
-      return { status, reason: error.message };
-    }
+    const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
+    const proverClaim = await buildProverClaim(
+      { ...this.deps, l2Token: portal.l2Portal },
+      { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
+    );
+    return { status: 'success', proverClaim };
   }
 }

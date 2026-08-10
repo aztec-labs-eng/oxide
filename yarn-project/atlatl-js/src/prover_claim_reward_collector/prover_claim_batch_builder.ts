@@ -61,31 +61,22 @@ export class ProverClaimBatchBuilder {
 
     const proofLength = BigInt(range.epochCheckpoints.length);
     const confirmed: Promise<void>[] = [];
-    let hasRetry = false;
     for (const [id, portalClaims] of byPortal) {
       try {
-        const batch = await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength);
-        confirmed.push(...batch.confirmed);
-        hasRetry ||= batch.hasRetry;
+        confirmed.push(...(await this.buildPortalBatch(this.portals.get(id)!, portalClaims, proofLength)));
       } catch (err) {
-        // A portal-scoped failure is treated like a retry: other portals still publish, but the checkpoint
-        // stays parked so the failed portal's claims get another shot on the next range.
+        // A portal-scoped failure must not block the range: the other portals still publish and the
+        // checkpoint still advances. The failed portal's claims in this range are skipped; they stay
+        // claimable through the Pool by hand.
         this.log.error(`Failed to build prover claim batch for portal ${id}: ${err}`);
-        hasRetry = true;
       }
     }
 
     // The captured checkpoint is the last in the proven prefix. Persist it off the submission path, but only after
     // this range's txs are all deep and every prior range's checkpoint has persisted — keeping checkpoints monotonic.
-    // Skip the persist when any claim in the range came back as `retry`: the tips are still claimable and a
-    // silent cursor advance would strand them.
     const lastCheckpoint = range.epochCheckpoints[range.epochCheckpoints.length - 1].number;
     this.persistChain = this.persistChain.then(async () => {
       await Promise.all(confirmed);
-      if (hasRetry) {
-        this.log.warn(`Not advancing checkpoint past ${lastCheckpoint}: range had retryable claims`);
-        return;
-      }
       await this.options.store.setLastProcessedCheckpoint(lastCheckpoint);
     });
     void this.persistChain.catch(err => {
@@ -100,34 +91,37 @@ export class ProverClaimBatchBuilder {
     portal: ProverClaimPortalConfig,
     claims: DiscoveredClaim[],
     proofLength: bigint,
-  ): Promise<{ confirmed: Promise<void>[]; hasRetry: boolean }> {
+  ): Promise<Promise<void>[]> {
     const confirmed: Promise<void>[] = [];
     // Drop any already claimed on-chain (e.g. a prior run landed but its checkpoint wasn't persisted).
     const unclaimed = await this.filterUnclaimed(portal, claims);
     if (unclaimed.length === 0) {
-      return { confirmed, hasRetry: false };
+      return confirmed;
     }
 
-    let hasRetry = false;
     const assembled = await Promise.all(
       unclaimed.map(async claim => {
-        const result = await portal.adaptor.buildProverClaimData(
-          claim.txRef,
-          claim.withdrawalIndex,
-          proofLength,
-          portal.context,
-        );
+        let result;
+        try {
+          result = await portal.adaptor.buildProverClaimData(
+            claim.txRef,
+            claim.withdrawalIndex,
+            proofLength,
+            portal.context,
+          );
+        } catch (err) {
+          // Anyone can publish a withdrawal log the signer refuses, so exclude just that claim and keep its honest
+          // siblings. The tip is then dropped for good — log loud enough to hand-claim it through the Pool.
+          this.log.error(
+            `Dropping prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash} ` +
+              `(tip ${claim.rewardContext.tip}): ${err}`,
+          );
+          return undefined;
+        }
         if (result.status === 'error') {
           this.log.warn(`Excluding prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}`, {
             reason: result.reason,
           });
-          return undefined;
-        }
-        if (result.status === 'retry') {
-          this.log.warn(
-            `Deferring prover claim for withdrawal ${claim.withdrawalIndex} in ${claim.txRef.txHash}: ${result.reason}`,
-          );
-          hasRetry = true;
           return undefined;
         }
         return { ...claim, proverClaim: result.proverClaim };
@@ -169,7 +163,7 @@ export class ProverClaimBatchBuilder {
       });
 
       if (candidates.length === 0) {
-        return { confirmed, hasRetry };
+        return confirmed;
       }
 
       const published = await this.options.publisher.publish(
@@ -181,7 +175,7 @@ export class ProverClaimBatchBuilder {
       const publishedSet = new Set(candidates);
       remaining = remaining.filter(c => !publishedSet.has(c));
     }
-    return { confirmed, hasRetry };
+    return confirmed;
   }
 
   async stop(): Promise<void> {

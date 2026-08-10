@@ -76,6 +76,8 @@ describe('ProverClaimBatchBuilder', () => {
     onFatal?: (err: unknown) => void,
     // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
     cutOffBlocks: Set<number> = new Set(),
+    // Blocks whose claim the adaptor throws on, as the signer does for an unsignable withdrawal.
+    throwBlocks: Set<number> = new Set(),
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -87,20 +89,22 @@ describe('ProverClaimBatchBuilder', () => {
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
         buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
-          Promise.resolve(
-            cutOffBlocks.has(txRef.blockNumber)
-              ? { status: 'error', reason: 'cut off by freeze' }
-              : {
-                  status: 'success',
-                  proverClaim: {
-                    claimData: '0x',
-                    path: [],
-                    proofLength,
-                    checkpointNumber: CheckpointNumber(1),
-                    subsidyContext: byBlock.get(txRef.blockNumber)!,
-                  },
-                },
-          ),
+          throwBlocks.has(txRef.blockNumber)
+            ? Promise.reject(new Error(`Signature verification failed for withdrawal in ${txRef.blockNumber}`))
+            : Promise.resolve(
+                cutOffBlocks.has(txRef.blockNumber)
+                  ? { status: 'error', reason: 'cut off by freeze' }
+                  : {
+                      status: 'success',
+                      proverClaim: {
+                        claimData: '0x',
+                        path: [],
+                        proofLength,
+                        checkpointNumber: CheckpointNumber(1),
+                        subsidyContext: byBlock.get(txRef.blockNumber)!,
+                      },
+                    },
+              ),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,
@@ -204,6 +208,21 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
+  it('excludes a claim the adaptor throws on, still publishing its same-portal siblings', async () => {
+    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
+    // Anyone can publish a withdrawal log the signer refuses to sign; that claim must not abort the portal batch.
+    const builder = build(claims, {}, 50_000n, undefined, new Set(), new Set([1]));
+
+    await builder.onRange(range);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
   it('returns from onRange before confirmations and defers the checkpoint until they resolve', async () => {
     const claims = [makeClaim(3_000_000n, 1)];
     const builder = build(claims, {}, 50_000n);
@@ -241,7 +260,7 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint.mock.calls.map(c => c[0])).toEqual([CheckpointNumber(2), CheckpointNumber(4)]);
   });
 
-  it('isolates a failing portal: the healthy portal publishes but the checkpoint stays parked', async () => {
+  it('isolates a failing portal: the healthy portal publishes and the checkpoint persists', async () => {
     const contextB = { l1Portal: EthAddress.random(), token: EthAddress.random(), subsidyManager: EthAddress.random() };
     const claimA = makeClaim(3_000_000n, 1);
     const claimB = { ...makeClaim(2_000_000n, 2), portalId: portalId(contextB.l1Portal) };
@@ -305,9 +324,7 @@ describe('ProverClaimBatchBuilder', () => {
 
     confirmedResolvers.forEach(r => r.resolve());
     await builder.stop();
-    // Portal B's throw is unclassified, so the range stays retryable — the checkpoint does NOT advance,
-    // otherwise a permanent config problem (or a transient RPC hiccup) would silently strand portal B's tips.
-    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {

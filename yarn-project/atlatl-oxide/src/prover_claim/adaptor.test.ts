@@ -189,27 +189,17 @@ describe('ProverClaimAdaptor freeze gating', () => {
   });
 });
 
-describe('ProverClaimAdaptor buildProverClaimData error classification', () => {
-  const buildAdaptor = (rollupErr: unknown) =>
-    ProverClaimAdaptor.create({
+describe('ProverClaimAdaptor buildProverClaimData assembly failures', () => {
+  it('propagates errors from the assembly path so the collector can log and skip the claim', async () => {
+    // Fail on the first RPC in the assembly path — any throw before or during the TEE call takes this
+    // path, whether it comes from a bogus signature (PermanentError) or a transient node fault (plain Error).
+    // The adaptor does not classify; it just propagates.
+    const adaptor = await ProverClaimAdaptor.create({
       ...deps(livePortal()),
-      // Fail on the first RPC in the assembly path so we exercise the try/catch without wiring up the whole
-      // node/signer scaffolding. Any throw from that path exercises the same classifier the enclave's refusals
-      // land in.
-      rollup: { archiveAt: () => Promise.reject(rollupErr) } as any,
+      rollup: { archiveAt: () => Promise.reject(new PermanentError('withdrawal signature does not verify')) } as any,
     });
-
-  it('classifies a PermanentError from assembly as `error` (deterministic — do not retry)', async () => {
-    const adaptor = await buildAdaptor(new PermanentError('withdrawal signature does not verify'));
-    const result = await adaptor.buildProverClaimData(txRef(9, 9), 0, 10n, portalContext());
-    expect(result.status).toBe('error');
-    expect(result.status === 'error' && result.reason).toContain('signature');
-  });
-
-  it('classifies a plain Error from assembly as `retry` (transient — try again later)', async () => {
-    const adaptor = await buildAdaptor(new Error('archive RPC timed out'));
-    const result = await adaptor.buildProverClaimData(txRef(9, 9), 0, 10n, portalContext());
-    expect(result.status).toBe('retry');
-    expect(result.status === 'retry' && result.reason).toContain('timed out');
+    await expect(adaptor.buildProverClaimData(txRef(9, 9), 0, 10n, portalContext())).rejects.toThrow(
+      'withdrawal signature does not verify',
+    );
   });
 });
