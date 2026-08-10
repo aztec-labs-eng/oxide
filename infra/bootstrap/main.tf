@@ -959,7 +959,7 @@ check "resolver_throttle_fits_concurrency" {
 
 module "otel_collector" {
   source     = "../modules/otel-collector"
-  env_name   = var.env_name
+  env_name   = var.deployment_env_name
   account_id = var.account_id
   region     = var.region
 
