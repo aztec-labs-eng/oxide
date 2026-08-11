@@ -12,7 +12,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { emptyTransferMeta } from '@oxide/oxide-lib/transfer_meta.js';
+import { TRANSFER_META_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
@@ -55,8 +55,8 @@ export type Operation =
       to: AztecAddress;
       amount: bigint;
       /**
-       * Raw 7-field meta blob delivered to the recipient in the Transfer event; absent → zero blob ("no meta").
-       * Encode with `encodeTransferMeta` from `@oxide/oxide-lib/transfer_meta.js`.
+       * Opaque app-defined blob of `TRANSFER_META_LEN` fields, delivered to the recipient in the Transfer event and
+       * passed through uninterpreted; absent → all-zero blob.
        */
       meta?: Fr[];
       authwitNonce?: Fr;
@@ -89,7 +89,7 @@ function buildOperationCall(
   switch (op.kind) {
     case 'transfer':
       return contract.methods
-        .transfer(op.from, op.to, op.amount, op.meta ?? emptyTransferMeta(), authwitNonce)
+        .transfer(op.from, op.to, op.amount, op.meta ?? Array(TRANSFER_META_LEN).fill(Fr.ZERO), authwitNonce)
         .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods

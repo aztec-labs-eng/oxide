@@ -4,7 +4,6 @@ import type { PrivateEventFilter, Wallet } from '@aztec/aztec.js/wallet';
 import type { InTx } from '@aztec/stdlib/tx';
 
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { type DecodedTransferMeta, decodeTransferMeta } from '@oxide/oxide-lib/transfer_meta.js';
 
 /** The Transfer event as ABI-decoded by `getPrivateEvents`. */
 type TransferEventPayload = {
@@ -19,18 +18,16 @@ export interface IncomingTransfer {
   from: AztecAddress;
   to: AztecAddress;
   amount: bigint;
-  /** The raw 7-field meta blob. */
-  metaFields: Fr[];
-  /** Parsed meta; absent when the sender attached none (or an unknown format version). */
-  meta?: DecodedTransferMeta;
+  /**
+   * Opaque app-defined meta blob, passed through verbatim; all-zero when the sender attached none. Sender-asserted
+   * and unvalidated: treat as untrusted input, a label rather than payment proof.
+   */
+  meta: Fr[];
   /** Tx and block the event was emitted in. */
   tx: InTx;
 }
 
-/**
- * Fetches Transfer events delivered to `scopes` and decodes their meta blobs. Meta is sender-asserted: it is a
- * label, not payment proof; the verifiable fact is the note itself.
- */
+/** Fetches Transfer events delivered to `scopes`. The verifiable fact is the note itself, not the event. */
 export async function getIncomingTransfers(
   wallet: Wallet,
   contractAddress: AztecAddress,
@@ -42,15 +39,11 @@ export async function getIncomingTransfers(
     contractAddress,
     scopes,
   });
-  return events.map(({ event, metadata }) => {
-    const metaFields = event.meta.map(f => new Fr(f));
-    return {
-      from: event.from,
-      to: event.to,
-      amount: event.amount,
-      metaFields,
-      meta: decodeTransferMeta(metaFields),
-      tx: metadata,
-    };
-  });
+  return events.map(({ event, metadata }) => ({
+    from: event.from,
+    to: event.to,
+    amount: event.amount,
+    meta: event.meta.map(f => new Fr(f)),
+    tx: metadata,
+  }));
 }

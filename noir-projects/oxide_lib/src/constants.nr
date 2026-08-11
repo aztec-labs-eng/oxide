@@ -43,6 +43,12 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONS
 // internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
 pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
+// Field count of the Transfer event's opaque meta blob. Sized so the serialized event exactly fills the private-event
+// capacity (aztec-nr's `MAX_EVENT_SERIALIZED_LEN`): the private log is padded to a fixed size regardless, so meta rides
+// along at zero extra DA cost. The generator that mirrors this file cannot evaluate protocol constants, so the value is
+// a literal; `oxide_token_contract`'s `transfer_event_fills_private_event_capacity` test fails if it drifts.
+pub global TRANSFER_META_LEN: u32 = 7;
+
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
 // slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
 // cheapest case is the reference.

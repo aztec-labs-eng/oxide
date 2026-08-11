@@ -58,7 +58,8 @@ pub contract OxideToken {
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
         PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
-        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
+        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TRANSFER_META_LEN,
+        TX_AMOUNT_CAP,
     };
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
@@ -70,12 +71,13 @@ pub contract OxideToken {
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
     #[event]
-    struct Transfer {
+    pub struct Transfer {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
-        /// Opaque sender-asserted blob, passed through unparsed; its format is a client concern.
-        pub meta: [Field; 7],
+        /// Opaque sender-asserted blob, passed through unparsed; its format is an app concern. Sized to fill the
+        /// event to the private-event capacity, so it costs no extra DA.
+        pub meta: [Field; TRANSFER_META_LEN],
     }
 
     #[storage]
@@ -108,7 +110,7 @@ pub contract OxideToken {
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        meta: [Field; 7],
+        meta: [Field; TRANSFER_META_LEN],
         authwit_nonce: Field,
     ) {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here

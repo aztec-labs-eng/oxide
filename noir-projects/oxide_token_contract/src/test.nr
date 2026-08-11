@@ -1,14 +1,35 @@
 use crate::OxideToken;
 use aztec::{
-    protocol::address::{AztecAddress, EthAddress},
+    messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
+    protocol::{address::{AztecAddress, EthAddress}, traits::{FromField, Serialize}},
     test::helpers::{
         authwit::add_private_authwit_from_call,
         test_environment::{CallPrivateOptions, TestEnvironment},
     },
 };
-use oxide_lib::constants::TX_AMOUNT_CAP;
+use oxide_lib::constants::{TRANSFER_META_LEN, TX_AMOUNT_CAP};
 
 global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
+
+// Meta must exactly fill the free capacity of the event's private log: any less wastes padding, any more would not
+// compile (aztec-nr statically rejects oversized private events). A protocol-constants change that moves the capacity
+// fails here and must be handled deliberately, since the TS mirror of TRANSFER_META_LEN sizes the blob client-side.
+#[test]
+fn transfer_event_fills_private_event_capacity() {
+    assert_eq(<OxideToken::Transfer as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
+}
+
+// Pins the event wire format: the serialization recipients decode from `getPrivateEvents`.
+#[test]
+fn transfer_event_serialized_format() {
+    let event = OxideToken::Transfer {
+        from: AztecAddress::from_field(1),
+        to: AztecAddress::from_field(2),
+        amount: 3,
+        meta: [4, 5, 6, 7, 8, 9, 10],
+    };
+    assert_eq(event.serialize(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+}
 
 unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
@@ -53,8 +74,10 @@ unconstrained fn setup_with_authwit_account() -> (TestEnvironment, AztecAddress,
 #[test(should_fail_with = "amount exceeds per-tx cap")]
 unconstrained fn transfer_over_cap_is_rejected() {
     let (env, token, alice, bob) = setup();
-    let _ =
-        env.call_private(alice, OxideToken::at(token).transfer(alice, bob, OVER_CAP, [0; 7], 0));
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).transfer(alice, bob, OVER_CAP, [0; TRANSFER_META_LEN], 0),
+    );
 }
 
 #[test(should_fail_with = "amount exceeds cap")]
@@ -90,7 +113,7 @@ unconstrained fn transfer_on_behalf_of_other_with_authwit() {
 #[test(should_fail_with = "Unknown auth witness for message hash")]
 unconstrained fn transfer_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).transfer(alice, bob, 100, [0; 7], 1);
+    let call = OxideToken::at(token).transfer(alice, bob, 100, [0; TRANSFER_META_LEN], 1);
     let _ =
         env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
@@ -98,7 +121,10 @@ unconstrained fn transfer_on_behalf_of_other_without_authwit() {
 #[test(should_fail_with = "Invalid authwit nonce")]
 unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
     let (env, token, alice, bob) = setup();
-    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 1, [0; 7], 1));
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).transfer(alice, bob, 1, [0; TRANSFER_META_LEN], 1),
+    );
 }
 
 #[test(should_fail_with = "Balance too low")]

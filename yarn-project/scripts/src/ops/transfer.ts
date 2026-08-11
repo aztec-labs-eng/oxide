@@ -2,7 +2,6 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
-import { encodeTransferMeta } from '@oxide/oxide-lib/transfer_meta.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
@@ -11,9 +10,8 @@ async function main() {
   const fromAlias = process.argv[2];
   const toAlias = process.argv[3];
   const amountStr = process.argv[4];
-  const memo = process.argv[5];
   if (!fromAlias || !toAlias || !amountStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:transfer <from-alias> <to-alias> <amount> [memo]');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:transfer <from-alias> <to-alias> <amount>');
   }
   const amount = BigInt(amountStr);
 
@@ -32,15 +30,7 @@ async function main() {
   const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner!,
-    operations: [
-      {
-        kind: 'transfer',
-        from: from.address,
-        to: to.address,
-        amount,
-        meta: memo === undefined ? undefined : encodeTransferMeta({ memo }),
-      },
-    ],
+    operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

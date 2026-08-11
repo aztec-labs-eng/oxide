@@ -2,6 +2,7 @@ import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
 import { getIncomingTransfers } from '@oxide/oxide-client/transfer_events.js';
+import { TRANSFER_META_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { jest } from '@jest/globals';
 
@@ -17,8 +18,8 @@ const META_TRANSFER_AMOUNT = 300n;
 const PLAIN_TRANSFER_AMOUNT = TRANSFER_AMOUNT - META_TRANSFER_AMOUNT;
 const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
 
-const MEMO = 'Encyclopedia Galactica subscription 🌌';
-const REFERENCE = Fr.fromBuffer(Buffer.alloc(32, 0x2a)); // 42
+// The token treats meta as an opaque app-defined blob; distinct nonzero fields prove verbatim pass-through.
+const META = Array.from({ length: TRANSFER_META_LEN }, (_, i) => new Fr(i + 1));
 
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
@@ -52,7 +53,7 @@ describe('delegated (authwit) operations', () => {
     async () => {
       // Two ops in one tx: one carries meta (covered by Alice's authwit), one doesn't.
       const result = await portal
-        .transferOps(alice, bob, META_TRANSFER_AMOUNT, { memo: MEMO, reference: REFERENCE })
+        .transferOps(alice, bob, META_TRANSFER_AMOUNT, META)
         .transferOps(alice, bob, PLAIN_TRANSFER_AMOUNT)
         .submit(bob);
 
@@ -70,10 +71,10 @@ describe('delegated (authwit) operations', () => {
         expect(transfer.to.equals(bob)).toBe(true);
       }
       const withMeta = incoming.find(t => t.amount === META_TRANSFER_AMOUNT)!;
-      expect(withMeta.meta?.memo).toBe(MEMO);
-      expect(withMeta.meta?.reference?.equals(REFERENCE)).toBe(true);
+      expect(withMeta.meta.map(f => f.toBigInt())).toEqual(META.map(f => f.toBigInt()));
       const withoutMeta = incoming.find(t => t.amount === PLAIN_TRANSFER_AMOUNT)!;
-      expect(withoutMeta.meta).toBeUndefined();
+      expect(withoutMeta.meta.every(f => f.isZero())).toBe(true);
+      expect(withoutMeta.meta).toHaveLength(TRANSFER_META_LEN);
     },
     TIMEOUT,
   );
