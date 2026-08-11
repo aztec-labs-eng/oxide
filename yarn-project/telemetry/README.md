@@ -51,14 +51,14 @@ version and the allowlisted `deployment.environment.name` may also be supplied.
 
 ## CloudWatch representation
 
-The exporter uses delta temporality, fixed in this package. The backend is CloudWatch EMF (through the env's
+The exporter uses delta temporality, fixed in this package (posting interval diff rather than total values). The backend is CloudWatch EMF (through the env's
 collector), where delta preserves the first observation of rare counters and makes histogram statistics
 per-interval. Two consequences to know when you read the data in CloudWatch:
 
 - Histograms arrive as interval count/sum/min/max statistic sets, not buckets. CloudWatch cannot compute p95/p99
   from them. Use Average, Minimum, Maximum, and SampleCount; percentile needs are a dashboard-delivery concern.
-- "Current value" signals must be gauges. Do not use up-down counters: awsemf renders cumulative sums as
-  per-interval deltas, which turns a level into a rate of change.
+- "Current value" signals must be gauges. Do not use up-down counters: awsemf renders their running totals as
+  per-interval dletas, which turns a level into a rate of change.
 
 ## Adding metrics
 

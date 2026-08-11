@@ -281,10 +281,7 @@ export function createOpenTelemetryClient(
   dependencies: OpenTelemetryDependencies = {},
 ): TelemetryClient {
   const log = dependencies.logger ?? createLogger('oxide:telemetry');
-  // Delta temporality because the backend is CloudWatch EMF: the awsemf exporter turns cumulative
-  // counters into deltas anyway and loses the first observation to the baseline, and cumulative
-  // histogram min/max cover the process lifetime instead of the export interval. Set once here, not
-  // per service. Per the OTel spec the delta preference still exports up-down counters cumulatively.
+  // Delta temporality because for CloudWatch EMF. Per the OTel spec the delta preference still exports up-down counters cumulatively.
   const exporter = dependencies.reader
     ? undefined
     : new OTLPMetricExporter({
