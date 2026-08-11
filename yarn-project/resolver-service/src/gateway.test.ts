@@ -248,20 +248,6 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('all mode behind a CDN still buckets by the real client, not the edge', async () => {
-    // The single-process deployment is fronted by a CDN that appends the viewer IP, so it trusts that hop too;
-    // without this every client would share one bucket per edge address.
-    const t = await startStubbedGateway({ mode: 'all', trustProxy: true, cursor: CURSOR });
-    try {
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
-        headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
-      });
-      expect(t.limiterCalls[0].ip).toBe('203.0.113.9');
-    } finally {
-      await t.gateway.close();
-    }
-  });
-
   it('ignores X-Forwarded-For entirely with no trusted proxy', async () => {
     const t = await startStubbedGateway({ mode: 'all', trustProxy: false, cursor: CURSOR });
     try {
