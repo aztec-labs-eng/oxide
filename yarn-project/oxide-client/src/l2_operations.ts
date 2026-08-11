@@ -9,9 +9,8 @@ import {
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
-
 import type { ContractArtifact } from '@aztec/stdlib/abi';
+import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
