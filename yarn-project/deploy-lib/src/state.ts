@@ -166,6 +166,8 @@ export interface VersionDeployment {
   firstProverProofSubmitter?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
+  /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
+  fpcBeneficiary?: string;
 }
 
 /**
@@ -838,6 +840,7 @@ export class VersionState {
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const fpcFunder = await this.getFpcFunder();
+    const fpcBeneficiary = await this.getFpcBeneficiary();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -857,6 +860,7 @@ export class VersionState {
       ...(operationExecutor ? { operationExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
+      ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
     };
   }
 }

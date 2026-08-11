@@ -389,6 +389,8 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
     ssm.seed(st.versionParam('operation-executor'), '0xexecutor');
     ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
+    ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
+    ssm.seed(st.versionParam('fpc-beneficiary'), `0x${'11'.repeat(32)}`);
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -406,6 +408,8 @@ describe('VersionState.readDeployment', () => {
       relayerAddress: '0xrelayer',
       operationExecutor: '0xexecutor',
       firstProverProofSubmitter: '0xsubmitter',
+      fpcFunder: '0xfunder',
+      fpcBeneficiary: `0x${'11'.repeat(32)}`,
     });
   });
 

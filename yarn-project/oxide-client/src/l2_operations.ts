@@ -6,6 +6,7 @@ import {
   type ContractFunctionInteraction,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
@@ -32,12 +33,13 @@ import {
 } from './token_operations_collector.js';
 
 /**
- * Wallet + node context shared across submissions. Every tx is paid by its sender from its own
- * fee-juice balance, so there is no payment method to thread.
+ * Wallet + node context shared across submissions.
  */
 export interface L2SubmitContext {
   wallet: Wallet;
   node: AztecNode;
+  /** Fee payment for the submission; unset pays from the sender's own fee-juice balance. */
+  paymentMethod?: FeePaymentMethod;
 }
 
 /**
@@ -250,7 +252,11 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, additionalScopes });
+  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({
+    from,
+    additionalScopes,
+    fee: ctx.paymentMethod && { paymentMethod: ctx.paymentMethod },
+  });
 
   return { receipt, tokenOperation, signOutput };
 }

@@ -20,7 +20,7 @@ abstract contract FPCFunder is IFPCFunder {
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
   // Caller-bounty and minimum-balance config.
-  uint256 internal constant MIN_FUNDABLE_BALANCE = 100e18;
+  uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
   uint256 internal constant MIN_BOUNTY_BPS = 50;
   uint256 internal constant MAX_BOUNTY_BPS = 500;
   uint256 internal constant BOUNTY_RAMP_DURATION = 4 hours;

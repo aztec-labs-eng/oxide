@@ -126,7 +126,7 @@ abstract contract FPCFunderBase is Test {
   uint256 internal constant CONTRACT_BALANCE = 1 << 255;
 
   // Mirrors of FPCFunder's bounty / minimum-balance config.
-  uint256 internal constant MIN_FUNDABLE_BALANCE = 100e18;
+  uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
   uint256 internal constant MIN_BOUNTY_BPS = 50;
   uint256 internal constant MAX_BOUNTY_BPS = 500;
   uint256 internal constant BOUNTY_RAMP_DURATION = 4 hours;
@@ -186,7 +186,7 @@ contract FPCFunderTestnetTest is FPCFunderBase {
   address internal constant TOKEN_IN = address(0x1111);
 
   // Mirrors of FPCFunderTestnet's pinned route constants; the router mock is `vm.etch`ed at the Sepolia address.
-  address internal constant UNIVERSAL_ROUTER = 0xB0C89059d7190EDb17eFF19829cc009cEe923916;
+  address internal constant UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
   uint24 internal constant POOL_FEE = 2500;
   int24 internal constant POOL_TICK_SPACING = 25;
 
@@ -332,7 +332,7 @@ contract FPCFunderBOLDTest is FPCFunderBase {
   address internal constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant BOLD_USDC_POOL = 0xEFc6516323FbD28e80B85A497B65A86243a54B3E;
-  address internal constant UNIVERSAL_ROUTER = 0xCb640A86855f1A828c27241bA364348de28abe66;
+  address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
 
   // The pinned ETH/AZTEC pool key.
   uint24 internal constant AZTEC_ETH_POOL_FEE = 500;

@@ -43,10 +43,10 @@ registry `<deployment-env>.json` publishes the same tuple).
 
 ## 2. Create L2 accounts
 
-Schnorr accounts, each bridged enough fee juice to pay for its own deploy and a handful of txs.
-Aliases are persisted under `yarn-project/.accounts/<alias>.json` (gitignored) so subsequent commands
-can reuse them. The bridge takes a few minutes to ripen; `ops:fund-l2-account --alias <alias>` tops
-one back up later.
+Schnorr accounts, deployed with a sponsored fee: the canonical SponsoredFPC pays, so no L1 key and no
+fee-juice bridge is needed. All ops txs pay through it too. Aliases are persisted under
+`yarn-project/.accounts/<alias>.json` (gitignored) so subsequent commands can reuse them.
+`ops:fund-l2-account --alias <alias>` still bridges native fee juice to an account when you need it.
 
 ```bash
 yarn workspace @oxide/scripts deploy:create-l2-account alice

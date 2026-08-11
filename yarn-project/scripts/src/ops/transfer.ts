@@ -5,6 +5,7 @@ import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
+import { sponsoredFeeClaimingFunded } from './sponsored_fpc.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -27,7 +28,8 @@ async function main() {
 
   console.log(`Transferring ${amount} from ${fromAlias} → ${toAlias}`);
 
-  const { receipt } = await ops.submit({ wallet, node }, from.address, {
+  const paymentMethod = await sponsoredFeeClaimingFunded(node, wallet, from.address);
+  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner!,
     operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],

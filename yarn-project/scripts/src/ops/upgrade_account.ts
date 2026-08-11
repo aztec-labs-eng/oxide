@@ -4,7 +4,6 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, ensureAccountFunded } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   dummyR1Signature,
@@ -24,6 +23,7 @@ import { runAsScript } from '../lib/entrypoint.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { getJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
 import { webAuthnSign } from '../lib/webauthn.js';
+import { ensureAccountDeployedSponsored } from './sponsored_fpc.js';
 
 /**
  * Move a registered account to a new rollup version:
@@ -97,7 +97,7 @@ export async function run(): Promise<void> {
   // 3. Make sure the account contract is live at the new address before pointing the AccountRegistry at it.
   // Runs on every non-idempotent pass (not just when the address changed) so a rerun after a failed
   // deploy still deploys instead of skipping straight to the AccountRegistry update.
-  const ctx = await setupContext({ l1: true });
+  const ctx = await setupContext({});
   if (BigInt(ctx.info.rollupVersion) !== rollupVersion) {
     throw new Error(
       `node serves rollupVersion ${ctx.info.rollupVersion} but ROLLUP_VERSION=${rollupVersion} — check scripts/.env.`,
@@ -113,9 +113,7 @@ export async function run(): Promise<void> {
       `wallet derives ${l2Account.address.toString()} but the recomputed address is ${l2Address} — derivation drift.`,
     );
   }
-  await ensureAccountFunded(alias, l2Account, ctx, accountStore.claimStore(alias), {
-    bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
-  });
+  await ensureAccountDeployedSponsored(alias, l2Account, ctx.wallet, ctx.node);
 
   // 4. account.execute(updateUserL2Address) as a sponsored, r1-signed UserOp.
   log(

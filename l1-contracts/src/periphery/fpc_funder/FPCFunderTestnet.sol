@@ -17,7 +17,7 @@ contract FPCFunderTestnet is FPCFunder {
 
   // Sepolia UniversalRouter — every test environment runs on Sepolia.
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
-    IUniversalRouter(0xB0C89059d7190EDb17eFF19829cc009cEe923916);
+    IUniversalRouter(0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b);
 
   IERC20 public immutable TESTNET_TOKEN;
 

@@ -18,7 +18,7 @@ contract FPCFunderBOLD is FPCFunder {
   using SafeERC20 for IERC20;
 
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
-    IUniversalRouter(0xCb640A86855f1A828c27241bA364348de28abe66);
+    IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
 
   // Tokens
   IERC20 internal constant BOLD = IERC20(0x6440f144b7e50D6a8439336510312d2F54beB01D);
