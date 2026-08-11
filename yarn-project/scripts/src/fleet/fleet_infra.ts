@@ -367,10 +367,12 @@ export async function ensureAlb(
 }
 
 // AssociateWebACL is idempotent per resource but re-issuing it re-writes the association; skip when
-// the ALB already carries this Web ACL so a re-converge doesn't churn.
+// the ALB already carries this Web ACL so a re-converge doesn't churn. GetWebACLForResource returns
+// `{ WebACL: null }` when the resource has no association (per the SDK docs); real errors — missing
+// permissions, throttling, invalid ARN — propagate.
 async function ensureWebAclAssociation(c: FleetClients, albArn: string, webAclArn: string): Promise<void> {
-  const current = await c.wafv2.send(new GetWebACLForResourceCommand({ ResourceArn: albArn })).catch(() => undefined);
-  if (current?.WebACL?.ARN === webAclArn) {
+  const current = await c.wafv2.send(new GetWebACLForResourceCommand({ ResourceArn: albArn }));
+  if (current.WebACL?.ARN === webAclArn) {
     return;
   }
   await c.wafv2.send(new AssociateWebACLCommand({ ResourceArn: albArn, WebACLArn: webAclArn }));

@@ -911,8 +911,6 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
-
-  geo_blocked_countries = var.geo_blocked_countries
 }
 
 module "resolver_db" {
