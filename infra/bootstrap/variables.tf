@@ -60,7 +60,7 @@ variable "tee_fleet_container_insights" {
 }
 
 variable "geo_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF: the TEE fleet ALBs, the resolver CDN, and the resolver API Gateway. Empty list keeps the Web ACLs live but installs no rule. TODO: set from policy before enforcing."
+  description = "ISO 3166-1 alpha-2 country codes blocked at the public ingresses this deployment env advertises: the TEE fleet ALBs, and the resolver CDN (which fronts the on-chain resolver URL when resolver_url_backend = cdn). The resolver Lambda API Gateway is not covered; use the cdn backend in envs where geo policy has to hold. Empty list keeps the Web ACLs live but installs no rule. TODO: set from policy before enforcing."
   type        = list(string)
   default     = []
   validation {

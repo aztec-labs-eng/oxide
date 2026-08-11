@@ -67,7 +67,12 @@ import {
   ListServicesCommand,
   ServiceDiscoveryClient,
 } from '@aws-sdk/client-servicediscovery';
-import { AssociateWebACLCommand, GetWebACLForResourceCommand, WAFV2Client } from '@aws-sdk/client-wafv2';
+import {
+  AssociateWebACLCommand,
+  GetWebACLForResourceCommand,
+  WAFNonexistentItemException,
+  WAFV2Client,
+} from '@aws-sdk/client-wafv2';
 
 /**
  * Per-version fleet resources, created by 03-enclave-fleet and deleted by teardown. Everything is
@@ -366,13 +371,17 @@ export async function ensureAlb(
   return { albArn: alb.LoadBalancerArn!, albDns: alb.DNSName!, targetGroupArn: tgArn };
 }
 
-// AssociateWebACL is idempotent per resource but re-issuing it re-writes the association; skip when
-// the ALB already carries this Web ACL so a re-converge doesn't churn. GetWebACLForResource returns
-// `{ WebACL: null }` when the resource has no association (per the SDK docs); real errors — missing
-// permissions, throttling, invalid ARN — propagate.
+// Skip AssociateWebACL when the ALB already carries this Web ACL, so a re-converge doesn't churn. Right after
+// CreateLoadBalancer, WAFv2 hasn't indexed the resource yet and GetWebACLForResource throws WAFNonexistentItemException
+// during the propagation window; treat that as "no association" and fall through to associate.
 async function ensureWebAclAssociation(c: FleetClients, albArn: string, webAclArn: string): Promise<void> {
-  const current = await c.wafv2.send(new GetWebACLForResourceCommand({ ResourceArn: albArn }));
-  if (current.WebACL?.ARN === webAclArn) {
+  const current = await c.wafv2.send(new GetWebACLForResourceCommand({ ResourceArn: albArn })).catch(e => {
+    if (e instanceof WAFNonexistentItemException) {
+      return undefined;
+    }
+    throw e;
+  });
+  if (current?.WebACL?.ARN === webAclArn) {
     return;
   }
   await c.wafv2.send(new AssociateWebACLCommand({ ResourceArn: albArn, WebACLArn: webAclArn }));

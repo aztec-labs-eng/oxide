@@ -615,11 +615,7 @@ resource "aws_ssm_parameter" "ip_budget_mb" {
 
 # ---------- Fleet ALB WAF (managed geo-block) ----------
 
-# One deployment-env-level regional Web ACL, associated with each version's ALB by the per-version
-# deploy. The Web ACL exists on every env so the deploy's associate call is uniform; the geo-match
-# rule itself only materializes when the country list is non-empty, so an env with no policy set
-# stays effectively open. Tuning is a `terraform apply` on the variable, not a runtime knob — WAF
-# lookups are AWS-managed, so there is no MaxMind DB to maintain in this repo.
+# Associated to each version's ALB by the per-version deploy; kept unconditional so the associate call is uniform.
 resource "aws_wafv2_web_acl" "tee_fleet" {
   name  = "oxide-tee-fleet-${var.deployment_env_name}"
   scope = "REGIONAL"
