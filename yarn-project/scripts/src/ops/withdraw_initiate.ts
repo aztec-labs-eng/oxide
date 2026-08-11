@@ -30,7 +30,7 @@ async function main() {
     l2Token: true,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = ctx;
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
 
   console.log(
@@ -38,7 +38,7 @@ async function main() {
       `(processorTip=${processorTip}, proverTip=${proverTip})`,
   );
 
-  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
+  const { receipt } = await ops.submit({ wallet, node }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip, proverTip }],

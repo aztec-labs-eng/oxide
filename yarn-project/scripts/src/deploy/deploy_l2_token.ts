@@ -1,8 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { tokenAddress } from '@oxide/deploy-lib/env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -11,32 +10,35 @@ import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { runAsScript } from '../lib/entrypoint.js';
+import { mirrorOperatorFromSsm } from '../lib/operator_alias.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
  * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
  * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
  * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
- * broadcasts funded SIPAs through. Fees follow the env profile (sponsored FPC, or the sender's
- * bridged fee-juice balance). The L1 tuple is deployed in forge by the 01-l1 step.
+ * broadcasts funded SIPAs through. Every L2 tx here is paid from the sender's own bridged fee-juice
+ * balance. The L1 tuple is deployed in forge by the 01-l1 step.
  *
  * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
  * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
  * re-run once done.
  *
- *   --env dev --version v4 [--force] [--plan]
- *       portal address comes from /oxide/<env>/versions/v4/portal via hydrate.
+ *   --deployment-env dev --version v4 [--force] [--plan]
+ *       portal address comes from /oxide/<deployment-env>/versions/v4/portal via hydrate.
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
   // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
@@ -62,22 +64,22 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-  const config = await hydrateProcessEnvFor(env, version);
+  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+  const config = await hydrateProcessEnvFor(deploymentEnv, version);
   // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
   const expectedRollupVersion = config.l2RollupVersion || undefined;
 
   // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
   // deploy needs neither the portal nor the token.
-  const profile = profileFor(env);
-  const ctx = await setupContext({ l1: true, portal: needToken, feePayment: profile.feePayment });
+  const ctx = await setupContext({ l1: true, portal: needToken });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
-  // Fee-juice envs send every L2 tx from the version's funded `operator-<version>` account;
-  // sponsored envs keep the long-lived `deployer` alias.
-  const senderAlias = profile.feePayment === 'fee-juice' ? `operator-${version}` : 'deployer';
-  console.log(`Loading or deploying L2 ${senderAlias} alias...`);
-  const deployer = await getOrCreateAccount(senderAlias, ctx.wallet, ctx.paymentMethod);
+  // Every L2 tx here is sent from the version's `operator-<version>` account, which the 02-l2 step's
+  // `ensure_l2_account` run pinned in SSM and bridged fee juice to. Mirror it locally first so this
+  // step reuses that funded account instead of generating a second one under the same alias.
+  const senderAlias = await mirrorOperatorFromSsm(deploymentEnv, version);
+  console.log(`Loading L2 ${senderAlias} alias...`);
+  const deployer = await getOrCreateAccount(senderAlias, ctx);
 
   if (needToken) {
     // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
@@ -109,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       name,
       symbol,
       decimals,
-    ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
+    ).send({ from: deployer.address });
     console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
     console.log('Initializing L1 portal with the L2 token address...');
@@ -133,7 +135,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log('Deploying L2 SIPABroadcasterContract (real proof, ~10s)...');
     const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
       from: deployer.address,
-      fee: { paymentMethod: ctx.paymentMethod },
     });
     const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
     console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);

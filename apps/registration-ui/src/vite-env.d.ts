@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_ENV_REGISTRY_URL?: string;
+  readonly VITE_DEPLOYMENT_ENV_MANIFEST_URL?: string;
 }
 
 interface ImportMeta {

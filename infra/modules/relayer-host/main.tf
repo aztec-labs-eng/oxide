@@ -9,7 +9,7 @@ terraform {
 }
 
 # Reusable substrate for per-version relayer hosts. Plain AL2023, no Nitro. Each deployed version
-# launches its own small instance from this template (`oxide-relayer-<env>-<version>-host`), so
+# launches its own small instance from this template (`oxide-relayer-<deployment-env>-<version>-host`), so
 # relayers for two versions run side by side during a migration; the version teardown terminates it.
 #
 #   - the EC2 host IAM role + instance profile (SSM Run Command + ECR read for the image pull),
@@ -93,7 +93,7 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like envs.
+  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like deployment envs.
   security_group_id = aws_security_group.this.id
   description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
   ip_protocol       = "tcp"

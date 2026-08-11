@@ -26,17 +26,10 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
   }
 
   async quoteBatch(contexts: RewardContext[], inputs: QuoteInputs): Promise<BatchQuote> {
-    const { allowingSkip, gasPriceWei } = inputs;
-    const options = { gasPrice: gasPriceWei };
+    const options = { gasPrice: inputs.gasPriceWei };
     const subsidy = this.forProver
       ? await this.manager.batchProverSubsidy(this.portal, contexts, this.rewardRecipient, options)
-      : await this.manager.batchWithdrawalSubsidy(
-          this.portal,
-          contexts,
-          allowingSkip ?? false,
-          this.rewardRecipient,
-          options,
-        );
+      : await this.manager.batchWithdrawalSubsidy(this.portal, contexts, this.rewardRecipient, options);
     return { subsidy };
   }
 

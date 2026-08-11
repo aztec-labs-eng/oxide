@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared orchestration helpers for deploying the off-chain services over SSM.
-# Sourced by deploy/env-services-stage.sh and deploy/relayer-stage.sh. CI-agnostic — every `aws` call
+# Sourced by deploy/deployment-env-services-stage.sh and deploy/relayer-stage.sh. CI-agnostic — every `aws` call
 # inherits credentials + region from the environment (AWS_PROFILE /
 # AWS_DEFAULT_REGION), so the same code path runs from a laptop and from the
 # deploy workflow runner.
@@ -62,7 +62,7 @@ oxide::build_and_push() {
 }
 
 # Ship host_stage.sh + the service's unit file to <instance_id> over SSM and run
-# them. The env body (KEY=VALUE lines for /etc/default/<svc>) and unit file are
+# them. The deployment env body (KEY=VALUE lines for /etc/default/<svc>) and unit file are
 # base64-encoded so signer keys never appear in argv/process listings and every
 # payload stays a single shell-safe token. Returns 1 if the command does not
 # reach Success.

@@ -7,6 +7,7 @@ import type { PortalContext } from '@oxide/oxide-lib/types.js';
 import { describe, expect, it } from '@jest/globals';
 
 import { EnclaveSession } from './rpc.js';
+import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial, fromWorkerData, toWorkerData } from './worker_data.js';
 
 const PORTAL_CONTEXT: PortalContext = {
@@ -24,8 +25,10 @@ describe('enclave key material worker round trip', () => {
   // `workerData` crosses thread boundaries via the structured clone algorithm; `structuredClone`
   // applies the same one, so this covers what workers actually receive.
   it('survives the workerData structured clone', async () => {
-    const material = await createEnclaveKeyMaterial(PORTAL_CONTEXT, STUB_ATTESTATION_PROVIDER);
-    const { material: cloned, portalContext } = fromWorkerData(structuredClone(toWorkerData(material, PORTAL_CONTEXT)));
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
+    const { material: cloned, portalContext } = fromWorkerData(
+      structuredClone(toWorkerData(material, PORTAL_CONTEXT, new SignatureBudget(10))),
+    );
 
     expect(cloned.signingKey.toString()).toBe(material.signingKey.toString());
     expect(cloned.attestation.attestation.equals(material.attestation.attestation)).toBe(true);
@@ -38,9 +41,10 @@ describe('enclave key material worker round trip', () => {
   });
 
   it('opens requests sealed to the original public key with the cloned CryptoKey, and seals readable responses', async () => {
-    const material = await createEnclaveKeyMaterial(PORTAL_CONTEXT, STUB_ATTESTATION_PROVIDER);
-    const { material: cloned, portalContext } = fromWorkerData(structuredClone(toWorkerData(material, PORTAL_CONTEXT)));
-    const session = EnclaveSession.fromKeyMaterial(cloned, portalContext);
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
+    const workerData = structuredClone(toWorkerData(material, PORTAL_CONTEXT, new SignatureBudget(10)));
+    const { material: cloned, portalContext, budget } = fromWorkerData(workerData);
+    const session = EnclaveSession.fromKeyMaterial(cloned, portalContext, budget);
 
     const sealed = await sealRequest(material.encryptionKeypair.publicKey, Buffer.from('ping'));
     const opened = await session.openEncryptedPayload(sealed.wirePayload);

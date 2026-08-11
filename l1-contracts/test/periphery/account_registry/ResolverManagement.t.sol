@@ -21,8 +21,8 @@ contract ResolverManagementTest is AccountRegistryTestBase {
     assertEq(stored.url, RESOLVER_URL);
     assertEq(address(stored.depositPool), address(depositPool));
     assertEq(address(stored.depositFeeStore), address(depositFeeStore));
-    assertEq(stored.stealthPublicKey.x, RESOLVER_STEALTH_X);
-    assertEq(stored.stealthPublicKey.y, RESOLVER_STEALTH_Y);
+    assertEq(stored.publicKey.x, RESOLVER_PUBLIC_KEY_X);
+    assertEq(stored.publicKey.y, RESOLVER_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_L2_ADDRESS);
 
     // Records are keyed strictly by msg.sender; other addresses are untouched.
@@ -43,9 +43,7 @@ contract ResolverManagementTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.ResolverDepositFeeStoreChange(resolverAddr, IDepositFeeStore(address(0)), depositFeeStore);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.ResolverStealthPublicKeyChange(
-      resolverAddr, AccountRegistry.K1Point(0, 0), resolver.stealthPublicKey
-    );
+    emit AccountRegistry.ResolverPublicKeyChange(resolverAddr, AccountRegistry.K1Point(0, 0), resolver.publicKey);
 
     vm.prank(resolverAddr);
     registry.resolverSignup(resolver);
@@ -99,10 +97,10 @@ contract ResolverManagementTest is AccountRegistryTestBase {
     registry.resolverSignup(_resolverFixture());
   }
 
-  // Full coverage of the stealth-key constraint lives in UserUpdates.t.sol; resolver records share the same validator.
-  function test_resolverSignup_revertsOnOffCurveStealthKey() public {
+  // Full coverage of the public-key constraint lives in UserUpdates.t.sol; resolver records share the same validator.
+  function test_resolverSignup_revertsOnOffCurvePublicKey() public {
     AccountRegistry.Resolver memory resolver = _resolverFixture();
-    resolver.stealthPublicKey = AccountRegistry.K1Point(5, G_Y);
+    resolver.publicKey = AccountRegistry.K1Point(5, G_Y);
 
     vm.prank(resolverAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
@@ -243,31 +241,31 @@ contract ResolverManagementTest is AccountRegistryTestBase {
     registry.updateResolverDepositFeeStore(IDepositFeeStore(address(0)));
   }
 
-  function test_updateStealthPublicKey_updatesStateAndEmits() public {
+  function test_updatePublicKey_updatesStateAndEmits() public {
     _signupDefaultResolver();
-    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
+    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
     AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
-    emit AccountRegistry.ResolverStealthPublicKeyChange(resolverAddr, oldKey, newKey);
+    emit AccountRegistry.ResolverPublicKeyChange(resolverAddr, oldKey, newKey);
     vm.prank(resolverAddr);
-    registry.updateResolverStealthPublicKey(newKey);
+    registry.updateResolverPublicKey(newKey);
 
-    assertEq(registry.getResolver(resolverAddr).stealthPublicKey.x, newKey.x);
-    assertEq(registry.getResolver(resolverAddr).stealthPublicKey.y, newKey.y);
+    assertEq(registry.getResolver(resolverAddr).publicKey.x, newKey.x);
+    assertEq(registry.getResolver(resolverAddr).publicKey.y, newKey.y);
   }
 
-  function test_updateStealthPublicKey_revertsOnOffCurveKey() public {
+  function test_updatePublicKey_revertsOnOffCurveKey() public {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
-    registry.updateResolverStealthPublicKey(AccountRegistry.K1Point(5, G_Y));
+    registry.updateResolverPublicKey(AccountRegistry.K1Point(5, G_Y));
   }
 
-  function test_updateStealthPublicKey_revertsIfNotRegistered() public {
+  function test_updatePublicKey_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
-    registry.updateResolverStealthPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+    registry.updateResolverPublicKey(AccountRegistry.K1Point(G_X, G_Y));
   }
 }

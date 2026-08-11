@@ -1,9 +1,9 @@
-variable "env_name" {
+variable "deployment_env_name" {
   description = "Environment name (dev/staging/prod)."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.env_name))
-    error_message = "env_name must be a short lowercase slug."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
+    error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
 
@@ -69,6 +69,12 @@ variable "host_proxy_port" {
   description = "Port the per-host tee-proxy listens on. Must match PROXY_HTTP_PORT in the fleet host's boot config."
   type        = number
   default     = 8080
+}
+
+variable "container_insights" {
+  description = "Enable Container Insights on the fleet ECS cluster: per-task router CPU/memory/network metrics. Costs ~10-15 custom metrics per live version service."
+  type        = bool
+  default     = false
 }
 
 variable "registrar_eth_low_threshold" {

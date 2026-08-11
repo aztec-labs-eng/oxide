@@ -6207,7 +6207,9 @@ __metadata:
   resolution: "@oxide/tee-router@workspace:tee-router"
   dependencies:
     "@aws-sdk/client-cloudwatch": "npm:^3.1045.0"
+    "@aws-sdk/client-dynamodb": "npm:^3.1045.0"
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
+    "@aws-sdk/client-ssm": "npm:^3.1045.0"
     "@jest/globals": "npm:^30.0.0"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

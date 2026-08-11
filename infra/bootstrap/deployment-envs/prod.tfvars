@@ -1,0 +1,25 @@
+# Prod env on Ethereum mainnet, us-east-1.
+#
+# State lives in this account's own bucket (oxide-infra-tfstate-<account_id>),
+# key oxide-infra/prod/terraform.tfstate.
+#
+# Prerequisite for a DEDICATED oxide account: the GitHub OIDC provider
+# (token.actions.githubusercontent.com) must exist before bootstrap — this root
+# reads it via a data source and aborts if it is absent. Create it once:
+#   aws iam create-open-id-connect-provider --profile $AWS_PROFILE \
+#     --url https://token.actions.githubusercontent.com \
+#     --client-id-list sts.amazonaws.com \
+#     --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1
+# Skip that if prod shares an account that already provides the provider.
+
+account_id          = "REPLACE_WITH_PROD_ACCOUNT_ID"
+deployment_env_name = "prod"
+region              = "us-east-1"
+ec2_key_name        = "oxide-tee-prod" # bootstrap.sh creates the key pair if missing
+l1_chain_id         = "1"              # Ethereum mainnet
+
+svc_host_instance_type = "t3.2xlarge"
+
+# Always-on per-task router metrics; dev/staging toggle this by hand around load tests.
+tee_fleet_container_insights = true
+

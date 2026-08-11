@@ -10,7 +10,7 @@ terraform {
 
 # Reusable substrate for the off-chain service host (account-service,
 # resolver-service). Plain AL2023, no Nitro — the version-independent pieces the
-# per-env service deploy instantiates:
+# per-deployment-env service deploy instantiates:
 #
 #   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command
 #     + ECR read for the image pull),
@@ -18,8 +18,8 @@ terraform {
 #     resolver-service port from CloudFront origin ranges only, plus SSH + egress),
 #   - a launch template (Docker + Node, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-env service deploy
-# (deploy/env-services-stage.sh) calls `ec2:RunInstances` against this template,
+# It does NOT run an instance. The per-deployment-env service deploy
+# (deploy/deployment-env-services-stage.sh) calls `ec2:RunInstances` against this template,
 # so the deploy role needs only `RunInstances` + a scoped `iam:PassRole` on the
 # instance profile.
 
@@ -107,7 +107,7 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like envs.
+  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like deployment envs.
   security_group_id = aws_security_group.this.id
   description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
   ip_protocol       = "tcp"

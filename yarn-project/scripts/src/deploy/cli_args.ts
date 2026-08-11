@@ -1,5 +1,5 @@
-import { type DeployEnv, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import type { EnvProfile } from '@oxide/deploy-lib/env_profile.js';
+import { type DeploymentEnv, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import type { DeploymentEnvProfile } from '@oxide/deploy-lib/deployment_env_profile.js';
 
 /**
  * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
@@ -24,7 +24,7 @@ export const STEPS = [
   '02-l2',
   '03-enclave-fleet',
   '04-register',
-  '05-registry',
+  '05-manifest',
   '06-relayer',
   '07-resolver-cutover',
   '08-fund-subsidies',
@@ -43,10 +43,10 @@ const PLAN_CAPABLE: readonly Step[] = [
   '08-fund-subsidies',
 ];
 
-/** The step sequence an env's profile runs: envs without first-party services skip the relayer
- *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc).
+/** The step sequence a deployment env's profile runs: deployment envs without first-party services skip the relayer
+ *  host and the resolver cutover; the manifest publish stays (third parties need the discovery doc).
  *  Subsidy funding mints the TestERC20, so it only runs where the deploy owns the token. */
-export function stepsFor(profile: EnvProfile): Step[] {
+export function stepsFor(profile: DeploymentEnvProfile): Step[] {
   return STEPS.filter(s => {
     if (s === '06-relayer') {
       return profile.requiresRelayer;
@@ -114,11 +114,13 @@ export function parseDeployArgs(args: readonly string[]): DeployArgs {
 
 /** Resolve the ordered step list a {@link DeployArgs} selects, within the profile's sequence.
  *  Explicitly naming a step the profile excludes is an error, not a silent skip. */
-export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
+export function selectSteps(a: DeployArgs, profile: DeploymentEnvProfile): Step[] {
   const steps = stepsFor(profile);
   const check = (step: Step | undefined, flag: string): void => {
     if (step && !steps.includes(step)) {
-      throw new Error(`--${flag} '${step}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
+      throw new Error(
+        `--${flag} '${step}' is not part of the '${profile.deploymentEnv}' step sequence (${steps.join(', ')}).`,
+      );
     }
   };
   check(a.only, 'only');
@@ -141,10 +143,9 @@ export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
 export interface SeedArgs {
   version: string;
   aztecNodeUrl?: string;
-  sponsoredFpc?: string;
   rollupVersion?: string;
   relayerKey?: string;
-  /** Fee-juice bridge amount (base units) for fee-juice envs. */
+  /** Fee-juice bridge amount (base units). */
   feeJuiceAmount?: string;
   plan: boolean;
   force: boolean;
@@ -154,7 +155,6 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
   return {
     version: requireVersionLabel(requireFlag(args, 'version')),
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
-    sponsoredFpc: parseStringFlag(args, 'sponsored-fpc'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     relayerKey: parseStringFlag(args, 'relayer-key'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
@@ -167,9 +167,10 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
 
 export interface ImportArgs {
   version: string;
-  /** Source env whose state is copied in. Validated against the env whitelist by the subcommand. */
+  /** Source deployment env whose state is copied in. Validated against the deployment env whitelist by the
+   *  subcommand. */
   fromEnv: string;
-  /** AWS profile that can read the source env (cross-account); ambient credentials when absent. */
+  /** AWS profile that can read the source deployment env (cross-account); ambient credentials when absent. */
   fromProfile?: string;
   plan: boolean;
   force: boolean;
@@ -178,7 +179,7 @@ export interface ImportArgs {
 export function parseImportArgs(args: readonly string[]): ImportArgs {
   return {
     version: requireVersionLabel(requireFlag(args, 'version')),
-    fromEnv: requireFlag(args, 'from-env'),
+    fromEnv: requireFlag(args, 'from-deployment-env'),
     fromProfile: parseStringFlag(args, 'from-profile'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
@@ -205,7 +206,7 @@ export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
 
 /** What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. */
 export interface StepOpts {
-  env: DeployEnv;
+  deploymentEnv: DeploymentEnv;
   version?: string;
   force?: boolean;
   plan?: boolean;

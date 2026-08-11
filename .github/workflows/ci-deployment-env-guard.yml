@@ -1,0 +1,139 @@
+name: ci-deployment-env-guard
+
+# Fails PRs that change files deployed once per deployment env (dev, staging, prod) and shared by
+# every version running in it, unless the PR carries the `environment-breaking` label.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ci-deployment-env-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deployment-env-guard:
+    name: deployment-env-wide change guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Flag unacknowledged deployment-env-wide changes
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const LABEL = 'environment-breaking';
+
+            // The deployment-env-wide surface: files whose changes only take effect by mutating
+            // deployment env state. Entries ending in '/' are prefixes; anything else is an exact path.
+            const DEPLOYMENT_ENV_PATHS = [
+              // Per-deployment-env terraform + seed-secrets.sh + shared-l1.sh.
+              'infra/',
+              // Deployment env deploy entrypoint.
+              'deploy/deploy-deployment-env',
+              // Attestation stack deployed by shared-l1.sh.
+              'l1-contracts/src/core/lib/Asn1Decode.sol',
+              'l1-contracts/src/core/lib/CertManager.sol',
+              'l1-contracts/src/core/lib/Decoder.sol',
+              'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
+              'l1-contracts/src/core/lib/NitroValidator.sol',
+              // Contracts deployed by the deployment env 01-contracts step, incl. the pinned resolver
+              // verifier (the artifact deployment envs actually ship; see gen_abis.mjs).
+              'l1-contracts/src/pinned/',
+              'l1-contracts/src/periphery/DepositFeeStore.sol',
+              'l1-contracts/src/periphery/OxideAccount.sol',
+              'l1-contracts/src/periphery/OxideAccountFactory.sol',
+              'l1-contracts/src/periphery/OxidePaymaster.sol',
+              'l1-contracts/src/periphery/AccountRegistry.sol',
+              'l1-contracts/src/periphery/SIPA.sol',
+              'l1-contracts/src/periphery/SIPAFactory.sol',
+              'l1-contracts/src/periphery/interfaces/IDepositFeeStore.sol',
+              'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
+              // Pinned resolver circuit artifacts
+              'noir-projects/resolver_circuit/pinned/',
+              // Deployment env deploy orchestrator + deployment env state/manifest/profile.
+              'yarn-project/scripts/src/deploy/deployment_env_cli.ts',
+              'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',
+              'yarn-project/scripts/src/deploy/steps/ens.ts',
+              'yarn-project/scripts/src/deploy/steps/deployment_env_l1.ts',
+              'yarn-project/scripts/src/deploy/steps/deployment_env_publish.ts',
+              'yarn-project/scripts/src/deploy/steps/resolver_signup.ts',
+              'yarn-project/scripts/src/deploy/update_deployment_env_manifest.ts',
+              'yarn-project/scripts/src/generated/deployment-env-manifest.schema.json',
+              'yarn-project/scripts/src/lib/deployment_env_manifest.ts',
+              'yarn-project/deploy-lib/src/deployment_env_profile.ts',
+              'yarn-project/deploy-lib/src/deployment_env_state.ts',
+              'yarn-project/deploy-lib/src/state.ts',
+            ];
+
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.info('Not a PR event; nothing to guard.');
+              return;
+            }
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            const matches = f => DEPLOYMENT_ENV_PATHS.some(p => (p.endsWith('/') ? f.startsWith(p) : f === p));
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            // A rename out of the deployment-env surface still mutates it, so match old paths too.
+            const deploymentEnvFiles = [
+              ...new Set(
+                files
+                  .filter(f => matches(f.filename) || (f.previous_filename && matches(f.previous_filename)))
+                  .map(f => f.filename),
+              ),
+            ].sort();
+
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              ...repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const activeBotReviews = reviews.filter(
+              r => r.user?.login === 'github-actions[bot]' && r.state === 'CHANGES_REQUESTED',
+            );
+            const dismissAll = async message => {
+              for (const r of activeBotReviews) {
+                await github.rest.pulls.dismissReview({ ...repo, pull_number: pr.number, review_id: r.id, message });
+              }
+            };
+
+            if (deploymentEnvFiles.length === 0) {
+              await dismissAll('No deployment-env-wide changes remain.');
+              core.info('No deployment-env-wide files touched.');
+              return;
+            }
+
+            if (pr.labels.some(l => l.name === LABEL)) {
+              await dismissAll(`Deployment-env-wide change acknowledged via the \`${LABEL}\` label.`);
+              core.notice(`Deployment-env-wide change acknowledged via '${LABEL}':\n${deploymentEnvFiles.join('\n')}`);
+              return;
+            }
+
+            // One standing review per PR: it survives pushes until acknowledged or the deployment-env files
+            // drop out, so don't stack a new one per run.
+            if (activeBotReviews.length === 0) {
+              const list = deploymentEnvFiles.map(f => `- \`${f}\``).join('\n');
+              await github.rest.pulls.createReview({
+                ...repo,
+                pull_number: pr.number,
+                event: 'REQUEST_CHANGES',
+                body:
+                  'This PR touches the **deployment-env-wide layer** — the surface deployed once per deployment env and shared ' +
+                  'by every live version. Deployment env changes need an explicit greenlight.\n\n' +
+                  `${list}\n\n` +
+                  `If this is intended, add the \`${LABEL}\` label to acknowledge it: the guard re-runs, dismisses ` +
+                  'this review, and goes green. Otherwise drop these changes from the PR.',
+              });
+            }
+            core.setFailed(`Deployment-env-wide files changed without the '${LABEL}' label:\n${deploymentEnvFiles.join('\n')}`);

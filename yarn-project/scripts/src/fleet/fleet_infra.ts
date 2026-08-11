@@ -70,13 +70,13 @@ import {
 
 /**
  * Per-version fleet resources, created by 03-enclave-fleet and deleted by teardown. Everything is
- * name-derived from (env, version) so create and delete agree without threading state:
+ * name-derived from (deployment env, version) so create and delete agree without threading state:
  *
- *   ASG + launch template      oxide-tee-<env>-<version>
- *   ALB + target group         oxide-tee-<env>-<version>   (name cap is 32 chars)
+ *   ASG + launch template      oxide-tee-<deployment-env>-<version>
+ *   ALB + target group         oxide-tee-<deployment-env>-<version>   (name cap is 32 chars)
  *   Cloud Map service          tee-<version>               (inside the shared namespace)
- *   router ECS service         oxide-tee-router-<env>-<version>
- *   registrar Lambda + rule    oxide-tee-registrar-<env>-<version>
+ *   router ECS service         oxide-tee-router-<deployment-env>-<version>
+ *   registrar Lambda + rule    oxide-tee-registrar-<deployment-env>-<version>
  *
  * Each ensure* is idempotent: create-or-adopt, so a re-run converges instead of failing.
  */
@@ -141,7 +141,7 @@ export function fleetClients(region = 'us-east-1'): FleetClients {
 // ── Launch template ───────────────────────────────────────────────────────────
 
 export interface HostBootParams {
-  envName: string;
+  deploymentEnvName: string;
   version: string;
   region: string;
   eifBucket: string;
@@ -162,7 +162,7 @@ export function hostUserData(p: HostBootParams): string {
   return `#!/bin/bash
 set -euxo pipefail
 cat > /etc/default/oxide-tee-fleet <<EOF
-ENV_NAME=${p.envName}
+DEPLOYMENT_ENV_NAME=${p.deploymentEnvName}
 VERSION=${p.version}
 AWS_DEFAULT_REGION=${p.region}
 EIF_S3_URI=s3://${p.eifBucket}/${p.eifS3Key}
@@ -192,7 +192,7 @@ export async function ensureLaunchTemplate(
     securityGroupId: string;
     instanceProfileArn: string;
     userData: string;
-    envName: string;
+    deploymentEnvName: string;
     version: string;
   },
 ): Promise<string> {
@@ -222,7 +222,7 @@ export async function ensureLaunchTemplate(
         Tags: [
           { Key: 'Name', Value: `${name}-host` },
           { Key: 'oxide:tier', Value: 'tee-host' },
-          { Key: 'oxide:env', Value: opts.envName },
+          { Key: 'oxide:deployment-env', Value: opts.deploymentEnvName },
           { Key: 'oxide:version', Value: opts.version },
         ],
       },
@@ -373,7 +373,7 @@ export async function ensureRouterService(
   c: FleetClients,
   shared: FleetShared,
   opts: {
-    envName: string;
+    deploymentEnvName: string;
     version: string;
     region: string;
     serviceName: string;
@@ -388,8 +388,8 @@ export async function ensureRouterService(
       family: opts.serviceName,
       requiresCompatibilities: ['FARGATE'],
       networkMode: 'awsvpc',
-      cpu: '512',
-      memory: '1024',
+      cpu: '1024',
+      memory: '2048',
       executionRoleArn: shared.routerExecutionRoleArn,
       taskRoleArn: shared.routerTaskRoleArn,
       containerDefinitions: [
@@ -400,15 +400,24 @@ export async function ensureRouterService(
           portMappings: [{ containerPort: opts.routerPort, protocol: 'tcp' }],
           environment: [
             { name: 'OXIDE_ROUTER_CLOUDMAP_NAMESPACE', value: shared.namespaceName },
-            { name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE', value: fleetNames(opts.envName, opts.version).cloudMapService },
-            { name: 'OXIDE_ROUTER_METRIC_ENV', value: opts.envName },
+            {
+              name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE',
+              value: fleetNames(opts.deploymentEnvName, opts.version).cloudMapService,
+            },
+            { name: 'OXIDE_ROUTER_METRIC_DEPLOYMENT_ENV', value: opts.deploymentEnvName },
             { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            // Bootstrap-created substrate (modules/tee-fleet); names by convention, like l1LockTable().
+            { name: 'OXIDE_ROUTER_IP_BUDGET_TABLE', value: `oxide-tee-ip-budget-${opts.deploymentEnvName}` },
+            {
+              name: 'OXIDE_ROUTER_IP_BUDGET_MB_PARAM',
+              value: `/oxide/${opts.deploymentEnvName}/shared/fleet/ip-budget-mb`,
+            },
             { name: 'AWS_REGION', value: opts.region },
           ],
           logConfiguration: {
             logDriver: 'awslogs',
             options: {
-              'awslogs-group': `/oxide/${opts.envName}/tee-router`,
+              'awslogs-group': `/oxide/${opts.deploymentEnvName}/tee-router`,
               'awslogs-region': opts.region,
               'awslogs-stream-prefix': opts.version,
               'awslogs-create-group': 'true',
@@ -462,7 +471,7 @@ export async function ensureRegistrarLambda(
     name: string;
     image: string;
     roleArn: string;
-    envName: string;
+    deploymentEnvName: string;
     version: string;
     cloudMapServiceId: string;
     subnetIds: string[];
@@ -474,7 +483,7 @@ export async function ensureRegistrarLambda(
   const vpcConfig = { SubnetIds: opts.subnetIds, SecurityGroupIds: [opts.securityGroupId] };
   const environment = {
     Variables: {
-      OXIDE_ENV: opts.envName,
+      OXIDE_DEPLOYMENT_ENV: opts.deploymentEnvName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
       HOME: '/tmp',
@@ -598,7 +607,7 @@ export async function ensureAsg(
     launchTemplateId: string;
     subnetIds: string[];
     maxSize: number;
-    envName: string;
+    deploymentEnvName: string;
     version: string;
   },
 ): Promise<void> {
@@ -608,7 +617,7 @@ export async function ensureAsg(
   const tags = [
     { Key: 'Name', Value: `${opts.asgName}-host`, PropagateAtLaunch: true },
     { Key: 'oxide:tier', Value: 'tee-host', PropagateAtLaunch: true },
-    { Key: 'oxide:env', Value: opts.envName, PropagateAtLaunch: true },
+    { Key: 'oxide:deployment-env', Value: opts.deploymentEnvName, PropagateAtLaunch: true },
     { Key: 'oxide:version', Value: opts.version, PropagateAtLaunch: true },
   ];
   if (!AutoScalingGroups?.length) {
@@ -771,7 +780,7 @@ export function fleetAlarmNames(env: string, version: string) {
 export async function ensureFleetAlarms(
   c: FleetClients,
   opts: {
-    envName: string;
+    deploymentEnvName: string;
     version: string;
     registrarName: string;
     albArn: string;
@@ -779,9 +788,9 @@ export async function ensureFleetAlarms(
     feeJuiceLowThreshold: number;
   },
 ): Promise<void> {
-  const names = fleetAlarmNames(opts.envName, opts.version);
+  const names = fleetAlarmNames(opts.deploymentEnvName, opts.version);
   const versionDims = [
-    { Name: 'Env', Value: opts.envName },
+    { Name: 'DeploymentEnv', Value: opts.deploymentEnvName },
     { Name: 'Version', Value: opts.version },
   ];
   const actions = { ActionsEnabled: true, AlarmActions: [opts.topicArn], OKActions: [opts.topicArn] };
@@ -857,7 +866,7 @@ export async function ensureFleetAlarms(
       ...actions,
       AlarmName: names.feeJuiceLow,
       AlarmDescription:
-        "L2 fee payer (the version's operator, or its sponsored FPC) fee juice below the funding threshold; L2 signer consumes will start failing.",
+        "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
       Namespace: 'Oxide/TeeFleet',
       MetricName: 'FeeJuiceBalance',
       Dimensions: versionDims,
@@ -877,14 +886,14 @@ export async function ensureFleetAlarms(
  *  the floor does. */
 export async function ensureFleetFloorAlarm(
   c: FleetClients,
-  opts: { envName: string; version: string; asgName: string; minCapacity: number; topicArn: string },
+  opts: { deploymentEnvName: string; version: string; asgName: string; minCapacity: number; topicArn: string },
 ): Promise<void> {
   await c.cw.send(
     new PutMetricAlarmCommand({
       ActionsEnabled: true,
       AlarmActions: [opts.topicArn],
       OKActions: [opts.topicArn],
-      AlarmName: fleetAlarmNames(opts.envName, opts.version).belowFloor,
+      AlarmName: fleetAlarmNames(opts.deploymentEnvName, opts.version).belowFloor,
       AlarmDescription:
         'Fleet below its capacity floor for 90m — registrations are failing faster than replacements land.',
       Namespace: 'AWS/AutoScaling',

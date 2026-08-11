@@ -89,7 +89,7 @@ contract SIPA {
 
   /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).
   ///
-  ///         The holder of the stealth recovery key signs (`target`, `token`, `nonce`) and the contract's entire
+  ///         The holder of the recovery key signs (`target`, `token`, `nonce`) and the contract's entire
   ///         `token` balance is sent to `target`. `nonce` is stored in storage and prevents signature replay.
   function recoverERC20(bytes calldata signature, address target, address token, bytes32 nonce) public {
     uint256 balance = IERC20(token).balanceOf(address(this));

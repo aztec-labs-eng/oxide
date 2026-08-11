@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 
-import { currentDeployment, fetchEnvRegistry, type EnvRegistry } from './env-registry.ts';
+import { currentDeployment, fetchDeploymentEnvManifest, type DeploymentEnvManifest } from './deployment-env-manifest.ts';
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; registry: EnvRegistry }
+  | { kind: 'ready'; manifest: DeploymentEnvManifest }
   | { kind: 'error'; message: string };
 
 export function App() {
@@ -12,9 +12,9 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchEnvRegistry()
-      .then(registry => {
-        if (!cancelled) setState({ kind: 'ready', registry });
+    fetchDeploymentEnvManifest()
+      .then(manifest => {
+        if (!cancelled) setState({ kind: 'ready', manifest });
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -38,14 +38,14 @@ export function App() {
           </span>
         )}
         {state.kind === 'ready' && (
-          <code data-testid="portal-address">{currentDeployment(state.registry).portal}</code>
+          <code data-testid="portal-address">{currentDeployment(state.manifest).portal}</code>
         )}
       </p>
       {state.kind === 'ready' && (
         <p style={{ color: '#666', fontSize: '0.875rem' }}>
-          tag <code>{state.registry.current}</code>
+          tag <code>{state.manifest.current}</code>
           {' · '}
-          deployed <code>{currentDeployment(state.registry).timestamp}</code>
+          deployed <code>{currentDeployment(state.manifest).timestamp}</code>
         </p>
       )}
     </main>

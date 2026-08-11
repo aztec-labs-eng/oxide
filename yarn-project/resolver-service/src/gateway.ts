@@ -86,7 +86,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day);
 
-  const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
+  const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
   const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
   const recipientCommitment = bytesToHex(

@@ -1,4 +1,5 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { deriveStorageSlotInMap } from '@aztec/stdlib/hash';
@@ -10,13 +11,12 @@ import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js'
 import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { readDevL2AccountAddress, readDevL2AccountSecret } from './aws_env.js';
-import { profileFor } from './env_profile.js';
+import { readDevL2AccountAddress, readDevL2AccountSecret } from './deployment_env.js';
+import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
-import { type ScriptContext, ensureAccountDeployed, setupContext } from './setup.js';
-import type { DeployEnv, VersionState } from './state.js';
-import { driveUntilL1ToL2Ready } from './wait_l1_to_l2.js';
+import { type ScriptContext, setupContext } from './setup.js';
+import type { VersionState } from './state.js';
 
 /**
  * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, `registerTee`,
@@ -39,10 +39,9 @@ interface SignerCoords {
 }
 
 export interface RegisterInstanceOpts {
-  env: DeployEnv;
   version: string;
   state: VersionState;
-  /** Held while sending L1 txs; registrars share the env's key. */
+  /** Held while sending L1 txs; registrars share the deployment env's key. */
   l1Lock: L1Lock;
 }
 
@@ -51,15 +50,9 @@ export interface RegisteredInstance {
 }
 
 export async function registerTeeInstance(url: string, opts: RegisterInstanceOpts): Promise<RegisteredInstance> {
-  const { env, version, state } = opts;
-  const profile = profileFor(env);
-  const ctx = await setupContext({
-    l1: true,
-    portal: true,
-    l2Token: true,
-    feePayment: profile.feePayment,
-  });
-  const { node, portal, wallet, paymentMethod, l2Token, l1Client } = ctx;
+  const { version, state } = opts;
+  const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
+  const { node, portal, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
   const { attestation, userData } = await fetchUnverifiedAttestation(url);
@@ -217,17 +210,13 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     console.log('Signer already approved on L2; skipping L1->L2 wait + consume.');
   } else {
     console.log('Waiting for L1->L2 message to become consumable...');
-    // Live networks advance on their own traffic; filler txs would burn real fees.
-    await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
-      timeoutSeconds: 10 * 60,
-      selfDrive: false,
-    });
+    await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
 
-    const sender = await getOperatorAccount(env, version, ctx);
+    const sender = await getOperatorAccount(version, ctx, state);
     console.log(`Calling consume_signer_registration on L2 (real proof, ~10s)...`);
     const consumeReceipt = await l2Token.methods
       .consume_signer_registration(coords.xHi, coords.xLo, coords.yHi, coords.yLo, new Fr(leafIndex))
-      .send({ from: sender.address, fee: { paymentMethod } });
+      .send({ from: sender.address });
     console.log(`  consume tx: ${consumeReceipt.receipt.txHash.toString()}`);
   }
 
@@ -236,10 +225,10 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
 
 /** Rebuild the version's operator account from its SSM pin. Never touches `.accounts/` (the Lambda
  *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda. */
-async function getOperatorAccount(env: DeployEnv, version: string, ctx: ScriptContext): Promise<AccountManager> {
+async function getOperatorAccount(version: string, ctx: ScriptContext, state: VersionState): Promise<AccountManager> {
   const [address, secretPair] = await Promise.all([
-    readDevL2AccountAddress(env, version, 'operator'),
-    readDevL2AccountSecret(env, version, 'operator'),
+    readDevL2AccountAddress(state.deploymentEnv, version, 'operator'),
+    readDevL2AccountSecret(state.deploymentEnv, version, 'operator'),
   ]);
   if (!address || !secretPair) {
     throw new Error(
@@ -253,7 +242,7 @@ async function getOperatorAccount(env: DeployEnv, version: string, ctx: ScriptCo
     Fr.fromHexString(secretPair.salt),
     deriveSchnorrSigningKey(secret),
   );
-  await ensureAccountDeployed(`operator-${version}`, account, ctx.wallet, ctx.paymentMethod);
+  await ensureAccountFunded(`operator-${version}`, account, ctx, state.claimStore('operator'));
   return account;
 }
 

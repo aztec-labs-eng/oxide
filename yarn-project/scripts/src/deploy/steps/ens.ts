@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -11,7 +11,7 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Points the env's ENS name at our AccountRegistry, as the name owner (the deployer key), then relies on
+ * Points the deployment env's ENS name at our AccountRegistry, as the name owner (the deployer key), then relies on
  * ENSIP-10 wildcard resolution for every subname. Idempotent: a no-op once the name already resolves
  * to our AccountRegistry.
  *
@@ -23,7 +23,7 @@ import type { StepOpts } from '../cli_args.js';
  *     (`findTokenId(label)`); `--ens-registry` is the v2 registry that holds the name. v2 currently
  *     handles a direct child of that registry's parent (a 2LD like `<label>.eth`).
  *
- * `--ens-domain <name>` + `--ens-registry <addr>` (+ optional `--ens-version`) persist the env's ENS
+ * `--ens-domain <name>` + `--ens-registry <addr>` (+ optional `--ens-version`) persist the deployment env's ENS
  * config to shared SSM on first run; thereafter they're read back from there.
  */
 
@@ -39,8 +39,8 @@ const ENS_V2_ABI = parseAbi([
 ]);
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
-  const state = EnvState.forEnv(env);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
   const domainFlag = parseStringFlag(process.argv, 'ens-domain');
   const registryFlag = parseStringFlag(process.argv, 'ens-registry');
@@ -51,7 +51,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const ourRegistry = await state.getAccountRegistry();
   if (!ourRegistry) {
-    throw new Error('no env AccountRegistry recorded — run the env-contracts step first.');
+    throw new Error('no deployment-env AccountRegistry recorded — run the deployment-env contracts step first.');
   }
   const [domain, ensRegistry, chainId, l1RpcUrl, deployerKey] = await Promise.all([
     state.ensDomain(),

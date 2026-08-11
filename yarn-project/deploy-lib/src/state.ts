@@ -2,21 +2,22 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
+import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
 
 /**
  * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env is one of `dev` / `staging` / `prod`):
- *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
- *   /oxide/<env>/shared/*        shared infra handles, read-only here
- *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
+ * Layout (the deployment env is one of `dev` / `staging` / `prod`):
+ *   /oxide/<deployment-env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
+ *   /oxide/<deployment-env>/shared/*        shared infra handles, read-only here
+ *   /oxide/<deployment-env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
  *
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'dev' | 'staging' | 'prod';
+export type DeploymentEnv = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -110,32 +111,18 @@ export const L1_L2_OUTPUT_KEYS = [
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. The env profile decides which fee input applies (`sponsoredFpc`
- * vs the optional `feeJuiceBridgeAmount`); `rollupVersion` is the optional drift pin. `relayerKey`
- * is the version's L1 relayer signer (funded by hand; its derived `relayerAddress` is published in
- * the env registry). Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
+ * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
+ * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest). Keyed by role
+ * so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
-  sponsoredFpc: 'sponsored-fpc-address',
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
 } as const;
-
-/** A fee-juice bridge broadcast on L1 but not yet claimed on L2. Persisted to version SSM right
- *  after the bridge tx so a crash before the claim never strands the funds. */
-export interface FeeJuicePendingClaim {
-  /** Decimal string (bigint). */
-  claimAmount: string;
-  /** Hex-encoded Fr. */
-  claimSecret: string;
-  /** Hex-encoded message hash. */
-  messageHash: string;
-  /** Decimal string (bigint). */
-  messageLeafIndex: string;
-}
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
@@ -150,8 +137,8 @@ export interface CachedL2Account {
   salt: string;
 }
 
-/** The per-version deployment tuple the env-registry step publishes. Env-wide handles (token,
- *  certManager, nitroValidator, chain id) are published once in the registry's `shared` block. */
+/** The per-version deployment tuple the deployment-env-manifest step publishes. Env-wide handles (token,
+ *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
 export interface VersionDeployment {
   portal: string;
   pool: string;
@@ -165,7 +152,7 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on envs
+  /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on deployment envs
    *  whose profile has no first-party relayer. */
   relayerAddress?: string;
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
@@ -182,61 +169,61 @@ export interface VersionDeployment {
  * pointed error rather than letting a downstream tool fail on an empty string.
  */
 export class VersionState {
-  readonly env: DeployEnv;
+  readonly deploymentEnv: DeploymentEnv;
   readonly version: string;
   private readonly ssm: SSMClient;
   private readonly secrets: SecretsManagerClient;
 
-  constructor(version: string, ssm: SSMClient, secrets: SecretsManagerClient, env: DeployEnv = 'dev') {
+  constructor(version: string, ssm: SSMClient, secrets: SecretsManagerClient, deploymentEnv: DeploymentEnv = 'dev') {
     this.version = version;
     this.ssm = ssm;
     this.secrets = secrets;
-    this.env = env;
+    this.deploymentEnv = deploymentEnv;
   }
 
-  /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
-   * `/oxide/<env>/…` and `oxide/<env>/…`). An optional named AWS profile reads the env from another
-   * account (the import subcommand's cross-account source). */
-  static forEnv(env: DeployEnv, version: string, profile?: string): VersionState {
+  /** Build a `VersionState` with real AWS clients in us-east-1 for the given deployment env (SSM/Secrets under
+   * `/oxide/<deployment-env>/…` and `oxide/<deployment-env>/…`). An optional named AWS profile reads the
+   * deployment env from another account (the import subcommand's cross-account source). */
+  static forDeploymentEnv(deploymentEnv: DeploymentEnv, version: string, profile?: string): VersionState {
     const credentials = cliCredentialProvider(profile);
     return new VersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
-      env,
+      deploymentEnv,
     );
   }
 
   /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
   static forDev(version: string): VersionState {
-    return VersionState.forEnv('dev', version);
+    return VersionState.forDeploymentEnv('dev', version);
   }
 
   // ── Parameter-name helpers ──────────────────────────────────────────────────
 
   private get prefix(): string {
-    return `/oxide/${this.env}`;
+    return `/oxide/${this.deploymentEnv}`;
   }
-  /** /oxide/<env>/versions/<version> — the parent of every per-version param. The single authority
+  /** /oxide/<deployment-env>/versions/<version> — the parent of every per-version param. The single authority
    * for the version-scoped path layout; consumers outside TS (the migration's stale-SSM reset) read
    * it through a helper rather than re-templating the path. */
   get versionPrefix(): string {
     return `${this.prefix}/versions/${this.version}`;
   }
-  /** /oxide/<env>/versions/<version>/<key> */
+  /** /oxide/<deployment-env>/versions/<version>/<key> */
   versionParam(key: string): string {
     return `${this.versionPrefix}/${key}`;
   }
-  /** /oxide/<env>/l1/<key> */
+  /** /oxide/<deployment-env>/l1/<key> */
   l1Param(key: string): string {
     return `${this.prefix}/l1/${key}`;
   }
-  /** /oxide/<env>/shared/<key> */
+  /** /oxide/<deployment-env>/shared/<key> */
   sharedParam(key: string): string {
     return `${this.prefix}/shared/${key}`;
   }
   private secretId(key: string): string {
-    return `oxide/${this.env}/${key}`;
+    return `oxide/${this.deploymentEnv}/${key}`;
   }
 
   // ── SSM primitives ──────────────────────────────────────────────────────────
@@ -324,13 +311,13 @@ export class VersionState {
   }
   /**
    * Write a shared L1 handle. The shared L1 deploy normally owns these; this exists for the import
-   * subcommand, which re-homes another env's handles into this one.
+   * subcommand, which re-homes another deployment env's handles into this one.
    */
   putL1Param(key: string, value: string): Promise<void> {
     return this.put(this.l1Param(key), value);
   }
   /** The bridge underlying. `token-address` is the canonical key; `test-token-address` is the
-   *  legacy fallback envs deployed before the rename still carry. */
+   *  legacy fallback deployment envs deployed before the rename still carry. */
   async token(): Promise<string> {
     const value =
       (await this.getOptional(this.l1Param('token-address'))) ??
@@ -348,10 +335,14 @@ export class VersionState {
     if (!value) {
       throw new Error(
         `missing shared handle ${this.l1Param('price-feed')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) ` +
-          'first (or write the SSM parameter directly for an already-deployed env).',
+          'first (or write the SSM parameter directly for an already-deployed deployment env).',
       );
     }
     return value;
+  }
+  /** The deployment-env-level AccountRegistry the Pool binds to as the sole issuer of depositing SIPAs. */
+  accountRegistry(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('account-registry'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -375,11 +366,12 @@ export class VersionState {
   ecrProxyUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-proxy-uri'));
   }
-  envRegistryBucket(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
+  /** The deployment-env manifest handles, written by the infra bootstrap. */
+  deploymentEnvManifestBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deployment-env-manifest-bucket'));
   }
-  envRegistryCloudfrontId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  deploymentEnvManifestCloudfrontId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deployment-env-manifest-cloudfront-id'));
   }
   ecrRouterUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-router-uri'));
@@ -389,6 +381,9 @@ export class VersionState {
   }
   teeHostInstanceProfileArn(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('tee-host/instance-profile-arn'));
+  }
+  fleetCloudMapNamespaceName(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name'));
   }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
@@ -413,7 +408,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
       this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-id')),
-      this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name')),
+      this.fleetCloudMapNamespaceName(),
       this.getRequiredShared(this.sharedParam('fleet/alb-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/router-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/router-task-role-arn')),
@@ -450,34 +445,24 @@ export class VersionState {
   aztecNodeUrl(): Promise<string> {
     return this.getRequired(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
   }
-  sponsoredFpc(): Promise<string> {
-    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
-  }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
     return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
-  /** Optional fee-juice bridge amount (base units, decimal string) for fee-juice envs. */
+  /** Optional fee-juice bridge amount (base units, decimal string). */
   getFeeJuiceBridgeAmount(): Promise<string | undefined> {
     return this.getOptional(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount));
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
-    const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
-      this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
-      this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
-    ]);
-    return { aztecNodeUrl, sponsoredFpc };
+  async seedInputs(): Promise<{ aztecNodeUrl?: string }> {
+    const aztecNodeUrl = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
+    return { aztecNodeUrl };
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
-    sponsoredFpc?: string;
     rollupVersion?: string;
     feeJuiceBridgeAmount?: string;
   }): Promise<void> {
     await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
-    if (input.sponsoredFpc) {
-      await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
-    }
     if (input.rollupVersion) {
       await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
@@ -493,26 +478,35 @@ export class VersionState {
   private feeJuicePendingClaimKey(role: L2AccountRole): string {
     return role === 'operator' ? 'fee-juice-pending-claim' : `${role}-fee-juice-pending-claim`;
   }
-  feeJuicePendingClaimParam(role: L2AccountRole): string {
-    return this.versionParam(this.feeJuicePendingClaimKey(role));
-  }
-  async getFeeJuicePendingClaim(role: L2AccountRole): Promise<FeeJuicePendingClaim | undefined> {
-    const raw = await this.getOptional(this.feeJuicePendingClaimParam(role));
-    if (!raw) {
-      return undefined;
-    }
-    const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
-    if (!parsed.claimAmount || !parsed.claimSecret || !parsed.messageHash || parsed.messageLeafIndex === undefined) {
-      throw new Error(`SSM ${this.feeJuicePendingClaimParam(role)} JSON is missing claim fields`);
-    }
-    return parsed as FeeJuicePendingClaim;
-  }
-  /** SecureString: the claim secret is spend authority over the bridged funds until claimed. */
-  setFeeJuicePendingClaim(role: L2AccountRole, claim: FeeJuicePendingClaim): Promise<void> {
-    return this.put(this.feeJuicePendingClaimParam(role), JSON.stringify(claim), true);
-  }
-  async clearFeeJuicePendingClaim(role: L2AccountRole): Promise<void> {
-    await this.deleteVersionParam(this.feeJuicePendingClaimKey(role));
+
+  /** The role's fee-juice claim slot, held as a SecureString: the claim secret is spend authority
+   *  over the bridged funds until claimed. */
+  claimStore(role: L2AccountRole): ClaimStore {
+    const key = this.feeJuicePendingClaimKey(role);
+    const param = this.versionParam(key);
+    return {
+      location: param,
+      get: async () => {
+        const raw = await this.getOptional(param);
+        if (!raw) {
+          return undefined;
+        }
+        const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
+        if (
+          !parsed.claimAmount ||
+          !parsed.claimSecret ||
+          !parsed.messageHash ||
+          parsed.messageLeafIndex === undefined
+        ) {
+          throw new Error(`SSM ${param} JSON is missing claim fields`);
+        }
+        return parsed as FeeJuicePendingClaim;
+      },
+      set: claim => this.put(param, JSON.stringify(claim), true),
+      clear: async () => {
+        await this.deleteVersionParam(key);
+      },
+    };
   }
 
   // ── Relayer key (version-scoped L1 signer, seeded by `seed --relayer-key`) ───
@@ -531,7 +525,7 @@ export class VersionState {
     const value = await this.getRelayerKey();
     if (!value) {
       throw new Error(
-        `no relayer key for '${this.version}' — seed one: deploy/deploy seed --env ${this.env} ` +
+        `no relayer key for '${this.version}' — seed one: deploy/deploy seed --deployment-env ${this.deploymentEnv} ` +
           `--version ${this.version} --relayer-key 0x…`,
       );
     }
@@ -759,6 +753,11 @@ export class VersionState {
     );
   }
 
+  /** Re-point the address pin at what the secret derives today; the secret is untouched. */
+  async repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void> {
+    await this.put(this.l2AccountParam(role), address);
+  }
+
   // ── Predicates (the idempotency model) ──────────────────────────────────────
 
   async hasPortal(): Promise<boolean> {
@@ -768,7 +767,7 @@ export class VersionState {
     return Boolean(await this.getL2Token());
   }
 
-  // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
+  // ── Aggregate deployment tuple (for the deployment-env-manifest step) ───────────────────
 
   async readDeployment(opts: { requireRelayer?: boolean } = {}): Promise<VersionDeployment> {
     const requireRelayer = opts.requireRelayer ?? true;
@@ -799,7 +798,7 @@ export class VersionState {
     if (!relayerAddress && requireRelayer) {
       throw new Error(
         `no relayer address for '${this.version}' — seed the relayer key first: deploy/deploy seed ` +
-          `--env ${this.env} --version ${this.version} --relayer-key 0x…`,
+          `--deployment-env ${this.deploymentEnv} --version ${this.version} --relayer-key 0x…`,
       );
     }
     const operationExecutor = await this.getOperationExecutor();

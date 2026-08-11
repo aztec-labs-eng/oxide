@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -41,7 +41,6 @@ import type { StepOpts } from '../cli_args.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const STAGE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'fleet-stage.sh');
 const ROUTER_PORT = 8080;
-const INSTANCE_TYPE = process.env.OXIDE_FLEET_INSTANCE_TYPE ?? 'c5.xlarge';
 
 interface StageResult {
   pcr0: string;
@@ -55,14 +54,16 @@ interface StageResult {
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
 
   if (!version) {
-    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+    throw new Error(
+      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+    );
   }
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   if (!force && (await state.getFleet())) {
     console.log(`Fleet for '${version}' already staged: ${await state.getEnclaveUrl()}`);
@@ -90,7 +91,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const stageEnv: NodeJS.ProcessEnv = {
     ...process.env,
     VERSION: version,
-    ENV_NAME: env,
+    DEPLOYMENT_ENV_NAME: deploymentEnv,
     PORTAL_ADDRESS: portal,
     L2_TOKEN_ADDRESS: l2Token,
     L1_CHAIN_ID: chainId,
@@ -109,13 +110,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const staged = parseStageOutput(result.stdout.toString());
   console.log(`Artifacts staged: pcr0=${staged.pcr0} tag=${staged.tag}`);
 
-  await assertPcr0Registrable(env, version, state, staged.pcr0);
+  await assertPcr0Registrable(deploymentEnv, version, state, staged.pcr0);
 
   // ── AWS half: converge the per-version resource graph ───────────────────────
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
-  const names = fleetNames(env, version);
+  const names = fleetNames(deploymentEnv, version);
   const clients = fleetClients(region);
-  const profile = profileFor(env);
+  const profile = profileFor(deploymentEnv);
 
   const cloudMapServiceId = await ensureCloudMapService(clients, shared.namespaceId, names.cloudMapService);
   console.log(`Cloud Map service: ${names.cloudMapService} (${cloudMapServiceId})`);
@@ -123,13 +124,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const hostProfileArn = await state.teeHostInstanceProfileArn();
   const launchTemplateId = await ensureLaunchTemplate(clients, names.asg, {
     amiId: shared.teeHostAmiId,
-    instanceType: INSTANCE_TYPE,
+    instanceType: process.env.OXIDE_FLEET_INSTANCE_TYPE ?? profile.teeFleet.instanceType,
     securityGroupId: shared.hostSecurityGroupId,
     instanceProfileArn: hostProfileArn,
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
     userData: hostUserData({
-      envName: env,
+      deploymentEnvName: deploymentEnv,
       version,
       region,
       eifBucket: shared.eifBucket,
@@ -153,7 +154,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`ALB: http://${alb.albDns}`);
 
   await ensureRouterService(clients, shared, {
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
     region,
     serviceName: names.routerService,
@@ -168,7 +169,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     name: names.registrar,
     image: staged.registrarImage,
     roleArn: shared.registrarRoleArn,
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
     cloudMapServiceId,
     subnetIds: shared.privateSubnetIds,
@@ -187,13 +188,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     launchTemplateId,
     subnetIds: shared.privateSubnetIds,
     maxSize: profile.teeFleet.maxSize,
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
   });
   console.log(`ASG: ${names.asg} (capacity 0 until 04-register approves the PCR0)`);
 
   await ensureFleetAlarms(clients, {
-    envName: env,
+    deploymentEnvName: deploymentEnv,
     version,
     registrarName: names.registrar,
     albArn: alb.albArn,
@@ -231,7 +232,7 @@ export async function run(opts?: StepOpts): Promise<void> {
  * host dies. Checked before anything is mutated; the rebuilt artifacts are immutable and harmless.
  */
 async function assertPcr0Registrable(
-  env: Parameters<typeof hydrateProcessEnvFor>[0],
+  deploymentEnv: Parameters<typeof hydrateProcessEnvFor>[0],
   version: string,
   state: VersionState,
   pcr0: string,
@@ -239,7 +240,7 @@ async function assertPcr0Registrable(
   if ((await state.getPcr0()) === pcr0) {
     return;
   }
-  await hydrateProcessEnvFor(env, version);
+  await hydrateProcessEnvFor(deploymentEnv, version);
   const { l1Client, portal } = await setupContext({ l1: true, portal: true });
   if (await portal.isPcr0Approved(hashPcr0(Buffer.from(pcr0.replace(/^0x/, ''), 'hex')))) {
     return;
@@ -251,7 +252,7 @@ async function assertPcr0Registrable(
   throw new Error(
     `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
       `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
-      `  deploy/deploy seed --env ${env} --version <next> …  &&  deploy/deploy --env ${env} --version <next>\n` +
+      `  deploy/deploy seed --deployment-env ${deploymentEnv} --version <next> …  &&  deploy/deploy --deployment-env ${deploymentEnv} --version <next>\n` +
       `Nothing was changed; '${version}' still runs its registered image.`,
   );
 }

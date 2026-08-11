@@ -67,8 +67,6 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
         minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-        minClaimReward: config.CLAIM_POLICY__MIN_CLAIM_REWARD,
-        minBatchReward: config.CLAIM_POLICY__MIN_BATCH_REWARD,
       },
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,

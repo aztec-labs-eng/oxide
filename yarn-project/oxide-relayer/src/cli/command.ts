@@ -83,7 +83,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
-    envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
+    deploymentEnvManifestUrl:
+      opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
@@ -118,7 +119,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
     withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchReward: toOptionalBigInt(opts.withdrawalMinBatchReward),
     withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
     withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     sanctionsScreening: toSanctionsScreeningConfig(opts),

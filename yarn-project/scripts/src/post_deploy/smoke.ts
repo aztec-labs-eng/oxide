@@ -1,26 +1,19 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import {
-  type DeployEnv,
-  hydrateProcessEnvFor,
-  parseEnvFlag,
-  parseStringFlag,
-  readDevL2AccountAddress,
-  readDevL2AccountSecret,
-} from '@oxide/deploy-lib/aws_env.js';
+import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { requireEnv } from '@oxide/deploy-lib/env.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { driveUntilL1ToL2Ready } from '@oxide/deploy-lib/wait_l1_to_l2.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import type { StepOpts } from '../deploy/cli_args.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { mirrorOperatorFromSsm } from '../lib/operator_alias.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 
 /**
@@ -32,8 +25,8 @@ import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
  *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
- *   --env dev --version v4 [--tee-url <url>]
- *       resolves the whole tuple + enclave URL from /oxide/<env>/versions/v4/* via hydrate;
+ *   --deployment-env dev --version v4 [--tee-url <url>]
+ *       resolves the whole tuple + enclave URL from /oxide/<deployment-env>/versions/v4/* via hydrate;
  *       --tee-url overrides the enclave URL (e.g. to probe one host).
  */
 
@@ -49,14 +42,14 @@ interface DeploymentTuple {
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
     throw new Error('Missing required --version flag (e.g. --version v4).');
   }
 
-  console.log(`--env ${env}: hydrating version '${version}' from SSM + Secrets Manager...`);
-  await hydrateProcessEnvFor(env, version);
+  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' from SSM + Secrets Manager...`);
+  await hydrateProcessEnvFor(deploymentEnv, version);
   // hydrate exported the version outputs + shared handles into process.env.
   const tuple: DeploymentTuple = {
     portal: requireEnv('PORTAL_ADDRESS'),
@@ -64,7 +57,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     token: requireEnv('TOKEN_ADDRESS'),
     nitroValidator: requireEnv('NITRO_VALIDATOR_ADDRESS'),
   };
-  const alias = `operator-${version}`;
 
   console.log(`Resolved deployment tuple for ${version}:`);
   console.log(`  portal:         ${tuple.portal}`);
@@ -79,7 +71,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const teeUrl = parseStringFlag(process.argv, 'tee-url') ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!teeUrl) {
     throw new Error(
-      'Missing TEE enclave URL. It comes from /oxide/<env>/versions/<version>/enclave-url; ' +
+      'Missing TEE enclave URL. It comes from /oxide/<deployment-env>/versions/<version>/enclave-url; ' +
         'pass --tee-url http://<host-ip>:8080/rpc to override.',
     );
   }
@@ -90,7 +82,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The L2 operator account is the same one `ensure_l2_account` pinned in version SSM. Mirror it
   // into .accounts/ so setupContext's standard load path picks it up. Idempotent.
-  await mirrorOperatorFromSsm(env, version, alias);
+  const alias = await mirrorOperatorFromSsm(deploymentEnv, version);
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 1: /health 200
@@ -103,13 +95,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Set up context (loads operator, registers L2 contract, builds L1 client + portal handle, and
   // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
   // ──────────────────────────────────────────────────────────────────────
-  const profile = profileFor(env);
-  const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
+  const profile = profileFor(deploymentEnv);
+  const { node, wallet, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
     l2Token: true,
-    feePayment: profile.feePayment,
   });
   const operator = accounts[alias];
   const tokenAddr = tuple.token as `0x${string}`;
@@ -171,11 +162,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
 
   console.log('  Waiting for L1→L2 message to become consumable...');
-  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
-    timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC,
-    // Live networks advance on their own traffic; filler txs would burn real fees.
-    selfDrive: false,
-  });
+  await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
 
   console.log('  Storing the deposit hint in the PXE...');
   const balanceBefore = await balanceOf(l2Token, operator.address);
@@ -193,7 +180,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
 
   console.log('  Transferring on L2 (real proof, spending deposit)...');
-  const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
+  const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
@@ -255,28 +242,6 @@ function deriveHealthUrl(rpcUrl: string): string {
   } catch {
     throw new Error(`Invalid tee-url: ${rpcUrl}`);
   }
-}
-
-async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: string): Promise<void> {
-  const [address, secret] = await Promise.all([
-    readDevL2AccountAddress(env, version, 'operator'),
-    readDevL2AccountSecret(env, version, 'operator'),
-  ]);
-  if (!address || !secret) {
-    throw new Error(
-      `SSM has no cached L2 operator for ${version}. Run the 04-register step ` +
-        `(deploy/deploy --env ${env} --only 04-register --version ${version}, or ` +
-        `deploy:ensure-l2-account --env ${env} --version ${version}) first.`,
-    );
-  }
-  // Overwrite any stale local file — SSM is the source of truth.
-  accountStore.save(
-    alias,
-    Fr.fromHexString(secret.secret),
-    Fr.fromHexString(secret.salt),
-    AztecAddress.fromStringUnsafe(address),
-  );
-  console.log(`Mirrored SSM-cached operator → .accounts/${alias}.json (${address}).`);
 }
 
 runAsScript(import.meta.url, run);

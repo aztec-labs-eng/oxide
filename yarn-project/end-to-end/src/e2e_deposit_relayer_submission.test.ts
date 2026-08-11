@@ -59,7 +59,7 @@ const FEED_DECIMALS = 8n;
 const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
-// The registry only accepts on-curve stealth keys. This test never resolves a name, so the resolver record just
+// The registry only accepts on-curve public keys. This test never resolves a name, so the resolver record just
 // needs some valid point: the secp256k1 generator.
 const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
@@ -116,7 +116,7 @@ describe('e2e_deposit_relayer_submission', () => {
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
-      const envRegistryPath = path.join(dir, 'env-registry.json');
+      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: l1.portal,
@@ -133,7 +133,7 @@ describe('e2e_deposit_relayer_submission', () => {
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerEnvRegistry(envRegistryPath, {
+        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
@@ -141,7 +141,7 @@ describe('e2e_deposit_relayer_submission', () => {
         });
 
         const relayerConfig: RunConfig = {
-          envRegistryUrl: envRegistryPath,
+          deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
           l1RpcUrl,
           aztecNodeUrl: nodeHttpServer.url,
@@ -338,8 +338,8 @@ describe('e2e_deposit_relayer_submission', () => {
   );
 });
 
-async function writeRelayerEnvRegistry(
-  envRegistryPath: string,
+async function writeRelayerDeploymentEnvManifest(
+  deploymentEnvManifestPath: string,
   args: {
     portal: Address;
     rollupVersion: bigint;
@@ -348,7 +348,7 @@ async function writeRelayerEnvRegistry(
   },
 ): Promise<void> {
   await writeFile(
-    envRegistryPath,
+    deploymentEnvManifestPath,
     JSON.stringify(
       {
         schemaVersion: '3',
@@ -443,7 +443,12 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
+  const depositPool = await deployPool(
+    l1Client,
+    EthAddress.fromString(args.aztec.rollup),
+    owner,
+    EthAddress.fromString(registry),
+  );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
@@ -498,7 +503,7 @@ async function deployDepositL1(
       functionName: 'resolverSignup',
       args: [
         {
-          stealthPublicKey: SECP256K1_G,
+          publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           depositPool: depositPoolAddress,

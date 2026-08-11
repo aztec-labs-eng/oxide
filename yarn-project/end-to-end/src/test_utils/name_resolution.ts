@@ -111,7 +111,7 @@ export async function registerResolverAndUser(params: {
   const { deployerWallet, publicClient, deployer, domainOwner, user, userWallet, registryAddress } = params;
 
   await resolverSignup(deployerWallet, publicClient, registryAddress, {
-    stealthPublicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
+    publicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
     l2Address: RESOLVER_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     depositPool: params.depositPoolAddress,
@@ -122,7 +122,7 @@ export async function registerResolverAndUser(params: {
     nameHash: NAME_HASH,
     l2Address: USER_L2_ADDRESS.toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
-    stealthPublicKey: USER_PUBLIC_KEY.toCoordinates(),
+    publicKey: USER_PUBLIC_KEY.toCoordinates(),
     resolver: deployer.address,
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;

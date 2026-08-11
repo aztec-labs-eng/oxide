@@ -75,14 +75,11 @@ abstract contract GasModelBase is OxidePortalBase {
   // Fresh Outbox epoch / checkpoint allocator for the fpm-driven measurements.
   uint256 internal nextEpoch = 9000;
 
-  // GasModel results. The batch-base and per-item fields are sums (Pool + subsidy manager). The prover rail
-  // is strict-only (the manager rejects its `AllowingSkip` entrypoint), so it has no skip fields.
-  uint256 internal processorStrictBatchBaseGas;
-  uint256 internal processorSkipBatchBaseGas;
-  uint256 internal proverStrictBatchBaseGas;
-  uint256 internal processorStrictPerItemGas;
-  uint256 internal processorSkipPerItemGas;
-  uint256 internal proverStrictPerItemGas;
+  // GasModel results. The batch-base and per-item fields are sums (Pool + subsidy manager).
+  uint256 internal processorBatchBaseGas;
+  uint256 internal proverBatchBaseGas;
+  uint256 internal processorPerItemGas;
+  uint256 internal proverPerItemGas;
   uint256 internal pathStepGas;
   uint256 internal zeroBalanceRecipientGasPremium;
   uint256 internal perFrozenNoteGas;
@@ -108,25 +105,19 @@ abstract contract GasModelBase is OxidePortalBase {
   uint256 internal smBranchDeltaRefundFrozenNotes;
 
   // Pool-implementation split of the batch-base and per-item costs.
-  uint256 internal poolProcessorStrictBatchBaseGas;
-  uint256 internal poolProcessorSkipBatchBaseGas;
-  uint256 internal poolProverStrictBatchBaseGas;
-  uint256 internal poolProcessorStrictPerItemGas;
-  uint256 internal poolProcessorSkipPerItemGas;
-  uint256 internal poolProverStrictPerItemGas;
+  uint256 internal poolProcessorBatchBaseGas;
+  uint256 internal poolProverBatchBaseGas;
+  uint256 internal poolProcessorPerItemGas;
+  uint256 internal poolProverPerItemGas;
 
-  // Subsidy-manager-implementation split (entrypoint-independent per rail, so Strict == Skip on the
-  // processor rail, which exposes both entrypoints; the prover rail exposes a single entrypoint).
-  uint256 internal subsidyManagerProcessorStrictBatchBaseGas;
-  uint256 internal subsidyManagerProcessorSkipBatchBaseGas;
-  uint256 internal subsidyManagerProverStrictBatchBaseGas;
-  uint256 internal subsidyManagerProcessorStrictPerItemGas;
-  uint256 internal subsidyManagerProcessorSkipPerItemGas;
-  uint256 internal subsidyManagerProverStrictPerItemGas;
+  // Subsidy-manager-implementation split.
+  uint256 internal subsidyManagerProcessorBatchBaseGas;
+  uint256 internal subsidyManagerProverBatchBaseGas;
+  uint256 internal subsidyManagerProcessorPerItemGas;
+  uint256 internal subsidyManagerProverPerItemGas;
 
-  // CalldataModel results (EIP-2028 gas). Strict and allowingSkip share one processor batch base
-  // (identical calldata layout), so only one is measured.
-  uint256 internal processorStrictBatchBaseCalldataGas;
+  // CalldataModel results (EIP-2028 gas).
+  uint256 internal processorBatchBaseCalldataGas;
   uint256 internal proverBatchBaseCalldataGas;
   uint256 internal perWithdrawalCalldataGas;
   uint256 internal perProverClaimCalldataGas;
@@ -269,7 +260,7 @@ abstract contract GasModelBase is OxidePortalBase {
     Pool.ProcessWithdrawalRequest[] memory pBatch = _buildBatch(_freshEpoch(), 1, DEPTH, true, 0);
     _coolSharedAccounts();
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, pBatch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), fpm, pBatch);
     processorColdStartGasPremium = vm.lastCallGas().gasTotalUsed - warmP;
 
     // Prover: prepare + build before cooling (both warm the rollup / Outbox), then cool and measure.
@@ -280,14 +271,14 @@ abstract contract GasModelBase is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory vBatch = _buildProverClaims(e, e, 1, 0);
     _coolSharedAccounts();
     vm.prank(PROVER);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, vBatch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, vBatch);
     proverColdStartGasPremium = vm.lastCallGas().gasTotalUsed - warmV;
   }
 
   function _runSubsidizedProcessor(uint256 _epoch) internal returns (uint256) {
     Pool.ProcessWithdrawalRequest[] memory batch = _buildBatch(_epoch, 1, DEPTH, true, 0);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), fpm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -295,7 +286,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, 1, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -372,22 +363,20 @@ abstract contract GasModelBase is OxidePortalBase {
   ///        - leafIndex / messageLeafIndex: `_CD_LEAF_INDEX` (2^17-1, 3 non-zero + 29 zero) — max epoch out-hash
   ///          leaf at ~10 tps (8 out-hashes/tx, 360 tx/checkpoint, 32 checkpoints/epoch).
   ///        - pathLength: `0xFF` — tree height, sub-byte (1 non-zero + 31 zero).
-  ///        - amount / processorTip / proverTip / recipientAmount / tip / RewardFloors: the largest all-non-zero
+  ///        - amount / processorTip / proverTip / recipientAmount / tip: the largest all-non-zero
   ///          value below `TX_AMOUNT_CAP` (9 non-zero low bytes + 23 zero) — these fields are capped, so a
   ///          full-width non-zero mantissa up to the cap is their worst-case byte profile.
   ///        - ZK proof (frozen-notes / frozen-deposit / unprocessed-deposit refunds): real Honk proof bytes from
   ///          the committed fixtures, so their zero/non-zero mix is exact rather than assumed.
   function _measureCalldataModel() internal {
-    Pool.RewardFloors memory floors = _cdFloors();
-
-    // Batch framing (empty batch, profile floors) and per-item framing (profile context, empty payload).
-    processorStrictBatchBaseCalldataGas = _eip2028Gas(_encodeCd(new Pool.ProcessWithdrawalRequest[](0), floors));
-    proverBatchBaseCalldataGas = _eip2028Gas(_encodeProverCd(new ProverClaimLib.ProverClaim[](0), floors));
+    // Batch framing (empty batch) and per-item framing (profile context, empty payload).
+    processorBatchBaseCalldataGas = _eip2028Gas(_encodeCd(new Pool.ProcessWithdrawalRequest[](0)));
+    proverBatchBaseCalldataGas = _eip2028Gas(_encodeProverCd(new ProverClaimLib.ProverClaim[](0)));
 
     Pool.ProcessWithdrawalRequest[] memory two = new Pool.ProcessWithdrawalRequest[](2);
     two[0] = Pool.ProcessWithdrawalRequest({processData: "", subsidyContext: _profileCtx("")});
     two[1] = two[0];
-    perWithdrawalCalldataGas = (_eip2028Gas(_encodeCd(two, floors)) - processorStrictBatchBaseCalldataGas) / 2;
+    perWithdrawalCalldataGas = (_eip2028Gas(_encodeCd(two)) - processorBatchBaseCalldataGas) / 2;
 
     ProverClaimLib.ProverClaim[] memory twoClaims = new ProverClaimLib.ProverClaim[](2);
     twoClaims[0] = ProverClaimLib.ProverClaim({
@@ -398,7 +387,7 @@ abstract contract GasModelBase is OxidePortalBase {
       subsidyContext: _profileCtx("")
     });
     twoClaims[1] = twoClaims[0];
-    perProverClaimCalldataGas = (_eip2028Gas(_encodeProverCd(twoClaims, floors)) - proverBatchBaseCalldataGas) / 2;
+    perProverClaimCalldataGas = (_eip2028Gas(_encodeProverCd(twoClaims)) - proverBatchBaseCalldataGas) / 2;
 
     // A path element / frozen-note nullifier is a 32-byte non-zero word.
     perPathStepCalldataGas = 32 * 16;
@@ -408,31 +397,29 @@ abstract contract GasModelBase is OxidePortalBase {
     // nullifier words priced above. Proof-carrying selectors reuse the real (non-zero) Honk proof bytes.
     bytes memory withdrawPol =
       abi.encode(IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
-    baseCalldataGasWithdraw = _procContentGas(_cdWithdraw(DEPTH), withdrawPol, floors) - perPathStepCalldataGas * DEPTH;
+    baseCalldataGasWithdraw = _procContentGas(_cdWithdraw(DEPTH), withdrawPol) - perPathStepCalldataGas * DEPTH;
     baseCalldataGasRefundFrozenNotes = _procContentGas(
         _cdRefundFrozenNotes(1, _fixtureProof("test/fixtures/frozen_notes_refund_proof.json")),
         abi.encode(
           IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
             recipient: _CD_ADDR, recipientAmount: _cdAmount(), frozenNoteCount: 1
           })
-        ),
-        floors
+        )
       ) - perFrozenNoteCalldataGas * 1;
     baseCalldataGasRefundFrozenDeposit = _procContentGas(
-      _cdRefundFrozenDeposit(_fixtureProof("test/fixtures/frozen_deposit_refund_proof.json")), withdrawPol, floors
+      _cdRefundFrozenDeposit(_fixtureProof("test/fixtures/frozen_deposit_refund_proof.json")), withdrawPol
     );
     baseCalldataGasRefundUnprocessedDeposit = _procContentGas(
         _cdRefundUnprocessedDeposit(
           INBOX_PATH_LEN, _fixtureProof("test/fixtures/unprocessed_deposit_refund_proof.json")
         ),
-        withdrawPol,
-        floors
+        withdrawPol
       ) - perPathStepCalldataGas * INBOX_PATH_LEN;
 
     bytes memory proverPol =
       abi.encode(IOxidePortal.OxidePortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
     baseCalldataGasProverWithdraw =
-      _provContentGas(_cdProverWithdraw(), _ffPath(DEPTH_PC), proverPol, floors) - perPathStepCalldataGas * DEPTH_PC;
+      _provContentGas(_cdProverWithdraw(), _ffPath(DEPTH_PC), proverPol) - perPathStepCalldataGas * DEPTH_PC;
   }
 
   /// @dev EIP-2028 calldata gas of a byte string: 16 per non-zero byte, 4 per zero byte.
@@ -456,7 +443,7 @@ abstract contract GasModelBase is OxidePortalBase {
   /// @dev Outbox partial-proof depth: 1 byte — at most 32 checkpoints per epoch.
   uint256 internal constant _CD_NUM_CHECKPOINTS = 32;
 
-  /// @dev Calldata-profile value for capped amount fields (amount / tip / recipientAmount / RewardFloors): the
+  /// @dev Calldata-profile value for capped amount fields (amount / tip / recipientAmount): the
   ///      largest all-non-zero-byte number below `TX_AMOUNT_CAP` — drop the cap's top byte by one and set every
   ///      lower byte to 0xFF. Amounts can't exceed the cap, so this is their worst-case calldata byte profile.
   function _cdAmount() internal pure returns (uint256 v) {
@@ -470,10 +457,6 @@ abstract contract GasModelBase is OxidePortalBase {
     for (uint256 i = 0; i < len - 1; i++) {
       v |= uint256(0xFF) << (8 * i); // fill every lower byte non-zero
     }
-  }
-
-  function _cdFloors() internal pure returns (Pool.RewardFloors memory) {
-    return Pool.RewardFloors({perOp: _cdAmount(), batch: _cdAmount()});
   }
 
   /// @dev Profile RewardContext: u32 epoch, sub-byte leafIndex/pathLength, capped tip.
@@ -491,36 +474,24 @@ abstract contract GasModelBase is OxidePortalBase {
   // Worst-case (all-non-zero) framing addresses for the portal / subsidy-manager / prover, so the batch-base
   // calldata gas is a deterministic worst-case bound and doesn't track the incidental zero-bytes of whatever
   // address the contracts deploy at (which shifts on any bytecode change).
-  function _encodeCd(Pool.ProcessWithdrawalRequest[] memory _b, Pool.RewardFloors memory _f)
-    internal
-    pure
-    returns (bytes memory)
-  {
-    return abi.encodeWithSelector(Pool.processWithdrawals.selector, _CD_ADDR, _CD_ADDR, _b, _f);
+  function _encodeCd(Pool.ProcessWithdrawalRequest[] memory _b) internal pure returns (bytes memory) {
+    return abi.encodeWithSelector(Pool.processWithdrawals.selector, _CD_ADDR, _CD_ADDR, _b);
   }
 
-  function _encodeProverCd(ProverClaimLib.ProverClaim[] memory _b, Pool.RewardFloors memory _f)
-    internal
-    pure
-    returns (bytes memory)
-  {
-    return abi.encodeWithSelector(Pool.processProverClaims.selector, _CD_ADDR, _CD_ADDR, _b, _f);
+  function _encodeProverCd(ProverClaimLib.ProverClaim[] memory _b) internal pure returns (bytes memory) {
+    return abi.encodeWithSelector(Pool.processProverClaims.selector, _CD_ADDR, _CD_ADDR, _b);
   }
 
   /// @dev The processData + policyData content of one processor request, net of batch + per-item framing.
-  function _procContentGas(bytes memory _pd, bytes memory _pol, Pool.RewardFloors memory _f)
-    internal
-    view
-    returns (uint256)
-  {
+  function _procContentGas(bytes memory _pd, bytes memory _pol) internal view returns (uint256) {
     Pool.ProcessWithdrawalRequest[] memory one = new Pool.ProcessWithdrawalRequest[](1);
     one[0] = Pool.ProcessWithdrawalRequest({processData: _pd, subsidyContext: _profileCtx(_pol)});
-    return _eip2028Gas(_encodeCd(one, _f)) - processorStrictBatchBaseCalldataGas - perWithdrawalCalldataGas;
+    return _eip2028Gas(_encodeCd(one)) - processorBatchBaseCalldataGas - perWithdrawalCalldataGas;
   }
 
   /// @dev The claimData content of one prover claim, net of batch + per-item framing (the Outbox `path` is
   ///      priced separately by the caller).
-  function _provContentGas(bytes memory _cd, bytes32[] memory _path, bytes memory _pol, Pool.RewardFloors memory _f)
+  function _provContentGas(bytes memory _cd, bytes32[] memory _path, bytes memory _pol)
     internal
     view
     returns (uint256)
@@ -533,7 +504,7 @@ abstract contract GasModelBase is OxidePortalBase {
       checkpointNumber: _CD_CHECKPOINT,
       subsidyContext: _profileCtx(_pol)
     });
-    return _eip2028Gas(_encodeProverCd(one, _f)) - proverBatchBaseCalldataGas - perProverClaimCalldataGas;
+    return _eip2028Gas(_encodeProverCd(one)) - proverBatchBaseCalldataGas - perProverClaimCalldataGas;
   }
 
   function _ffPath(uint256 _n) internal pure returns (bytes32[] memory p) {
@@ -702,52 +673,43 @@ abstract contract GasModelBase is OxidePortalBase {
     // distinct-recipient batches, matching a real batch where each op pays the manager's per-op
     // reconstruction (one `balanceOf`). The `fpm` − `nsm` differencing cancels the identical Pool + Portal
     // work (including the fresh recipients' cold-transfer gas), leaving the manager's in-batch marginal.
-    // The reconstruction runs identically on both entrypoints, so the strict differential serves both.
     // Pool base = empty-batch overhead (no subsidy-manager call fires at N = 0, no op runs). Measured
     // directly rather than via a 1-vs-2 intercept, which the first op's cold nullifier-word SSTORE
     // (absent from a warm marginal op) would otherwise inflate. Sum base = Pool base + manager base.
     // The Pool's own calldata `abi.decode` is captured here automatically: the empty-batch frame decodes
-    // the fixed call args (portal, subsidyManager, RewardFloors, array header) → base, and the warm slope
+    // the fixed call args (portal, subsidyManager, array header) → base, and the warm slope
     // decodes one more request element → per-item.
-    _measureStrictNsm(_freshEpoch(), 1, false); // warm pool / token slots
-    poolProcessorStrictBatchBaseGas = 21_000 + _measureStrictNsm(_freshEpoch(), 0, false);
-    processorStrictBatchBaseGas = poolProcessorStrictBatchBaseGas + subsidyManagerProcessorStrictBatchBaseGas;
+    _measureProcessorNsm(_freshEpoch(), 1, false); // warm pool / token slots
+    poolProcessorBatchBaseGas = 21_000 + _measureProcessorNsm(_freshEpoch(), 0, false);
+    processorBatchBaseGas = poolProcessorBatchBaseGas + subsidyManagerProcessorBatchBaseGas;
     uint256 portalOpMarginal = _measureOpBatchMarginal(_freshEpoch());
-    uint256 pmSlope = _measureStrictNsm(_freshEpoch(), 2, false) - _measureStrictNsm(_freshEpoch(), 1, false);
-    poolProcessorStrictPerItemGas = pmSlope - portalOpMarginal;
-    // Manager per-item over distinct recipients (one `balanceOf` per op), shared across both entrypoints.
-    uint256 dmSlope = _measureStrictNsm(_freshEpoch(), 2, true) - _measureStrictNsm(_freshEpoch(), 1, true);
-    uint256 dfSlope = _measureStrictFpm(_freshEpoch(), 2, true) - _measureStrictFpm(_freshEpoch(), 1, true);
-    subsidyManagerProcessorStrictPerItemGas = dfSlope - dmSlope;
-    subsidyManagerProcessorSkipPerItemGas = subsidyManagerProcessorStrictPerItemGas;
-    processorStrictPerItemGas = poolProcessorStrictPerItemGas + subsidyManagerProcessorStrictPerItemGas;
-
-    _measureSkipNsm(_freshEpoch(), 1);
-    poolProcessorSkipBatchBaseGas = 21_000 + _measureSkipNsm(_freshEpoch(), 0);
-    processorSkipBatchBaseGas = poolProcessorSkipBatchBaseGas + subsidyManagerProcessorSkipBatchBaseGas;
-    uint256 psmSlope = _measureSkipNsm(_freshEpoch(), 2) - _measureSkipNsm(_freshEpoch(), 1);
-    poolProcessorSkipPerItemGas = psmSlope - portalOpMarginal;
-    processorSkipPerItemGas = poolProcessorSkipPerItemGas + subsidyManagerProcessorSkipPerItemGas;
+    uint256 pmSlope = _measureProcessorNsm(_freshEpoch(), 2, false) - _measureProcessorNsm(_freshEpoch(), 1, false);
+    poolProcessorPerItemGas = pmSlope - portalOpMarginal;
+    // Manager per-item over distinct recipients (one `balanceOf` per op).
+    uint256 dmSlope = _measureProcessorNsm(_freshEpoch(), 2, true) - _measureProcessorNsm(_freshEpoch(), 1, true);
+    uint256 dfSlope = _measureProcessorFpm(_freshEpoch(), 2, true) - _measureProcessorFpm(_freshEpoch(), 1, true);
+    subsidyManagerProcessorPerItemGas = dfSlope - dmSlope;
+    processorPerItemGas = poolProcessorPerItemGas + subsidyManagerProcessorPerItemGas;
 
     // Prover rail runs claim verification (Outbox membership walk over DEPTH_PC, priced by pathStepGas)
     // plus the Portal `consumeProverClaimContext` in the Pool; both belong to the per-op config, so
     // subtract them from the Pool slope. The rail settles only tip + subsidy to `msg.sender` (always funded);
     // it never transfers to the claim beneficiary in-call, so there is no zero-balance recipient cost to remove.
-    _measureProverStrictNsm(_freshEpoch(), 1);
-    poolProverStrictBatchBaseGas = 21_000 + _measureProverStrictNsm(_freshEpoch(), 0);
-    proverStrictBatchBaseGas = poolProverStrictBatchBaseGas + subsidyManagerProverStrictBatchBaseGas;
+    _measureProverNsm(_freshEpoch(), 1);
+    poolProverBatchBaseGas = 21_000 + _measureProverNsm(_freshEpoch(), 0);
+    proverBatchBaseGas = poolProverBatchBaseGas + subsidyManagerProverBatchBaseGas;
     // Prover `withdraw` op base gas = the Portal `consumeProverClaimContext` call (TEE-sig +
     // spent SSTORE, no Merkle walk) — distinct from the processor `withdraw` op (`processWithdrawal`).
     baseGasProverWithdraw = _measureConsumeProverClaim(_freshEpoch(), _freshEpoch());
-    uint256 vmSlope = _measureProverStrictNsm(_freshEpoch(), 2) - _measureProverStrictNsm(_freshEpoch(), 1);
-    uint256 vfSlope = _measureProverStrictFpm(_freshEpoch(), 2) - _measureProverStrictFpm(_freshEpoch(), 1);
-    poolProverStrictPerItemGas = vmSlope - baseGasProverWithdraw - pathStepGas * DEPTH_PC;
-    subsidyManagerProverStrictPerItemGas = vfSlope - vmSlope;
-    proverStrictPerItemGas = vfSlope - baseGasProverWithdraw - pathStepGas * DEPTH_PC;
+    uint256 vmSlope = _measureProverNsm(_freshEpoch(), 2) - _measureProverNsm(_freshEpoch(), 1);
+    uint256 vfSlope = _measureProverFpm(_freshEpoch(), 2) - _measureProverFpm(_freshEpoch(), 1);
+    poolProverPerItemGas = vmSlope - baseGasProverWithdraw - pathStepGas * DEPTH_PC;
+    subsidyManagerProverPerItemGas = vfSlope - vmSlope;
+    proverPerItemGas = vfSlope - baseGasProverWithdraw - pathStepGas * DEPTH_PC;
   }
 
   /// @dev Subsidy-manager's own batch base + refund-selector branch deltas, measured by calling `fpm`
-  ///      directly (entrypoint-agnostic, so Strict == Skip per rail). Batch base = intercept of
+  ///      directly. Batch base = intercept of
   ///      `batchSubsidy` over 1, 2 contexts. Warm each call first so cold slots don't skew it. The manager
   ///      per-item is not measured here — it comes from the `fpm` − `nsm` batch differential in
   ///      `_measureDecomposition`, which prices it warm and in situ.
@@ -762,20 +724,19 @@ abstract contract GasModelBase is OxidePortalBase {
 
     // Measure via `gasleft` (warm shared state after the first call) so the intercept picks up the
     // Pool's caller-side CALL overhead into the manager quote, not just the callee frame.
-    fpm.batchWithdrawalSubsidy(address(portal), pc1, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), pc1, PROCESSOR);
     uint256 g = gasleft();
-    fpm.batchWithdrawalSubsidy(address(portal), pc1, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), pc1, PROCESSOR);
     uint256 sm1 = g - gasleft();
     g = gasleft();
-    fpm.batchWithdrawalSubsidy(address(portal), pc2, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), pc2, PROCESSOR);
     uint256 sm2 = g - gasleft();
     // The manager base bundles the quote intercept (incl. the CALL overhead) plus the warm subsidy
     // `release` fired at settle. `releaseSubsidyGas` is folded into both rails' batch-base (here and the
     // prover base below) unconditionally: a batch only routes through this manager when its quoted subsidy
     // is > 0 (otherwise there is nothing to subsidize and no reason to invoke it), so the `release` always
     // fires.
-    subsidyManagerProcessorStrictBatchBaseGas = 2 * sm1 - sm2 + releaseSubsidyGas;
-    subsidyManagerProcessorSkipBatchBaseGas = subsidyManagerProcessorStrictBatchBaseGas;
+    subsidyManagerProcessorBatchBaseGas = 2 * sm1 - sm2 + releaseSubsidyGas;
 
     // Prover rail.
     uint256 e = _freshEpoch();
@@ -793,7 +754,7 @@ abstract contract GasModelBase is OxidePortalBase {
     pg = gasleft();
     fpm.batchProverSubsidy(address(portal), vc2, PROVER);
     uint256 psm2 = pg - gasleft();
-    subsidyManagerProverStrictBatchBaseGas = 2 * psm1 - psm2 + releaseSubsidyGas;
+    subsidyManagerProverBatchBaseGas = 2 * psm1 - psm2 + releaseSubsidyGas;
 
     // Refund-selector branch delta over the withdraw baseline slope (quote-only, no freeze needed).
     smBranchDeltaRefundFrozenNotes = _smProcCtxSlope(_frozenNotesRequest(1, hex"c0ffee").subsidyContext) - (sm2 - sm1);
@@ -808,12 +769,12 @@ abstract contract GasModelBase is OxidePortalBase {
     ITippedPortal.RewardContext[] memory c2 = new ITippedPortal.RewardContext[](2);
     c2[0] = _ctx;
     c2[1] = _ctx;
-    fpm.batchWithdrawalSubsidy(address(portal), c1, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), c1, PROCESSOR);
     uint256 g = gasleft();
-    fpm.batchWithdrawalSubsidy(address(portal), c1, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), c1, PROCESSOR);
     uint256 s1 = g - gasleft();
     g = gasleft();
-    fpm.batchWithdrawalSubsidy(address(portal), c2, false, PROCESSOR);
+    fpm.batchWithdrawalSubsidy(address(portal), c2, PROCESSOR);
     return (g - gasleft()) - s1;
   }
 
@@ -1125,87 +1086,47 @@ abstract contract GasModelBase is OxidePortalBase {
     });
   }
 
-  /// @dev Per-request marginal encoded calldata = single-element strict batch minus the empty batch.
-
-  // ─── encoding (real RewardFloors struct, not uint256(0)) ───
-
-  function _encodeStrict(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processWithdrawals.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
-  }
-
-  function _encodeSkip(Pool.ProcessWithdrawalRequest[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processWithdrawalsAllowingSkip.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
-  }
-
-  function _encodeProverStrict(ProverClaimLib.ProverClaim[] memory _batch) internal view returns (bytes memory) {
-    return abi.encodeWithSelector(
-      Pool.processProverClaims.selector,
-      address(portal),
-      withdrawalSubsidyManager,
-      _batch,
-      Pool.RewardFloors({perOp: 0, batch: 0})
-    );
-  }
+  /// @dev Per-request marginal encoded calldata = single-element batch minus the empty batch.
 
   // ─── measurement helpers ───
 
-  /// @dev Full strict processor batch of `_n` tipless withdraws through the real `fpm`. Differenced against the
+  /// @dev Full processor batch of `_n` tipless withdraws through the real `fpm`. Differenced against the
   ///      matching `nsm` batch to isolate the manager's in-batch marginal (its cost measured warm, in situ).
   ///      `_distinct` pays each op a fresh recipient, so the manager's per-op reconstruction work (map insert
   ///      + `balanceOf` per distinct recipient) is priced as a normal batch incurs it, not collapsed to one
   ///      recipient. The extra Portal cold-transfer gas cancels against the matching `nsm` batch.
-  function _measureStrictFpm(uint256 _epoch, uint256 _n, bool _distinct) internal returns (uint256) {
+  function _measureProcessorFpm(uint256 _epoch, uint256 _n, bool _distinct) internal returns (uint256) {
     Pool.ProcessWithdrawalRequest[] memory batch = _buildBatch(_epoch, _n, DEPTH, _distinct, 0);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), fpm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  /// @dev Full strict prover batch of `_n` tipless claims through the real `fpm`, for the manager differential.
-  function _measureProverStrictFpm(uint256 _epoch, uint256 _n) internal returns (uint256) {
+  /// @dev Full prover batch of `_n` tipless claims through the real `fpm`, for the manager differential.
+  function _measureProverFpm(uint256 _epoch, uint256 _n) internal returns (uint256) {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  /// @dev Full strict processor batch of `_n` tipless withdraws through the constant-gas `nsm`. `_distinct`
+  /// @dev Full processor batch of `_n` tipless withdraws through the constant-gas `nsm`. `_distinct`
   ///      selects a fresh recipient per op (the Portal cold-transfer term that cancels in the manager
   ///      differential) vs a shared warm RECIPIENT (used for the Pool slope, which is recipient-independent).
-  function _measureStrictNsm(uint256 _epoch, uint256 _n, bool _distinct) internal returns (uint256) {
+  function _measureProcessorNsm(uint256 _epoch, uint256 _n, bool _distinct) internal returns (uint256) {
     Pool.ProcessWithdrawalRequest[] memory batch = _buildBatch(_epoch, _n, DEPTH, _distinct, 0);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), nsm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), nsm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  /// @dev `AllowingSkip` variant of `_measureStrictNsm`.
-  function _measureSkipNsm(uint256 _epoch, uint256 _n) internal returns (uint256) {
-    Pool.ProcessWithdrawalRequest[] memory batch = _buildBatch(_epoch, _n, DEPTH, false, 0);
-    vm.prank(PROCESSOR);
-    pool.processWithdrawalsAllowingSkip(address(portal), nsm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
-    return vm.lastCallGas().gasTotalUsed;
-  }
-
-  /// @dev Full strict prover batch of `_n` tipless claims through the constant-gas `nsm`.
-  function _measureProverStrictNsm(uint256 _epoch, uint256 _n) internal returns (uint256) {
+  /// @dev Full prover batch of `_n` tipless claims through the constant-gas `nsm`.
+  function _measureProverNsm(uint256 _epoch, uint256 _n) internal returns (uint256) {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(ITippedPortal(address(portal)), nsm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(ITippedPortal(address(portal)), nsm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -1225,13 +1146,13 @@ abstract contract GasModelBase is OxidePortalBase {
     return vm.lastCallGas().gasTotalUsed;
   }
 
-  /// @dev Full strict prover batch of `_n` tipless claims at a chosen Outbox tree depth, through `fpm`, for
+  /// @dev Full prover batch of `_n` tipless claims at a chosen Outbox tree depth, through `fpm`, for
   ///      the path-step confirmation. Binds PROVER as first prover for `_checkpoint` so the claims are eligible.
-  function _measureProverStrictFpmAtDepth(uint256 _epoch, uint256 _n, uint256 _depth) internal returns (uint256) {
+  function _measureProverFpmAtDepth(uint256 _epoch, uint256 _n, uint256 _depth) internal returns (uint256) {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0, _depth);
     vm.prank(PROVER);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch);
     return vm.lastCallGas().gasTotalUsed;
   }
 

@@ -1,5 +1,5 @@
 # Defaults target the dev account (694559095512). Apply to another account/env
-# by passing `-var-file=envs/<env>.tfvars` and matching the backend key.
+# by passing `-var-file=deployment-envs/<deployment-env>.tfvars` and matching the backend key.
 
 variable "account_id" {
   description = "12-digit AWS account ID this bootstrap targets. One account per env."
@@ -11,13 +11,13 @@ variable "account_id" {
   }
 }
 
-variable "env_name" {
+variable "deployment_env_name" {
   description = "Logical env name (dev | staging | prod). Drives resource naming, SSM/secret prefixes, and OIDC subjects."
   type        = string
   default     = "dev"
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.env_name)
-    error_message = "env_name must be one of dev, staging, prod."
+    condition     = contains(["dev", "staging", "prod"], var.deployment_env_name)
+    error_message = "deployment_env_name must be one of dev, staging, prod."
   }
 }
 
@@ -28,7 +28,7 @@ variable "region" {
 }
 
 variable "l1_chain_id" {
-  description = "L1 chain id this env's portals bind to (1 = Ethereum mainnet, 11155111 = Sepolia, 31337 = local anvil). Published to /oxide/<env>/l1/chain-id."
+  description = "L1 chain id this env's portals bind to (1 = Ethereum mainnet, 11155111 = Sepolia, 31337 = local anvil). Published to /oxide/<deployment-env>/l1/chain-id."
   type        = string
   default     = "11155111"
   validation {
@@ -51,6 +51,12 @@ variable "svc_host_instance_type" {
     condition     = var.svc_host_instance_type != null && trimspace(var.svc_host_instance_type) != ""
     error_message = "svc_host_instance_type must not be null or empty."
   }
+}
+
+variable "tee_fleet_container_insights" {
+  description = "Enable Container Insights on the TEE fleet ECS cluster. On in prod for always-on router metrics; off in dev/staging, where it is toggled by hand around load tests."
+  type        = bool
+  default     = false
 }
 
 variable "vpc_cidr" {

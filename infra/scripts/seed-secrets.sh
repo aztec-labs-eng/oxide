@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
 #
 # Seed the out-of-band values the bootstrap leaves empty: Secrets Manager
-# slots and the env-registry JSON object. Run after scripts/bootstrap.sh.
+# slots and the deployment-env manifest JSON object. Run after scripts/bootstrap.sh.
 #
 # Values are read from interactive prompts (never command-line args), so nothing
 # lands in shell history, and they are handed to the AWS CLI via a 0600 temp file
 # rather than argv, so they never appear in `ps`.
 #
 # Re-runnable: each secret prompt may be left blank to skip it (putting a value
-# just adds a new secret version). The env-registry object is only created if it
+# just adds a new secret version). The deployment-env manifest object is only created if it
 # does not already exist — it accumulates per-version deploy data and must never
 # be clobbered.
 #
-# ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts — its deploy provisions
-# no ERC-4337 stack. The resolver's L2 account is not seeded here on any env — the
+# DEPLOYMENT_ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts — its deploy provisions
+# no ERC-4337 stack. The resolver's L2 account is not seeded here on any deployment env — the
 # resolver cutover generates it into version-scoped SSM, like the operator account.
 #
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
 #
 # Environment overrides:
-#   ENV_NAME      env to seed (selects bootstrap/envs/<env>.tfvars)  (default: dev)
+#   DEPLOYMENT_ENV_NAME      env to seed (selects bootstrap/deployment-envs/<deployment-env>.tfvars)  (default: dev)
 #   AWS_PROFILE   AWS profile / SSO session                          (default: inherited)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ENV_NAME="${ENV_NAME:-dev}"
-TFVARS="$REPO_ROOT/bootstrap/envs/${ENV_NAME}.tfvars"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
+TFVARS="$REPO_ROOT/bootstrap/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -40,7 +40,7 @@ tfvar() {
 # ---------- Preflight ----------
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
-[ -f "$TFVARS" ]              || die "tfvars not found: $TFVARS (set ENV_NAME)."
+[ -f "$TFVARS" ]              || die "tfvars not found: $TFVARS (set DEPLOYMENT_ENV_NAME)."
 
 ACCOUNT_ID="$(tfvar account_id)"
 AWS_REGION="$(tfvar region)"; export AWS_REGION
@@ -51,27 +51,27 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
   || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${TFVARS} targets ${ACCOUNT_ID}."
 
-KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
-RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
-ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
-PROVER_NODE_URL_SECRET="oxide/${ENV_NAME}/prover-node-url"
-DOMAIN_OWNER_SECRET="oxide/${ENV_NAME}/domain-owner-key"
-PIMLICO_API_KEY_SECRET="oxide/${ENV_NAME}/pimlico-api-key"
-PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${ENV_NAME}/pimlico-sponsorship-policy-id"
-PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
-BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
-RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
-RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
-TEE_REGISTRAR_SECRET="oxide/${ENV_NAME}/tee-registrar-key"
-REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
-REGISTRY_KEY="${ENV_NAME}.json"
-KMS_ALIAS="alias/oxide-${ENV_NAME}"
+KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key"
+RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url"
+ETHERSCAN_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key"
+PROVER_NODE_URL_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url"
+DOMAIN_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/domain-owner-key"
+PIMLICO_API_KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/pimlico-api-key"
+PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/pimlico-sponsorship-policy-id"
+PAYMASTER_SIGNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/paymaster-signer-key"
+BUNDLER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/bundler-key"
+RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner-key"
+RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
+TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
+MANIFEST_BUCKET="oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}"
+MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.json"
+KMS_ALIAS="alias/oxide-${DEPLOYMENT_ENV_NAME}"
 
 # Secret values go through a 0600 temp file, never argv. Cleaned up on exit.
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
 
-echo "Seeding '${ENV_NAME}' out-of-band values in account ${ACTUAL_ACCOUNT} (${AWS_REGION})."
+echo "Seeding '${DEPLOYMENT_ENV_NAME}' out-of-band values in account ${ACTUAL_ACCOUNT} (${AWS_REGION})."
 echo "Leave a prompt blank to skip that item."
 echo
 
@@ -176,15 +176,15 @@ prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (se
 
 prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key (gas-only)"
 
-# ---------- 8. Env-registry seed object (create only; never clobber) ----------
+# ---------- 8. Deployment-env manifest seed object (create only; never clobber) ----------
 
-if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
-  echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
+if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" >/dev/null 2>&1; then
+  echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: already exists, left untouched"
 else
   printf '%s' '{"schemaVersion":"3","versions":{}}' \
-    | aws s3 cp - "s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}" \
+    | aws s3 cp - "s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}" \
         --content-type application/json --sse aws:kms --sse-kms-key-id "$KMS_ALIAS" --no-progress >/dev/null
-  echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: seeded empty registry"
+  echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: seeded empty manifest"
 fi
 
 echo

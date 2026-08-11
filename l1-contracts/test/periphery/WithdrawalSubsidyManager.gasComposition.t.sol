@@ -184,27 +184,6 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     _assertSubsidyCoversActual(gasReimbursement, actualGasCost);
   }
 
-  /// @notice Processor `AllowingSkip` entrypoint with an all-success batch. This is the only path that quotes
-  ///         off the skip batch-base / per-item terms (`processorSkipBatchBaseGas` / `processorSkipPerItemGas`)
-  ///         — the strict tests never touch them. With no failures the skip path does strict's work plus its
-  ///         per-op skip bookkeeping, and its subsidy must still cover the gas the batch burned.
-  function test_ProcessorSubsidy_AllowingSkip_AllSuccess_CoversActualGasCost()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("gc-skip")
-  {
-    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
-    _deployWithdrawalSubsidyManager();
-    _loadConfigForPayout();
-    _warmPrecompiles();
-    uint256 n = 3;
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorBatch(PROCESSOR, n, 0, true, address(0));
-    uint256 actualGasCost = _emitCoverage(
-      "test_ProcessorSubsidy_AllowingSkip_AllSuccess_CoversActualGasCost", received, execGas, callData, false, n
-    );
-    _assertSubsidyCoversActual(received, actualGasCost);
-  }
-
   /// @notice Prover rail with a per-op tip — exercises the escrow tip-release terms (`releaseTipGas` plus the
   ///         prover-only `proverReleaseTipGasPremium`) the tipless prover test leaves at zero. The prover ends
   ///         with tip + subsidy; with zero fixed profit that sum is the model-priced gas cost, which must cover
@@ -240,8 +219,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     uint256 n = 3;
     address freshRelayer = address(0xF00D);
     assertEq(underlying.balanceOf(freshRelayer), 0, "processor reward recipient must start at zero");
-    (uint256 received, uint256 execGas, bytes memory callData) =
-      _runProcessorBatch(freshRelayer, n, 0, false, address(0));
+    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorBatch(freshRelayer, n, 0, address(0));
     uint256 actualGasCost = _emitCoverage("zeroBal/processor", received, execGas, callData, false, n);
     _assertSubsidyCoversActual(received, actualGasCost);
   }
@@ -284,7 +262,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     uint256 n = 3;
 
     address dup = address(uint160(uint256(keccak256("gc-dup-recipient"))));
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorBatch(PROCESSOR, n, 0, false, dup);
+    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorBatch(PROCESSOR, n, 0, dup);
     _emitCoverage("dup/recipient", received, execGas, callData, false, n);
 
     // Compare on execution gas, which strips calldata — the flat-16 calldata margin would otherwise mask the
@@ -454,13 +432,11 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     for (uint256 i = 0; i < _n; i++) {
       batch[i] = all[2 * i];
     }
-    callData = abi.encodeWithSelector(
-      Pool.processWithdrawals.selector, address(portal), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch);
     uint256 balBefore = underlying.balanceOf(PROCESSOR);
     _coolSharedAccounts(); // cold account access; the dirtied words keep their value, so consumes stay RESETs
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    pool.processWithdrawals(address(portal), fpm, batch);
     execGas = vm.lastCallGas().gasTotalUsed;
     received = underlying.balanceOf(PROCESSOR) - balBefore;
   }
@@ -468,40 +444,29 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   // ─── batch runners (Pool → Portal → manager, subsidy released) ───
 
   /// @dev Real processor batch of `_n` distinct-recipient withdraws with per-op tip `_tip`, from the standard
-  ///      warm `PROCESSOR` relayer via the strict entrypoint. The withdrawals are spaced one bitmap word apart,
-  ///      so every op consumes a leaf in its own fresh `nullified` word and pays the cold SSTORE_SET — exactly
-  ///      the per-op `outboxConsumeGasPremium` the model charges (no over-count from later ops sharing a word).
+  ///      warm `PROCESSOR` relayer. The withdrawals are spaced one bitmap word apart, so every op consumes a
+  ///      leaf in its own fresh `nullified` word and pays the cold SSTORE_SET — exactly the per-op
+  ///      `outboxConsumeGasPremium` the model charges (no over-count from later ops sharing a word).
   function _runProcessorBatch(uint256 _n, uint256 _tip)
     internal
     returns (uint256 received, uint256 execGas, bytes memory callData)
   {
-    return _runProcessorBatch(PROCESSOR, _n, _tip, false, address(0));
+    return _runProcessorBatch(PROCESSOR, _n, _tip, address(0));
   }
 
-  /// @dev Core processor runner. `_caller` is the relayer and reward recipient; `_allowingSkip` picks the
-  ///      skip entrypoint (which quotes off the skip batch base / per-item terms); `_recipientOverride`, when
+  /// @dev Core processor runner. `_caller` is the relayer and reward recipient; `_recipientOverride`, when
   ///      non-zero, sends every withdrawal to one shared recipient. Cold-start realism via `_coolSharedAccounts`.
-  function _runProcessorBatch(
-    address _caller,
-    uint256 _n,
-    uint256 _tip,
-    bool _allowingSkip,
-    address _recipientOverride
-  ) internal returns (uint256 received, uint256 execGas, bytes memory callData) {
-    Pool.ProcessWithdrawalRequest[] memory batch = _buildSpacedBatch(
-      _freshEpoch(), _wordSpacedIndices(_n), PROC_DEPTH, _tip, _recipientOverride
-    );
-    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
-    bytes4 sel = _allowingSkip ? Pool.processWithdrawalsAllowingSkip.selector : Pool.processWithdrawals.selector;
-    callData = abi.encodeWithSelector(sel, address(portal), fpm, batch, floors);
+  function _runProcessorBatch(address _caller, uint256 _n, uint256 _tip, address _recipientOverride)
+    internal
+    returns (uint256 received, uint256 execGas, bytes memory callData)
+  {
+    Pool.ProcessWithdrawalRequest[] memory batch =
+      _buildSpacedBatch(_freshEpoch(), _wordSpacedIndices(_n), PROC_DEPTH, _tip, _recipientOverride);
+    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch);
     uint256 balBefore = underlying.balanceOf(_caller);
     _coolSharedAccounts(); // simulate a fresh production tx (fully cold), so cold-start is exercised
     vm.prank(_caller);
-    if (_allowingSkip) {
-      pool.processWithdrawalsAllowingSkip(address(portal), fpm, batch, floors);
-    } else {
-      pool.processWithdrawals(address(portal), fpm, batch, floors);
-    }
+    pool.processWithdrawals(address(portal), fpm, batch);
     execGas = vm.lastCallGas().gasTotalUsed;
     received = underlying.balanceOf(_caller) - balBefore;
   }
@@ -539,12 +504,11 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     if (underlying.balanceOf(BAND_RECIPIENT) == 0) underlying.mint(BAND_RECIPIENT, 1 ether);
     Pool.ProcessWithdrawalRequest[] memory batch =
       _buildSpacedBatch(_freshEpoch(), _consecutiveIndices(_n), _minTreeDepth(_n), 0, BAND_RECIPIENT);
-    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
-    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch, floors);
+    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch);
     uint256 balBefore = underlying.balanceOf(PROCESSOR);
     _coolSharedAccounts();
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, batch, floors);
+    pool.processWithdrawals(address(portal), fpm, batch);
     execGas = vm.lastCallGas().gasTotalUsed;
     received = underlying.balanceOf(PROCESSOR) - balBefore;
   }
@@ -576,13 +540,11 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   {
     _prepareProverRail(_epoch, _epoch, _prover);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, _tip, _provDepth(_n));
-    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
-    callData =
-      abi.encodeWithSelector(Pool.processProverClaims.selector, ITippedPortal(address(portal)), fpm, batch, floors);
+    callData = abi.encodeWithSelector(Pool.processProverClaims.selector, ITippedPortal(address(portal)), fpm, batch);
     uint256 balBefore = underlying.balanceOf(_prover);
     _coolSharedAccounts(); // simulate a fresh production tx (fully cold), so cold-start is exercised
     vm.prank(_prover);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, floors);
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch);
     execGas = vm.lastCallGas().gasTotalUsed;
     received = underlying.balanceOf(_prover) - balBefore;
   }
@@ -678,13 +640,12 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     internal
     returns (uint256 execGas, uint256 received)
   {
-    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
     if (_forProver) {
       ProverClaimLib.ProverClaim[] memory batch = _buildMultiEpochProverClaims(_n, _depth, BAND_TIP, PROVER);
       uint256 balBefore = underlying.balanceOf(PROVER);
       _coolSharedAccounts();
       vm.prank(PROVER);
-      pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, floors);
+      pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch);
       execGas = vm.lastCallGas().gasTotalUsed;
       received = underlying.balanceOf(PROVER) - balBefore;
     } else {
@@ -695,7 +656,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
       uint256 balBefore = underlying.balanceOf(PROCESSOR);
       _coolSharedAccounts();
       vm.prank(PROCESSOR);
-      pool.processWithdrawals(address(portal), fpm, batch, floors);
+      pool.processWithdrawals(address(portal), fpm, batch);
       execGas = vm.lastCallGas().gasTotalUsed;
       received = underlying.balanceOf(PROCESSOR) - balBefore;
     }
@@ -878,11 +839,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     for (uint256 i = 0; i < _n; i++) {
       batch[i] = _scenarioWithdrawRequest(_depth, _worst);
     }
-    return _calldataGas(
-      abi.encodeWithSelector(
-        Pool.processWithdrawals.selector, address(portal), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-      )
-    );
+    return _calldataGas(abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch));
   }
 
   function _scenarioProverCalldataGas(uint256 _n, uint256 _depth, bool _worst) internal view returns (uint256) {
@@ -890,15 +847,10 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     for (uint256 i = 0; i < _n; i++) {
       batch[i] = _scenarioProverClaim(_depth, _worst);
     }
-    return _calldataGas(
-      abi.encodeWithSelector(
-        Pool.processProverClaims.selector,
-        ITippedPortal(address(portal)),
-        fpm,
-        batch,
-        Pool.RewardFloors({perOp: 0, batch: 0})
-      )
-    );
+    return
+      _calldataGas(
+        abi.encodeWithSelector(Pool.processProverClaims.selector, ITippedPortal(address(portal)), fpm, batch)
+      );
   }
 
   function _scenarioWithdrawRequest(uint256 _depth, bool _worst)

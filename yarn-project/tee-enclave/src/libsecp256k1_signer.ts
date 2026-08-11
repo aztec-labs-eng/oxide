@@ -3,6 +3,8 @@ import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
 
+import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
+
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 
@@ -26,6 +28,15 @@ function publicKeyToAddress(publicKey: Buffer): EthAddress {
 
 export function publicKeyFromPrivateKey(privateKey: Buffer): Buffer {
   return Buffer.from(secp.publicKeyCreate(privateKey, false));
+}
+
+/** The uncompressed pubkey (`0x04 || X(32) || Y(32)`) split into its 32-byte coordinates. */
+export function secpPublicKeyFromPrivateKey(privateKey: Buffer32): SecpPublicKey {
+  const full = publicKeyFromPrivateKey(privateKey.buffer);
+  return {
+    x: Buffer32.fromBuffer(full.subarray(1, 33)),
+    y: Buffer32.fromBuffer(full.subarray(33, 65)),
+  };
 }
 
 export function addressFromPrivateKey(privateKey: Buffer): EthAddress {

@@ -1,10 +1,10 @@
 {
-  "processorBatchBaseGas": 81862,
-  "processorPerItemGas": 10087,
-  "proverBatchBaseGas": 88962,
-  "proverPerItemGas": 44874,
+  "processorBatchBaseGas": 81032,
+  "processorPerItemGas": 9847,
+  "proverBatchBaseGas": 88326,
+  "proverPerItemGas": 44658,
   "opGas_withdraw": 86266,
-  "opGas_refundFrozenNotes": 2429523,
+  "opGas_refundFrozenNotes": 2429524,
   "opGas_refundFrozenDeposit": 2115789,
   "opGas_refundUnprocessedDeposit": 2130661,
   "opGas_proverWithdraw": 50202

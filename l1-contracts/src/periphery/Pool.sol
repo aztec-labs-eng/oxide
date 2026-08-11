@@ -8,6 +8,7 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
@@ -19,6 +20,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC swaps to BOLD through the Curve
 // BOLD/USDC stableswap-ng pool; USDT hops through the Curve 3pool into USDC first (no BOLD/USDT pool exists).
@@ -51,6 +53,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
+
+  /// The following 2 values are here such that we can check a caller is a SIPA contract.
+  address public immutable ACCOUNT_REGISTRY;
+  address public immutable SIPA_IMPLEMENTATION;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurveStableSwapNg public constant BOLD_USDC_POOL = ICurveStableSwapNg(0xEFc6516323FbD28e80B85A497B65A86243a54B3E);
@@ -103,25 +109,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   );
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
-  /// @notice Per-withdrawal Pool input. `processData` is opaque to the Pool and forwarded to the
-  ///         Portal; `subsidyContext.tip` is the processor's advertised tip, used to query subsidy
-  ///         policy and gate against the processor's `minProcessorReward` before the Portal call.
-  ///         The Pool reverts the batch if the Portal-returned context disagrees.
   struct ProcessWithdrawalRequest {
     bytes processData;
     ITippedPortal.RewardContext subsidyContext;
   }
 
-  /// @notice Per-entry outcome from the allow-skip path. `success == false` means the entry
-  ///         failed the min-reward gate, the Portal call itself, or another precondition and was
+  /// @notice Per-entry outcome. `success == false` means the Portal call reverted and the entry was
   ///         skipped without aborting the batch.
   struct ProcessResult {
     bool success;
-  }
-
-  struct RewardFloors {
-    uint256 perOp;
-    uint256 batch;
   }
 
   struct BatchTotals {
@@ -130,10 +126,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 successCount;
   }
 
-  constructor(IRollup _rollup, address _owner) Ownable(_owner) {
+  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
+    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
+    ACCOUNT_REGISTRY = _accountRegistry;
+    SIPA_IMPLEMENTATION = AccountRegistry(_accountRegistry).sipaImplementation();
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(BOLD_USDC_POOL), type(uint256).max);
@@ -179,6 +178,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
+    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
+    // for more details).
+    _requireSIPACaller();
     require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
@@ -197,6 +199,20 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
 
     _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
+  }
+
+  /**
+   * Rejects any caller other than a registry-deployed SIPA contract.
+   */
+  function _requireSIPACaller() private view {
+    uint256 codeLength = msg.sender.code.length;
+    require(codeLength >= 45 && codeLength <= 24_576, Errors.Pool__CallerNotSIPA(msg.sender));
+    bytes memory args = Clones.fetchCloneArgs(msg.sender);
+    require(
+      msg.sender
+        == Clones.predictDeterministicAddressWithImmutableArgs(SIPA_IMPLEMENTATION, args, bytes32(0), ACCOUNT_REGISTRY),
+      Errors.Pool__CallerNotSIPA(msg.sender)
+    );
   }
 
   /**
@@ -280,69 +296,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   // ─── processor flow ───
 
-  /**
-   * @notice Strict batch: every withdrawal must clear the per-op reward floor, the Portal call,
-   *         and the context-match check. The batch must also clear the batch reward floor. Any
-   *         failure reverts the whole batch.
-   *         Settlement then ships accumulated processor tips out of the Portal's escrow and
-   *         accumulated subsidy out of the subsidy manager, both to `msg.sender`.
-   * @param _portal Portal handling these withdrawals. Must be registered.
-   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
-   * @param _withdrawals Per-withdrawal opaque payload + processor-supplied subsidy context.
-   * @param _floors Per-op and batch reward floors the processor demands.
-   */
   function processWithdrawals(
     address _portal,
     IWithdrawalSubsidyManager _subsidyManager,
-    ProcessWithdrawalRequest[] calldata _withdrawals,
-    RewardFloors calldata _floors
-  ) external {
-    ITippedPortal portal = ITippedPortal(_portal);
-    IERC20 token = $tokenOf[portal];
-    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
-
-    uint256 totalProcessorTip = 0;
-    uint256 totalProcessorSubsidy = 0;
-    ITippedPortal.RewardContext[] memory contexts = new ITippedPortal.RewardContext[](_withdrawals.length);
-
-    for (uint256 i = 0; i < _withdrawals.length; i++) {
-      ProcessWithdrawalRequest calldata w = _withdrawals[i];
-
-      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
-      require(w.subsidyContext.tip + subsidy >= _floors.perOp, Errors.Pool__ProcessorRewardBelowFloor());
-
-      ITippedPortal.RewardContext memory portalContext = portal.processWithdrawal(w.processData);
-      _assertContextsMatch(portalContext, w.subsidyContext);
-
-      totalProcessorTip += portalContext.tip;
-      totalProcessorSubsidy += subsidy;
-      contexts[i] = portalContext;
-    }
-
-    if (_withdrawals.length > 0) {
-      totalProcessorSubsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, contexts, false, msg.sender);
-    }
-    require(totalProcessorTip + totalProcessorSubsidy >= _floors.batch, Errors.Pool__BatchProcessorRewardBelowFloor());
-
-    _settleTo(portal, _subsidyManager, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
-    emit WithdrawalsProcessed(
-      _portal, address(_subsidyManager), msg.sender, _withdrawals.length, totalProcessorTip, totalProcessorSubsidy
-    );
-  }
-
-  /**
-   * @notice Best-effort batch: withdrawals that fail the per-op reward floor or the Portal call are
-   *         skipped; a context mismatch reverts the whole batch instead — it means the caller
-   *         and the Portal disagreed on the operation anchor, which is a structural error rather
-   *         than a per-withdrawal failure. The batch reward floor is enforced on the aggregate of the
-   *         successful ops; failure reverts the whole batch.
-   */
-  function processWithdrawalsAllowingSkip(
-    address _portal,
-    IWithdrawalSubsidyManager _subsidyManager,
-    ProcessWithdrawalRequest[] calldata _withdrawals,
-    RewardFloors calldata _floors
+    ProcessWithdrawalRequest[] calldata _withdrawals
   ) external returns (ProcessResult[] memory results) {
     IERC20 token = $tokenOf[ITippedPortal(_portal)];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
@@ -357,9 +314,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       ProcessWithdrawalRequest calldata w = _withdrawals[i];
 
       uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, t.subsidy);
-      if (w.subsidyContext.tip + subsidy < _floors.perOp) {
-        continue;
-      }
 
       try ITippedPortal(_portal)
         .processWithdrawal(w.processData) returns (ITippedPortal.RewardContext memory portalContext) {
@@ -376,9 +330,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
     if (t.successCount > 0) {
       ITippedPortal.RewardContext[] memory successContexts = _truncate(successContextsWithGaps, t.successCount);
-      t.subsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, successContexts, true, msg.sender);
+      t.subsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, successContexts, msg.sender);
     }
-    require(t.tip + t.subsidy >= _floors.batch, Errors.Pool__BatchProcessorRewardBelowFloor());
 
     _settleTo(ITippedPortal(_portal), _subsidyManager, token, msg.sender, t.tip, t.subsidy);
     emit WithdrawalsProcessed(_portal, address(_subsidyManager), msg.sender, t.successCount, t.tip, t.subsidy);
@@ -392,13 +345,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
    *        context (operation selector, per-epoch anchor, advertised prover tip).
-   * @param _floors Per-claim and batch reward floors the prover demands.
    */
   function processProverClaims(
     ITippedPortal _portal,
     IWithdrawalSubsidyManager _subsidyManager,
-    ProverClaimLib.ProverClaim[] calldata _claims,
-    RewardFloors calldata _floors
+    ProverClaimLib.ProverClaim[] calldata _claims
   ) external {
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
@@ -412,7 +363,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
       uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
-      require(c.subsidyContext.tip + subsidy >= _floors.perOp, Errors.Pool__ProverRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext =
         ProverClaimLib.verify(_portal, msg.sender, c, _chainEnv(), $claimed, $firstProver);
@@ -426,7 +376,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     if (_claims.length > 0) {
       totalProverSubsidy += _subsidyManager.batchProverSubsidy(address(_portal), contexts, msg.sender);
     }
-    require(totalProverTip + totalProverSubsidy >= _floors.batch, Errors.Pool__BatchProverRewardBelowFloor());
 
     _settleTo(_portal, _subsidyManager, token, msg.sender, totalProverTip, totalProverSubsidy);
     emit ProverClaimsProcessed(

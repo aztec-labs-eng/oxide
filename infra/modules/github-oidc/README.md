@@ -23,7 +23,7 @@ module "github_oidc" {
     }
 
     "cd-infra-dev" = {
-      description      = "terraform apply against the dev env on every merge to main."
+      description      = "terraform apply against the dev deployment env on every merge to main."
       subject_patterns = ["repo:aztec-labs-eng/oxide:ref:refs/heads/main"]
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/AdministratorAccess",

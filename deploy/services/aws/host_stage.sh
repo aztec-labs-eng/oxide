@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host-side staging for a plain (non-Nitro) off-chain service. Pulls the pushed
 # service image and runs it as a Docker container under a systemd unit on an
-# AL2023 host. Shipped to the host and run over SSM by deploy/env-services-stage.sh
+# AL2023 host. Shipped to the host and run over SSM by deploy/deployment-env-services-stage.sh
 # or deploy/relayer-stage.sh (via deploy/services/aws/lib.sh). Idempotent: safe to
 # re-run on a live host.
 #
@@ -19,7 +19,7 @@
 #   START          "true" enables+starts the unit now; "false" installs disabled (default true)
 #   HEALTH_PORT    local port to /health-gate against + publish (skipped if START!=true)
 #   HEALTH_RETRIES=60   HEALTH_INTERVAL=5
-set -euxo pipefail
+set -euo pipefail
 
 # Route operational chatter to stderr; reserve stdout for nothing (no sentinel).
 exec 1>&2
@@ -95,7 +95,7 @@ sudo systemctl daemon-reload
 
 # resolver-service and relayer must NOT start until a version supplies their
 # version-specific env. The caller passes START=false at env-bootstrap time and
-# re-invokes with START=true once that env is present; the unit is installed but
+# re-invokes with START=true once that deployment env is present; the unit is installed but
 # left disabled in the meantime.
 if [ "$START" != true ]; then
   sudo systemctl disable "$SVC" 2>/dev/null || true

@@ -4,7 +4,7 @@ The shared-infra subsystem of the oxide monorepo: the version-independent AWS su
 
 This directory owns the **run-once-per-account** concerns so that the per-version deploy (the `yarn-project/`, `l1-contracts/`, and `noir-projects/` trees at the repo root) does only per-version work and reads shared handles from SSM.
 
-Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one env-registry, one TEE host role, one TEE fleet substrate (private subnets + NAT, baked host AMI, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
+Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed from a version-pinned branch. But they all share one account substrate — one ECR, one KMS key, one deployment-env manifest, one TEE host role, one TEE fleet substrate (private subnets + NAT, baked host AMI, EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM), one set of IAM roles. Keeping that shared infrastructure here lets the per-version deploy concern itself only with per-version work.
 
 ## Deploy stages
 
@@ -14,7 +14,7 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 | Shared L1 deploy         | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                             | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run                 |
 | Per-version tuple deploy | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                                                      | `deploy/deploy`, version branch                 | Per version                                |
 
-The cross-boundary contract is **SSM + the env-registry**, one-way: a version
+The cross-boundary contract is **SSM + the deployment-env manifest**, one-way: a version
 reads the shared handles the account bootstrap wrote, and writes its own
 per-version outputs back.
 
@@ -30,7 +30,7 @@ bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
                            #   static sites, secrets, host role, tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
-  envs/<env>.tfvars        # per-env inputs (account id, key pair name)
+  deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
@@ -41,7 +41,7 @@ modules/                   # reusable modules (most copied from oxide/terraform)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
   bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)
-  seed-secrets.sh          # seed the out-of-band secret values + env-registry object
+  seed-secrets.sh          # seed the out-of-band secret values + deployment-env manifest object
   shared-l1.sh             # hand-run the shared L1 deploy (broadcast + verify + SSM)
 ```
 

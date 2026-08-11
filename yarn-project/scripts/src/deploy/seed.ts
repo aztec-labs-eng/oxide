@@ -1,4 +1,4 @@
-import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import { privateKeyToAccount } from 'viem/accounts';
@@ -10,13 +10,12 @@ import { withVersionState } from './guards.js';
  * Seed the one-time per-version inputs into SSM, before that version's first deploy. These are the
  * only values a deploy can't discover for itself:
  *
- *   /oxide/<env>/versions/<version>/aztec-node-url          the version's Aztec L2 node RPC
- *   /oxide/<env>/versions/<version>/sponsored-fpc-address   the sponsored FPC (sponsored-fee envs only)
- *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional bridge sizing (fee-juice envs only)
- *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
- *   /oxide/<env>/versions/<version>/relayer-key             the version's relayer L1 signer (SecureString)
- *   /oxide/<env>/versions/<version>/relayer-address         derived from relayer-key; published in the
- *                                                           env registry so operators can fund it
+ *   /oxide/<deployment-env>/versions/<version>/aztec-node-url          the version's Aztec L2 node RPC
+ *   /oxide/<deployment-env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
+ *   /oxide/<deployment-env>/versions/<version>/rollup-version          optional drift pin
+ *   /oxide/<deployment-env>/versions/<version>/relayer-key             the version's relayer L1 signer (SecureString)
+ *   /oxide/<deployment-env>/versions/<version>/relayer-address         derived from relayer-key; published in the
+ *                                                           deployment env manifest so operators can fund it
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
@@ -28,38 +27,20 @@ import { withVersionState } from './guards.js';
  *
  * Idempotent on the required inputs: re-running once they exist is a no-op unless `--force`.
  */
-export function validateSeedInputs(
-  a: SeedArgs,
-  profile: EnvProfile,
-): { aztecNodeUrl: string; sponsoredFpc?: string; feeJuiceAmount?: string } {
+export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; feeJuiceAmount?: string } {
   if (!a.aztecNodeUrl) {
     throw new Error('--aztec-node-url is required.');
   }
   if (!/^https?:\/\//.test(a.aztecNodeUrl)) {
     throw new Error('--aztec-node-url must be an http(s) URL.');
   }
-  if (profile.feePayment === 'sponsored') {
-    if (!a.sponsoredFpc) {
-      throw new Error('--sponsored-fpc is required.');
-    }
-    if (!/^0x[0-9a-f]{64}$/i.test(a.sponsoredFpc)) {
-      throw new Error('--sponsored-fpc must be a 32-byte 0x AztecAddress (L2 contract address).');
-    }
-    if (a.feeJuiceAmount !== undefined) {
-      throw new Error(`--fee-juice-amount only applies to fee-juice envs; '${profile.env}' pays via sponsored FPC.`);
-    }
-  } else {
-    if (a.sponsoredFpc !== undefined) {
-      throw new Error(`--sponsored-fpc does not apply to '${profile.env}': L2 txs pay with bridged fee juice.`);
-    }
-    if (a.feeJuiceAmount !== undefined && !/^[0-9]+$/.test(a.feeJuiceAmount)) {
-      throw new Error('--fee-juice-amount must be a non-negative integer (base units).');
-    }
+  if (a.feeJuiceAmount !== undefined && !/^[0-9]+$/.test(a.feeJuiceAmount)) {
+    throw new Error('--fee-juice-amount must be a non-negative integer (base units).');
   }
   if (a.rollupVersion !== undefined && !/^[0-9]+$/.test(a.rollupVersion)) {
     throw new Error('--rollup-version must be a non-negative integer.');
   }
-  return { aztecNodeUrl: a.aztecNodeUrl, sponsoredFpc: a.sponsoredFpc, feeJuiceAmount: a.feeJuiceAmount };
+  return { aztecNodeUrl: a.aztecNodeUrl, feeJuiceAmount: a.feeJuiceAmount };
 }
 
 export function validateRelayerKey(a: SeedArgs): { key: string; address: string } | undefined {
@@ -76,12 +57,11 @@ export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
   const state = await withVersionState(args, {
     version: a.version,
-    banner: env => `oxide seed-version: env=${env} version=${a.version}`,
+    banner: deploymentEnv => `oxide seed-version: deploymentEnv=${deploymentEnv} version=${a.version}`,
   });
 
-  const profile = profileFor(state.env);
+  const profile = profileFor(state.deploymentEnv);
   const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
-  const fpcParam = state.versionParam(SEED_INPUT_KEYS.sponsoredFpc);
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
   const fjParam = state.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount);
   const relayerKeyParam = state.versionParam(SEED_INPUT_KEYS.relayerKey);
@@ -89,7 +69,9 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   let relayer = validateRelayerKey(a);
   if (relayer && !profile.requiresRelayer) {
-    throw new Error(`--relayer-key does not apply to '${profile.env}': its profile runs no first-party relayer.`);
+    throw new Error(
+      `--relayer-key does not apply to '${profile.deploymentEnv}': its profile runs no first-party relayer.`,
+    );
   }
   const [existing, existingRelayerAddress] = await Promise.all([state.seedInputs(), state.getRelayerAddress()]);
 
@@ -104,13 +86,9 @@ export async function seed(args: readonly string[]): Promise<void> {
   }
 
   // Base inputs already seeded: leave them untouched, but still allow adding the relayer key.
-  const baseSeeded = existing.aztecNodeUrl && (profile.feePayment === 'fee-juice' || existing.sponsoredFpc);
-  if (baseSeeded && !a.force) {
+  if (existing.aztecNodeUrl && !a.force) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
     console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
-    if (existing.sponsoredFpc) {
-      console.log(`  ${fpcParam} = ${existing.sponsoredFpc}`);
-    }
     if (!relayer) {
       reportRelayerStatus(relayerAddressParam, existingRelayerAddress, profile);
       return;
@@ -125,14 +103,11 @@ export async function seed(args: readonly string[]): Promise<void> {
     return;
   }
 
-  const valid = validateSeedInputs(a, profile);
+  const valid = validateSeedInputs(a);
 
   if (a.plan) {
     console.log('\n--plan: would write');
     console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
-    if (valid.sponsoredFpc) {
-      console.log(`  ${fpcParam} = ${valid.sponsoredFpc}`);
-    }
     if (valid.feeJuiceAmount) {
       console.log(`  ${fjParam} = ${valid.feeJuiceAmount}`);
     }
@@ -149,7 +124,6 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   await state.writeSeedInputs({
     aztecNodeUrl: valid.aztecNodeUrl,
-    sponsoredFpc: valid.sponsoredFpc,
     rollupVersion: a.rollupVersion,
     feeJuiceBridgeAmount: valid.feeJuiceAmount,
   });
@@ -157,11 +131,8 @@ export async function seed(args: readonly string[]): Promise<void> {
     await state.writeRelayerKey(relayer.key, relayer.address);
   }
 
-  console.log(`\nSeeded version '${a.version}' for '${state.env}'.`);
+  console.log(`\nSeeded version '${a.version}' for '${state.deploymentEnv}'.`);
   console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
-  if (valid.sponsoredFpc) {
-    console.log(`  ${fpcParam} = ${valid.sponsoredFpc}`);
-  }
   if (valid.feeJuiceAmount) {
     console.log(`  ${fjParam} = ${valid.feeJuiceAmount}`);
   }
@@ -173,13 +144,13 @@ export async function seed(args: readonly string[]): Promise<void> {
   } else {
     reportRelayerStatus(relayerAddressParam, existingRelayerAddress, profile);
   }
-  console.log(`\nNext: deploy/deploy --env ${state.env} --version ${a.version}`);
+  console.log(`\nNext: deploy/deploy --deployment-env ${state.deploymentEnv} --version ${a.version}`);
 }
 
 function reportRelayerStatus(
   relayerAddressParam: string,
   existingAddress: string | undefined,
-  profile: EnvProfile,
+  profile: DeploymentEnvProfile,
 ): void {
   if (!profile.requiresRelayer) {
     return;
@@ -187,6 +158,6 @@ function reportRelayerStatus(
   if (existingAddress) {
     console.log(`  ${relayerAddressParam} = ${existingAddress} (keep it funded)`);
   } else {
-    console.log('No relayer key seeded — the registry + relayer steps require one (re-run with --relayer-key).');
+    console.log('No relayer key seeded — the manifest + relayer steps require one (re-run with --relayer-key).');
   }
 }

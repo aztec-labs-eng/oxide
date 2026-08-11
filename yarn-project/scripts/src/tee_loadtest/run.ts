@@ -1,4 +1,6 @@
-import { requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
+import { routableTeeAddresses } from '@oxide/deploy-lib/cloudmap.js';
+import { type DeploymentEnv, requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
@@ -9,6 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { fleetClients, fleetNames } from '../fleet/fleet_infra.js';
 import { loadCorpus } from './corpus.js';
 import { type PreparedRequest, type StepSpec, runLoadSteps } from './driver.js';
 import { assembleRequest } from './operation.js';
@@ -24,9 +27,51 @@ function parseSteps(spec: string): StepSpec[] {
   });
 }
 
+interface SealTarget {
+  teeAddress: string;
+  encryptionKey: P256PublicKey;
+}
+
+/** Fetch an attestation (pinned to `teeAddress` when given) and derive the identity + key to seal against. */
+async function fetchSealTarget(url: string, teeAddress?: string): Promise<SealTarget> {
+  const attestation = await fetchUnverifiedAttestation(url, undefined, teeAddress);
+  const derived = ethAddressFromSecpPublicKey({
+    x: attestation.userData.publicKeyX,
+    y: attestation.userData.publicKeyY,
+  })
+    .toString()
+    .toLowerCase();
+  if (teeAddress && derived !== teeAddress) {
+    throw new Error(`asked ${url} for enclave ${teeAddress} but ${derived} answered`);
+  }
+  return {
+    teeAddress: derived,
+    encryptionKey: P256PublicKey.fromCoordinates({
+      x: attestation.userData.encPubKeyX,
+      y: attestation.userData.encPubKeyY,
+    }),
+  };
+}
+
+/** Enumerate the version's routable enclaves from Cloud Map and fetch each one's keys through the router. */
+async function fleetSealTargets(url: string, deploymentEnv: DeploymentEnv, version: string): Promise<SealTarget[]> {
+  const namespaceName = await VersionState.forDeploymentEnv(deploymentEnv, version).fleetCloudMapNamespaceName();
+  const addresses = await routableTeeAddresses(
+    fleetClients().cloudMap,
+    namespaceName,
+    fleetNames(deploymentEnv, version).cloudMapService,
+  );
+  if (addresses.length === 0) {
+    throw new Error(`no routable enclave in the ${deploymentEnv}/${version} fleet`);
+  }
+  return await Promise.all(addresses.map(address => fetchSealTarget(url, address)));
+}
+
 /**
- * Replays a fabricated corpus against a TEE at fixed arrival rates and reports latency + verdict breakdown per
- * step. Rotates through histories and variants, sealing each request fresh (unique wire bytes per request).
+ * Replays a fabricated corpus against a TEE fleet at fixed arrival rates and reports latency + verdict breakdown
+ * per step. Rotates through histories, variants and enclaves (the fleet from Cloud Map with
+ * --deployment-env, else whichever enclave answered the attestation fetch), sealing each request fresh for
+ * the enclave it is pinned to.
  */
 async function main() {
   const { values } = parseArgs({
@@ -39,28 +84,29 @@ async function main() {
       'max-in-flight': { type: 'string', default: '256' },
       'prepare-depth': { type: 'string', default: '16' },
       out: { type: 'string' },
-      env: { type: 'string' },
+      'deployment-env': { type: 'string' },
       version: { type: 'string' },
     },
   });
-  if ((values.env !== undefined) !== (values.version !== undefined)) {
-    throw new Error('--env and --version must be passed together');
+  if ((values['deployment-env'] !== undefined) !== (values.version !== undefined)) {
+    throw new Error('--deployment-env and --version must be passed together');
   }
-  if (values.env) {
-    await hydratePortalEnvFromAws(requireDeployEnv(values.env), values.version!);
+  const deploymentEnv = values['deployment-env'] ? requireDeploymentEnv(values['deployment-env']) : undefined;
+  if (deploymentEnv) {
+    await hydratePortalEnvFromAws(deploymentEnv, values.version!);
   }
   const url = values.url ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!values.corpus || !url) {
     throw new Error(
       'Usage: tee-loadtest:run --corpus <dir> [--url http://host:8080/rpc] [--steps 5x60,10x60] [--warmup s] ' +
-        '[--timeout ms] [--max-in-flight n] [--prepare-depth n] [--out report.json] [--env dev --version vN] ' +
-        '(url falls back to TEE_ENCLAVE_HTTP_URL, which --env resolves from SSM)',
+        '[--timeout ms] [--max-in-flight n] [--prepare-depth n] [--out report.json] [--deployment-env dev --version vN] ' +
+        '(url falls back to TEE_ENCLAVE_HTTP_URL, which --deployment-env resolves from SSM)',
     );
   }
 
   const corpus = await loadCorpus(values.corpus);
   // A corpus fabricated for a different portal context would only produce sealed inner-errors; fail fast instead.
-  if (values.env) {
+  if (values['deployment-env']) {
     const { portalContext } = portalContextFromEnv();
     const m = corpus.manifest.portalContext;
     const mismatches = [
@@ -71,7 +117,7 @@ async function main() {
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
       throw new Error(
-        `corpus portal context does not match ${values.env}/${values.version}: ` +
+        `corpus portal context does not match ${values['deployment-env']}/${values.version}: ` +
           mismatches.map(([k, a, b]) => `${k} corpus=${a} env=${b}`).join(', '),
       );
     }
@@ -81,25 +127,26 @@ async function main() {
       `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
   );
 
-  const attestation = await fetchUnverifiedAttestation(url);
-  const encryptionKey = P256PublicKey.fromCoordinates({
-    x: attestation.userData.encPubKeyX,
-    y: attestation.userData.encPubKeyY,
-  });
-  console.log(
-    `target ${url}: enclave key fetched (pubkey x=${attestation.userData.publicKeyX.toString().slice(0, 18)}…)`,
-  );
+  const targets = deploymentEnv
+    ? await fleetSealTargets(url, deploymentEnv, values.version!)
+    : [await fetchSealTarget(url)];
+  console.log(`target ${url}: sealing for ${targets.length} enclave(s): ${targets.map(t => t.teeAddress).join(', ')}`);
 
   let cursor = 0;
   const prepare = async (): Promise<PreparedRequest> => {
     const historyIdx = cursor % corpus.histories.length;
     const variants = corpus.variants[historyIdx];
     const variant = variants[Math.floor(cursor / corpus.histories.length) % variants.length];
+    const target = targets[cursor % targets.length];
     cursor++;
     const request = await assembleRequest(corpus.histories[historyIdx], variant);
     const inner = encodeRequest(request.method, request.params as never);
-    const sealed = await sealRequest(encryptionKey, Buffer.from(inner, 'utf8'));
-    return { body: frame(encodeEncryptedRequest(sealed.wirePayload)), open: sealed.openResponse };
+    const sealed = await sealRequest(target.encryptionKey, Buffer.from(inner, 'utf8'));
+    return {
+      body: frame(encodeEncryptedRequest(sealed.wirePayload)),
+      open: sealed.openResponse,
+      teeAddress: target.teeAddress,
+    };
   };
 
   const steps = parseSteps(values.steps);
@@ -112,10 +159,6 @@ async function main() {
     prepareDepth: parseInt(values['prepare-depth'], 10),
     prepare,
     log: msg => console.log(msg),
-    teeAddress: ethAddressFromSecpPublicKey({
-      x: attestation.userData.publicKeyX,
-      y: attestation.userData.publicKeyY,
-    }).toString(),
   });
 
   console.table(

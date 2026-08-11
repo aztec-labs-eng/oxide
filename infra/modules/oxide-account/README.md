@@ -12,7 +12,7 @@ Per-account baseline. Applied once per workload account (`oxide-dev`, `oxide-sta
 - No account-wide baselines (EBS default encryption, the account-level S3 public-access block) — those are account-level provisioning owned outside oxide-infra.
 - No CloudTrail (org-level `aztec-ca-sentinel` in `eu-west-2` already covers audit).
 - No OUs, accounts, or Identity Center config (managed from `278380418400`).
-- No KMS keys beyond what the bootstrap stack already creates for the state bucket; per-env keys are added as needed.
+- No KMS keys beyond what the bootstrap stack already creates for the state bucket; per-deployment-env keys are added as needed.
 
 ## Usage
 
@@ -25,6 +25,6 @@ provider "aws" {
 module "account" {
   source     = "../../modules/oxide-account"
   account_id = "694559095512"
-  env_name   = "dev"
+  deployment_env_name   = "dev"
 }
 ```

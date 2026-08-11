@@ -16,7 +16,7 @@
 #    "proxyImage":"…","routerImage":"…","registrarImage":"…"}
 #
 # All inputs arrive via env (the TS step resolves them from SSM); diagnostics go to stderr. Inputs:
-#   VERSION ENV_NAME
+#   VERSION DEPLOYMENT_ENV_NAME
 #   PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION   portal context baked into PCR0
 #   TEE_URI PROXY_URI ROUTER_URI REGISTRAR_URI                   ECR repo URIs
 #   EIF_BUCKET                                                   fleet EIF artifacts bucket
@@ -27,7 +27,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-ENV_NAME="${ENV_NAME:-dev}"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""

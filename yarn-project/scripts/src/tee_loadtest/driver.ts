@@ -19,6 +19,8 @@ export type Verdict = 'ok' | 'inner-error' | 'outer-error' | 'http-error' | 'tim
 export interface PreparedRequest {
   body: Buffer;
   open: (ciphertext: Buffer) => Promise<Buffer>;
+  /** Enclave eth address the request was sealed for, so a fleet router pins it there. */
+  teeAddress?: string;
 }
 
 interface Sample {
@@ -161,8 +163,6 @@ export interface RunOptions {
   prepareDepth: number;
   prepare: () => Promise<PreparedRequest>;
   log: (msg: string) => void;
-  /** Enclave eth address the requests were sealed for, so a fleet router pins them to it. */
-  teeAddress?: string;
 }
 
 /**
@@ -212,7 +212,7 @@ export async function runLoadSteps(opts: RunOptions): Promise<StepResult[]> {
               method: 'POST',
               headers: {
                 'content-type': 'application/octet-stream',
-                ...(opts.teeAddress ? { [TEE_ID_HEADER]: opts.teeAddress } : {}),
+                ...(req.teeAddress ? { [TEE_ID_HEADER]: req.teeAddress } : {}),
               },
               body,
               signal: AbortSignal.timeout(opts.timeoutMs),

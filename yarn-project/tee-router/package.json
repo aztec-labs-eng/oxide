@@ -3,17 +3,19 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "./dest/router.js",
+  "main": "./dest/main.js",
   "scripts": {
     "build": "rm -rf dest && tsc -p tsconfig.json",
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests",
-    "start": "yarn build && node dest/router.js"
+    "start": "yarn build && node dest/main.js"
   },
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "^3.1045.0",
-    "@aws-sdk/client-servicediscovery": "^3.1045.0"
+    "@aws-sdk/client-dynamodb": "^3.1045.0",
+    "@aws-sdk/client-servicediscovery": "^3.1045.0",
+    "@aws-sdk/client-ssm": "^3.1045.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

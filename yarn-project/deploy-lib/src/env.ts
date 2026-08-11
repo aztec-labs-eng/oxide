@@ -4,8 +4,6 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x05b3ff4b43c662bfca919dbffece74edc750514f22f3f6479188dd176f6ef81c';
-export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
   const value = process.env[name];
@@ -17,10 +15,6 @@ export function requireEnv(name: string): string {
 
 export function nodeUrl(): string {
   return process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
-}
-
-export function sponsoredFpcAddress(): AztecAddress {
-  return AztecAddress.fromStringUnsafe(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
 }
 
 export function ethereumHost(): string {
@@ -46,7 +40,7 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
-/** L1 AccountRegistry / CCIP resolver — the env-shared `shared.accountRegistry`. */
+/** L1 AccountRegistry / CCIP resolver — the deployment-env-shared `shared.accountRegistry`. */
 export function accountRegistryAddress(): Hex {
   return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;
 }

@@ -42,7 +42,7 @@ variable "kms_key_arn" {
 }
 
 variable "credential_secret_name" {
-  description = "Secrets Manager name for the master credential ({username, password} JSON), e.g. `oxide/<env>/resolver-db-master`."
+  description = "Secrets Manager name for the master credential ({username, password} JSON), e.g. `oxide/<deployment-env>/resolver-db-master`."
   type        = string
 }
 

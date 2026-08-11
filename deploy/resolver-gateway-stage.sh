@@ -11,7 +11,7 @@
 #
 # All inputs arrive via env (the TS step resolves them from SSM + Secrets Manager); diagnostics go to
 # stderr. Inputs:
-#   ENV_NAME                     env name (default dev)
+#   DEPLOYMENT_ENV_NAME                     env name (default dev)
 #   RESOLVER_SERVICE_URI         ECR repo URI for the resolver-service image
 #   FUNCTION_NAME                Lambda function to create/update
 #   EXECUTION_ROLE_ARN           execution role passed at create time
@@ -37,7 +37,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=services/aws/lib.sh
 source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
-ENV_NAME="${ENV_NAME:-dev}"
+DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-5307}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
@@ -56,9 +56,9 @@ done
 
 # ---------- Build + push ----------
 
-# Tag by env + commit. Same inputs ⇒ same tag ⇒ reuse. FORCE pushes under a fresh tag rather than
+# Tag by deployment env + commit. Same inputs ⇒ same tag ⇒ reuse. FORCE pushes under a fresh tag rather than
 # failing on the immutable-tag overwrite.
-TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+TAG="${DEPLOYMENT_ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 if [ "$FORCE" = true ] && oxide::ecr_tag_exists "${RESOLVER_SERVICE_URI##*/}" "$TAG"; then
   TAG="${TAG}-$(date +%s)"
   oxide::log "resolver-service image for the commit is already in ECR; --force rebuild under fresh tag ${TAG}."

@@ -1,12 +1,12 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/aws_env.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import {
-  EnvState,
+  DeploymentEnvState,
   PLACEHOLDER_DEPOSIT_POOL,
   PLACEHOLDER_RESOLVER_L2_ADDRESS,
   ccipGatewayUrl,
-} from '@oxide/deploy-lib/env_state.js';
+} from '@oxide/deploy-lib/deployment_env_state.js';
 import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -18,14 +18,14 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Creates the env's single resolver record, owned by the resolver-record-owner key. The record's
+ * Creates the deployment env's single resolver record, owned by the resolver-record-owner key. The record's
  * `depositPool` and `l2Address` are sentinel placeholders — `resolverSignup` only requires them
  * non-zero and never dereferences them before a version exists. Every version deploy re-points the
  * record to its real Pool and L2 publishing account at cutover (`updateResolverDepositPool` /
  * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
  *
- * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
- * `stealthPublicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
+ * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
+ * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
  * exists for the owner.
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
@@ -33,12 +33,14 @@ import type { StepOpts } from '../cli_args.js';
  * signing EOA to it. Idempotent on the current domainOwner.
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const env = opts?.env ?? parseEnvFlag(process.argv);
-  const state = EnvState.forEnv(env);
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
   const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
   if (!registry || !depositFeeStore) {
-    throw new Error('no env AccountRegistry / DepositFeeStore recorded — run the env-contracts step first.');
+    throw new Error(
+      'no deployment-env AccountRegistry / DepositFeeStore recorded — run the deployment-env contracts step first.',
+    );
   }
   const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
@@ -63,7 +65,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
     await resolverSignup(wallet, publicClient, registry as Address, {
-      stealthPublicKey: publicKey.toCoordinates(),
+      publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_L2_ADDRESS as Hex,
       url,
       depositPool: PLACEHOLDER_DEPOSIT_POOL as Address,

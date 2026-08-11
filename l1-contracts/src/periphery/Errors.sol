@@ -29,13 +29,11 @@ library Errors {
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
+  error Pool__CallerNotSIPA(address caller);
+  error Pool__MissingAccountRegistry();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
-  error Pool__ProcessorRewardBelowFloor();
-  error Pool__BatchProcessorRewardBelowFloor();
   error Pool__ContextMismatch();
-  error Pool__ProverRewardBelowFloor();
-  error Pool__BatchProverRewardBelowFloor();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
   error Pool__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);

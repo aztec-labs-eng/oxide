@@ -6,18 +6,21 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
-import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
+import {
+  type DeploymentEnvManifestPublicConfig,
+  resolveDeploymentEnvManifest,
+} from './config/deployment_env_manifest.js';
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
 import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
-import { startEarlyProofPublisher } from './prover/early_submit.js';
+import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
-import { startWithdrawals } from './withdrawals/index.js';
+import { startWithdrawalProcessor } from './withdrawals/index.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -27,15 +30,15 @@ export interface RunRelayerOptions {
 }
 
 export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
-  const registry = await resolveEnvRegistry({
-    envRegistryUrl: runConfig.envRegistryUrl,
+  const manifest = await resolveDeploymentEnvManifest({
+    deploymentEnvManifestUrl: runConfig.deploymentEnvManifestUrl,
     version: runConfig.version,
   });
-  const config = withResolvedSubsidyManagers(runConfig, registry.publicConfig);
+  const config = withResolvedSubsidyManagers(runConfig, manifest.publicConfig);
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await getL1PublicClient(config.l1RpcUrl, node);
-  const deployment = relayerDeploymentFromConfig(registry.publicConfig, chainId, config.modes);
+  const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
@@ -52,13 +55,13 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
     console.log(
       [
-        `oxide-relayer starting version=${registry.selectedVersion}`,
+        `oxide-relayer starting version=${manifest.selectedVersion}`,
         `modes=${config.modes.join(',')}`,
-        `portal=${registry.publicConfig.portal}`,
-        `rollupVersion=${registry.publicConfig.rollupVersion}`,
+        `portal=${manifest.publicConfig.portal}`,
+        `rollupVersion=${manifest.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
         `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
-        `enclaveUrl=${registry.publicConfig.enclaveUrl || '(none)'}`,
+        `enclaveUrl=${manifest.publicConfig.enclaveUrl || '(none)'}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
@@ -72,7 +75,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const deposits = config.modes.includes('deposits')
       ? await startDepositRelayer(
           config,
-          registry.publicConfig,
+          manifest.publicConfig,
           state,
           node,
           publicClient,
@@ -83,12 +86,12 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, registry.publicConfig, state, node, publicClient, l1TxUtils, l1TxStore)
+      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, publicClient, l1TxUtils, l1TxStore)
       : undefined;
 
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
+        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -96,7 +99,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
     const earlyProofs =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofPublisher(config, registry.publicConfig, l1TxUtils)
+        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils)
         : undefined;
     if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
       console.log('early withdrawal proofs disabled; no prover node URL configured.');
@@ -110,16 +113,16 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 }
 
 /**
- * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the env registry's
+ * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the deployment env manifest's
  * published defaults. Only resolves (and requires) the withdrawal manager when withdrawals mode is active
  * and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
  */
-function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvRegistryPublicConfig): RunConfig {
+function withResolvedSubsidyManagers(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,
     depositSubsidyManager: resolveSubsidyManager({
       cliValue: config.depositSubmission.depositSubsidyManager,
-      registryValue: publicConfig.depositSubsidyManager,
+      manifestValue: publicConfig.depositSubsidyManager,
       flag: '--deposit-subsidy-manager',
       envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     }),
@@ -128,7 +131,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvRegistr
     config.modes.includes('withdrawals') && !config.disableSubmission
       ? resolveSubsidyManager({
           cliValue: config.withdrawalSubsidyManager,
-          registryValue: publicConfig.withdrawalSubsidyManager,
+          manifestValue: publicConfig.withdrawalSubsidyManager,
           flag: '--withdrawal-subsidy-manager',
           envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
         })
@@ -137,7 +140,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvRegistr
 }
 
 function relayerDeploymentFromConfig(
-  publicConfig: EnvRegistryPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   chainId: bigint,
   modes: RelayerMode[],
 ): RelayerDeployment {
@@ -159,7 +162,7 @@ function relayerDeploymentFromConfig(
 /** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */
 async function startDepositRelayer(
   config: RunConfig,
-  publicConfig: EnvRegistryPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,
@@ -201,7 +204,7 @@ async function startDepositRelayer(
 /** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
 function startL1OperationRelayer(
   config: RunConfig,
-  publicConfig: EnvRegistryPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,

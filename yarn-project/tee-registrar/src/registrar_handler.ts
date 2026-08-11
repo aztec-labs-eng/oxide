@@ -1,5 +1,5 @@
-import { hydrateProcessEnvFor, requireDeployEnv } from '@oxide/deploy-lib/aws_env.js';
 import { admitInstance } from '@oxide/deploy-lib/cloudmap.js';
+import { hydrateProcessEnvFor, requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { publishFleetBalanceMetrics } from '@oxide/deploy-lib/fleet_balances.js';
 import { resolveInstancePrivateIp, waitForEnclave } from '@oxide/deploy-lib/host_probe.js';
 import { L1Lock, l1LockTable } from '@oxide/deploy-lib/l1_lock.js';
@@ -42,20 +42,20 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
     console.log(`ignoring transition ${detail.LifecycleTransition}`);
     return;
   }
-  const env = requireDeployEnv(requireEnv('OXIDE_ENV'));
+  const deploymentEnv = requireDeploymentEnv(requireEnv('OXIDE_DEPLOYMENT_ENV'));
   const version = requireEnv('OXIDE_VERSION');
   const cloudMapServiceId = requireEnv('OXIDE_CLOUDMAP_SERVICE_ID');
   const region = process.env.AWS_REGION ?? 'us-east-1';
-  const state = VersionState.forEnv(env, version);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
   // The registrar signs L1 txs with its own funded key; pin it before the hydrate so the
   // deployer-key setIfUnset never wins.
   process.env.L1_PRIVATE_KEY = await state.registrarKey();
-  await hydrateProcessEnvFor(env, version);
+  await hydrateProcessEnvFor(deploymentEnv, version);
 
   // Gas gauges for the low-balance alarms; never blocks a registration.
   try {
-    await publishFleetBalanceMetrics(env, version, region);
+    await publishFleetBalanceMetrics(deploymentEnv, version, region);
   } catch (err) {
     console.warn(`balance metrics skipped: ${(err as Error).message}`);
   }
@@ -84,10 +84,10 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
     await waitForEnclave(url, 10 * 60 * 1000);
     const l1Lock = new L1Lock(
       new DynamoDBClient({ region }),
-      l1LockTable(env),
+      l1LockTable(deploymentEnv),
       `${detail.EC2InstanceId}#${randomUUID()}`,
     );
-    const { ethAddress } = await registerTeeInstance(url, { env, version, state, l1Lock });
+    const { ethAddress } = await registerTeeInstance(url, { version, state, l1Lock });
 
     await admitInstance(cloudMap, cloudMapServiceId, detail.EC2InstanceId, {
       ip,

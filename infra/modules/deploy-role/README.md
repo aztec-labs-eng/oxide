@@ -11,13 +11,13 @@ passes the boundary into that role.
 
 ## What it can do
 
-- Read the deployer key + L1 RPC URL from Secrets Manager (`oxide/<env>/*`).
+- Read the deployer key + L1 RPC URL from Secrets Manager (`oxide/<deployment-env>/*`).
 - Push the two enclave images to ECR (the passed repo ARNs).
 - Launch a Nitro host from the shared launch template (`ec2:RunInstances` +
   `iam:PassRole` on the host role, scoped to `ec2.amazonaws.com`) and drive it
   over SSM Run Command (scoped to hosts tagged `oxide:tier = tee-host`).
-- Read/write the lane's SSM params (`/oxide/<env>/*`).
-- Sync + invalidate the env-registry / static-site CloudFront origins.
+- Read/write the lane's SSM params (`/oxide/<deployment-env>/*`).
+- Sync + invalidate the deployment-env manifest / static-site CloudFront origins.
 - Use the app CMK for SSE-KMS / Secrets / ECR.
 
 ## What it can never do
@@ -36,7 +36,7 @@ boundary is the real ceiling.
 ## Inputs
 
 `account_id`, `oidc_provider_arn`, `subject_patterns`, `ssm_path_prefix`,
-`secrets_name_prefix`, `ecr_repository_arns`, `registry_bucket_arn`,
+`secrets_name_prefix`, `ecr_repository_arns`, `manifest_bucket_arn`,
 `static_site_bucket_arns`, `cloudfront_distribution_arns`, `host_role_arn`,
 `kms_key_arn` (required); `launch_template_arn`, `name`, `description`, `region`,
 `max_session_seconds`, `tags`.

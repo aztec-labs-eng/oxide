@@ -74,7 +74,6 @@ export class WithdrawalProcessor {
     const store = options.store ?? new InMemoryWithdrawalJobStore();
 
     const transactionPolicy = {
-      allowSkip: config.TRANSACTION_POLICY__ALLOW_SKIP,
       maxBatchGas: config.TRANSACTION_POLICY__MAX_BATCH_GAS,
       ...options.transactionPolicy,
     };
@@ -87,10 +86,8 @@ export class WithdrawalProcessor {
       pool: options.pool,
       outbox: options.outbox,
       portals: options.portals,
-      allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
-      deferralBackoffMs,
       onError: options.onError,
     });
 
@@ -115,8 +112,6 @@ export class WithdrawalProcessor {
       maxRetries,
       defaultBatchingPolicy: {
         minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
-        minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
-        minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
         minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
         minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,

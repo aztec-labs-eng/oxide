@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { EnvState } from '@oxide/deploy-lib/env_state.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
 /**
- * The version-specific half that flips resolver-service from staged-disabled to running. The env
+ * The version-specific half that flips resolver-service from staged-disabled to running. The deployment env
  * deploy stages without it (service disabled); the per-version cutover supplies it.
  */
 export interface ResolverSipaBroadcasterBlock {
@@ -20,8 +20,6 @@ export interface ResolverSipaBroadcasterBlock {
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
-  /** Absent on fee-juice envs, where the resolver's L2 account pays from its own fee-juice balance. */
-  sponsoredFpcAddress?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
   /**
@@ -34,22 +32,22 @@ export interface ResolverSipaBroadcasterBlock {
 }
 
 /**
- * Resolve the addresses + secrets `env-services-stage.sh` needs from the env state and run it. With
- * no `resolver` block resolver-service is staged disabled (the env deploy); with one it starts
- * against that version's SIPABroadcaster config (the per-version cutover). account-service is staged
- * only on envs that deploy the ERC-4337 stack. The relayer is not staged here — each version runs
- * its own relayer host (see steps/relayer.ts).
+ * Resolve the addresses + secrets `deployment-env-services-stage.sh` needs from the deployment env state and
+ * run it. With no `resolver` block resolver-service is staged disabled (the deployment env deploy); with one
+ * it starts against that version's SIPABroadcaster config (the per-version cutover). account-service is
+ * staged only on deployment envs that deploy the ERC-4337 stack. The relayer is not staged here — each
+ * version runs its own relayer host (see steps/relayer.ts).
  */
 export async function stageServices(
-  state: EnvState,
+  state: DeploymentEnvState,
   opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env 01-contracts step first.');
+    throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
-  const stageAccount = profileFor(state.env).deploysAccountAbstraction;
-  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId] =
+  const stageAccount = profileFor(state.deploymentEnv).deploysAccountAbstraction;
+  const [resolverUri, launchTemplateId, eipAllocationId, l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl] =
     await Promise.all([
       state.ecrResolverServiceUri(),
       state.svcHostLaunchTemplateId(),
@@ -58,12 +56,13 @@ export async function stageServices(
       state.token(),
       state.resolverCircuitKey(),
       state.chainId(),
+      state.resolverRedisUrl(),
     ]);
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ENV_NAME: state.env,
+    DEPLOYMENT_ENV_NAME: state.deploymentEnv,
     FORCE: opts.force ? 'true' : 'false',
     STAGE_ACCOUNT: stageAccount ? 'true' : 'false',
     RESOLVER_SERVICE_URI: resolverUri,
@@ -74,6 +73,7 @@ export async function stageServices(
     OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
+    OXIDE_RESOLVER_REDIS_URL: redisUrl,
   };
   if (stageAccount) {
     const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
@@ -100,15 +100,23 @@ export async function stageServices(
       env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = bundlerKey;
     }
   }
+  // The deployment env deploy stages the resolver disabled and carries no version-specific resolver block, but
+  // the stage script still needs the resolver's posture: deployment envs whose bootstrap has provisioned the
+  // elastic gateway stage the split watcher (shared SQL store), the rest the single-process service. The cutover
+  // passes the posture explicitly through `opts.resolver` below.
+  if (!opts.resolver) {
+    const elastic = Boolean(await state.getResolverGatewayFunctionName());
+    env.OXIDE_RESOLVER_MODE = elastic ? 'watcher' : 'all';
+    if (elastic) {
+      env.OXIDE_RESOLVER_DB_URL = await state.resolverDbUrl();
+    }
+  }
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
-    if (opts.resolver.sponsoredFpcAddress) {
-      env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;
-    }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
     if (opts.resolver.mode) {
       env.OXIDE_RESOLVER_MODE = opts.resolver.mode;
@@ -117,12 +125,17 @@ export async function stageServices(
       env.OXIDE_RESOLVER_DB_URL = opts.resolver.dbUrl;
     }
     if (opts.resolver.mode === 'watcher' && !opts.resolver.dbUrl) {
-      throw new Error('watcher mode requires a shared SQL store URL — run the infra bootstrap apply for this env.');
+      throw new Error(
+        'watcher mode requires a shared SQL store URL — run the infra bootstrap apply for this deployment env.',
+      );
     }
   }
 
-  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'env-services-stage.sh')], { stdio: 'inherit', env });
+  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'deployment-env-services-stage.sh')], {
+    stdio: 'inherit',
+    env,
+  });
   if (result.status !== 0) {
-    throw new Error(`env-services-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+    throw new Error(`deployment-env-services-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
 }

@@ -92,7 +92,6 @@ describe('Refund prover claim', () => {
         portal.portal.address,
         portal.withdrawalSubsidyManagerAddress,
         [proverClaim],
-        { perOp: 0n, batch: 0n },
         { waitForReceipt: true },
       );
 

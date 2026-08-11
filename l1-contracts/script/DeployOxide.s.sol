@@ -62,6 +62,7 @@ contract DeployOxide is Script {
     INitroValidator nitroValidator;
     IRegistry registry;
     uint256 rollupVersion;
+    address accountRegistry;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -76,6 +77,7 @@ contract DeployOxide is Script {
     // No placeholders: the registry must resolve this exact version at construction.
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
+    i.accountRegistry = vm.envAddress("OXIDE_ACCOUNT_REGISTRY");
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
@@ -104,7 +106,7 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner);
+    Pool poolContract = new Pool(rollup, i.owner, i.accountRegistry);
     d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
