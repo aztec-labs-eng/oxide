@@ -1,8 +1,9 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { getTransferMetaLen } from '@oxide/oxide-client/l2_operations.js';
 import { getIncomingTransfers } from '@oxide/oxide-client/transfer_events.js';
-import { TRANSFER_META_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { jest } from '@jest/globals';
 
@@ -19,6 +20,7 @@ const PLAIN_TRANSFER_AMOUNT = TRANSFER_AMOUNT - META_TRANSFER_AMOUNT;
 const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
 
 // The token treats meta as an opaque app-defined blob; distinct nonzero fields prove verbatim pass-through.
+const TRANSFER_META_LEN = getTransferMetaLen(OxideTokenContract.artifact);
 const META = Array.from({ length: TRANSFER_META_LEN }, (_, i) => new Fr(i + 1));
 
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.

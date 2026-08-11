@@ -40,7 +40,7 @@ pub contract OxideToken {
             functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
-        messages::delivery::MessageDelivery,
+        messages::{delivery::MessageDelivery, logs::event::MAX_EVENT_SERIALIZED_LEN},
         note::{
             lifecycle::destroy_note,
             note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
@@ -58,8 +58,7 @@ pub contract OxideToken {
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
         PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
-        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TRANSFER_META_LEN,
-        TX_AMOUNT_CAP,
+        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
     };
     use oxide_token_lib::content_hash::{
         get_register_signer_content_hash, get_withdraw_content_hash,
@@ -69,6 +68,10 @@ pub contract OxideToken {
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
     global INITIAL_TRANSFER_CALL_MAX_DEPOSITS: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
+
+    /// Meta fills the Transfer event to the private-event capacity; the 3 is `from` + `to` + `amount`. Derived so a
+    /// protocol change resizes it in lockstep. Clients read the arity from the contract ABI, not a mirrored constant.
+    pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
 
     #[event]
     pub struct Transfer {

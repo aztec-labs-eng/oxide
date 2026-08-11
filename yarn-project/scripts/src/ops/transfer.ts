@@ -1,7 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { TRANSFER_META_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -11,18 +10,18 @@ import { syncDeposits } from '../lib/sync_deposits.js';
 // The meta blob is opaque here; the only convention is the byte packing: 31 bytes per field, big-endian, zero-padded.
 const META_BYTES_PER_FIELD = 31;
 
-function parseMetaHex(hex: string): Fr[] {
+function parseMetaHex(hex: string, metaLen: number): Fr[] {
   const bytes = Buffer.from(hex.replace(/^0x/i, ''), 'hex');
   if (bytes.length === 0 || bytes.toString('hex') !== hex.replace(/^0x/i, '').toLowerCase()) {
     throw new Error(`meta must be a non-empty hex byte string, got "${hex}"`);
   }
-  const capacity = TRANSFER_META_LEN * META_BYTES_PER_FIELD;
+  const capacity = metaLen * META_BYTES_PER_FIELD;
   if (bytes.length > capacity) {
     throw new Error(`meta is ${bytes.length} bytes; max ${capacity}`);
   }
   const padded = Buffer.alloc(capacity);
   bytes.copy(padded);
-  return Array.from({ length: TRANSFER_META_LEN }, (_, i) => {
+  return Array.from({ length: metaLen }, (_, i) => {
     const chunk = Buffer.alloc(32);
     padded.copy(chunk, 1, i * META_BYTES_PER_FIELD, (i + 1) * META_BYTES_PER_FIELD);
     return Fr.fromBuffer(chunk);
@@ -60,7 +59,7 @@ async function main() {
         from: from.address,
         to: to.address,
         amount,
-        meta: metaHex === undefined ? undefined : parseMetaHex(metaHex),
+        meta: metaHex === undefined ? undefined : parseMetaHex(metaHex, ops.getTransferMetaLen(l2Token.artifact)),
       },
     ],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),

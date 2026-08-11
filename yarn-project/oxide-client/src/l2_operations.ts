@@ -11,7 +11,8 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { TRANSFER_META_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { ContractArtifact } from '@aztec/stdlib/abi';
+
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
@@ -53,7 +54,7 @@ export type Operation =
       to: AztecAddress;
       amount: bigint;
       /**
-       * Opaque app-defined blob of `TRANSFER_META_LEN` fields, delivered to the recipient in the Transfer event and
+       * Opaque app-defined blob of `getTransferMetaLen` fields, delivered to the recipient in the Transfer event and
        * passed through uninterpreted; absent → all-zero blob.
        */
       meta?: Fr[];
@@ -77,6 +78,18 @@ export interface SubmitResult {
   signOutput: SignTokenOperationOutput;
 }
 
+/**
+ * The transfer meta blob's field count, read from the contract ABI. The arity is derived in Noir from the protocol's
+ * private-event capacity, so the artifact is the source of truth and a mirrored constant could silently drift.
+ */
+export function getTransferMetaLen(artifact: ContractArtifact): number {
+  const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
+  if (meta?.type.kind !== 'array') {
+    throw new Error('transfer(meta) array parameter not found in contract artifact');
+  }
+  return meta.type.length;
+}
+
 function buildOperationCall(
   contract: Contract,
   op: Operation,
@@ -87,7 +100,13 @@ function buildOperationCall(
   switch (op.kind) {
     case 'transfer':
       return contract.methods
-        .transfer(op.from, op.to, op.amount, op.meta ?? Array(TRANSFER_META_LEN).fill(Fr.ZERO), authwitNonce)
+        .transfer(
+          op.from,
+          op.to,
+          op.amount,
+          op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO),
+          authwitNonce,
+        )
         .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
