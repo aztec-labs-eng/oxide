@@ -1,4 +1,5 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
+import { TimeoutError } from '@aztec/foundation/error';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
@@ -59,7 +60,7 @@ export class BatchPublisher {
     // A job dropped from candidates (e.g. by a re-org) makes the batch stale: return the survivors to the proven pool.
     if (await this.#isBatchStale(batch)) {
       this.log.warn('Skipping batch: some jobs are no longer candidates');
-      await this.#deferBatchForUnprofitability(batch);
+      await this.#deferBatch(batch);
       return;
     }
 
@@ -68,6 +69,7 @@ export class BatchPublisher {
     const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals] as const;
     const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
+    let chargeRetry = true;
     try {
       // Get the batch payout, gas price and estimate gas limit
       const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
@@ -89,7 +91,7 @@ export class BatchPublisher {
 
       if (quotedPayout < minPayout) {
         this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);
-        await this.#deferBatchForUnprofitability(batch);
+        await this.#deferBatch(batch);
         return;
       }
 
@@ -99,20 +101,39 @@ export class BatchPublisher {
         gasPrice,
       );
     } catch (error) {
-      this.log.error(`Error publishing batch: ${error}`);
-      await this.options.onError?.(error);
+      // An expired tx costs nothing: the private relay drops it rather than landing it at a loss. So this is a price
+      // event, like a quote below the floor, and not a submission failure - the batch keeps its full retry budget.
+      chargeRetry = !(error instanceof TimeoutError);
+      if (chargeRetry) {
+        this.log.error(`Error publishing batch: ${error}`);
+        await this.options.onError?.(error);
+      } else {
+        this.log.info('Deferring batch: the tx expired before it was included, so it is re-quoted at a fresh price');
+      }
     }
 
-    await this.#reconcileAttemptedBatch(batch);
+    await this.#reconcileAttemptedBatch(batch, chargeRetry);
   }
 
-  async #reconcileAttemptedBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+  /**
+   * Settle the jobs of a batch that was attempted. `chargeRetry` is false when the attempt cost nothing, which keeps
+   * the survivors' retry budget intact.
+   */
+  async #reconcileAttemptedBatch(batch: CandidateWithdrawalJob[], chargeRetry: boolean): Promise<void> {
     const toDelete: CandidateWithdrawalJob[] = [];
+    // TODO(benesjan): A withdrawal job should not ever fail if it was not already relayed so drop the `toUpdate` here
+    // and declutter this file from the `chargeRetry` flag.
     const toUpdate: WithdrawalJob[] = [];
+    const toDefer: CandidateWithdrawalJob[] = [];
     for (const job of batch) {
-      // Consumed withdrawals are done: hard-delete, the Outbox record is now the source of truth.
+      // Consumed withdrawals are done: hard-delete, the Outbox record is now the source of truth. This is checked
+      // even for a batch that expired, since a tx can land in the window between the timeout and this reconciliation.
       if (await this.options.outbox.hasMessageBeenConsumedAtEpoch(job.tx.epochNumber, job.message.leafId)) {
         toDelete.push(job);
+        continue;
+      }
+      if (!chargeRetry) {
+        toDefer.push(job);
         continue;
       }
       // The rest were skipped (a per-op revert) or never landed: 'retrying' until the retry budget runs out.
@@ -129,10 +150,11 @@ export class BatchPublisher {
     }
     await this.options.store.deleteJobs(toDelete);
     await this.options.store.updateJobs(toUpdate);
+    await this.#deferBatch(toDefer);
   }
 
   /** Return the batch to the proven pool with the retry budget intact; the jobs are eligible again next poll. */
-  async #deferBatchForUnprofitability(batch: CandidateWithdrawalJob[]): Promise<void> {
+  async #deferBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
     // updateJobs skips ids no longer in the store (e.g. dropped by a re-org).
     const throwIfMissing = false;
     await this.options.store.updateJobs(

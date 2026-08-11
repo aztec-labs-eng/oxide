@@ -1,5 +1,6 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
+import { TimeoutError } from '@aztec/foundation/error';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
@@ -243,6 +244,31 @@ describe('BatchPublisher', () => {
 
     expect(weiToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
+  });
+
+  it('returns the batch to proven without burning a retry when the tx expires before it is included', async () => {
+    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    const job = await seedCandidate(1n);
+
+    await publish([job]);
+
+    // An expired tx is dropped by the relay rather than landing at a loss, so it costs nothing and is not a failure.
+    expect(onError).not.toHaveBeenCalled();
+    const [deferred] = await store.getJobs();
+    expect(deferred.status).toBe('proven');
+    expect(deferred.retries).toBe(0);
+    expect(deferred.deferredUntil).toBeUndefined();
+  });
+
+  it('deletes the jobs of an expired batch whose messages were consumed after the timeout', async () => {
+    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
+    const job = await seedCandidate(1n);
+
+    await publish([job]);
+
+    // The tx can land between the timeout and reconciliation, so the consumed check still wins over the deferral.
+    expect(await store.getJobs()).toHaveLength(0);
   });
 
   it('returns the batch to proven without burning a retry when the quoted payout misses minPayout', async () => {
