@@ -9,8 +9,8 @@ export interface SubsidyModel {
 }
 
 export interface QuoteInputs {
-  /** The per-gas price (wei) the batch tx will submit at. */
-  gasPriceWei: bigint;
+  /** The per-gas price (wei) the batch tx is expected to pay. The quote is priced against it. */
+  effectiveGasPriceWei: bigint;
 }
 
 export interface BatchQuote {

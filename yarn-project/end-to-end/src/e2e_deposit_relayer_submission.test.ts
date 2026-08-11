@@ -40,7 +40,6 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
-import { installPriceFeedStub } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -83,7 +82,7 @@ describe('e2e_deposit_relayer_submission', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
+    rollupSetup = await RollupSetup.create({ mode: 'pipelined', priceFeedAnswer: FEED_ANSWER });
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -106,6 +105,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
+        priceFeed: rollupSetup.priceFeed,
         aztec: {
           rollup: l1ContractAddresses.rollupAddress.toString() as Address,
           registry: l1ContractAddresses.registryAddress.toString() as Address,
@@ -409,6 +409,8 @@ async function deployDepositL1(
   args: {
     l1RpcUrl: string;
     sipaBroadcaster: Fr;
+    /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
+    priceFeed: EthAddress;
     aztec: {
       /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
       rollup: Address;
@@ -471,10 +473,8 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
-  // The same feed the relayer prices with, so the manager's subsidy math and the relayer's profit check agree.
-  const priceFeed = await installPriceFeedStub(l1Client, { answer: FEED_ANSWER });
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), priceFeed)
+    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,

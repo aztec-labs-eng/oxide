@@ -20,27 +20,27 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const DEPOSIT_AMOUNT = 1_000n;
-const WITHDRAW_AMOUNT = 400n;
+/** ETH/USD the suite prices with, on both sides: the relayer's oracle and the manager's feed. */
+const FEED_ANSWER = 2_000n * 10n ** 8n;
+
+// Both under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
+const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
+const WITHDRAW_AMOUNT = 1_000n * 10n ** 18n;
 const PROCESSOR_TIP = 0n;
-// The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
-// factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
-// (the oracle prices gas as free); the starter still consults the manager on the quoting path under test.
-const PROVER_TIP = 50n;
+// Break-even for the epoch is (640k proof + 100k base + 100k/claim) gas at the live anvil price, valued through
+// the feed: ~$1.70 for a single claim at 1 gwei / $2000. The tip clears that by ~9x, so the epoch stays
+// profitable even if the chain's price climbs — this suite is about discovery → early submission, not about the
+// margin.
+const PROVER_TIP = 15n * 10n ** 18n;
+// The manager's gas leg is off (`gasPriceCeilingWei` defaults to 0) and the factory pins
+// `minTipToken = fixedProfitToken`, so `required == fixedProfitToken <= tip` and the quoted subsidy is
+// identically zero. These fund a manager that quotes nothing; the reward is the prover tip alone. The starter
+// still exercises the quoting path.
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
 const SUBSIDY_BUDGET = 1_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-
-// A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
-// partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
-const priceOracle = {
-  weiToUSD: (wei: bigint) => Promise.resolve(wei),
-} as unknown as ChainlinkPriceOracle;
-
-/** The other half of "gas is free": without it the epoch would be priced at real anvil gas prices. */
-const getGasPriceWei = () => Promise.resolve(0n);
 
 describe('e2e_prover_early_submit', () => {
   let rollupSetup: RollupSetup;
@@ -50,6 +50,7 @@ describe('e2e_prover_early_submit', () => {
 
   let httpServer: Server;
   let starter: ProfitablePartialEpochProofStarter;
+  let priceOracle: ChainlinkPriceOracle;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -57,9 +58,13 @@ describe('e2e_prover_early_submit', () => {
   beforeAll(async () => {
     // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
     // proof atomically captures first-prover status in the Pool.
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
+    // One feed for the chain and the relayer, so the epoch is priced the same way on both sides.
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover', priceFeedAnswer: FEED_ANSWER });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
+
+    const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
+    priceOracle = new ChainlinkPriceOracle(l1Client, { chainId: BigInt(l1Client.chain!.id) });
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
@@ -110,7 +115,6 @@ describe('e2e_prover_early_submit', () => {
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
-      getGasPriceWei,
       onError: error => logger.error(`Starter error: ${error}`),
     });
   }, TIMEOUT);

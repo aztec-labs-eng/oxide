@@ -21,7 +21,7 @@ describe('ProfitableJobManager', () => {
   let estimateGas: jest.Mock<() => Promise<bigint>>;
   let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
   let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
-  let getGasPriceWei: jest.Mock<() => Promise<bigint>>;
+  let getEffectiveGasPriceWei: jest.Mock<() => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[]) => void>;
@@ -87,7 +87,7 @@ describe('ProfitableJobManager', () => {
       } as any,
       senderAddress: EthAddress.random(),
       priceOracle: (priceOracle ?? { weiToUSD }) as any,
-      getGasPriceWei,
+      getEffectiveGasPriceWei,
       transactionPolicy: { maxBatchGas: L1_TRANSACTION_GAS_CAP },
       defaultBatchingPolicy: defaultPolicy,
       allowUnprofitable: opts.allowUnprofitable ?? false,
@@ -151,7 +151,7 @@ describe('ProfitableJobManager', () => {
       return Promise.resolve({ result: withdrawals.map(() => ({ success: true })) });
     });
     quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
-    getGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
+    getEffectiveGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
     weiToUSD = jest.fn((wei: bigint) => Promise.resolve(wei));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     addBatch = jest.fn();
@@ -165,7 +165,7 @@ describe('ProfitableJobManager', () => {
 
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
-      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { gasPriceWei: 10n });
+      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { effectiveGasPriceWei: 10n });
       expect(weiToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
     });
 
@@ -184,7 +184,7 @@ describe('ProfitableJobManager', () => {
 
       expect(batch).toHaveLength(1);
       expect(quoteBatch).not.toHaveBeenCalled();
-      expect(getGasPriceWei).not.toHaveBeenCalled();
+      expect(getEffectiveGasPriceWei).not.toHaveBeenCalled();
     });
 
     it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {

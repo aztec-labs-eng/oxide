@@ -21,7 +21,8 @@ export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  getGasPriceWei: () => Promise<bigint>;
+  /** The per-gas price the batch tx is expected to pay. */
+  getEffectiveGasPriceWei: () => Promise<bigint>;
   binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
@@ -159,7 +160,7 @@ export class ProverClaimBatchBuilder {
         portal,
         claims: remaining,
         priceOracle: this.options.priceOracle,
-        gasPriceWei: await this.options.getGasPriceWei(),
+        effectiveGasPriceWei: await this.options.getEffectiveGasPriceWei(),
         policy,
         batchGasLimit: this.options.batchGasLimit,
         estimateGas,

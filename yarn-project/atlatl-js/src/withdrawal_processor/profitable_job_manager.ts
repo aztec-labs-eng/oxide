@@ -26,7 +26,9 @@ export interface ProfitableJobManagerOptions {
   pool: PoolContract;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  getGasPriceWei: () => Promise<bigint>;
+  /**
+   * The per-gas price the batch tx is expected to pay. */
+  getEffectiveGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   allowUnprofitable: boolean;
@@ -223,7 +225,7 @@ export class ProfitableJobManager {
     // Get tx gas from simulating the Pool call; get subsidy from the manager, at the given gas price.
     const quote = async (
       jobs: readonly ProvenWithdrawalJob[],
-      gasPriceWei: bigint,
+      effectiveGasPriceWei: bigint,
     ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
@@ -231,7 +233,7 @@ export class ProfitableJobManager {
       // Skip the subsidy-manager query when the relayer submits regardless of profit.
       const subsidy = allowUnprofitable
         ? 0n
-        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { gasPriceWei })).subsidy;
+        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { effectiveGasPriceWei })).subsidy;
       const args = [
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
@@ -245,21 +247,19 @@ export class ProfitableJobManager {
       return { totalGas, subsidy };
     };
 
-    const isBatchProfitable = (gas: bigint, reward: bigint, gasPriceWei: bigint): Promise<boolean> =>
+    const isBatchProfitable = (gas: bigint, reward: bigint, effectiveGasPriceWei: bigint): Promise<boolean> =>
       allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
             gas,
-            gasPriceWei,
+            effectiveGasPriceWei,
             reward,
             minProfit: policy.minBatchProfit,
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // The network estimate is the price the publisher sends at, so the quote and the profit check use it too. A
-    // higher price would overstate the subsidy, because the manager reimburses off the gas price the tx pays.
     // Prices only feed the profitability check, so skip them when the relayer submits regardless of profit.
-    const gasPriceAtSelection = allowUnprofitable ? 0n : await this.options.getGasPriceWei();
+    const gasPriceAtSelection = allowUnprofitable ? 0n : await this.options.getEffectiveGasPriceWei();
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
@@ -272,20 +272,20 @@ export class ProfitableJobManager {
 
   private async isProfitable({
     gas,
-    gasPriceWei,
+    effectiveGasPriceWei,
     reward,
     minProfit,
     minProfitMarginBps,
   }: {
     gas: bigint;
     /** Same price the batch was quoted at; keeps this check consistent with the quote. */
-    gasPriceWei: bigint;
+    effectiveGasPriceWei: bigint;
     reward: bigint;
     minProfit: bigint;
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
     // The reward is in the 18-decimal USD-pegged Portal underlying, so it is already on the oracle's quote scale.
-    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * gasPriceWei);
+    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     const profit = reward - gasCostValue;
 
     if (profit < minProfit) {

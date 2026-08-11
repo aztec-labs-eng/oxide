@@ -61,7 +61,7 @@ describe('EpochProfitTracker', () => {
     weiToUSD: (wei: bigint) => Promise.resolve(wei * ETH_USD_RATE),
   } as unknown as ChainlinkPriceOracle;
 
-  const getGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
+  const getEffectiveGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
 
   // The gas an epoch with one claim pays for: the claim batch (base + one item) plus the proof submission.
   const CLAIM_BATCH_GAS = EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS;
@@ -96,7 +96,7 @@ describe('EpochProfitTracker', () => {
       pool,
       portals: [portal],
       priceOracle,
-      getGasPriceWei,
+      getEffectiveGasPriceWei,
       defaultClaimPolicy: {
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,
@@ -237,7 +237,7 @@ describe('EpochProfitTracker', () => {
       pool,
       portals: [healthy, broken],
       priceOracle,
-      getGasPriceWei,
+      getEffectiveGasPriceWei,
       defaultClaimPolicy: {
         minClaimProfit: 0n,
         minClaimProfitMarginBps: 0n,

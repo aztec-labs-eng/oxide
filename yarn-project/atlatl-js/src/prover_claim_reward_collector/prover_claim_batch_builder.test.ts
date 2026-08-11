@@ -16,7 +16,7 @@ const priceOracle = {
   weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as any;
 
-const getGasPriceWei = () => Promise.resolve(1n);
+const getEffectiveGasPriceWei = () => Promise.resolve(1n);
 
 const zeroPolicy: ClaimPolicy = {
   minClaimProfit: 0n,
@@ -112,7 +112,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [portal],
       priceOracle,
-      getGasPriceWei,
+      getEffectiveGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve(claims) } as any,
       publisher: { publish } as any,
@@ -308,7 +308,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [makePortal(context), makePortal(contextB)],
       priceOracle,
-      getGasPriceWei,
+      getEffectiveGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
       publisher: { publish } as any,

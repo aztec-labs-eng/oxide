@@ -33,8 +33,6 @@ export interface ProfitablePartialEpochProofStarterConfig {
   subsidyModels: SubsidyModel[];
   l1Client: ViemClient;
   priceOracle: ChainlinkPriceOracle;
-  /** The L1 gas price epoch profit is computed at. Defaults to the network price read from `l1Client`. */
-  getGasPriceWei?: () => Promise<bigint>;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
@@ -103,7 +101,6 @@ export class ProfitablePartialEpochProofStarter {
       l1Client: config.l1Client,
       portals,
       priceOracle: config.priceOracle,
-      getGasPriceWei: config.getGasPriceWei,
       earlySubmitPolicy: config.earlySubmitPolicy,
       rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
     });

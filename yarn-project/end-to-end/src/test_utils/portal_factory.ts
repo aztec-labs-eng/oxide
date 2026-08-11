@@ -6,8 +6,6 @@ import type { Logger } from '@aztec/foundation/log';
 
 import * as subsidyGasModel from '@oxide/atlatl-oxide/oxide_subsidy_gas_model.js';
 import {
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
   OxidePortalContract,
   PoolContract,
   TestERC20Abi,
@@ -83,9 +81,9 @@ async function deployTestToken(
  * same measured gas / calldata model the real deploy uses so its quote tracks the actual tx. The model is
  * assembled from the committed config the way `GasModelConfig.sol` does — Pool + subsidy-manager sums for the
  * batch-base / per-item fields, Portal / subsidy-manager values for the rest. With a non-zero
- * `gasPriceCeilingWei` + `tokenWeiPerEth` the subsidy reimburses gas on top of `fixedProfitToken` (so a
- * settled op nets `fixedProfitToken` after tx cost); left at 0 the gas term drops out (subsidy =
- * `fixedProfitToken − tip`). `maxSubsidyToken` caps the per-op subsidy; `subsidyBudget` funds the manager.
+ * `gasPriceCeilingWei` the subsidy reimburses gas — valued through the suite's ETH/USD feed — on top of
+ * `fixedProfitToken` (so a settled op nets `fixedProfitToken` after tx cost); left at 0 the gas term drops out
+ * (subsidy = `fixedProfitToken − tip`). `maxSubsidyToken` caps the per-op subsidy; `subsidyBudget` funds the manager.
  */
 async function configureWithdrawalSubsidyManager(
   l1Client: ExtendedViemWalletClient,
@@ -218,7 +216,6 @@ export class PortalFactory {
     maxSubsidyToken = 0n,
     subsidyBudget = 0n,
     gasPriceCeilingWei = 0n,
-    tokenWeiPerEth = 0n,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -247,9 +244,9 @@ export class PortalFactory {
     pool?: PoolContract;
     /**
      * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
-     * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` +
-     * `tokenWeiPerEth` it reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx
-     * cost; with those left at 0 the gas term drops out and the subsidy is `fixedProfitToken − tip`.
+     * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` it
+     * reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx cost; with the
+     * ceiling left at 0 the gas term drops out and the subsidy is `fixedProfitToken − tip`.
      */
     fixedProfitToken?: bigint;
     /** The per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
@@ -258,8 +255,6 @@ export class PortalFactory {
     subsidyBudget?: bigint;
     /** Gas-price ceiling. > 0 turns on gas-cost reimbursement in the subsidy. */
     gasPriceCeilingWei?: bigint;
-    /** Token-per-ETH rate for pricing gas. Ignored when the ceiling is 0. */
-    tokenWeiPerEth?: bigint;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
@@ -330,20 +325,14 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // The manager derives its ETH→token rate from this ETH/USD feed, so set the feed's answer to report the
-    // requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The rate only matters when the gas leg is on
-    // (`gasPriceCeilingWei` > 0), so suites that leave it off get a codeful feed with a representative answer.
-    const feedAnswer = tokenWeiPerEth > 0n ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
-    const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-      8,
-      feedAnswer,
-    ]);
-
+    // The manager derives its ETH→token rate from the suite's ETH/USD feed. It is the same feed an off-chain
+    // `ChainlinkPriceOracle` reads, so a job priced here and priced by the agent agrees. The rate only matters
+    // when the gas leg is on (`gasPriceCeilingWei` > 0); otherwise the manager just needs a codeful feed.
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
       owner,
       portal.address,
-      priceFeed,
+      this.rollupSetup.priceFeed,
     );
 
     if (fixedProfitToken > 0n) {

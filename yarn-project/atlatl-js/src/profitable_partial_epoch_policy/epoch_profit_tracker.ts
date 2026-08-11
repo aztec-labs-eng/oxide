@@ -31,7 +31,8 @@ export interface EpochProfitTrackerOptions {
   pool: PoolContract;
   portals: ProverPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  getGasPriceWei: () => Promise<bigint>;
+  /** The per-gas price the batch tx is expected to pay. */
+  getEffectiveGasPriceWei: () => Promise<bigint>;
   defaultClaimPolicy: ClaimPolicy;
   rollupSubmitEpochProofGas: bigint;
   batchGasLimit: bigint;
@@ -163,7 +164,7 @@ export class EpochProfitTracker {
     }
 
     // One price for the whole epoch: every portal's claims and the proof itself are priced against it.
-    const gasPriceWei = await this.options.getGasPriceWei();
+    const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
 
     const groups = [...byPortal.entries()];
     const settled = await Promise.allSettled(
@@ -173,7 +174,7 @@ export class EpochProfitTracker {
           portal,
           claims: portalClaims,
           priceOracle: this.options.priceOracle,
-          gasPriceWei,
+          effectiveGasPriceWei,
           policy: {
             ...this.options.defaultClaimPolicy,
             ...portal.policy,
@@ -210,7 +211,7 @@ export class EpochProfitTracker {
     );
 
     const gas = batchGas + this.options.rollupSubmitEpochProofGas;
-    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * gasPriceWei);
+    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     const provingCostValue = this.options.provingCostPerCheckpoint * BigInt(checkpointCount);
     const profit = rewardValue - gasCostValue - provingCostValue;
 

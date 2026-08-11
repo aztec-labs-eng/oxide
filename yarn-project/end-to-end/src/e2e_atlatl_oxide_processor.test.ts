@@ -41,18 +41,17 @@ const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MAX_SUBSIDY_TOKEN = 2_000n * 10n ** 18n;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
-const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
+const TOKEN_WEI_PER_ETH = 2_000n * 10n ** 18n;
 
-// A trivial oracle: gas is free and ETH prices to zero — so any positive processor tip makes the batch profitable
-// and the publisher's executor minPayout is always zero. (Both the publisher's minPayout and the job manager's gas
-// pricing come from weiToUSD, which is why it must be zero.) Keeps the tests focused on discovery → finalization
-// rather than pricing.
-const priceOracle = {
-  weiToUSD: () => Promise.resolve(0n),
-} as unknown as ChainlinkPriceOracle;
+// One ETH/USD answer for the whole suite.
+const FEED_ANSWER = TOKEN_WEI_PER_ETH / 10n ** 10n;
 
-/** Free gas at selection, so a batch reaches the publisher on its tip alone rather than on real anvil gas prices. */
-const getGasPriceWei = () => Promise.resolve(0n);
+const MIN_PAYOUT_TX_UTILS_CONFIG = {
+  minimumPriorityFeePerGas: 30,
+};
+const MIN_PAYOUT_PROCESSOR_TIP = 15n * 10n ** 17n;
+const MIN_PAYOUT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
+const MIN_PAYOUT_WITHDRAW_AMOUNT = 1_500n * 10n ** 18n;
 
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
@@ -75,6 +74,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
   // OperationExecutor every processor submits its batches through; deployed once for all portals.
   let operationExecutor: EthAddress;
+  let priceOracle: ChainlinkPriceOracle;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -93,7 +93,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       teeSigner: portalUnderTest.signer,
       l1TxUtils,
       priceOracle,
-      getGasPriceWei,
       allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
@@ -103,7 +102,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ priceFeedAnswer: FEED_ANSWER });
     ({
       aztecNode,
       config: { l1RpcUrls },
@@ -112,7 +111,9 @@ describe('e2e_atlatl_oxide_processor', () => {
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
-    operationExecutor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
+    const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
+    operationExecutor = await deployOperationExecutor(l1Client);
+    priceOracle = new ChainlinkPriceOracle(l1Client, { chainId: BigInt(l1Client.chain!.id) });
 
     // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
@@ -130,7 +131,10 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     logger.info('Starting two competing OxideTippedWithdrawalProcessors');
     for (const l1Signer of l1Signers) {
-      processors.push(await createProcessor(portal, createQueuedL1TxUtils(l1Signer)));
+      // Which of the two processors captures the tip is what this portal's test is about, not whether the tip
+      // covers gas — these tips are a few base units against a real settlement cost. `allowUnprofitable` is the
+      // production flag that says exactly that: it zeroes the selection price and the publisher's minPayout.
+      processors.push(await createProcessor(portal, createQueuedL1TxUtils(l1Signer), { allowUnprofitable: true }));
     }
     await Promise.all(processors.map(p => p.start()));
 
@@ -142,7 +146,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,
       gasPriceCeilingWei: GAS_PRICE_CEILING_WEI,
-      tokenWeiPerEth: TOKEN_WEI_PER_ETH,
     });
     const profitL1Signer = createExtendedL1Client(
       l1RpcUrls,
@@ -151,8 +154,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    // Local chain rises too high the priority fees, cap it.
-    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, undefined, { maxGwei: 10 });
+    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer);
     profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
@@ -332,13 +334,10 @@ describe('e2e_atlatl_oxide_processor', () => {
   it(
     'defers a batch whose quoted payout is below the executor minPayout, submitting nothing',
     async () => {
-      // Own portal + processor with an oracle that prices wei 1:1 into the quote currency: the publisher's
-      // break-even minPayout (hundreds of thousands of gas at wei prices) then dwarfs the tiny tip, while gas stays
-      // free for the selection side so the batch is still handed to the publisher.
-      const minPayoutOracle = {
-        weiToUSD: (wei: bigint) => Promise.resolve(wei),
-      } as unknown as ChainlinkPriceOracle;
-      const minPayoutPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      // Own portal + processor, both rails priced by the suite's real oracle. The processor floors its priority
+      // fee far above the chain's, so its break-even minPayout sits well above the price the batch is selected
+      // at, and a tip in between is handed to the publisher and then declined by it.
+      const minPayoutPortal = await factory.deployPortal({ mintAmount: MIN_PAYOUT_DEPOSIT_AMOUNT });
       const minPayoutSigner = createExtendedL1Client(
         l1RpcUrls,
         mnemonicToAccount(MNEMONIC, { addressIndex: MIN_PAYOUT_PROCESSOR_ADDRESS_INDEX }),
@@ -347,21 +346,35 @@ describe('e2e_atlatl_oxide_processor', () => {
       const minPayoutProcessorAddress = EthAddress.fromString(minPayoutSigner.account.address);
       await rollupSetup.context.ethCheatCodes.setBalance(minPayoutProcessorAddress, 10n ** 20n);
       const minPayoutStore = new InMemoryWithdrawalJobStore();
-      const minPayoutProcessor = await createProcessor(minPayoutPortal, createQueuedL1TxUtils(minPayoutSigner), {
-        priceOracle: minPayoutOracle,
+      const minPayoutTxUtils = createQueuedL1TxUtils(minPayoutSigner, undefined, MIN_PAYOUT_TX_UTILS_CONFIG);
+      const minPayoutProcessor = await createProcessor(minPayoutPortal, minPayoutTxUtils, {
         createStore: () => minPayoutStore,
       });
       await minPayoutProcessor.start();
 
       try {
         const sharedSecretSalt = Fr.random();
-        const { event } = await minPayoutPortal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+        const { event } = await minPayoutPortal.deposit(alice, MIN_PAYOUT_DEPOSIT_AMOUNT, sharedSecretSalt);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await minPayoutPortal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+        await minPayoutPortal.storeDeposit(alice, MIN_PAYOUT_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+
+        const effectiveGasPriceWei = await rollupSetup.context.deployL1ContractsValues.l1Client.getGasPrice();
+        const { maxFeePerGas } = await minPayoutTxUtils.getGasPrice();
+        logger.info(
+          `[minPayout] tip=${MIN_PAYOUT_PROCESSOR_TIP} ` +
+            `selectionCost~${await priceOracle.weiToUSD(300_000n * effectiveGasPriceWei)} ` +
+            `minPayout~${await priceOracle.weiToUSD(300_000n * maxFeePerGas)}`,
+        );
 
         logger.info('Alice initiates a minPayout-test withdraw whose tip cannot cover the executor minPayout');
-        const init = await minPayoutPortal.withdraw(alice, BOB_L1_RECIPIENT, 400n, 70n, 20n);
+        const init = await minPayoutPortal.withdraw(
+          alice,
+          BOB_L1_RECIPIENT,
+          MIN_PAYOUT_WITHDRAW_AMOUNT,
+          MIN_PAYOUT_PROCESSOR_TIP,
+          20n,
+        );
         await rollupSetup.waitForReceiptProven(init.receipt);
 
         logger.info('Polling until the executor minPayout sends the batch back to proven');

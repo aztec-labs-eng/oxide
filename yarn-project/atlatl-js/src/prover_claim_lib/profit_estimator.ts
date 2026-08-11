@@ -18,7 +18,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   portal,
   claims,
   priceOracle,
-  gasPriceWei,
+  effectiveGasPriceWei,
   policy: { maxItemsPerBatch, minBatchProfit, minBatchProfitMarginBps },
   batchGasLimit,
   estimateGas,
@@ -26,8 +26,8 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   portal: ProverPortalConfig;
   claims: T[];
   priceOracle: ChainlinkPriceOracle;
-  /** The L1 gas price the batch is quoted and checked at; the caller reads it so both use one price. */
-  gasPriceWei: bigint;
+  /** The L1 gas price the batch is quoted and checked at. */
+  effectiveGasPriceWei: bigint;
   policy: ClaimPolicy;
   batchGasLimit: bigint;
   estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
@@ -39,14 +39,14 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
       return { totalGas: 0n, subsidy: 0n };
     }
     const contexts = subset.map(c => c.rewardContext);
-    const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei });
+    const { subsidy } = await subsidyModel.quoteBatch(contexts, { effectiveGasPriceWei });
     const totalGas = await estimateGas(contexts, [...subset]);
     return { totalGas, subsidy };
   };
 
   // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
-    const gasCostValue = await priceOracle.weiToUSD(gas * gasPriceWei);
+    const gasCostValue = await priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     return isProfitable({
       profit: reward - gasCostValue,
       rewardValue: reward,

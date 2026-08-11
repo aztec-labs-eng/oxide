@@ -73,7 +73,7 @@ export class ProverClaimRewardCollector {
       pool: options.pool,
       portals: options.portals,
       priceOracle: options.priceOracle,
-      getGasPriceWei: () => options.pool.client.getGasPrice(),
+      getEffectiveGasPriceWei: () => options.pool.client.getGasPrice(),
       binding: options.binding,
       discoverer,
       publisher: this.publisher,
