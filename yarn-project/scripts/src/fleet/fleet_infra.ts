@@ -11,7 +11,12 @@ import {
   PutLifecycleHookCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
-import { CloudWatchClient, DeleteAlarmsCommand, PutMetricAlarmCommand } from '@aws-sdk/client-cloudwatch';
+import {
+  CloudWatchClient,
+  DeleteAlarmsCommand,
+  DescribeAlarmsCommand,
+  PutMetricAlarmCommand,
+} from '@aws-sdk/client-cloudwatch';
 import {
   CreateLaunchTemplateCommand,
   CreateLaunchTemplateVersionCommand,
@@ -956,20 +961,31 @@ export async function setFleetCapacity(c: FleetClients, asgName: string, min: nu
 
 // ── CloudWatch alarms ─────────────────────────────────────────────────────────
 
-/** Per-version alarm names, so create (03/04-register) and teardown agree. `unroutable` and
- *  `staleDiscovery` are no longer created (their Oxide/TeeFleet source metrics are gone; the router
- *  exports OTel metrics to the Oxide namespace instead) but stay listed so teardown deletes any
- *  instances older deploys left behind. */
+/** Per-version alarm names, so create (03/04-register) and teardown agree. */
 export function fleetAlarmNames(env: string, version: string) {
   const prefix = `oxide-tee-${env}-${version}`;
   return {
-    unroutable: `${prefix}-unroutable`,
-    staleDiscovery: `${prefix}-stale-discovery`,
     registrarErrors: `${prefix}-registrar-errors`,
     belowFloor: `${prefix}-below-floor`,
     alb5xx: `${prefix}-alb-5xx`,
     feeJuiceLow: `${prefix}-fee-juice-low`,
   };
+}
+
+/** Cutover sweep for the retired router custom-metric alarms (`-unroutable`, `-stale-discovery`): the
+ *  router exports OTel metrics now, their Oxide/TeeFleet source metrics are gone, and with
+ *  `TreatMissingData: ignore` the deployed instances would freeze in their last state forever. Sweeps
+ *  every version in the env, so versions still running the old router are cleaned too. */
+async function deleteRetiredRouterAlarms(c: FleetClients, env: string): Promise<void> {
+  const { MetricAlarms } = await c.cw.send(
+    new DescribeAlarmsCommand({ AlarmNamePrefix: `oxide-tee-${env}-`, MaxRecords: 100 }),
+  );
+  const retired = (MetricAlarms ?? [])
+    .map(alarm => alarm.AlarmName!)
+    .filter(name => name.endsWith('-unroutable') || name.endsWith('-stale-discovery'));
+  if (retired.length > 0) {
+    await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: retired }));
+  }
 }
 
 /**
@@ -991,6 +1007,8 @@ export async function ensureFleetAlarms(
     feeJuiceLowThreshold: number;
   },
 ): Promise<void> {
+  await deleteRetiredRouterAlarms(c, opts.deploymentEnvName);
+
   const names = fleetAlarmNames(opts.deploymentEnvName, opts.version);
   const actions = { ActionsEnabled: true, AlarmActions: [opts.topicArn], OKActions: [opts.topicArn] };
 

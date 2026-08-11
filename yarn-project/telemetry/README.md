@@ -58,7 +58,7 @@ per-interval. Two consequences to know when you read the data in CloudWatch:
 - Histograms arrive as interval count/sum/min/max statistic sets, not buckets. CloudWatch cannot compute p95/p99
   from them. Use Average, Minimum, Maximum, and SampleCount; percentile needs are a dashboard-delivery concern.
 - "Current value" signals must be gauges. Do not use up-down counters: awsemf renders their running totals as
-  per-interval dletas, which turns a level into a rate of change.
+  per-interval deltas, which turns a level into a rate of change.
 
 ## Adding metrics
 
@@ -73,6 +73,10 @@ Metric and attribute definitions live in `src/metrics.ts` and `src/attributes.ts
 Do not add raw paths, request IDs, account/TEE/task identifiers, IP addresses, error messages, transaction hashes, or
 other unbounded/private values as metric attributes. Put them in structured logs and correlate through time and
 service identity.
+
+Reviewed log-side exception: the tee-router's upstream-failure warn log carries the failing enclave's `teeAddress`.
+It names our own infrastructure (which enclave failed is the actionable fact), never a user, and the error path is
+low-volume; the per-request completion log stays identity-free.
 
 The wrappers validate measurements again at runtime. Missing, unknown, wrong-type, out-of-domain, or
 over-cardinality attributes drop the complete measurement and emit a bounded diagnostic that excludes the rejected
