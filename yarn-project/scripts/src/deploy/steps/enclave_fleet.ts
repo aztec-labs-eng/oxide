@@ -201,7 +201,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     topicArn: shared.alarmsTopicArn,
     feeJuiceLowThreshold: profile.teeFleet.feeJuiceLowThreshold,
   });
-  console.log('Alarms: unroutable / stale-discovery / registrar-errors / alb-5xx / fee-juice-low');
+  console.log(
+    'Alarms: discovery-stale / registrar-errors / alb-5xx / fee-juice-low (04-register adds tee-routable + below-floor)',
+  );
 
   await state.setPcr0(staged.pcr0);
   await state.setEnclaveUrl(`http://${alb.albDns}/rpc`);
