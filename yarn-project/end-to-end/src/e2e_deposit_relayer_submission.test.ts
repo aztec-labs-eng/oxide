@@ -40,6 +40,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -53,8 +54,6 @@ const DEPOSIT_AMOUNT = 10n ** 18n;
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
-const FEED_DECIMALS = 8n;
-const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 // The registry only accepts on-curve public keys. This test never resolves a name, so the resolver record just
@@ -82,7 +81,7 @@ describe('e2e_deposit_relayer_submission', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'pipelined', priceFeedAnswer: FEED_ANSWER });
+    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -263,7 +262,7 @@ describe('e2e_deposit_relayer_submission', () => {
           }
           const gasCost =
             (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
-            (10n ** 18n * 10n ** FEED_DECIMALS);
+            (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
           const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
           if (minRelayerPayout <= depositFee) {
             return 0n;

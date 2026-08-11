@@ -72,12 +72,6 @@ export interface RollupSetupCreateOptions {
   setupOptions?: SetupOptions;
   /** Defaults to `'automine'`. */
   mode?: SequencerMode;
-  /**
-   * ETH/USD the suite's price feed answers with, scaled by `10**8`. Set it when the suite asserts on gas-priced
-   * amounts — both the subsidy managers and any {@link ChainlinkPriceOracle} read this one answer, so the
-   * arithmetic on either side is reproducible. Defaults to the stub's representative answer.
-   */
-  priceFeedAnswer?: bigint;
 }
 
 export class RollupSetup {
@@ -179,9 +173,7 @@ export class RollupSetup {
     );
     const accountRegistry = await RollupSetup.deployAccountRegistryFor(ctx);
     const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
-    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
-      answer: opts.priceFeedAnswer,
-    });
+    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
     const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, priceFeed);
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();

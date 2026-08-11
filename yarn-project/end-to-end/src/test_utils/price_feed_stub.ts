@@ -8,8 +8,13 @@ import { priceFeedForChainId } from '@atlatl/atlatl-js';
 import { type Address, type Hex, numberToHex } from 'viem';
 
 /** What {@link ChainlinkPriceOracle} assumes every ETH/USD feed answers with; the stub must match. */
-const FEED_DECIMALS = 8;
-const DEFAULT_ANSWER = 3_000n * 10n ** BigInt(FEED_DECIMALS);
+export const FEED_DECIMALS = 8;
+/**
+ * The one ETH/USD answer every suite runs against. Suites that assert on gas-priced amounts import it instead of
+ * declaring their own, so the number the chain answers with and the number the assertion computes with cannot drift
+ * apart.
+ */
+export const FEED_ANSWER = 2_000n * 10n ** BigInt(FEED_DECIMALS);
 
 /** The MockV3Aggregator slots its constructor writes: `feedDecimals` and `answer`. */
 const CONSTRUCTOR_SLOTS = [0n, 1n];
@@ -23,10 +28,7 @@ const CONSTRUCTOR_SLOTS = [0n, 1n];
  *
  * Returns the feed address, for contracts that must be bound to the same feed as the relayer.
  */
-export async function installPriceFeedStub(
-  l1Client: ExtendedViemWalletClient,
-  quote: { answer?: bigint } = {},
-): Promise<EthAddress> {
+export async function installPriceFeedStub(l1Client: ExtendedViemWalletClient): Promise<EthAddress> {
   if (!l1Client.chain) {
     throw new Error('L1 client does not expose a chain, so the feed address cannot be resolved');
   }
@@ -35,7 +37,7 @@ export async function installPriceFeedStub(
 
   const { address } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
     FEED_DECIMALS,
-    quote.answer ?? DEFAULT_ANSWER,
+    FEED_ANSWER,
   ]);
   const deployed = address.toString() as Address;
 

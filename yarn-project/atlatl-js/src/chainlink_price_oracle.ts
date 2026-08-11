@@ -23,11 +23,7 @@ export interface ChainlinkPriceOracleOptions {
   chainId: bigint;
 }
 
-/**
- * Max age of a feed answer before it is rejected as stale. This is the subsidy managers' `MAX_PRICE_AGE`, so it is a
- * constant and not an option: a longer age prices with answers the managers revert on, a shorter one refuses work
- * they accept.
- */
+/** Max age of a feed answer before it is rejected as stale. */
 const MAX_PRICE_AGE_SECONDS = 60n * 60n;
 
 /**

@@ -19,6 +19,7 @@ import { foundry } from 'viem/chains';
 
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
+import { FEED_ANSWER } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -41,10 +42,9 @@ const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MAX_SUBSIDY_TOKEN = 2_000n * 10n ** 18n;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
-const TOKEN_WEI_PER_ETH = 2_000n * 10n ** 18n;
-
-// One ETH/USD answer for the whole suite.
-const FEED_ANSWER = TOKEN_WEI_PER_ETH / 10n ** 10n;
+// Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it
+// at describe the same world: 1 token == 1 USD.
+const TOKEN_WEI_PER_ETH = FEED_ANSWER * 10n ** 10n;
 
 const MIN_PAYOUT_TX_UTILS_CONFIG = {
   minimumPriorityFeePerGas: 30,
@@ -102,7 +102,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ priceFeedAnswer: FEED_ANSWER });
+    rollupSetup = await RollupSetup.create();
     ({
       aztecNode,
       config: { l1RpcUrls },

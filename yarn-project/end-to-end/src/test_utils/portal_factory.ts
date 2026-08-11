@@ -325,9 +325,6 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // The manager derives its ETH→token rate from the suite's ETH/USD feed. It is the same feed an off-chain
-    // `ChainlinkPriceOracle` reads, so a job priced here and priced by the agent agrees. The rate only matters
-    // when the gas leg is on (`gasPriceCeilingWei` > 0); otherwise the manager just needs a codeful feed.
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
       owner,

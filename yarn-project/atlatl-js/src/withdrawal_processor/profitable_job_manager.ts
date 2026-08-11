@@ -26,8 +26,7 @@ export interface ProfitableJobManagerOptions {
   pool: PoolContract;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  /**
-   * The per-gas price the batch tx is expected to pay. */
+  /** The per-gas price the batch tx is expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
@@ -204,8 +203,6 @@ export class ProfitableJobManager {
 
     if (eligibleJobs.length > 0) {
       // Simulate to find the jobs whose Portal call the Pool would skip, and exclude them from the eligible jobs.
-      // The bare Pool call is enough here — the per-op ProcessResult[] is what this needs, and Pool behavior is
-      // sender-independent, so wrapping in the executor would only obscure the result.
       const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(
         0,
         policy.maxItemsPerBatch ?? eligibleJobs.length,
@@ -239,9 +236,6 @@ export class ProfitableJobManager {
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
       ] as const;
-      // Gas estimation is still needed to honour the batch gas cap. The estimate is of the bare Pool call, but the
-      // publisher submits through the OperationExecutor — add its overhead so the profit check and the gas cap
-      // price the tx that is actually sent.
       const totalGas =
         (await poolContract.estimateGas.processWithdrawals(args, { account })) + EXECUTOR_MAX_OVERHEAD_GAS;
       return { totalGas, subsidy };

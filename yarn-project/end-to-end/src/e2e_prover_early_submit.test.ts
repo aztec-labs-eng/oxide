@@ -20,9 +20,6 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-/** ETH/USD the suite prices with, on both sides: the relayer's oracle and the manager's feed. */
-const FEED_ANSWER = 2_000n * 10n ** 8n;
-
 // Both under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 1_000n * 10n ** 18n;
@@ -58,8 +55,7 @@ describe('e2e_prover_early_submit', () => {
   beforeAll(async () => {
     // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
     // proof atomically captures first-prover status in the Pool.
-    // One feed for the chain and the relayer, so the epoch is priced the same way on both sides.
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover', priceFeedAnswer: FEED_ANSWER });
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
