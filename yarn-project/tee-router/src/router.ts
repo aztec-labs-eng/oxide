@@ -205,7 +205,14 @@ export class Router {
     const clientGone = new AbortController();
     const timeout = AbortSignal.timeout(this.options.timeoutMs);
     const signal = AbortSignal.any([clientGone.signal, timeout]);
-    res.once('close', () => clientGone.abort());
+    // 'close' also fires after normal completion (and this listener runs before pipeline's own, so an
+    // unconditional abort would fail every successful relay); only a response that never finished
+    // means the client went away.
+    res.once('close', () => {
+      if (!res.writableFinished) {
+        clientGone.abort();
+      }
+    });
 
     const received = { bytes: 0 };
     try {
@@ -252,8 +259,9 @@ export class Router {
       });
       if (verdict.failureKind) {
         this.options.telemetry.upstreamFailed(verdict.failureKind);
-        // The reviewed exception to identity-free logs: which enclave failed is the actionable fact,
-        // and the error path is low-volume. teeAddress stays out of the per-request completion log.
+        // The reviewed exception to identity-free logs, documented in the @oxide/telemetry README:
+        // which enclave failed is the actionable fact, and the error path is low-volume. teeAddress
+        // stays out of the per-request completion log.
         log.warn(`upstream failure`, { requestId, teeAddress: target.teeAddress, kind: verdict.failureKind });
       }
       if (verdict.action === 'destroy') {
