@@ -84,7 +84,7 @@ variable "registrar_eth_low_threshold" {
 }
 
 variable "geo_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 country codes blocked at the fleet ALB via an AWS WAF geo-match rule. Empty list keeps the Web ACL live (default allow) but installs no rule."
+  description = "ISO 3166-1 alpha-2 country codes blocked at the fleet ALB via an AWS WAF geo-match rule."
   type        = list(string)
   default     = []
   validation {

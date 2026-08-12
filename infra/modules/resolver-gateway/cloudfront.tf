@@ -1,12 +1,4 @@
-# CloudFront in front of the API Gateway HTTP API. HTTP APIs cannot associate a WAF Web ACL directly
-# (only REST APIs can — see the WAF `AssociateWebACL` supported-resource list), so the WAF sits on the
-# CloudFront distribution instead. The distribution also becomes the public URL the on-chain resolver
-# record points at, so a viewer that skips the CDN and hits the API Gateway URL directly is out of
-# spec but not authenticated against — geo enforcement here is best-effort at the edge, not a hard
-# gate. Anti-bypass (shared-secret header + origin verification) is deliberately not wired.
-#
-# The distribution takes the default `*.cloudfront.net` viewer cert. Bringing a custom domain is a
-# separate change that also requires re-pushing the URL on-chain via `resolver_cutover`.
+# CloudFront in front of the API Gateway HTTP API.
 
 resource "aws_wafv2_web_acl" "cdn" {
   name  = "oxide-${var.name}-cdn"
@@ -16,9 +8,6 @@ resource "aws_wafv2_web_acl" "cdn" {
     allow {}
   }
 
-  # Geo-match materializes only when the country list is non-empty, so an env with no policy set stays
-  # effectively open. The Web ACL still exists so the distribution's `web_acl_id` is uniform across
-  # envs.
   dynamic "rule" {
     for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {
@@ -49,17 +38,13 @@ resource "aws_wafv2_web_acl" "cdn" {
   tags = var.tags
 }
 
-# The origin is the API Gateway HTTPS endpoint. `invoke_url` is `https://<api-id>.execute-api.<region>.amazonaws.com`;
-# CloudFront's `domain_name` wants a bare host, so the scheme and any trailing slash come off here.
+# The origin is the API Gateway HTTPS endpoint
 locals {
   api_origin_host = replace(replace(aws_apigatewayv2_stage.default.invoke_url, "https://", ""), "/", "")
   api_origin_id   = "apigw-${var.name}"
 }
 
 resource "aws_cloudfront_distribution" "this" {
-  # checkov:skip=CKV_AWS_305:Not a website — the CCIP gateway has no root object. A default here would mask a misconfigured client (silent 200 on /).
-  # checkov:skip=CKV_AWS_86:Access logging needs a dedicated log-group + retention budget; deferred with the rest of this bootstrap's logging posture. The origin Lambda's own log group is retained.
-  # checkov:skip=CKV2_AWS_47:Log4j-style patterns are handled by AWS Managed Rules on the origin Lambda's runtime, not at the edge; this CDN only carries CCIP traffic to a controlled origin.
   enabled         = true
   is_ipv6_enabled = true
   comment         = "oxide ${var.name}: CCIP gateway CDN (edge WAF + geo)"
@@ -95,8 +80,7 @@ resource "aws_cloudfront_distribution" "this" {
     origin_request_policy_id = "33f36d7e-f396-46d9-90e0-52428a34d9dc"
   }
 
-  # Geo enforcement lives at the WAF above; CloudFront's own restriction is unused so the two settings
-  # never disagree.
+  # Geo enforcement lives at the WAF above;
   restrictions {
     geo_restriction {
       restriction_type = "none"

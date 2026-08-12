@@ -73,7 +73,7 @@ variable "integration_timeout_ms" {
 }
 
 variable "geo_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 codes blocked at the CloudFront-scope WAF in front of the API Gateway. Empty list keeps the Web ACL live (default allow) but installs no rule."
+  description = "ISO 3166-1 alpha-2 codes blocked at the CloudFront-scope WAF in front of the API Gateway."
   type        = list(string)
   default     = []
   validation {

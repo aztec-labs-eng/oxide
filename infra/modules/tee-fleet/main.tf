@@ -615,7 +615,7 @@ resource "aws_ssm_parameter" "ip_budget_mb" {
 
 # ---------- Fleet ALB WAF (managed geo-block) ----------
 
-# Associated to each version's ALB by the per-version deploy; kept unconditional so the associate call is uniform.
+# Associated to each version's ALB by the per-version deploy.
 resource "aws_wafv2_web_acl" "tee_fleet" {
   name  = "oxide-tee-fleet-${var.deployment_env_name}"
   scope = "REGIONAL"

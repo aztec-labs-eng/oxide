@@ -60,7 +60,7 @@ variable "tee_fleet_container_insights" {
 }
 
 variable "geo_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF: the TEE fleet ALBs (regional Web ACL) and the CloudFront distribution in front of the resolver API Gateway (CLOUDFRONT-scope Web ACL). Empty list keeps the Web ACLs live but installs no rule. TODO: set from policy before enforcing."
+  description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
   type        = list(string)
   default     = []
   validation {
