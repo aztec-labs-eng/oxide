@@ -17,7 +17,7 @@ import type { StepOpts } from '../cli_args.js';
 
 /** Whole tokens each subsidy manager is topped up to (scaled by the token's live decimals). */
 const TARGET_TOKENS = 10_000n;
-/** Whole tokens the FPCFunder is topped up to — small, since a relayer swaps them through the env's pool. */
+/** Whole tokens the FPCFunder is topped up to — small, since the uniswap testnet pools are not large. */
 const FPC_FUNDER_TOKENS = 100n;
 /** How long to wait for a relayer to swap the FPCFunder balance into fee juice. */
 const FPC_SWAP_TIMEOUT_MS = 10 * 60_000;

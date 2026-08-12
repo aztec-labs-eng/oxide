@@ -29,7 +29,7 @@ The swap route is fixed in code. There is no direct BOLD to AZTEC market, so the
 
 ## The caller bounty
 
-Any account can call the funder to swap and bridge the balance. The contract pays the caller a bounty in the input token, before the swap, and bridges the remainder.
+Any account can call the funder to swap and bridge the balance. The contract pays the caller a bounty in the input token, and bridges the remainder.
 
 The bounty is a share of the balance. It ramps linearly from a minimum percentage of the balance to a maximum percentage over a fixed number hours after the last successful swap. The ramp discovers the price: a call that is not yet worth its gas becomes worth it if the caller waits. The floor removes the dead zone right after a call, so a sudden inflow of deposits can be converted quickly. The cap bounds what the first caller back can take after some time without swaps.
 

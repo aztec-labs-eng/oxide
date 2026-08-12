@@ -114,7 +114,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
-    fpcFunder: opts.fpcFunder !== undefined ? EthAddress.fromString(opts.fpcFunder) : undefined,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,

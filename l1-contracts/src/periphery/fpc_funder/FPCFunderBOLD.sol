@@ -76,7 +76,7 @@ contract FPCFunderBOLD is IFPCFunder {
 
   /**
    * @notice Swap the balance into the fee asset and deposit it to Aztec for `L2_BENEFICIARY`. Permissionless.
-   *         Pays the caller a bounty from the balance before the swap: a share that ramps from `MIN_BOUNTY_BPS`
+   *         Pays the caller a bounty from the balance after the swap: a share that ramps from `MIN_BOUNTY_BPS`
    *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
    */
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
@@ -84,7 +84,6 @@ contract FPCFunderBOLD is IFPCFunder {
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
     $lastFundedAt = block.timestamp;
-    BOLD.safeTransfer(msg.sender, bounty);
     _swapToFeeAsset(balance - bounty);
 
     uint256 amount = FEE_ASSET.balanceOf(address(this));
@@ -93,6 +92,7 @@ contract FPCFunderBOLD is IFPCFunder {
       FEE_JUICE_PORTAL.depositToAztecPublic(L2_BENEFICIARY, amount, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
 
     emit Funded(amount, bounty, key, index);
+    BOLD.safeTransfer(msg.sender, bounty);
   }
 
   /// @notice The route's input token; the bounty is paid in it.

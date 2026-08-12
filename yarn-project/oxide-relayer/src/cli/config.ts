@@ -89,8 +89,6 @@ export interface RunConfig {
   l1OperationsPollIntervalMs?: number;
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
-  /** FPCFunder override; defaults to the deployment env manifest entry. */
-  fpcFunder?: EthAddress;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
   withdrawalSubsidyManager?: EthAddress;
@@ -159,7 +157,6 @@ export interface CommanderRunOptions {
   withdrawalMinBatchProfitMarginBps?: number;
   operationExecutor?: string;
   l1OperationsPollIntervalMs?: number;
-  fpcFunder?: string;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;

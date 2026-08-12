@@ -52,7 +52,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_OPERATION_EXECUTOR',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
-  'OXIDE_RELAYER_FPC_FUNDER',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
@@ -259,12 +258,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
     defaultValue: DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
     parseVal: value => parsePositiveInteger(value, 'L1 operations poll interval'),
-  },
-  {
-    flags: '--fpc-funder <address>',
-    description: 'FPCFunder for FPC funding calls (defaults to the env manifest entry)',
-    env: 'OXIDE_RELAYER_FPC_FUNDER',
-    parseVal: value => parseAddress(value, 'FPC funder'),
   },
   {
     flags: '--fpc-funding-poll-interval-ms <ms>',

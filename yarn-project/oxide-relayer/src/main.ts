@@ -264,8 +264,7 @@ function startFpcFunderCaller(
   assertProfitGateSupported(true, config.allowUnprofitable, 'FPC funding');
 
   const caller = FpcFunderCaller.create({
-    // The CLI flag overrides the version's published funder.
-    fpcFunder: config.fpcFunder ?? publicConfig.fpcFunder,
+    fpcFunder: publicConfig.fpcFunder,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
     priceOracle: createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier),
