@@ -460,16 +460,6 @@ data "aws_iam_policy_document" "registrar" {
     actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.l1_lock.arn]
   }
-  statement {
-    sid       = "PublishBalanceGauges"
-    actions   = ["cloudwatch:PutMetricData"]
-    resources = ["*"]
-    condition {
-      test     = "StringEquals"
-      variable = "cloudwatch:namespace"
-      values   = ["Oxide/TeeFleet"]
-    }
-  }
 }
 
 resource "aws_iam_role_policy" "registrar" {
@@ -663,13 +653,17 @@ resource "aws_sns_topic" "fleet_alarms" {
 
 # The registrar key is shared by every version's registrar, so this gauge is deployment-env-level; the
 # per-version fee-juice alarm lives with the version. The balance only moves when a registrar spends,
-# so datapoints are sparse: ignore missing data and alarm on the latest reading.
+# so datapoints are sparse: ignore missing data and alarm on the latest reading. The dimension set
+# without service.version is declared for this metric in modules/otel-collector/config.yaml.tftpl.
 resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
-  alarm_name          = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
-  alarm_description   = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
-  namespace           = "Oxide/TeeFleet"
-  metric_name         = "RegistrarEthBalance"
-  dimensions          = { DeploymentEnv = var.deployment_env_name }
+  alarm_name        = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
+  alarm_description = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
+  namespace         = "Oxide"
+  metric_name       = "oxide.tee_registrar.eth_balance"
+  dimensions = {
+    "service.name"                = "oxide-tee-registrar"
+    "deployment.environment.name" = var.deployment_env_name
+  }
   statistic           = "Minimum"
   period              = 300
   evaluation_periods  = 1
