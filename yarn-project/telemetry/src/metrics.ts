@@ -84,7 +84,7 @@ export const TEE_ROUTER_UPSTREAM_FAILURE = defineMetric({
   optionalAttributes: [],
 });
 
-// Tthe registrar is a short-lived Lambda that reads each balance once per run and flushes
+// The registrar is a short-lived Lambda that reads each balance once per run and flushes.
 export const TEE_REGISTRAR_ETH_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.tee_registrar.eth_balance',
