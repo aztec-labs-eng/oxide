@@ -91,6 +91,12 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
         metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
+      # The registrar key is shared env-wide but every version's registrar publishes its balance, so the
+      # env-level ETH alarm needs a dimension set without service.version (the catch-all still adds the
+      # versioned set). The per-version fee-juice gauge is covered by the catch-all alone.
+      - dimensions:
+          - [service.name, deployment.environment.name]
+        metric_name_selectors: ["^oxide\\.tee_registrar\\.eth_balance$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
   awsemf/internal:

@@ -968,9 +968,10 @@ module "otel_collector" {
   subnet_ids = module.tee_fleet.private_subnet_ids
 
   producer_security_group_ids = {
-    tee-router   = module.tee_fleet.router_security_group_id
-    svc-host     = module.service_host.security_group_id
-    relayer-host = module.relayer_host.security_group_id
+    tee-router    = module.tee_fleet.router_security_group_id
+    tee-registrar = module.tee_fleet.registrar_security_group_id
+    svc-host      = module.service_host.security_group_id
+    relayer-host  = module.relayer_host.security_group_id
   }
 
   peer_vpcs = {

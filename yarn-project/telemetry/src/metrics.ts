@@ -84,6 +84,27 @@ export const TEE_ROUTER_UPSTREAM_FAILURE = defineMetric({
   optionalAttributes: [],
 });
 
+// Tthe registrar is a short-lived Lambda that reads each balance once per run and flushes
+export const TEE_REGISTRAR_ETH_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.tee_registrar.eth_balance',
+  description: 'ETH balance of the shared registrar key, in whole ETH. Pays L1 registration gas.',
+  unit: '{eth}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const TEE_REGISTRAR_FEE_JUICE_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.tee_registrar.fee_juice_balance',
+  description: "Fee-juice balance of the version's operator account, in whole units. Pays L2 signer consumes.",
+  unit: '{fee_juice}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -102,6 +123,8 @@ export const METRIC_DEFINITIONS = [
   TEE_ROUTER_DISCOVERY_AGE,
   TEE_ROUTER_DISCOVERY_FAILURE,
   TEE_ROUTER_UPSTREAM_FAILURE,
+  TEE_REGISTRAR_ETH_BALANCE,
+  TEE_REGISTRAR_FEE_JUICE_BALANCE,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

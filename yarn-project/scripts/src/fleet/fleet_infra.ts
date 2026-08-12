@@ -483,6 +483,7 @@ export async function ensureRegistrarLambda(
     cloudMapServiceId: string;
     subnetIds: string[];
     securityGroupId: string;
+    otelCollectorEndpoint: string;
   },
 ): Promise<string> {
   // In-VPC so it can reach hosts on their private IPs; its own egress (L1 RPC, Aztec node, CRS) goes
@@ -493,6 +494,9 @@ export async function ensureRegistrarLambda(
       OXIDE_DEPLOYMENT_ENV: opts.deploymentEnvName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
+      // The private collector's OTLP endpoint for the balance gauges; the handler passes the
+      // service identity and version programmatically.
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: opts.otelCollectorEndpoint,
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',
     },
@@ -775,11 +779,11 @@ export function fleetAlarmNames(env: string, version: string) {
   };
 }
 
-/** The version's router metrics in the `Oxide` namespace carry these dimensions (the awsemf base set;
+/** A version's service metrics in the `Oxide` namespace carry these dimensions (the awsemf base set;
  *  see infra/modules/otel-collector/config.yaml.tftpl). */
-function routerMetricDims(env: string, version: string) {
+function serviceMetricDims(serviceName: string, env: string, version: string) {
   return [
-    { Name: 'service.name', Value: 'oxide-tee-router' },
+    { Name: 'service.name', Value: serviceName },
     { Name: 'deployment.environment.name', Value: env },
     { Name: 'service.version', Value: version },
   ];
@@ -867,7 +871,7 @@ export async function ensureFleetAlarms(
         'IPs. First response: read the router logs for discovery errors and check Cloud Map API health.',
       Namespace: 'Oxide',
       MetricName: 'oxide.tee_router.discovery.age',
-      Dimensions: routerMetricDims(opts.deploymentEnvName, opts.version),
+      Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
       Statistic: 'Maximum',
       Period: 60,
       EvaluationPeriods: 3,
@@ -884,12 +888,9 @@ export async function ensureFleetAlarms(
       AlarmName: names.feeJuiceLow,
       AlarmDescription:
         "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'FeeJuiceBalance',
-      Dimensions: [
-        { Name: 'DeploymentEnv', Value: opts.deploymentEnvName },
-        { Name: 'Version', Value: opts.version },
-      ],
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_registrar.fee_juice_balance',
+      Dimensions: serviceMetricDims('oxide-tee-registrar', opts.deploymentEnvName, opts.version),
       Statistic: 'Minimum',
       Period: 300,
       EvaluationPeriods: 1,
@@ -928,7 +929,7 @@ export async function ensureTeeRoutableAlarm(
         'service, then the OTel collector if the routers are healthy.',
       Namespace: 'Oxide',
       MetricName: 'oxide.tee_router.target.routable',
-      Dimensions: routerMetricDims(opts.deploymentEnvName, opts.version),
+      Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
       Statistic: 'Maximum',
       Period: 60,
       EvaluationPeriods: 3,
