@@ -616,17 +616,16 @@ module "tee_host" {
 }
 
 # =============================================================================
-#  Off-chain service substrate (CloudFront + EIP + host)
+#  Off-chain service substrate (EIP + host)
 # =============================================================================
 #
 # Off-chain HTTP services run per env on one shared host, reached at the host's
 # stable EIP:
 #   - account-service: directly on its port. Testnet-only posture — it verifies
 #     nothing and its signatures cost nothing on Sepolia.
-#   - resolver-service: the ENS CCIP gateway. PUBLIC — CloudFront fronts the host's
-#     public DNS for trusted HTTPS on the default *.cloudfront.net cert. Single
-#     instance, so no load balancer; the host SG admits the resolver port only from
-#     CloudFront origin ranges.
+#   - the resolver's deposit watcher/broadcaster: no public listener at all, just a
+#     loopback /health for the host staging's gate. The ENS CCIP gateway half is
+#     PUBLIC and served by the elastic Lambda fleet, not by this host.
 # The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
 # associates the EIP, and stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
@@ -639,9 +638,9 @@ data "aws_vpc" "default" {
 }
 
 # Stable Elastic IP for the service host. account-service is reached directly on
-# its port, resolver-service via CloudFront pointed at the EIP's public DNS, and
-# relayer has no inbound listener. Allocation only; the per-deployment-env service deploy
-# associates it to the launched instance at RunInstances time.
+# its port; the resolver watcher and the relayer have no inbound listener.
+# Allocation only; the per-deployment-env service deploy associates it to the
+# launched instance at RunInstances time.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags = {
@@ -649,29 +648,10 @@ resource "aws_eip" "svc_host" {
   }
 }
 
-locals {
-  # Public DNS of the EIP. The `public_dns` attribute is only populated once the
-  # EIP is associated to an instance (which the per-deployment-env deploy does later), so
-  # derive the stable name from the public IP, which is known at allocation time.
-  # Region is us-east-1, hence the `compute-1` suffix.
-  svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
-}
-
-# CloudFront pointed straight at the host (the EIP's public DNS): trusted HTTPS on
-# the default *.cloudfront.net cert, no custom domain. This is the public
-# entrypoint clients (and the resolver-signup step) use. Single instance, so no
-# load balancer is needed — CloudFront reaches the one host by DNS.
-module "resolver_cdn" {
-  source           = "../modules/service-cdn"
-  name             = "resolver-${var.deployment_env_name}"
-  origin_domain    = local.svc_host_public_dns
-  origin_http_port = local.resolver_service_port
-}
-
 # Service host substrate: launch template + SG + host role/instance profile. No
 # running instance — the per-deployment-env service deploy launches one host from this
-# template and associates the EIP. The host SG opens the resolver port only to
-# CloudFront origin ranges and the account port publicly (testnet posture).
+# template and associates the EIP. The host SG opens the account port publicly
+# (testnet posture).
 module "service_host" {
   source   = "../modules/service-host"
   name     = local.svc_host_name
@@ -998,7 +978,7 @@ module "deploy_role" {
   ecr_repository_arns = values(module.ecr.repository_arns)
 
   # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
-  # host EIP. HTTP services are reached at the EIP (account directly, resolver via CloudFront).
+  # host EIP. account-service is reached at the EIP directly; the resolver watcher takes no inbound.
   service_host_role_arn       = module.service_host.host_role_arn
   service_launch_template_arn = module.service_host.launch_template_arn
 
@@ -1236,8 +1216,8 @@ module "shared_config" {
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. Which backend serves it is set by the resolver_url_backend tfvar."
-      value       = var.resolver_url_backend == "lambda" ? module.resolver_gateway.api_endpoint : "https://${module.resolver_cdn.domain_name}"
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. The elastic gateway serves it."
+      value       = module.resolver_gateway.api_endpoint
     }
 
     "shared/resolver-gateway/api-endpoint-url" = {

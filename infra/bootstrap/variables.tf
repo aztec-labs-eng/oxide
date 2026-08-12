@@ -95,16 +95,6 @@ variable "resolver_api_throttle_burst" {
   }
 }
 
-variable "resolver_url_backend" {
-  description = "Which backend `shared/resolver-service-url` (and so the on-chain resolver record) points at: `cdn` (the single-host service) or `lambda` (the elastic gateway). Flipping to lambda is the cutover; see deploy/prod-runbook.md for its ordering constraints."
-  type        = string
-  default     = "cdn"
-  validation {
-    condition     = contains(["cdn", "lambda"], var.resolver_url_backend)
-    error_message = "resolver_url_backend must be cdn or lambda."
-  }
-}
-
 variable "budget_limit_usd" {
   description = "Monthly account budget in USD. Notifies at 100% actual and 80% forecast. Alerting only — the resolver's spend caps are the concurrency and throttle knobs."
   type        = number
