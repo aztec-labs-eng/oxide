@@ -1,61 +1,60 @@
-import type { AztecNode } from '@aztec/aztec.js/node';
-
-const MEMOIZED_READS: ReadonlySet<string> = new Set([
-  'getTxEffect',
-  'getBlock',
-  'getBlocks',
-  'getBlockData',
-  'getBlockHashMembershipWitness',
-  'getPublicDataWitness',
-]);
+import type { BlockNumber } from '@aztec/foundation/branded-types';
+import { type BlockParameter, inspectBlockParameter } from '@aztec/stdlib/block';
+import type {
+  AztecNode,
+  BlockIncludeOptions,
+  BlockResponse,
+  BlocksIncludeOptions,
+} from '@aztec/stdlib/interfaces/client';
 
 /**
- * Stable cache key for an argument list. Class instances (Fr, TxHash, BlockHash, ...) key on their
- * own `toString`; plain objects (`BlockParameter` variants, `{ includeTransactions }` options) are
- * recursed with sorted keys — `String(arg)` would collapse them all to `[object Object]`.
+ * The node reads the spent-note fan-out performs. All are anchored reads of immutable history, so within one
+ * operation build a repeated call is guaranteed to return the same data.
  */
-function stableKey(value: unknown): string {
-  if (value === null || value === undefined || typeof value !== 'object') {
-    return String(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableKey).join(',')}]`;
-  }
-  if (typeof value.toString === 'function' && value.toString !== Object.prototype.toString) {
-    return (value as { toString(): string }).toString();
-  }
-  return `{${Object.entries(value as Record<string, unknown>)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}:${stableKey(v)}`)
-    .join(',')}}`;
-}
+export type AnchoredNodeReads = Pick<
+  AztecNode,
+  'getTxEffect' | 'getBlock' | 'getBlocks' | 'getBlockData' | 'getBlockHashMembershipWitness' | 'getPublicDataWitness'
+>;
+
+const includeKey = (o?: BlocksIncludeOptions): string =>
+  [o?.includeTransactions, o?.includeL1PublishInfo, o?.includeAttestations, o?.onlyCheckpointed]
+    .map(f => (f ? '1' : '0'))
+    .join('');
 
 /**
- * Read-memoizing view of a node, scoped to one operation build. The per-spent-note hint fan-out
- * repeats identical anchored reads — notes sharing a creation tx, a block, or the TEE signer — and
- * the memo collapses each to a single node call. Only immutable historical reads are memoized;
- * every other method passes through.
+ * Read-memoizing view of a node, scoped to one operation build. The per-spent-note hint fan-out repeats identical
+ * anchored reads — notes sharing a creation tx, a block, or the TEE signer — and the memo collapses each to a single
+ * node call. Callers get shared response instances and must treat them as read-only.
  */
-export function memoizeNodeReads(node: AztecNode): AztecNode {
+export function memoizeNodeReads(node: AnchoredNodeReads): AnchoredNodeReads {
   const cache = new Map<string, Promise<unknown>>();
-  return new Proxy(node, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
-      if (typeof value !== 'function') {
-        return value;
-      }
-      if (!MEMOIZED_READS.has(String(prop))) {
-        return value.bind(target);
-      }
-      return (...args: unknown[]) => {
-        const key = `${String(prop)}:${args.map(stableKey).join('|')}`;
-        if (!cache.has(key)) {
-          const promise = value.apply(target, args) as Promise<unknown>;
-          promise.catch(() => cache.delete(key));
-          cache.set(key, promise);
-        }
-        return cache.get(key);
-      };
-    },
-  }) as AztecNode;
+  const once = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    let promise = cache.get(key) as Promise<T> | undefined;
+    if (!promise) {
+      promise = fn();
+      promise.catch(() => cache.delete(key));
+      cache.set(key, promise);
+    }
+    return promise;
+  };
+  return {
+    getTxEffect: txHash => once(`getTxEffect:${txHash}`, () => node.getTxEffect(txHash)),
+    getBlock: <Opts extends BlockIncludeOptions>(param: BlockParameter, options?: Opts) =>
+      once(`getBlock:${inspectBlockParameter(param)}:${includeKey(options)}`, () =>
+        node.getBlock(param, options),
+      ) as Promise<BlockResponse<Opts> | undefined>,
+    getBlocks: <Opts extends BlocksIncludeOptions>(from: BlockNumber, limit: number, options?: Opts) =>
+      once(`getBlocks:${from}:${limit}:${includeKey(options)}`, () => node.getBlocks(from, limit, options)) as Promise<
+        BlockResponse<Opts>[]
+      >,
+    getBlockData: param => once(`getBlockData:${inspectBlockParameter(param)}`, () => node.getBlockData(param)),
+    getBlockHashMembershipWitness: (referenceBlock, blockHash) =>
+      once(`getBlockHashMembershipWitness:${inspectBlockParameter(referenceBlock)}:${blockHash}`, () =>
+        node.getBlockHashMembershipWitness(referenceBlock, blockHash),
+      ),
+    getPublicDataWitness: (referenceBlock, leafSlot) =>
+      once(`getPublicDataWitness:${inspectBlockParameter(referenceBlock)}:${leafSlot}`, () =>
+        node.getPublicDataWitness(referenceBlock, leafSlot),
+      ),
+  };
 }

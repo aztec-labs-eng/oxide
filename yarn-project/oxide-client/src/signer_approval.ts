@@ -14,7 +14,7 @@ import type { ChainDataSource } from './chain_data_source.js';
  * (hi, lo) field halves the L2 contract writes from `consume_signer_registration`.
  */
 export async function fetchSignerApprovalWitness(
-  chain: ChainDataSource,
+  chain: Pick<ChainDataSource, 'getPublicDataWitness'>,
   tokenAddress: AztecAddress,
   publicKey: SecpPublicKey,
   referenceBlock: BlockHash,
