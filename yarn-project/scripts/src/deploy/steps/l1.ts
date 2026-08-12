@@ -404,7 +404,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
       'fpcFunder',
       chainId === '1'
         ? 'src/periphery/fpc_funder/FPCFunderBOLD.sol:FPCFunderBOLD'
-        : 'src/periphery/fpc_funder/FPCFunderTestnet.sol:FPCFunderTestnet',
+        : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
     ],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],

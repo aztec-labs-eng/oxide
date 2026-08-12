@@ -6,7 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {FPCFunderBOLD} from "@periphery/fpc_funder/FPCFunderBOLD.sol";
-import {FPCFunderTestnet} from "@periphery/fpc_funder/FPCFunderTestnet.sol";
+import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";

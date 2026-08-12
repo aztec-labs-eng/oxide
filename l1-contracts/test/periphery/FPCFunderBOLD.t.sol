@@ -8,7 +8,6 @@ import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.so
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {FPCFunderBOLD} from "@periphery/fpc_funder/FPCFunderBOLD.sol";
-import {FPCFunderTestnet} from "@periphery/fpc_funder/FPCFunderTestnet.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
@@ -19,7 +18,7 @@ interface IMintable {
 }
 
 /// @dev Bare ERC20 with a free mint and no constructor-set storage, so its runtime code can be `vm.etch`ed at
-///      fixed addresses (the mainnet token constants, and low/high addresses that pin currency ordering).
+///      the mainnet token constants.
 contract MintableToken {
   mapping(address account => uint256 balance) public balanceOf;
   mapping(address owner => mapping(address spender => uint256 amount)) public allowance;
@@ -181,151 +180,6 @@ abstract contract FPCFunderBase is Test {
   }
 }
 
-contract FPCFunderTestnetTest is FPCFunderBase {
-  /// @dev Below `FEE_ASSET`, so the default suite covers the `zeroForOne` ordering.
-  address internal constant TOKEN_IN = address(0x1111);
-
-  // Mirrors of FPCFunderTestnet's pinned route constants; the router mock is `vm.etch`ed at the Sepolia address.
-  address internal constant UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
-  uint24 internal constant POOL_FEE = 2500;
-  int24 internal constant POOL_TICK_SPACING = 25;
-
-  MintableToken internal tokenIn;
-  MockUniversalRouter internal universalRouter;
-  FPCFunderTestnet internal funder;
-
-  function setUp() public override {
-    super.setUp();
-    vm.etch(TOKEN_IN, address(new MintableToken()).code);
-    tokenIn = MintableToken(TOKEN_IN);
-    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(TOKEN_IN, FEE_ASSET)).code);
-    universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
-    funder = _deployFunder(TOKEN_IN);
-  }
-
-  function _deployFunder(address _tokenIn) internal returns (FPCFunderTestnet) {
-    return new FPCFunderTestnet(IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY, IERC20(_tokenIn));
-  }
-
-  function test_GivenZeroBeneficiary_WhenConstructed() external {
-    vm.expectRevert(Errors.FPCFunder__ZeroBeneficiary.selector);
-    new FPCFunderTestnet(IRegistry(address(registry)), ROLLUP_VERSION, bytes32(0), IERC20(TOKEN_IN));
-  }
-
-  function test_ConstructorResolvesFeeAssetFromRollup() external view {
-    assertEq(address(funder.FEE_ASSET()), FEE_ASSET);
-    assertEq(address(funder.FEE_JUICE_PORTAL()), address(feeJuicePortal));
-    assertEq(funder.L2_BENEFICIARY(), BENEFICIARY);
-  }
-
-  function test_GivenZeroBalances_WhenSwapAndDepositIsCalled() external {
-    vm.expectRevert(abi.encodeWithSelector(Errors.FPCFunder__BalanceBelowMinimum.selector, 0, MIN_FUNDABLE_BALANCE));
-    funder.swapAndDepositAsFeeJuice();
-  }
-
-  function test_GivenBalanceBelowMinimum_WhenSwapAndDepositIsCalled() external {
-    tokenIn.mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Errors.FPCFunder__BalanceBelowMinimum.selector, MIN_FUNDABLE_BALANCE - 1, MIN_FUNDABLE_BALANCE
-      )
-    );
-    funder.swapAndDepositAsFeeJuice();
-  }
-
-  function test_GivenTokenBalance_WhenSwapAndDepositIsCalled() external {
-    uint256 amount = 200e18;
-    // Call in the deployment block: the ramp is at its start, so the bounty is the minimum share.
-    uint256 bounty = (amount * MIN_BOUNTY_BPS) / 10_000;
-    uint256 swapped = amount - bounty;
-    tokenIn.mint(address(funder), amount);
-
-    vm.expectEmit(true, true, true, true, address(funder));
-    emit Funded(swapped, bounty, bytes32(uint256(0xAB)), 7);
-
-    funder.swapAndDepositAsFeeJuice();
-
-    assertEq(feeAsset.balanceOf(address(feeJuicePortal)), swapped);
-    assertEq(feeJuicePortal.lastTo(), BENEFICIARY);
-    assertEq(feeJuicePortal.lastSecretHash(), OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
-    assertEq(tokenIn.balanceOf(address(this)), bounty);
-    // The input token is pre-transferred to the router and settled from its balance, not via Permit2.
-    assertEq(tokenIn.balanceOf(address(universalRouter)), swapped);
-    assertEq(universalRouter.lastCommands(), abi.encodePacked(uint8(0x10)));
-    assertEq(universalRouter.lastValue(), 0);
-    _assertV4Input(universalRouter.inputAt(0), TOKEN_IN, POOL_FEE, POOL_TICK_SPACING, address(0));
-  }
-
-  function test_GivenElapsedRamp_WhenSwapAndDepositIsCalled() external {
-    uint256 amount = 200e18;
-    tokenIn.mint(address(funder), amount);
-    // Past the end of the ramp the bounty stays capped at the maximum share.
-    vm.warp(block.timestamp + 2 * BOUNTY_RAMP_DURATION);
-
-    funder.swapAndDepositAsFeeJuice();
-
-    assertEq(tokenIn.balanceOf(address(this)), (amount * MAX_BOUNTY_BPS) / 10_000);
-  }
-
-  function test_GivenHalfRamp_WhenSwapAndDepositIsCalled() external {
-    uint256 amount = 200e18;
-    tokenIn.mint(address(funder), amount);
-    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
-
-    funder.swapAndDepositAsFeeJuice();
-
-    uint256 halfRampBps = MIN_BOUNTY_BPS + (MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) / 2;
-    assertEq(tokenIn.balanceOf(address(this)), (amount * halfRampBps) / 10_000);
-  }
-
-  function test_GivenPreviousSwapAndDeposit_WhenSwapAndDepositIsCalledAgain() external {
-    uint256 amount = 200e18;
-    tokenIn.mint(address(funder), amount);
-    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION);
-    funder.swapAndDepositAsFeeJuice();
-    uint256 paidAtMax = tokenIn.balanceOf(address(this));
-
-    // The first call resets the ramp: a call in the same block pays the minimum share again.
-    tokenIn.mint(address(funder), amount);
-    funder.swapAndDepositAsFeeJuice();
-
-    assertEq(tokenIn.balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
-  }
-
-  function test_QuoteBountyMatchesThePaidBounty() external {
-    assertEq(address(funder.inputToken()), TOKEN_IN);
-
-    tokenIn.mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
-    (uint256 balance, uint256 bounty) = funder.quoteBounty();
-    assertEq(balance, MIN_FUNDABLE_BALANCE - 1);
-    // Below the minimum the call reverts, so the quote is zero.
-    assertEq(bounty, 0);
-
-    tokenIn.mint(address(funder), 1 + 100e18);
-    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
-    (balance, bounty) = funder.quoteBounty();
-    assertEq(balance, MIN_FUNDABLE_BALANCE + 100e18);
-
-    funder.swapAndDepositAsFeeJuice();
-    assertEq(tokenIn.balanceOf(address(this)), bounty);
-  }
-
-  function test_GivenTokenAboveFeeAsset_WhenSwapAndDepositIsCalled() external {
-    // A token sorting above the fee asset flips the pool key ordering and the swap direction.
-    address highToken = address(0x3333);
-    vm.etch(highToken, address(new MintableToken()).code);
-    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(highToken, FEE_ASSET)).code);
-    FPCFunderTestnet highFunder = _deployFunder(highToken);
-    uint256 amount = 200e18;
-    MintableToken(highToken).mint(address(highFunder), amount);
-
-    highFunder.swapAndDepositAsFeeJuice();
-
-    assertEq(feeJuicePortal.lastAmount(), amount - (amount * MIN_BOUNTY_BPS) / 10_000);
-    _assertV4Input(universalRouter.inputAt(0), highToken, POOL_FEE, POOL_TICK_SPACING, address(0));
-  }
-}
-
 contract FPCFunderBOLDTest is FPCFunderBase {
   // Mirrors of FPCFunderBOLD's pinned route constants; mocks are `vm.etch`ed at these addresses.
   address internal constant BOLD = 0x6440f144b7e50D6a8439336510312d2F54beB01D;
@@ -396,5 +250,80 @@ contract FPCFunderBOLDTest is FPCFunderBase {
   function test_GivenZeroBalances_WhenSwapAndDepositIsCalled() external {
     vm.expectRevert(abi.encodeWithSelector(Errors.FPCFunder__BalanceBelowMinimum.selector, 0, MIN_FUNDABLE_BALANCE));
     funder.swapAndDepositAsFeeJuice();
+  }
+
+  function test_GivenZeroBeneficiary_WhenConstructed() external {
+    vm.expectRevert(Errors.FPCFunder__ZeroBeneficiary.selector);
+    new FPCFunderBOLD(IRegistry(address(registry)), ROLLUP_VERSION, bytes32(0));
+  }
+
+  function test_ConstructorResolvesFeeAssetFromRollup() external view {
+    assertEq(address(funder.FEE_ASSET()), FEE_ASSET);
+    assertEq(address(funder.FEE_JUICE_PORTAL()), address(feeJuicePortal));
+    assertEq(funder.L2_BENEFICIARY(), BENEFICIARY);
+  }
+
+  function test_GivenBalanceBelowMinimum_WhenSwapAndDepositIsCalled() external {
+    MintableToken(BOLD).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.FPCFunder__BalanceBelowMinimum.selector, MIN_FUNDABLE_BALANCE - 1, MIN_FUNDABLE_BALANCE
+      )
+    );
+    funder.swapAndDepositAsFeeJuice();
+  }
+
+  function test_GivenElapsedRamp_WhenSwapAndDepositIsCalled() external {
+    uint256 amount = 200e18;
+    MintableToken(BOLD).mint(address(funder), amount);
+    // Past the end of the ramp the bounty stays capped at the maximum share.
+    vm.warp(block.timestamp + 2 * BOUNTY_RAMP_DURATION);
+
+    funder.swapAndDepositAsFeeJuice();
+
+    assertEq(MintableToken(BOLD).balanceOf(address(this)), (amount * MAX_BOUNTY_BPS) / 10_000);
+  }
+
+  function test_GivenHalfRamp_WhenSwapAndDepositIsCalled() external {
+    uint256 amount = 200e18;
+    MintableToken(BOLD).mint(address(funder), amount);
+    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
+
+    funder.swapAndDepositAsFeeJuice();
+
+    uint256 halfRampBps = MIN_BOUNTY_BPS + (MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) / 2;
+    assertEq(MintableToken(BOLD).balanceOf(address(this)), (amount * halfRampBps) / 10_000);
+  }
+
+  function test_GivenPreviousSwapAndDeposit_WhenSwapAndDepositIsCalledAgain() external {
+    uint256 amount = 200e18;
+    MintableToken(BOLD).mint(address(funder), amount);
+    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION);
+    funder.swapAndDepositAsFeeJuice();
+    uint256 paidAtMax = MintableToken(BOLD).balanceOf(address(this));
+
+    // The first call resets the ramp: a call in the same block pays the minimum share again.
+    MintableToken(BOLD).mint(address(funder), amount);
+    funder.swapAndDepositAsFeeJuice();
+
+    assertEq(MintableToken(BOLD).balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
+  }
+
+  function test_QuoteBountyMatchesThePaidBounty() external {
+    assertEq(address(funder.inputToken()), BOLD);
+
+    MintableToken(BOLD).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
+    (uint256 balance, uint256 bounty) = funder.quoteBounty();
+    assertEq(balance, MIN_FUNDABLE_BALANCE - 1);
+    // Below the minimum the call reverts, so the quote is zero.
+    assertEq(bounty, 0);
+
+    MintableToken(BOLD).mint(address(funder), 1 + 100e18);
+    vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
+    (balance, bounty) = funder.quoteBounty();
+    assertEq(balance, MIN_FUNDABLE_BALANCE + 100e18);
+
+    funder.swapAndDepositAsFeeJuice();
+    assertEq(MintableToken(BOLD).balanceOf(address(this)), bounty);
   }
 }
