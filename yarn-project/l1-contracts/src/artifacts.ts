@@ -49,6 +49,8 @@ export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
+export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
+export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
 export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';

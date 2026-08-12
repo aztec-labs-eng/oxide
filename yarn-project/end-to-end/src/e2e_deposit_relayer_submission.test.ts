@@ -364,8 +364,8 @@ async function writeRelayerDeploymentEnvManifest(
               rollupVersion: String(args.rollupVersion),
               enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
-              // Required by the registry reader; this deposits-only relayer never uses it.
               operationExecutor: '0x0000000000000000000000000000000000000001',
+              fpcFunder: EthAddress.ZERO.toString(),
             },
             history: [],
           },

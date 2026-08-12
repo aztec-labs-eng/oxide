@@ -87,6 +87,10 @@ export {
   OperationExecutorBytecode,
   MockOperationAbi,
   MockOperationBytecode,
+  FPCFunderTestnetAbi,
+  FPCFunderTestnetBytecode,
+  MockSwapRouterAbi,
+  MockSwapRouterBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';
