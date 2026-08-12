@@ -117,7 +117,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       }
 
       const request = await buildProcessWithdrawalRequest(
-        { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
+        { portal: this.portal, chain: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
         {
           txHash: tx.txHash,
           archiveRoot,

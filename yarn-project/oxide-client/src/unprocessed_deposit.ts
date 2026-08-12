@@ -1,6 +1,5 @@
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
@@ -13,6 +12,7 @@ import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxi
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { signUnprocessedDepositRefundAuth } from './refund_signature.js';
 
@@ -21,7 +21,7 @@ const logger = createLogger('oxide-client:unprocessed_deposit');
 export async function buildUnprocessedDepositRefundProof(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     signer: TeeSigner;
     l2Token: AztecAddress;
     frozenArchive: ArchiveRef;
@@ -49,7 +49,7 @@ export async function buildUnprocessedDepositRefundProof(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
     args.frozenArchive.witnessReferenceBlockNumber,
     frozenTipHash,
   );

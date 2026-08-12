@@ -27,7 +27,7 @@ async function main() {
 
   console.log(`Transferring ${amount} from ${fromAlias} → ${toAlias}`);
 
-  const { receipt } = await ops.submit({ wallet, node }, from.address, {
+  const { receipt } = await ops.submit({ wallet, chain: node }, from.address, {
     contract: l2Token,
     signer: teeSigner!,
     operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],

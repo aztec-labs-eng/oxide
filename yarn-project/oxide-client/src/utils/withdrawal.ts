@@ -1,6 +1,5 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
@@ -17,6 +16,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
+import type { ChainDataSource } from '../chain_data_source.js';
 import { PermanentError } from '../errors.js';
 import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
@@ -81,12 +81,12 @@ export async function fromInitiation(
 
 /** Pull the normalized inputs out of the published-withdrawal log at `withdrawalIndex` on the burn tx. */
 export async function fromPublished(
-  node: AztecNode,
+  chain: ChainDataSource,
   txHash: TxHash,
   withdrawalIndex: number,
   l2Portal: AztecAddress,
 ): Promise<WithdrawalInputs> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash, l2Portal);
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Portal);
   const entry = withdrawals[withdrawalIndex];
   if (!entry) {
     throw new PermanentError(
@@ -113,7 +113,7 @@ export async function fromPublished(
 export async function computeWithdrawalWitness(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     l2Token: AztecAddress;
     /** Hash of the L2 transaction initiating the withdraw. */
     txHash: TxHash;
@@ -139,10 +139,10 @@ export async function computeWithdrawalWitness(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  // The node builds the witness server-side from its own Outbox, resolving the smallest partial-proof root that
+  // The witness is built server-side, from the source's own Outbox, resolving the smallest partial-proof root that
   // covers the tx's checkpoint and the matching `numCheckpointsInEpoch`. `messageIndexInTx` disambiguates a
   // message hash that appears more than once in the tx.
-  const witness = await args.node.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash, args.messageIndexInTx);
+  const witness = await args.chain.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash, args.messageIndexInTx);
   if (!witness) {
     throw new Error(
       'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before calling withdraw',
@@ -168,7 +168,7 @@ export async function computeWithdrawalWitness(
 export async function computeProverClaimWitness(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     l2Token: AztecAddress;
     txHash: TxHash;
     l1Recipient: EthAddress;
@@ -195,15 +195,15 @@ export async function computeProverClaimWitness(
     randomness: args.randomness,
   });
 
-  const { epochNumber, blockNumber, txIndexInBlock } = await args.node.getTxReceipt(args.txHash);
+  const { epochNumber, blockNumber, txIndexInBlock } = await args.chain.getTxReceipt(args.txHash);
   if (epochNumber === undefined || blockNumber === undefined || txIndexInBlock === undefined) {
     throw new Error(`Burn tx ${args.txHash} is not yet included in a block; cannot build the prover claim witness.`);
   }
   // The whole epoch's messages are needed to rebuild the tree at exactly `claimProofLength` checkpoints;
   // `getL2ToL1MembershipWitness` only resolves the smallest-covering root, which won't match a deeper claim.
   const [messagesInEpoch, checkpointsData] = await Promise.all([
-    args.node.getL2ToL1Messages(epochNumber),
-    args.node.getCheckpointsData({ epoch: epochNumber }),
+    args.chain.getL2ToL1Messages(epochNumber),
+    args.chain.getCheckpointsData({ epoch: epochNumber }),
   ]);
   if (messagesInEpoch.length === 0) {
     throw new Error(`Epoch ${epochNumber} has no L2 -> L1 messages; cannot build the prover claim witness.`);
@@ -251,7 +251,7 @@ export async function computeProverClaimWitness(
  * inconsistent and the on-chain call would revert.
  */
 export async function signWithdrawFinalization(
-  { portal, node, signer, l2Token }: L1SubmitContext,
+  { portal, chain, signer, l2Token }: L1SubmitContext,
   args: {
     /** Hash of the L2 burn tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
@@ -267,7 +267,7 @@ export async function signWithdrawFinalization(
     randomness: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
-  const anchorBlockHashMembershipWitness = await node.getBlockHashMembershipWitness(
+  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
     args.anchorBlockHash,
   );
@@ -275,18 +275,18 @@ export async function signWithdrawFinalization(
     throw new Error(`Operation anchor block ${args.anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  const hints = await produceArchivedTxEffectsHints(node, args.txHash, args.archive);
+  const hints = await produceArchivedTxEffectsHints(chain, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
   // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
   // root directly.
-  const burnEffect = await node.getTxEffect(args.txHash);
+  const burnEffect = await chain.getTxEffect(args.txHash);
   if (!burnEffect) {
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
   }
   const creationMetadata = await extractMetadata(burnEffect.data, l2Token);
   const signerApprovalWitness = await fetchSignerApprovalWitness(
-    node,
+    chain,
     l2Token,
     creationMetadata.publicKey(),
     await hints.txEffectsHints.txBlockHeader.hash(),

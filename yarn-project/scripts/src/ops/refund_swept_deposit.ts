@@ -148,7 +148,7 @@ async function main() {
       );
       try {
         const { txHash } = await l1Ops.refundFrozenDeposit(
-          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
             l1Recipient,
             amount,

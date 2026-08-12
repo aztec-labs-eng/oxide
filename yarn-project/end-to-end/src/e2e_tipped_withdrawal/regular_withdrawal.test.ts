@@ -67,7 +67,7 @@ describe('Regular withdrawal', () => {
       const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
-          node: rollupSetup.context.aztecNode,
+          chain: rollupSetup.context.aztecNode,
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
@@ -96,7 +96,7 @@ describe('Regular withdrawal', () => {
       const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
-          node: rollupSetup.context.aztecNode,
+          chain: rollupSetup.context.aztecNode,
           signer: portal.signer,
           l2Token: portal.contract.address,
         },

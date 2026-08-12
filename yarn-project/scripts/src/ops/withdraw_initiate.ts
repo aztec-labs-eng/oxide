@@ -38,7 +38,7 @@ async function main() {
       `(processorTip=${processorTip}, proverTip=${proverTip})`,
   );
 
-  const { receipt } = await ops.submit({ wallet, node }, from.address, {
+  const { receipt } = await ops.submit({ wallet, chain: node }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip, proverTip }],

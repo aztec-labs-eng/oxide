@@ -90,7 +90,7 @@ export async function withdrawPublished(
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token)),
+      ...(await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token)),
       archiveRoot: args.archiveRoot,
     },
     options,
@@ -110,9 +110,9 @@ export async function refundFrozenNotes(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const archive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
+  const archive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
@@ -150,9 +150,9 @@ export async function refundFrozenDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const archive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
+  const archive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
@@ -196,9 +196,9 @@ export async function refundUnprocessedDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const frozenArchive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
+  const frozenArchive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     frozenArchive,
@@ -235,8 +235,8 @@ async function submitWithdrawal(
   args: WithdrawalInputs & { archiveRoot?: Fr },
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
-  const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.node, args.txHash));
-  const archive = await resolveArchive(ctx.node, archiveRoot);
+  const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
+  const archive = await resolveArchive(ctx.chain, archiveRoot);
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,
@@ -250,7 +250,7 @@ async function submitWithdrawal(
   });
 
   const witness = await computeWithdrawalWitness(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: args.txHash,
     l1Recipient: args.l1Recipient,

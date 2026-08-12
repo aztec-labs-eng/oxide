@@ -69,7 +69,7 @@ async function main() {
     const amount = notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
     console.log(`  batch ${i + 1}/${batches.length}: ${notesToRefund.length} note(s), total ${amount}`);
     const { txHash } = await l1Ops.refundFrozenNotes(
-      { portal, node, signer: teeSigner, l2Token: l2Token.address },
+      { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
       { l1Recipient, notesToRefund, resolveSpendMetadata },
       { waitForReceipt: true },
     );

@@ -8,7 +8,6 @@
 // submission step.
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
@@ -25,6 +24,7 @@ import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/ox
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { signFrozenDepositRefundAuth } from './refund_signature.js';
 
@@ -33,7 +33,7 @@ const logger = createLogger('oxide-client:frozen_deposit');
 export async function buildFrozenDepositRefundProof(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     signer: TeeSigner;
     l2Token: AztecAddress;
     archive: ArchiveRef;
@@ -63,7 +63,7 @@ export async function buildFrozenDepositRefundProof(
   );
 
   // 1. L1->L2 message membership witness at the frozen tip.
-  const msgWitness = await args.node.getL1ToL2MessageMembershipWitness(frozenTipHash, args.messageKey);
+  const msgWitness = await args.chain.getL1ToL2MessageMembershipWitness(frozenTipHash, args.messageKey);
   if (!msgWitness) {
     throw new Error(`No L1->L2 membership witness for deposit message ${args.messageKey} at ${frozenTipHash}`);
   }
@@ -100,7 +100,7 @@ export async function buildFrozenDepositRefundProof(
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );
-  const lowNullifierMembershipWitness = await args.node.getLowNullifierMembershipWitness(
+  const lowNullifierMembershipWitness = await args.chain.getLowNullifierMembershipWitness(
     frozenTipHash,
     siloedNullifier,
   );
@@ -111,7 +111,7 @@ export async function buildFrozenDepositRefundProof(
   }
 
   // 3. Frozen tip must be in the freeze archive.
-  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
     frozenTipHash,
   );

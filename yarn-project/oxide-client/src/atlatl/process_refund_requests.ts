@@ -2,7 +2,7 @@ import type { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
@@ -35,9 +35,9 @@ export async function buildProcessRefundFrozenNotesRequest(
   },
 ): Promise<ProcessWithdrawalRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
-  const archive = await resolveArchive(ctx.node, archiveRoot);
+  const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
@@ -95,9 +95,9 @@ export async function buildProcessRefundFrozenDepositRequest(
   },
 ): Promise<ProcessWithdrawalRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
-  const archive = await resolveArchive(ctx.node, archiveRoot);
+  const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     archive,
@@ -156,9 +156,9 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   },
 ): Promise<ProcessWithdrawalRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
-  const frozenArchive = await resolveArchive(ctx.node, archiveRoot);
+  const frozenArchive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     signer: ctx.signer,
     l2Token: ctx.l2Token,
     frozenArchive,

@@ -162,7 +162,7 @@ async function main() {
       try {
         const inboxSiblingPath = await buildInboxSiblingPath(inbox, leafIndex, fromBlock);
         const { txHash } = await l1Ops.refundUnprocessedDeposit(
-          { portal, node, signer: teeSigner, l2Token: l2Token.address },
+          { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
             l1Recipient,
             amount,

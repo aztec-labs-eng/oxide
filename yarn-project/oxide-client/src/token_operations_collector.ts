@@ -6,7 +6,6 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
@@ -25,6 +24,7 @@ import type {
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
 
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
@@ -230,7 +230,7 @@ export interface PortalAssertions {
 }
 
 export async function buildTokenOperation(
-  node: AztecNode,
+  chain: ChainDataSource,
   tokenAddress: AztecAddress,
   anchorBlockHeader: BlockHeader,
   collected: CollectedTokenEffects,
@@ -249,7 +249,7 @@ export async function buildTokenOperation(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i];
       const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
-        node,
+        chain,
         metadata.creationTxHash,
         anchorBlockHash,
       );
@@ -261,7 +261,7 @@ export async function buildTokenOperation(
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
       const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
         ? MembershipWitness.empty(ARCHIVE_HEIGHT)
-        : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
+        : await chain.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(
           `Creation anchor block ${creationMetadata.anchorBlockHash} is not an ancestor of operation anchor block ${anchorBlockHash}`,
@@ -269,7 +269,7 @@ export async function buildTokenOperation(
       }
 
       const signerApprovalWitness = await fetchSignerApprovalWitness(
-        node,
+        chain,
         tokenAddress,
         creationMetadata.publicKey(),
         anchorBlockHash,

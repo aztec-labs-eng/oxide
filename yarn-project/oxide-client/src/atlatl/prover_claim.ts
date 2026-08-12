@@ -50,8 +50,8 @@ export async function buildProverClaim(
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {
-  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token);
-  const archive = await resolveArchive(ctx.node, args.archiveRoot);
+  const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
+  const archive = await resolveArchive(ctx.chain, args.archiveRoot);
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,
     anchorBlockHash: inputs.anchorBlockHash,
@@ -70,7 +70,7 @@ export async function buildProverClaim(
   );
 
   const witness = await computeProverClaimWitness(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
     l1Recipient: inputs.l1Recipient,

@@ -91,7 +91,7 @@ describe('e2e_frozen_notes_refund', () => {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
     }
     return buildFrozenNotesRefundProof(portal.portal, {
-      node: aztecNode,
+      chain: aztecNode,
       signer: opts.signer ?? portal.signer,
       l2Token: portal.contract.address,
       archive,
