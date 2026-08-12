@@ -911,6 +911,8 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
+
+  geo_blocked_countries = var.geo_blocked_countries
 }
 
 module "resolver_db" {
@@ -1221,13 +1223,13 @@ module "shared_config" {
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. The elastic gateway serves it."
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
       value       = module.resolver_gateway.api_endpoint
     }
 
     "shared/resolver-gateway/api-endpoint-url" = {
-      description = "HTTP API base URL of the elastic resolver gateway. The deploy's smoke check hits <this>/health."
-      value       = module.resolver_gateway.api_endpoint
+      description = "Internal API Gateway HTTPS base URL. The deploy's smoke check hits <this>/health directly rather than going through CloudFront, so it does not have to wait for CDN propagation."
+      value       = module.resolver_gateway.api_origin_endpoint
     }
     "shared/resolver-gateway/api-execution-arn" = {
       description = "API execution ARN. The deploy scopes the gateway's invoke permission to <this>/*/*."

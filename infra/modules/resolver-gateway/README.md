@@ -1,6 +1,6 @@
 # resolver-gateway
 
-Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet's egress-only security group, its log group plus rate-limiter-outage alarm, and the HTTP API in front of it.
+Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet's egress-only security group, its log group plus rate-limiter-outage alarm, the HTTP API in front of it, and a CloudFront distribution in front of the API.
 
 **The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time — `deploy/resolver-gateway-stage.sh` creates and updates it imperatively. The API's integration therefore targets a *constructed* function ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
 
@@ -8,12 +8,14 @@ Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk 
 
 CORS lives on the API because browser wallets fetch the gateway cross-origin (MetaMask's CCIP-Read) and the app sends no CORS headers itself.
 
+CloudFront sits in front because HTTP APIs cannot associate a WAF Web ACL directly. The WAF Web ACL (`CLOUDFRONT` scope) carries the geo-block rule and is attached to the distribution. The distribution uses the AWS-managed `AllViewerAndCloudFrontHeaders-2022-06` origin-request policy so `CloudFront-Viewer-Address` reaches the origin — the gateway reads it as the unforgeable client IP for rate-limiter bucketing. Caching is disabled (`CachingDisabled` managed policy); the distribution is a WAF chassis, not a cache.
+
 The alarm exists because failing closed makes a routine cache blip and a persistent misconfiguration (stale AUTH token, wrong endpoint) look identical from outside: in both, every resolve 503s.
 
 ## Inputs
 
-`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `tags`.
+`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `geo_blocked_countries`, `tags`.
 
 ## Outputs
 
-`api_endpoint`, `api_execution_arn`, `function_name`, `execution_role_arn`, `security_group_id`.
+`api_endpoint` (public CloudFront URL), `api_origin_endpoint` (internal API Gateway URL, used by the deploy smoke check), `api_execution_arn`, `function_name`, `execution_role_arn`, `security_group_id`.
