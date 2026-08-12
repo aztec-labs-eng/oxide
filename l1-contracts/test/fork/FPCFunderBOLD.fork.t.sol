@@ -20,7 +20,7 @@ import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 contract FPCFunderBOLDForkTest is MainnetForkFixture {
   IRegistry internal constant AZTEC_REGISTRY = IRegistry(0x35b22e09Ee0390539439E24f06Da43D83f90e298);
   uint256 internal constant AZTEC_ROLLUP_VERSION = 4_248_422_647;
-  address internal constant AZTEC_TOKEN = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
+  address internal constant AZTEC_FEE_ASSET = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
 
@@ -46,7 +46,7 @@ contract FPCFunderBOLDForkTest is MainnetForkFixture {
   }
 
   function test_ConstructorResolvesLiveAztecDeployment() external view {
-    assertEq(address(funder.FEE_ASSET()), AZTEC_TOKEN);
+    assertEq(address(funder.FEE_ASSET()), AZTEC_FEE_ASSET);
     assertEq(address(funder.FEE_JUICE_PORTAL()), 0xaf73Dd51D1eb8a079BB097f39c832cDD00ac691c);
   }
 
