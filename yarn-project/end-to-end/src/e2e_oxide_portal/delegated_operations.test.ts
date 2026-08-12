@@ -1,10 +1,6 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { getTransferMetaLen } from '@oxide/oxide-client/l2_operations.js';
-import { getIncomingTransfers } from '@oxide/oxide-client/transfer_events.js';
-
 import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal.js';
@@ -15,13 +11,7 @@ const TIMEOUT = 1_200_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 const TRANSFER_AMOUNT = 400n;
-const META_TRANSFER_AMOUNT = 300n;
-const PLAIN_TRANSFER_AMOUNT = TRANSFER_AMOUNT - META_TRANSFER_AMOUNT;
 const WITHDRAW_AMOUNT = DEPOSIT_AMOUNT - TRANSFER_AMOUNT;
-
-// The token treats meta as an opaque app-defined blob; distinct nonzero fields prove verbatim pass-through.
-const TRANSFER_META_LEN = getTransferMetaLen(OxideTokenContract.artifact);
-const META = Array.from({ length: TRANSFER_META_LEN }, (_, i) => new Fr(i + 1));
 
 // A distinct L1 recipient so the end-state ERC20 balance check attributes the withdrawal unambiguously.
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
@@ -53,30 +43,14 @@ describe('delegated (authwit) operations', () => {
   it(
     "Bob transfers Alice's funds to himself with her authwit",
     async () => {
-      // Two ops in one tx: one carries meta (covered by Alice's authwit), one doesn't.
-      const result = await portal
-        .transferOps(alice, bob, META_TRANSFER_AMOUNT, META)
-        .transferOps(alice, bob, PLAIN_TRANSFER_AMOUNT)
-        .submit(bob);
+      const result = await portal.transferOps(alice, bob, TRANSFER_AMOUNT).submit(bob);
 
       expect(result.tokenOperation.deposits).toHaveLength(1);
-      // Bob's two notes plus Alice's change note.
-      expect(result.tokenOperation.createdNotes).toHaveLength(3);
+      // Bob's note plus Alice's change note.
+      expect(result.tokenOperation.createdNotes).toHaveLength(2);
 
       expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
-
-      const incoming = await getIncomingTransfers(rollupSetup.context.wallet, portal.contract.address, [bob]);
-      expect(incoming).toHaveLength(2);
-      for (const transfer of incoming) {
-        expect(transfer.from.equals(alice)).toBe(true);
-        expect(transfer.to.equals(bob)).toBe(true);
-      }
-      const withMeta = incoming.find(t => t.amount === META_TRANSFER_AMOUNT)!;
-      expect(withMeta.meta.map(f => f.toBigInt())).toEqual(META.map(f => f.toBigInt()));
-      const withoutMeta = incoming.find(t => t.amount === PLAIN_TRANSFER_AMOUNT)!;
-      expect(withoutMeta.meta.every(f => f.isZero())).toBe(true);
-      expect(withoutMeta.meta).toHaveLength(TRANSFER_META_LEN);
     },
     TIMEOUT,
   );

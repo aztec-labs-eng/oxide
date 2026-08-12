@@ -16,4 +16,3 @@ export * from './published_withdrawal.js';
 export * from './selectors.js';
 export * from './broadcaster.js';
 export * from './token_operations_collector.js';
-export * from './transfer_events.js';

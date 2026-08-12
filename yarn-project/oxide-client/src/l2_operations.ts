@@ -52,10 +52,6 @@ export type Operation =
       from: AztecAddress;
       to: AztecAddress;
       amount: bigint;
-      /**
-       * Opaque app-defined blob of `getTransferMetaLen` fields, delivered to the recipient in the Transfer event and
-       * passed through uninterpreted; absent → all-zero blob.
-       */
       meta?: Fr[];
       authwitNonce?: Fr;
     }
@@ -77,10 +73,6 @@ export interface SubmitResult {
   signOutput: SignTokenOperationOutput;
 }
 
-/**
- * The transfer meta blob's field count, read from the contract ABI. The arity is derived in Noir from the protocol's
- * private-event capacity, so the artifact is the source of truth and a mirrored constant could silently drift.
- */
 export function getTransferMetaLen(artifact: ContractArtifact): number {
   const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
   if (meta?.type.kind !== 'array') {

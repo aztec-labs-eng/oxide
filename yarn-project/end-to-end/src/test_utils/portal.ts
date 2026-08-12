@@ -129,8 +129,8 @@ export class Portal {
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
-  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint, meta?: Fr[]): Promise<TxReceipt> {
-    const { receipt } = await this.transferOps(from, to, amount, meta).submit(from);
+  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
+    const { receipt } = await this.transferOps(from, to, amount).submit(from);
     return receipt;
   }
 
@@ -151,8 +151,8 @@ export class Portal {
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
   /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
-  transferOps(from: AztecAddress, to: AztecAddress, amount: bigint, meta?: Fr[]): this {
-    this.pendingOperations.push({ kind: 'transfer', from, to, amount, meta });
+  transferOps(from: AztecAddress, to: AztecAddress, amount: bigint): this {
+    this.pendingOperations.push({ kind: 'transfer', from, to, amount });
     return this;
   }
 

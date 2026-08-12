@@ -69,8 +69,6 @@ pub contract OxideToken {
     global INITIAL_TRANSFER_CALL_MAX_DEPOSITS: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
-    /// Meta fills the Transfer event to the private-event capacity; the 3 is `from` + `to` + `amount`. Derived so a
-    /// protocol change resizes it in lockstep. Clients read the arity from the contract ABI, not a mirrored constant.
     pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
 
     #[event]
@@ -78,7 +76,7 @@ pub contract OxideToken {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
-        /// Opaque sender-asserted blob, passed through unparsed; its format is an app concern. Sized to fill the
+        /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
         /// event to the private-event capacity, so it costs no extra DA.
         pub meta: [Field; TRANSFER_META_LEN],
     }
