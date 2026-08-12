@@ -86,7 +86,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
-    fpcFundingCut: '250000000000000000',
+    fpcFundingCut: '250000000000000000', // TODO: Number TBD after modelling
     teeFleet: {
       instanceType: 'c5.4xlarge',
       minCapacity: 2,

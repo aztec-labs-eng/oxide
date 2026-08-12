@@ -9,8 +9,6 @@ import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 
-// TODO(alvaro): Figure out if we need to add amountOutMinimum checks.
-
 /// @notice Builds UniversalRouter command inputs for the FPC funder routes.
 library UniversalRouterLib {
   /// @notice `V3_SWAP_EXACT_IN` input. `_recipient` is a raw or sentinel address (`ActionConstants.MSG_SENDER` /

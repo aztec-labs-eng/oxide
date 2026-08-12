@@ -114,7 +114,7 @@ export class FpcFunderCaller {
       gasLimit: gasLimit.toString(),
     });
     // Wait for the tx to settle so the next poll quotes post-call state and cannot double-submit.
-    await l1TxUtils.monitor(state); // TODO(alvaro): Make sure this works under flashbots conditions.
+    await l1TxUtils.monitor(state);
   }
 
   /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata. */

@@ -17,7 +17,7 @@ interface IFPCFunder {
   ///         The bounty is zero when the balance is below the fundable minimum: the call would revert.
   function quoteBounty() external view returns (uint256 balance, uint256 bounty);
 
-  /// @notice The route's input token; the bounty is paid in it.
+  /// @notice The input token; the bounty is paid in it.
   function inputToken() external view returns (IERC20);
 
   function FEE_ASSET() external view returns (IERC20);

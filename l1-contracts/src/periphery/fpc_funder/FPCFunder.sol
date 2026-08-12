@@ -20,6 +20,7 @@ abstract contract FPCFunder is IFPCFunder {
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
   // Caller-bounty and minimum-balance config.
+  // TODO: Numbers TBD after modelling
   uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
   uint256 internal constant MIN_BOUNTY_BPS = 50;
   uint256 internal constant MAX_BOUNTY_BPS = 500;
@@ -66,7 +67,7 @@ abstract contract FPCFunder is IFPCFunder {
     emit Funded(amount, bounty, key, index);
   }
 
-  /// @notice The route's input token; the bounty is paid in it.
+  /// @notice The input token; the bounty is paid in it.
   function inputToken() public view override returns (IERC20) {
     return _token();
   }
@@ -91,9 +92,9 @@ abstract contract FPCFunder is IFPCFunder {
     return MIN_BOUNTY_BPS + ((MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) * elapsed) / BOUNTY_RAMP_DURATION;
   }
 
-  /// @dev The route's input token.
+  /// @dev The input token.
   function _token() internal view virtual returns (IERC20);
 
-  /// @dev Swaps `_amountIn` of the route's input token along the deployment's fixed route into `FEE_ASSET`.
+  /// @dev Swaps `_amountIn` of the input token into `FEE_ASSET`.
   function _swapToFeeAsset(uint256 _amountIn) internal virtual;
 }
