@@ -40,7 +40,7 @@ pub contract OxideToken {
             functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
-        messages::delivery::MessageDelivery,
+        messages::{delivery::MessageDelivery, logs::event::MAX_EVENT_SERIALIZED_LEN},
         note::{
             lifecycle::destroy_note,
             note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
@@ -69,11 +69,16 @@ pub contract OxideToken {
     global INITIAL_TRANSFER_CALL_MAX_DEPOSITS: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
+    pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
+
     #[event]
-    struct Transfer {
+    pub struct Transfer {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
+        /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
+        /// event to the private-event capacity, so it costs no extra DA.
+        pub meta: [Field; TRANSFER_META_LEN],
     }
 
     #[storage]
@@ -102,7 +107,13 @@ pub contract OxideToken {
 
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
+    fn transfer(
+        from: AztecAddress,
+        to: AztecAddress,
+        amount: u128,
+        meta: [Field; TRANSFER_META_LEN],
+        authwit_nonce: Field,
+    ) {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
@@ -128,7 +139,7 @@ pub contract OxideToken {
         );
 
         // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount }).deliver_to(
+        self.emit(Transfer { from, to, amount, meta }).deliver_to(
             to,
             MessageDelivery::onchain_unconstrained(),
         );

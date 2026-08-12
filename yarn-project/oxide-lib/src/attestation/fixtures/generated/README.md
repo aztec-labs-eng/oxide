@@ -36,11 +36,11 @@ Requires `openssl` on `PATH`.
 
 ## Files
 
-| File                | What it is                                                                |
-| ------------------- | ------------------------------------------------------------------------- |
-| `attestation.cose`  | Self-issued COSE_Sign1 document, CBOR-encoded — the input to `registerTee`|
-| `root.der`          | Test root CA cert (P-384, self-signed). Pre-saved by `TestCertManager`    |
-| `cabundle/00.der`   | Intermediate CA, signed by root                                           |
-| `leaf.der`          | Leaf cert that signed the COSE_Sign1, signed by the last intermediate     |
-| `root_args.json`    | `TestCertManager` constructor args (root cert hash / notAfter / pubkey)   |
-| `summary.json`      | Signing keys, PCR0, timestamp, user_data, root cert hash, cabundle count  |
+| File               | What it is                                                                 |
+| ------------------ | -------------------------------------------------------------------------- |
+| `attestation.cose` | Self-issued COSE_Sign1 document, CBOR-encoded — the input to `registerTee` |
+| `root.der`         | Test root CA cert (P-384, self-signed). Pre-saved by `TestCertManager`     |
+| `cabundle/00.der`  | Intermediate CA, signed by root                                            |
+| `leaf.der`         | Leaf cert that signed the COSE_Sign1, signed by the last intermediate      |
+| `root_args.json`   | `TestCertManager` constructor args (root cert hash / notAfter / pubkey)    |
+| `summary.json`     | Signing keys, PCR0, timestamp, user_data, root cert hash, cabundle count   |
