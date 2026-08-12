@@ -693,8 +693,7 @@ export async function ensureRegistrarLambda(
       OXIDE_DEPLOYMENT_ENV: opts.deploymentEnvName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
-      // The private collector's OTLP endpoint for the balance gauges; the handler passes the
-      // service identity and version programmatically.
+      // The private collector's OTLP endpoint, for the balance gauges.
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: opts.otelCollectorEndpoint,
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',

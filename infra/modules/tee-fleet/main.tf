@@ -651,10 +651,10 @@ resource "aws_sns_topic" "fleet_alarms" {
   tags = var.tags
 }
 
-# The registrar key is shared by every version's registrar, so this gauge is deployment-env-level; the
-# per-version fee-juice alarm lives with the version. The balance only moves when a registrar spends,
-# so datapoints are sparse: ignore missing data and alarm on the latest reading. The dimension set
-# without service.version is declared for this metric in modules/otel-collector/config.yaml.tftpl.
+# The registrar key is shared by every version's registrar, so this gauge is deployment-env-level
+# (modules/otel-collector declares its version-free dimension set); the per-version fee-juice alarm
+# lives with the version. The balance only moves when a registrar spends, so datapoints are sparse:
+# ignore missing data and alarm on the latest reading.
 resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
   alarm_name        = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
   alarm_description = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."

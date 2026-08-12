@@ -12,14 +12,11 @@ import { ethereumHost, l1PrivateKey, nodeUrl } from './env.js';
 import type { DeploymentEnv } from './state.js';
 
 /**
- * Registration gas gauges, published at the start of each registrar run through the env's private
- * OTel collector (standard OTEL_EXPORTER_OTLP_METRICS_ENDPOINT wiring; without it this is a no-op).
- * The registrar key is shared env-wide, so its ETH gauge is per [Env] (a dedicated awsemf
- * dimension set drops service.version); the fee payer — the version's operator account — is per
- * [Env, Version].
+ * Registration gas gauges, published at the start of each registrar run. The registrar key is
+ * shared env-wide, so its ETH gauge is alarmed per [Env]; the fee payer — the version's operator
+ * account — is per [Env, Version].
  *
- * The registrar is a short-lived Lambda: record then flush, and never stop() — the module-level
- * telemetry client must survive for warm re-invocations of the same container.
+ * Record then flush, never stop(): the telemetry client must survive warm Lambda re-invocations.
  */
 export async function publishFleetBalanceMetrics(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: 'oxide-tee-registrar', serviceVersion: version });
