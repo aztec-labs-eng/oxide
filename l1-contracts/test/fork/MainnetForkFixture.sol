@@ -4,7 +4,8 @@ pragma solidity >=0.8.27;
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
 /// @notice Base for the `test/fork/*` suites: puts the mainnet state the tests touch (Curve pools, BOLD/USDC/USDT,
-///         the Chainlink ETH/USD feed) at block `FORK_BLOCK` into the local EVM, with no live RPC.
+///         the Chainlink ETH/USD feed, the Uniswap v3/v4 route, the Aztec deployment) at block `FORK_BLOCK` into the
+///         local EVM, with no live RPC.
 ///
 ///         Default path is offline: `vm.loadAllocs` seeds the committed genesis-allocs fixture and the block env is
 ///         pinned from the sidecar, both produced from a foundry fork cache by `test/fork/repin.sh`. Set

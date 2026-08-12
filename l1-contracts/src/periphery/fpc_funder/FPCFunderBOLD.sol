@@ -46,7 +46,7 @@ contract FPCFunderBOLD is FPCFunder {
     BOLD.forceApprove(address(CURVE_BOLD_USDC_POOL), type(uint256).max);
   }
 
-  function _token() internal view override returns (IERC20) {
+  function _token() internal pure override returns (IERC20) {
     return BOLD;
   }
 

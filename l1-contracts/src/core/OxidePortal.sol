@@ -106,11 +106,16 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     IVerifier unprocessedDeposit;
   }
 
+  /// @dev Grouped so the constructor ABI decoder stays within stack limits.
+  struct FpcFunding {
+    address funder;
+    uint256 cut;
+  }
+
   constructor(
     address _owner,
     address _pool,
-    address _fpcFunder,
-    uint256 _fpcFundingCut,
+    FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IERC20 _underlying,
@@ -121,8 +126,8 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
     POOL = _pool;
-    FPC_FUNDER = _fpcFunder;
-    FPC_FUNDING_CUT = _fpcFundingCut;
+    FPC_FUNDER = _fpcFunding.funder;
+    FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     UNDERLYING = _underlying;

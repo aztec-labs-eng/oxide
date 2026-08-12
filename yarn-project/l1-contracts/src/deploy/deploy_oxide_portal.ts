@@ -47,8 +47,7 @@ export async function deployOxidePortal(
   const { address } = await deployL1Contract(client, OxidePortalAbi, OxidePortalBytecode, [
     args.owner.toString(),
     args.pool.toString(),
-    args.fpcFunder.toString(),
-    args.fpcFundingCut,
+    { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
     args.certManager.toString(),
     args.nitroValidator.toString(),
     args.underlying.toString(),

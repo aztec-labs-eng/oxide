@@ -128,8 +128,7 @@ contract DeployOxide is Script {
       new OxidePortal(
         i.owner,
         d.pool,
-        d.fpcFunder,
-        i.fpcFundingCut,
+        OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.certManager,
         i.nitroValidator,
         i.token,
