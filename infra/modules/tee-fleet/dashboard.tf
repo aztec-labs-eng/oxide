@@ -70,21 +70,34 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
           metrics = [[{ expression = local.mi.traffic_by_outcome, id = "traffic" }]]
         }
       },
+      # One Metrics Insights expression per widget: CloudWatch permits only one such query
+      # per GetMetricData call, and a metric widget renders through exactly one call.
       {
         type   = "metric"
         x      = 12
         y      = 2
-        width  = 12
+        width  = 6
         height = 6
         properties = {
-          title  = "Request duration per version (s, avg and worst)"
-          region = var.region
-          period = 60
-          view   = "timeSeries"
-          metrics = [
-            [{ expression = local.mi.duration_avg, id = "davg", label = "avg" }],
-            [{ expression = local.mi.duration_max, id = "dmax", label = "max" }],
-          ]
+          title   = "Request duration per version (s, avg)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.mi.duration_avg, id = "davg" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 18
+        y      = 2
+        width  = 6
+        height = 6
+        properties = {
+          title   = "Request duration per version (s, worst)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.mi.duration_max, id = "dmax" }]]
         }
       },
       {
@@ -136,17 +149,28 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         type   = "metric"
         x      = 12
         y      = 14
-        width  = 12
+        width  = 6
         height = 6
         properties = {
-          title  = "Discovery and upstream failures by kind (per min)"
-          region = var.region
-          period = 60
-          view   = "timeSeries"
-          metrics = [
-            [{ expression = local.mi.discovery_failures, id = "dfail", label = "discovery" }],
-            [{ expression = local.mi.upstream_failures, id = "ufail", label = "upstream" }],
-          ]
+          title   = "Discovery failures by kind (per min)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.mi.discovery_failures, id = "dfail" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 18
+        y      = 14
+        width  = 6
+        height = 6
+        properties = {
+          title   = "Upstream failures by kind (per min)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.mi.upstream_failures, id = "ufail" }]]
         }
       },
       {
