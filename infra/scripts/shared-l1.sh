@@ -14,13 +14,16 @@
 # deployed source on the block explorer. It is idempotent on the SSM handles
 # above — re-running once they exist is a no-op unless you pass --force.
 #
-# Secret handling: the deployer key, the L1 RPC URL (carries a provider API key),
-# and the Etherscan key all come from Secrets Manager. The RPC + Etherscan key are
-# passed to forge via the environment (ETH_RPC_URL / ETHERSCAN_API_KEY), never
-# argv. The deployer key is imported into an ephemeral, password-protected forge
-# keystore under a 0600 temp dir (shredded on exit); it appears in a process's
-# argv only for the sub-second `cast wallet import`, after which forge broadcasts
-# from the keystore. Nothing sensitive lands in shell history or on durable disk.
+# Secret handling: the L1 RPC URL (carries a provider API key) and the Etherscan
+# key come from Secrets Manager and are passed to forge via the environment
+# (ETH_RPC_URL / ETHERSCAN_API_KEY), never argv.
+#
+# The deployer signs through KMS when infra/keys has provisioned a key for this
+# deployment env — forge's `--aws`, so no key material exists anywhere in the run.
+# Without one it falls back to Secrets Manager: the key is imported into an
+# ephemeral, password-protected forge keystore under a 0600 temp dir (shredded on
+# exit), appearing in a process's argv only for the sub-second `cast wallet
+# import`. Either way nothing sensitive lands in shell history or durable disk.
 #
 # Usage:
 #   scripts/shared-l1.sh [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
@@ -139,6 +142,10 @@ CERT_PARAM="$L1/cert-manager"
 VALIDATOR_PARAM="$L1/nitro-validator"
 PRICE_FEED_PARAM="$L1/price-feed"
 CHAINID_PARAM="$L1/chain-id"
+
+# Published by the infra/keys root; absent on an env whose keys have not been provisioned.
+DEPLOYER_KEY_ARN_PARAM="/oxide/${DEPLOYMENT_ENV_NAME}/keys/deployer/arn"
+DEPLOYER_KEY_ADDR_PARAM="/oxide/${DEPLOYMENT_ENV_NAME}/keys/deployer/address"
 
 KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url"
@@ -298,21 +305,42 @@ if [ "$DEPLOY_TOKEN" = false ]; then
   echo "Seeded token: ${TOKEN_ADDRESS} (symbol=${TOKEN_SYMBOL}, decimals=${TOKEN_DECIMALS})"
 fi
 
-# ---------- Import deployer key into an ephemeral keystore ----------
+# ---------- Resolve the deployer signer ----------
+#
+# KMS when infra/keys has published a deployer key for this deployment env, the ephemeral keystore
+# otherwise. Both paths stay until the whole estate has moved, so an account without the keys root
+# applied still deploys. On the KMS path nothing materialises key material: forge signs through
+# `--aws` (present in the pinned v1.4.1) and KEY_SECRET is never read.
+#
+# The address comes from SSM, because --sender is needed before any signature exists. If it
+# disagrees with the key, forge simulates as one address and broadcasts as another.
 
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
 
-DEPLOYER_KEY="$(sm_get "$KEY_SECRET")"
-[ -n "$DEPLOYER_KEY" ] || die "empty ${KEY_SECRET} — seed it with scripts/seed-secrets.sh."
+KEY_ARN="$(ssm_get "$DEPLOYER_KEY_ARN_PARAM")"
 
-KS_PW="$(openssl rand -hex 24)"
-printf '%s' "$KS_PW" > "$WORKDIR/pw"; chmod 600 "$WORKDIR/pw"
-CAST_UNSAFE_PASSWORD="$KS_PW" cast wallet import \
-  --private-key "$DEPLOYER_KEY" --keystore-dir "$WORKDIR/ks" oxide-deployer >/dev/null
-unset DEPLOYER_KEY
-KS_FILE="$WORKDIR/ks/oxide-deployer"
-DEPLOYER_ADDR="$(cast wallet address --keystore "$KS_FILE" --password-file "$WORKDIR/pw")"
+if [ -n "$KEY_ARN" ]; then
+  DEPLOYER_ADDR="$(ssm_get "$DEPLOYER_KEY_ADDR_PARAM")"
+  [ -n "$DEPLOYER_ADDR" ] \
+    || die "${DEPLOYER_KEY_ARN_PARAM} is set but ${DEPLOYER_KEY_ADDR_PARAM} is not — re-apply infra/keys."
+  export AWS_KMS_KEY_ID="$KEY_ARN"
+  SIGNER_ARGS=(--aws)
+  SIGNER_DESC="KMS (${KEY_ARN})"
+else
+  DEPLOYER_KEY="$(sm_get "$KEY_SECRET")"
+  [ -n "$DEPLOYER_KEY" ] || die "empty ${KEY_SECRET} — seed it with scripts/seed-secrets.sh."
+
+  KS_PW="$(openssl rand -hex 24)"
+  printf '%s' "$KS_PW" > "$WORKDIR/pw"; chmod 600 "$WORKDIR/pw"
+  CAST_UNSAFE_PASSWORD="$KS_PW" cast wallet import \
+    --private-key "$DEPLOYER_KEY" --keystore-dir "$WORKDIR/ks" oxide-deployer >/dev/null
+  unset DEPLOYER_KEY
+  KS_FILE="$WORKDIR/ks/oxide-deployer"
+  DEPLOYER_ADDR="$(cast wallet address --keystore "$KS_FILE" --password-file "$WORKDIR/pw")"
+  SIGNER_ARGS=(--keystore "$KS_FILE" --password-file "$WORKDIR/pw")
+  SIGNER_DESC="an ephemeral keystore"
+fi
 
 # ---------- Funding guard ----------
 
@@ -323,6 +351,7 @@ cat <<EOF
 Ready to deploy.
   chain id : ${CHAIN_ID}
   deployer : ${DEPLOYER_ADDR}  (balance ${BAL} wei)
+  signs by : ${SIGNER_DESC}
   verify   : $( [ "$VERIFY" = true ] && echo "yes (Etherscan V2)" || echo "no (--no-verify)" )
 EOF
 
@@ -357,7 +386,7 @@ fi
 echo "== Broadcast =="
 (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
   --sig "deployVersionIndependentContracts()" \
-  --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
+  --rpc-url l1 "${SIGNER_ARGS[@]}" \
   --sender "$DEPLOYER_ADDR" --broadcast)
 
 # ---------- Capture deployed addresses from the broadcast record ----------

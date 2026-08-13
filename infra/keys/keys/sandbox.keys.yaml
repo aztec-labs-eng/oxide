@@ -28,6 +28,12 @@ keys:
       name: oxide-sandbox-deployer
       description: Oxide sandbox L1 deployer — forge --aws signer
       byok: false
+      # The deploy assumes oxide-deploy, so without this grant `forge --aws` gets AccessDenied on
+      # every broadcast and the rig can only be driven by hand from an Identity Center session. The
+      # account-wide human path still applies (this key names no human_signers of its own), so both
+      # work — which is the point: the unattended loop rebuilds, and the human path stays
+      # exercisable. Mainnet's deployer is a one-shot laptop run and must not copy this.
+      workload_role_arns: ["arn:aws:iam::REPLACE_WITH_SANDBOX_ACCOUNT_ID:role/oxide-deploy"]
       two_person_rule: >-
         accepted-risk: testnet. This key exists to prove the forge --aws path works before the
         mainnet deployer runs once, from a laptop, with no second party.

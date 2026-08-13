@@ -170,8 +170,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (plan) {
-    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass.
-    const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
+    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass. Only
+    // the address is needed, so take the published one when it exists rather than reading the key.
+    const deployer =
+      (await state.signingKeyAddress('deployer')) ??
+      privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
     forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? deployer;
     console.error('== Simulation (no broadcast) ==');
     execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
@@ -186,17 +189,23 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Ephemeral deployer keystore + funding guard.
-  const ks = importDeployerKeystore(await state.deployerKey());
+  // Deployer signer (KMS when the key is provisioned, ephemeral keystore otherwise) + funding guard.
+  const signer = await resolveDeployerSigner(state);
   try {
-    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? ks.address;
+    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? signer.address;
+    Object.assign(forgeEnv, signer.env);
 
     const client = createPublicClient({ transport: http(l1RpcUrl) });
-    const balance = await client.getBalance({ address: ks.address as `0x${string}` });
+    const balance = await client.getBalance({ address: signer.address as `0x${string}` });
     if (balance === 0n) {
-      throw new Error(`deployer ${ks.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`);
+      throw new Error(
+        `deployer ${signer.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`,
+      );
     }
-    console.error(`Ready to deploy the '${version}' L1 tuple: deployer/owner=${ks.address} (balance ${balance} wei)`);
+    console.error(
+      `Ready to deploy the '${version}' L1 tuple: deployer/owner=${signer.address} ` +
+        `via ${signer.kind} (balance ${balance} wei)`,
+    );
 
     if (!autoYes && process.stdin.isTTY) {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -210,25 +219,13 @@ export async function run(opts?: StepOpts): Promise<void> {
       }
     }
 
-    // --sender pins the script-frame msg.sender to the keystore signer: the deploy scripts read
+    // --sender pins the script-frame msg.sender to the broadcasting signer: the deploy scripts read
     // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
-    // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
+    // at its default sender while the broadcast txs sign as the signer — owner-only config reverts.
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
-        [
-          'script',
-          script,
-          '--rpc-url',
-          'l1',
-          '--sender',
-          ks.address,
-          '--keystore',
-          ks.keystoreFile,
-          '--password-file',
-          ks.passwordFile,
-          '--broadcast',
-        ],
+        ['script', script, '--rpc-url', 'l1', '--sender', signer.address, ...signer.forgeArgs, '--broadcast'],
         { cwd: L1_DIR, env, stdio: 'inherit' },
       );
 
@@ -282,8 +279,62 @@ export async function run(opts?: StepOpts): Promise<void> {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
-    ks.cleanup();
+    signer.cleanup();
   }
+}
+
+interface DeployerSigner {
+  /** For `--sender` and the funding guard. */
+  address: string;
+  /** How it signs, for the pre-broadcast banner. */
+  kind: string;
+  /** Signing flags appended to every `forge script` broadcast. */
+  forgeArgs: string[];
+  /** Extra environment forge needs (the KMS key id; empty for the keystore). */
+  env: NodeJS.ProcessEnv;
+  cleanup: () => void;
+}
+
+/**
+ * Prefer the KMS deployer key when `infra/keys` has published one for this deployment env, and fall
+ * back to the ephemeral keystore otherwise. Both paths are kept until the whole estate has moved,
+ * so a sandbox rebuild runs either way and a KMS problem never blocks a deploy.
+ *
+ * forge signs against KMS natively with `--aws` + `AWS_KMS_KEY_ID` (present in the pinned v1.4.1),
+ * so this path never materialises key material: no `cast wallet import`, no keystore on disk, and
+ * the raw `portal-deployer-key` secret is not read at all.
+ *
+ * The address comes from SSM rather than from the key, because `--sender` is needed before any
+ * signature exists. That makes the published address load-bearing: if it disagrees with the key,
+ * forge simulates as one address and broadcasts as another, and the owner-only calls revert.
+ */
+async function resolveDeployerSigner(state: VersionState): Promise<DeployerSigner> {
+  const keyArn = await state.signingKeyArn('deployer');
+  if (keyArn) {
+    const address = await state.signingKeyAddress('deployer');
+    if (!address) {
+      throw new Error(
+        `${state.keyParam('deployer', 'arn')} is set but ${state.keyParam('deployer', 'address')} is not. ` +
+          'Re-apply infra/keys — the address is published with the ARN and --sender needs it.',
+      );
+    }
+    return {
+      address,
+      kind: `KMS (${keyArn})`,
+      forgeArgs: ['--aws'],
+      env: { AWS_KMS_KEY_ID: keyArn },
+      cleanup: () => {},
+    };
+  }
+
+  const ks = importDeployerKeystore(await state.deployerKey());
+  return {
+    address: ks.address,
+    kind: 'an ephemeral keystore',
+    forgeArgs: ['--keystore', ks.keystoreFile, '--password-file', ks.passwordFile],
+    env: {},
+    cleanup: ks.cleanup,
+  };
 }
 
 function ensureBuilt(): void {

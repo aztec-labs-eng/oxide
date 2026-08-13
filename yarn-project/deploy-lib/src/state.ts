@@ -231,6 +231,10 @@ export class VersionState {
   sharedParam(key: string): string {
     return `${this.prefix}/shared/${key}`;
   }
+  /** /oxide/<deployment-env>/keys/<id>/<key> — published by the `infra/keys` root, one entry per manifest key. */
+  keyParam(id: string, key: string): string {
+    return `${this.prefix}/keys/${id}/${key}`;
+  }
   private secretId(key: string): string {
     return `oxide/${this.deploymentEnv}/${key}`;
   }
@@ -588,6 +592,27 @@ export class VersionState {
       throw new Error(`Secret ${id} is not an http(s) URL.`);
     }
     return value;
+  }
+
+  // ── KMS signing keys ────────────────────────────────────────────────────────
+  //
+  // Published by the `infra/keys` root, one pair per provisioned manifest entry. Both reads are
+  // optional on purpose: an env whose keys root has not been applied has no such parameters, and
+  // every consumer keeps its Secrets Manager path until the whole estate has moved — so a missing
+  // key handle degrades to the raw-key path rather than failing a deploy.
+
+  /** KMS key ARN for a manifest key id, or undefined when `infra/keys` has not been applied here. */
+  signingKeyArn(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'arn'));
+  }
+
+  /**
+   * The address the key derives, published alongside the ARN. Read it rather than deriving it from
+   * key material: it is what a signer asserts its recovered address against, and it lets a caller
+   * that only needs the address avoid touching a key at all.
+   */
+  signingKeyAddress(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'address'));
   }
 
   async deployerKey(): Promise<string> {
