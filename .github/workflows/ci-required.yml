@@ -91,6 +91,10 @@ jobs:
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
+              // Path-filtered on the deploy-applied Terraform roots. Listed because the deploy
+              // applies them unattended — a root that fails to validate breaks a deploy, not a
+              // reviewed hand-apply.
+              { name: 'terraform validate (infra roots)', skipOk: true },
               // Path-filtered: only runs when `.github/workflows/**` changes.
               { name: 'actionlint', skipOk: true },
               { name: 'top-level permissions declared', skipOk: true },
