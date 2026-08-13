@@ -15,7 +15,7 @@ interface IFPCFunder {
 
   /// @notice Balance of the input token and the caller bounty a `swapAndDepositAsFeeJuice()` in this block pays.
   ///         The bounty is zero when the balance is below the fundable minimum: the call would revert.
-  function quoteBounty() external view returns (uint256 balance, uint256 bounty);
+  function quoteBalanceAndBounty() external view returns (uint256 balance, uint256 bounty);
 
   /// @notice The input token; the bounty is paid in it.
   function inputToken() external view returns (IERC20);

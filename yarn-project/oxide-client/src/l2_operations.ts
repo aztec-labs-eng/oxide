@@ -39,7 +39,10 @@ import {
 export interface L2SubmitContext {
   wallet: Wallet;
   node: AztecNode;
-  /** Fee payment for the submission; unset pays from the sender's own fee-juice balance. */
+  /**
+   * Fee payment for the submission; unset pays from the sender's own fee-juice balance. Configurable because the
+   * deployment scripts pay the fee directly and the operation scripts use the FPC.
+   */
   paymentMethod?: FeePaymentMethod;
 }
 

@@ -11,7 +11,7 @@ import { type Address, type Hex, createPublicClient, createWalletClient, formatU
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
-import { type FundedDeposit, claimFundedDeposit } from '../../lib/fpc_claims.js';
+import { type FundedDeposit, waitForFPCDepositToBeClaimableAndClaim } from '../../lib/fpc_claims.js';
 import { mirrorOperatorFromSsm } from '../../lib/operator_alias.js';
 import type { StepOpts } from '../cli_args.js';
 
@@ -141,7 +141,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   await hydrateProcessEnvFor(deploymentEnv, version);
   const operatorAlias = await mirrorOperatorFromSsm(deploymentEnv, version);
   const ctx = await setupContext({ aliases: [operatorAlias] });
-  await claimFundedDeposit(ctx.node, ctx.wallet, ctx.accounts[operatorAlias].address, l2Beneficiary, deposit);
+  await waitForFPCDepositToBeClaimableAndClaim(
+    ctx.node,
+    ctx.wallet,
+    ctx.accounts[operatorAlias].address,
+    l2Beneficiary,
+    deposit,
+  );
   console.error(`FPC beneficiary ${l2Beneficiary.toString()} funded with fee juice for '${version}'.`);
 }
 

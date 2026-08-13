@@ -16,7 +16,8 @@ import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Receives the Portal's FPC funding cuts and converts them into fee juice for a fixed L2 beneficiary.
+/// @notice Receives the Portal's FPC funding cuts, converts them into fee juice and deposits the fee juice into the
+///         FPC that all the users share.
 ///         Mainnet route, BOLD to AZTEC via: BOLD -> USDC on Curve, then USDC -> WETH on Uniswap v3, eth unwrap,
 ///         and native ETH -> AZTEC
 contract FPCFunderBOLD is IFPCFunder {
@@ -80,7 +81,7 @@ contract FPCFunderBOLD is IFPCFunder {
    *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
    */
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
-    (uint256 balance, uint256 bounty) = quoteBounty();
+    (uint256 balance, uint256 bounty) = quoteBalanceAndBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
     $lastFundedAt = block.timestamp;
@@ -102,7 +103,7 @@ contract FPCFunderBOLD is IFPCFunder {
 
   /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
   ///         zero when the balance is below the fundable minimum.
-  function quoteBounty() public view override returns (uint256 balance, uint256 bounty) {
+  function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
     balance = BOLD.balanceOf(address(this));
     if (balance < MIN_FUNDABLE_BALANCE) {
       return (balance, 0);
@@ -121,6 +122,7 @@ contract FPCFunderBOLD is IFPCFunder {
   }
 
   /// @dev Swaps `_amountIn` BOLD along the pinned route into `FEE_ASSET`.
+  ///      We do not care about pool manipulation as the amounts swapped are not sandwich-worthy.
   function _swapToFeeAsset(uint256 _amountIn) private {
     // The Curve pool pays the router directly; the v3 leg then spends from the router's balance.
     uint256 usdcOut = CURVE_BOLD_USDC_POOL.exchange(
