@@ -588,8 +588,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
-  // TODO(benesjan): There is so much indirection everywhere. There is no need for this. Also don't mix in refund
-  // and withdraw terminology as that makes the code incomprehensible and it the
+  // TODO(benesjan): make it clearer that this processes refunds as well.
   function processWithdrawal(bytes calldata _processData)
     external
     override(ITippedPortal)
