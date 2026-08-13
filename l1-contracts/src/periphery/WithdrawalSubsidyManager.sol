@@ -162,16 +162,17 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     }
 
     uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
-    if (gasPrice <= _startPriceWei) {
-      // Gas price is below the need of subsidy. The 0.1 USD min tip covers the cost.
-      return 0;
-    }
+    // Below the start price the 0.1 USD min tip covers the cost, so the quote is zero. That zero is computed with a
+    // branchless `max` instead of an early return, which keeps the quote's own gas cost the same at every gas price.
+    // `eth_estimateGas` runs the call with `tx.gasprice == 0`, so a cheap sub-threshold branch would hand the caller
+    // a gas limit that does not cover the feed reads below, and the real transaction would run out of gas.
+    uint256 excessPriceWei = Math.max(gasPrice, _startPriceWei) - _startPriceWei;
 
     uint256 totalGas =
       _measuredGasUsed + TX_OVERHEAD_GAS + _numOperations * _perOpBaseGas + PER_PATH_STEP_GAS * _totalPathLength;
 
     // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
-    uint256 quoted = Math.mulDiv(totalGas * (gasPrice - _startPriceWei), _tokenWeiPerEth(), 1e18);
+    uint256 quoted = Math.mulDiv(totalGas * excessPriceWei, _tokenWeiPerEth(), 1e18);
     quoted = Math.min(quoted, _numOperations * _maxSubsidyPerOperation);
     if (TOKEN.balanceOf(address(this)) < quoted) {
       return 0;
