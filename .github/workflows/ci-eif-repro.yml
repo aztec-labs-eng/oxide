@@ -1,0 +1,37 @@
+name: ci-eif-repro
+
+# Every published PCR0 rests on the EIF build being deterministic at the released commit. This
+# workflow double-builds the enclave cold (enclave/test/reproduce.sh prunes the buildx cache
+# between builds) and fails if the image ID or PCR0 drifts. It runs the pinned nitro-builder
+# container for EIF assembly, so a plain ubuntu runner asserts real PCR0 equality, no Nitro
+# hardware involved.
+#
+# Triggers: release tags (the moment a reproducible PCR0 actually matters) and manual
+# dispatch, so enclave changes can be checked ad hoc before they ship. Not on every PR: the
+# cold double-build costs two full workspace builds. Combining a tag trigger with `paths:`
+# filters is a footgun (tag pushes carry no diff, so paths can skip the run), hence no
+# paths-scoped main trigger here.
+#
+# It uses the placeholder portal context, which exercises the identical pipeline; the real
+# context only changes four ENV values in the final layer.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eif-repro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Double-build the enclave and diff image ID + PCR0
+        run: ./enclave/test/reproduce.sh

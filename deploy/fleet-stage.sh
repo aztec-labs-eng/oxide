@@ -110,23 +110,15 @@ if all_present; then
   EIF_SHA="$(aws s3api head-object --bucket "$EIF_BUCKET" --key "$EIF_S3_KEY" --query 'Metadata.sha256' --output text)"
   [ -n "$PCR0" ] && [ "$PCR0" != null ] || die "measurements for ${TAG} missing PCR0."
 else
-  log "== Build enclave image =="
-  "${REPO_ROOT}/enclave/build.sh"
-
-  # ---------- EIF build + local PCR0 measurement ----------
-  # nitro-cli runs inside a container with the Docker socket mounted; build-enclave only talks to
-  # the daemon, so no Nitro hardware is involved and the measurement is exactly what hosts will run.
-  log "== Build EIF + measure PCR0 (nitro-cli in Docker) =="
+  # build.sh does the whole measured pipeline: docker image + EIF assembly through the pinned
+  # nitro-builder container (build-enclave only talks to the Docker daemon, no Nitro hardware).
+  # The measurement is exactly what hosts will run.
+  log "== Build enclave image + EIF (enclave/build.sh) =="
+  "${REPO_ROOT}/enclave/build.sh" >&2
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT
-  docker build -q -f "${REPO_ROOT}/enclave/nitro-builder.Dockerfile" -t oxide-nitro-builder "${REPO_ROOT}/enclave" >&2
-  docker run --rm \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    -v "$WORK":/out \
-    oxide-nitro-builder build-enclave \
-    --docker-uri oxide-tee-enclave:latest \
-    --output-file /out/oxide-tee.eif \
-    | tee "$WORK/measurements.json" >&2
+  cp "${REPO_ROOT}/enclave/oxide-tee.eif" "$WORK/oxide-tee.eif"
+  cp "${REPO_ROOT}/enclave/measurements.json" "$WORK/measurements.json"
   PCR0="$(jq -r '.Measurements.PCR0' "$WORK/measurements.json")"
   EIF_SHA="$(sha256sum "$WORK/oxide-tee.eif" | awk '{print $1}')"
   [ -n "$PCR0" ] && [ "$PCR0" != null ] || die "nitro-cli did not report a PCR0."
