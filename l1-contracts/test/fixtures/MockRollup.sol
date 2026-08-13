@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 contract MockRollup {
   mapping(uint256 checkpointNumber => bytes32 archiveRoot) internal archives;
@@ -13,6 +15,8 @@ contract MockRollup {
   mapping(uint256 epoch => mapping(uint256 length => mapping(address prover => bool))) internal hasSubmitted;
   IInbox internal inbox;
   IOutbox internal outbox;
+  IERC20 internal feeAsset;
+  IFeeJuicePortal internal feeAssetPortal;
 
   function setArchive(uint256 _checkpointNumber, bytes32 _archiveRoot) external {
     archives[_checkpointNumber] = _archiveRoot;
@@ -61,6 +65,22 @@ contract MockRollup {
 
   function getOutbox() external view returns (IOutbox) {
     return outbox;
+  }
+
+  function setFeeAsset(IERC20 _feeAsset) external {
+    feeAsset = _feeAsset;
+  }
+
+  function getFeeAsset() external view returns (IERC20) {
+    return feeAsset;
+  }
+
+  function setFeeAssetPortal(IFeeJuicePortal _feeAssetPortal) external {
+    feeAssetPortal = _feeAssetPortal;
+  }
+
+  function getFeeAssetPortal() external view returns (IFeeJuicePortal) {
+    return feeAssetPortal;
   }
 
   function getVersion() external pure returns (uint256) {

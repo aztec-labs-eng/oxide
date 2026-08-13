@@ -5,8 +5,12 @@ import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
+import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
 
@@ -24,10 +28,20 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_ACCOUNT_REGISTRY", vm.toString(address(accountRegistry)));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
+    vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
+    // A real token: the funder's constructor approves the fee juice portal on it.
+    TestERC20 feeAsset = new TestERC20("Fee", "FEE", address(this));
+    rollup.setFeeAsset(IERC20(address(feeAsset)));
+    rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
 
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
     assertEq(address(OxidePortal(d.portal).UNDERLYING()), address(underlying));
+    assertEq(OxidePortal(d.portal).FPC_FUNDER(), d.fpcFunder);
+    assertEq(OxidePortal(d.portal).FPC_FUNDING_CUT(), 25e16); // defaults to 0.25 USD in an 18-dec stablecoin
+    assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
+    assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
+    assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));
     (uint128 approximateMinProfit, uint128 max, uint128 minFee) =
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);

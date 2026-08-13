@@ -28,6 +28,9 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
+  IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
+  // Every custom error of the periphery contracts, so a client can decode a revert by name.
+  Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
   IDepositSubsidyManager: {
     root: FOUNDRY_OUT,
     rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
@@ -81,6 +84,9 @@ const TARGETS = {
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
   // Test-only operation target — pays a fixed reward to its caller; e2e drives the executor with it.
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
+  FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
+  // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
+  MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },

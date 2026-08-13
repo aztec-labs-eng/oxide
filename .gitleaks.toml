@@ -40,6 +40,10 @@ regexes = [
   # otherwise.
   '''0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250''',
 
+  # Mainnet AZTEC fee asset. A public contract address, but 40 hex chars, so the generic-api-key rule
+  # flags it whenever it is assigned to a token-named constant.
+  '''(?i)0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2''',
+
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 

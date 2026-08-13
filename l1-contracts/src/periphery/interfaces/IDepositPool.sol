@@ -12,7 +12,7 @@ interface IDepositPool {
     bytes32 recipientCommitment,
     address subsidyManager,
     address depositFeeStore
-  ) external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
+  ) external returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
   // A rollup version to which the deposit pool is linked.
   function rollupVersion() external view returns (uint256);

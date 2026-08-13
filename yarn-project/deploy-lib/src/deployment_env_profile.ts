@@ -18,6 +18,8 @@ export interface DeploymentEnvProfile {
   doesEns: boolean;
   /** Whether the per-version deploy runs the relayer steps (seeded key, relayer host, resolver cutover). */
   requiresRelayer: boolean;
+  /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
+  fpcFundingCut: string;
   /** TEE fleet sizing. `instanceType` is the enclave host EC2 type (the `OXIDE_FLEET_INSTANCE_TYPE` env var
    *  overrides it per deploy). `minCapacity` is applied by 04-register (never before the PCR0 approval);
    *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
@@ -48,6 +50,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
+    fpcFundingCut: '250000000000000000',
     teeFleet: {
       instanceType: 'c5.xlarge',
       minCapacity: 1,
@@ -65,6 +68,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
+    fpcFundingCut: '250000000000000000',
     teeFleet: {
       instanceType: 'c5.xlarge',
       minCapacity: 1,
@@ -82,6 +86,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
+    fpcFundingCut: '250000000000000000',
     teeFleet: {
       instanceType: 'c5.4xlarge',
       minCapacity: 2,

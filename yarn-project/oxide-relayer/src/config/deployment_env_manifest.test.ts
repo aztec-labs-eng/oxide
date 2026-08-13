@@ -13,6 +13,7 @@ const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
+const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 const CURRENT = {
@@ -25,6 +26,7 @@ const CURRENT = {
   depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
   withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
   operationExecutor: OPERATION_EXECUTOR,
+  fpcFunder: FPC_FUNDER,
 };
 
 function document(): string {
@@ -59,6 +61,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
     expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
+    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });
 
   it('reads an unprovisioned subsidy manager as the zero address', async () => {

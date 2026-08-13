@@ -485,3 +485,99 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }
+
+contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
+  uint256 internal constant CUT = 25e16;
+
+  function setUp() public override {
+    fpcFundingCut = CUT;
+    super.setUp();
+  }
+
+  function test_GivenValidWithdrawal_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-cut-happy")
+  {
+    // it should skim the cut to the funder and pay the recipient the remainder
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount - CUT);
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount - CUT);
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
+    assertEq(underlying.balanceOf(address(portal)), 0);
+  }
+
+  function test_GivenProverTip_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-cut-tip")
+  {
+    // it should take the cut on top of the tips and keep the tip in escrow
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = 2 ether;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount - p.proverTip - CUT);
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
+  }
+
+  function test_GivenNetBelowCut_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-cut-dust")
+  {
+    // it should cap the cut at the net amount so the withdrawal clears instead of reverting
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.amount = CUT / 2;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, 0);
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore);
+    assertEq(underlying.balanceOf(FPC_FUNDER), p.amount);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
+  }
+
+  function test_GivenPortalIsFrozen_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-cut-frozen")
+  {
+    // it should waive the cut on post-freeze finalization of a pre-freeze withdrawal
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 1;
+    _setCheckpoint(2);
+    _freezeAsOwner();
+
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertEq(underlying.balanceOf(FPC_FUNDER), 0);
+  }
+}

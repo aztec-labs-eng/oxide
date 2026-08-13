@@ -112,6 +112,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
+    fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,

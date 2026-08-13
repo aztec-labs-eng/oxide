@@ -22,6 +22,7 @@ describe('profileFor', () => {
         stagesServices: true,
         doesEns: true,
         requiresRelayer: true,
+        fpcFundingCut: '250000000000000000',
         teeFleet: {
           instanceType: 'c5.xlarge',
           minCapacity: 1,
@@ -43,6 +44,7 @@ describe('profileFor', () => {
       stagesServices: true,
       doesEns: false,
       requiresRelayer: false,
+      fpcFundingCut: '250000000000000000',
       teeFleet: {
         instanceType: 'c5.4xlarge',
         minCapacity: 2,

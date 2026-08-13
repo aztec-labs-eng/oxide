@@ -28,13 +28,18 @@ contract MockDepositPortal is IOxidePortalDeposit {
     TOKEN = _token;
   }
 
-  function deposit(bytes32 recipientCommitment, uint256 amount) external override returns (bytes32 key, uint256 index) {
+  function deposit(bytes32 recipientCommitment, uint256 amount)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+  {
     TOKEN.transferFrom(msg.sender, address(this), amount);
     escrowed += amount;
     lastRecipientCommitment = recipientCommitment;
     lastAmount = amount;
     index = nextIndex++;
     key = keccak256(abi.encode(recipientCommitment, amount, index));
+    creditedAmount = amount;
   }
 }
 
@@ -69,8 +74,7 @@ contract MockDepositPool is IDepositPool {
   {
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
-    (key, index) = PORTAL.deposit(recipientCommitment, amount);
-    forwardedAmount = amount;
+    (key, index, forwardedAmount) = PORTAL.deposit(recipientCommitment, amount);
   }
 }
 

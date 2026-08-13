@@ -26,6 +26,10 @@ const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 
+// The tip-test portal runs with a nonzero FPC funding cut so the processors' policyData predictions are
+// exercised against the portal's skimmed payout.
+const FPC_FUNDING_CUT = 25n;
+
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 // Distinct mnemonic indices for the two competing processors (tip test), the single profit-test processor, and
@@ -117,7 +121,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, fpcFundingCut: FPC_FUNDING_CUT });
 
     // Two independent processors, each with its own funded L1 reward address.
     const l1Signers = PROCESSOR_ADDRESS_INDICES.map(addressIndex =>
@@ -165,9 +169,10 @@ describe('e2e_atlatl_oxide_processor', () => {
     ] as const) {
       const sharedSecretSalt = Fr.random();
       const { event } = await p.deposit(alice, amount, sharedSecretSalt);
-      const { leafIndex: messageLeafIndex, messageKey } = event!;
+      // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
+      const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await p.storeDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
+      await p.storeDeposit(alice, creditedAmount, sharedSecretSalt, messageLeafIndex);
     }
   }, TIMEOUT);
 
@@ -205,7 +210,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       );
 
       const recipientAfter0 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-      expect(recipientAfter0 - recipientBefore).toBe(withdrawnAmount0 - processorTip0 - proverTip0);
+      expect(recipientAfter0 - recipientBefore).toBe(withdrawnAmount0 - processorTip0 - proverTip0 - FPC_FUNDING_CUT);
 
       // Exactly one processor settled the batch and collected the processor tip; the other settled nothing.
       const processorAfter0 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
@@ -240,7 +245,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       );
 
       const recipientAfter1 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-      expect(recipientAfter1 - recipientAfter0).toBe(withdrawnAmount1 - processorTip1 - proverTip1);
+      expect(recipientAfter1 - recipientAfter0).toBe(withdrawnAmount1 - processorTip1 - proverTip1 - FPC_FUNDING_CUT);
 
       // Each processor collected exactly one tip.
       const processorAfter1 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
@@ -267,13 +272,16 @@ describe('e2e_atlatl_oxide_processor', () => {
       );
 
       const recipientAfter2 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-      expect(recipientAfter2 - recipientAfter1).toBe(withdrawnAmount2 - processorTip2 - proverTip2);
+      expect(recipientAfter2 - recipientAfter1).toBe(withdrawnAmount2 - processorTip2 - proverTip2 - FPC_FUNDING_CUT);
 
       // The remaining processor can continue to process withdrawals and claim the tip.
       const processorAfter2 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
       const balanceIncrements2 = processorAfter2.map((balance, i) => balance - processorBefore[i]);
       expect(balanceIncrements2).toContain(processorTip0);
       expect(balanceIncrements2).toContain(processorTip1 + processorTip2);
+
+      // The FPC funder accrued one cut for the deposit and one per finalized withdrawal.
+      expect(await portal.getPublicTokenBalance(portal.fpcFunderAddress)).toBe(4n * FPC_FUNDING_CUT);
     },
     TIMEOUT,
   );

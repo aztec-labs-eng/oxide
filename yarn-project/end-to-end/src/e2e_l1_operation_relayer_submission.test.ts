@@ -214,6 +214,7 @@ async function writeRelayerDeploymentEnvManifest(
               enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
               operationExecutor: args.operationExecutor,
+              fpcFunder: EthAddress.ZERO.toString(),
             },
             history: [],
           },

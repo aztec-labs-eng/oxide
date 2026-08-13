@@ -13,6 +13,7 @@ import {
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
+import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
@@ -107,8 +108,22 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       console.log('early withdrawal proofs disabled; no prover node URL configured.');
     }
 
+    const fpcFunding =
+      config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils
+        ? startFpcFunderCaller(config, manifest.publicConfig, l1TxUtils, priceOracle)
+        : undefined;
+    if (config.modes.includes('fpc-funding') && config.disableSubmission) {
+      console.log('fpc-funding mode is enabled but submission is disabled; FPC funder caller will not start.');
+    }
+
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([deposits?.stop(), l1Operations?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
+    await Promise.all([
+      deposits?.stop(),
+      l1Operations?.stop(),
+      withdrawals?.stop(),
+      earlyProofs?.stop(),
+      fpcFunding?.stop(),
+    ]);
   } finally {
     await state.close();
   }
@@ -224,6 +239,24 @@ function startL1OperationRelayer(
   });
   relayer.start();
   return relayer;
+}
+
+function startFpcFunderCaller(
+  config: RunConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
+  l1TxUtils: QueuedL1TxUtils,
+  priceOracle: ChainlinkPriceOracle,
+): FpcFunderCaller {
+  const caller = FpcFunderCaller.create({
+    fpcFunder: publicConfig.fpcFunder,
+    executor: publicConfig.operationExecutor,
+    l1TxUtils,
+    priceOracle,
+    allowUnprofitable: config.allowUnprofitable,
+    pollIntervalMs: config.fpcFundingPollIntervalMs,
+  });
+  caller.start();
+  return caller;
 }
 
 function waitForShutdown(signal?: AbortSignal): Promise<void> {

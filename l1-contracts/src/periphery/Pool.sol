@@ -177,7 +177,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     bytes32 recipientCommitment,
     address subsidyManager,
     address depositFeeStore
-  ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
+  ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
     // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
     // for more details).
     _requireSIPACaller();
@@ -194,8 +194,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
       require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
-      forwardedAmount = depositAmount - fee;
-      (key, index) = portal.deposit(recipientCommitment, forwardedAmount);
+      (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
     }
 
     _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);

@@ -19,6 +19,8 @@ export interface DeployOxidePortalArgs {
   /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
   owner: EthAddress;
   pool: EthAddress;
+  fpcFunder: EthAddress;
+  fpcFundingCut: bigint;
   certManager: EthAddress;
   nitroValidator: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
@@ -43,6 +45,7 @@ export async function deployOxidePortal(
   const { address } = await deployL1Contract(client, OxidePortalAbi, OxidePortalBytecode, [
     args.owner.toString(),
     args.pool.toString(),
+    { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
     args.certManager.toString(),
     args.nitroValidator.toString(),
     args.underlying.toString(),
