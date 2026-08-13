@@ -17,15 +17,14 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
  *
  * @dev    Deploy:
  *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
- *        OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI=.. OXIDE_PROVER_CLAIM_SUBSIDY_START_PRICE_WEI=.. \
- *        OXIDE_REFUND_SUBSIDY_START_PRICE_WEI=.. \
- *        OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL=.. OXIDE_MAX_SUBSIDY_PER_PROVER_CLAIM=.. \
- *        OXIDE_MAX_SUBSIDY_PER_REFUND=.. \
+ *        OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI=.. OXIDE_REFUND_SUBSIDY_START_PRICE_WEI=.. \
+ *        OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL=.. OXIDE_MAX_SUBSIDY_PER_REFUND=.. \
+ *        OXIDE_SUBSIDY_PER_PROVER_CLAIM=.. \
  *        forge script script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
  *
  *      An unset cap deploys the manager switched off for the operation types it covers: they quote zero until
- *      the owner sets one.
+ *      the owner sets one. The same applies to an unset per-claim prover subsidy.
  */
 contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
@@ -74,11 +73,10 @@ contract DeployWithdrawalSubsidyManager is Script {
 
     p.pricing = WithdrawalSubsidyManager.Pricing({
       withdrawalSubsidyStartPriceWei: vm.envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
-      proverClaimSubsidyStartPriceWei: vm.envOr("OXIDE_PROVER_CLAIM_SUBSIDY_START_PRICE_WEI", uint256(0)),
       refundSubsidyStartPriceWei: vm.envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
       maxSubsidyPerWithdrawal: vm.envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0)),
-      maxSubsidyPerProverClaim: vm.envOr("OXIDE_MAX_SUBSIDY_PER_PROVER_CLAIM", uint256(0)),
-      maxSubsidyPerRefund: vm.envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0))
+      maxSubsidyPerRefund: vm.envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0)),
+      subsidyPerProverClaim: vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0))
     });
   }
 }

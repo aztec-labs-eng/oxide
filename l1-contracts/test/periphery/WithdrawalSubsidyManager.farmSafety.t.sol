@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -50,12 +49,11 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
     fm.setPricing(
       WithdrawalSubsidyManager.Pricing({
         withdrawalSubsidyStartPriceWei: 0,
-        proverClaimSubsidyStartPriceWei: 0,
         refundSubsidyStartPriceWei: 0,
         // Far past anything a one-batch quote can reach, so the clamp never hides the gas model.
         maxSubsidyPerWithdrawal: type(uint128).max,
-        maxSubsidyPerProverClaim: type(uint128).max,
-        maxSubsidyPerRefund: type(uint128).max
+        maxSubsidyPerRefund: type(uint128).max,
+        subsidyPerProverClaim: 0
       })
     );
     vm.txGasPrice(1);
@@ -65,7 +63,6 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
     // instead of a 20,000 gas one. Seeding those balances here removes that first-time cost from the measured
     // floor, exactly as `DepositSubsidyManager` prices the cheapest sweep.
     underlying.mint(PROCESSOR, 1 ether);
-    underlying.mint(PROVER, 1 ether);
     underlying.mint(RECIPIENT, 1 ether);
     underlying.mint(L1_RECIPIENT, 1 ether);
   }
@@ -135,27 +132,6 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
     givenPortalIsFrozen
   {
     _assertRefundModelUnderRealCost(3);
-  }
-
-  // ─── prover claims ───
-
-  // The manager models every claim with `PROVER_CLAIM_OP_BASE_GAS`, so this case pins that constant under the
-  // calldata a real claim ships.
-
-  function test_GivenOneProverClaim_ThenModelStaysUnderTheRealCost()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-farm-prover")
-  {
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(0, 0x1);
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    bytes memory callData =
-      abi.encodeCall(Pool.processProverClaims, (portal, IWithdrawalSubsidyManager(address(fm)), batch));
-
-    (bytes memory ret, uint256 usedByCall) = _submit(callData, PROVER);
-    _assertUnder(abi.decode(ret, (uint256)), callData, usedByCall);
   }
 
   // ─── helpers ───

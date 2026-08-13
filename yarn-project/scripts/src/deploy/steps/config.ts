@@ -2,19 +2,12 @@ import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 
 import { readFileSync } from 'node:fs';
 
-/**
- * `--pricing-config` JSON fields → the env vars `DeployWithdrawalSubsidyManager.s.sol` reads.
- *  These are the withdrawal subsidy manager's economics: the gas price at which each operation type (plain
- *  withdrawals, prover claims, and the refunds withdrawal processing switches to once the portal freezes) starts
- *  drawing subsidy, and how much any one operation may cost the manager once it does.
- */
 export const PRICING_ENV: Record<string, string> = {
   withdrawalSubsidyStartPriceWei: 'OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI',
-  proverClaimSubsidyStartPriceWei: 'OXIDE_PROVER_CLAIM_SUBSIDY_START_PRICE_WEI',
   refundSubsidyStartPriceWei: 'OXIDE_REFUND_SUBSIDY_START_PRICE_WEI',
   maxSubsidyPerWithdrawal: 'OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL',
-  maxSubsidyPerProverClaim: 'OXIDE_MAX_SUBSIDY_PER_PROVER_CLAIM',
   maxSubsidyPerRefund: 'OXIDE_MAX_SUBSIDY_PER_REFUND',
+  subsidyPerProverClaim: 'OXIDE_SUBSIDY_PER_PROVER_CLAIM',
 };
 
 /**

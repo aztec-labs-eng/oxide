@@ -323,9 +323,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     IWithdrawalSubsidyManager _subsidyManager,
     ProverClaimLib.ProverClaim[] calldata _claims
   ) external returns (uint256 totalSubsidy) {
-    uint256 startGas = gasleft();
     uint256 totalTip;
-    uint256 totalPathLength;
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
@@ -340,13 +338,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       _assertContextsMatch(portalContext, c.subsidyContext);
 
       totalTip += portalContext.tip;
-      totalPathLength += portalContext.pathLength;
     }
 
-    if (_claims.length > 0) {
-      totalSubsidy =
-        _subsidyManager.batchProverSubsidy(address(_portal), _claims.length, totalPathLength, startGas - gasleft());
-    }
+    totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
 
     _settleTo(_portal, _subsidyManager, token, msg.sender, totalTip, totalSubsidy);
   }

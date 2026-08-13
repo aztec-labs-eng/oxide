@@ -76,11 +76,10 @@ async function deployTestToken(
 
 export interface SubsidyPricing {
   withdrawalSubsidyStartPriceWei?: bigint;
-  proverClaimSubsidyStartPriceWei?: bigint;
   refundSubsidyStartPriceWei?: bigint;
   maxSubsidyPerWithdrawal?: bigint;
-  maxSubsidyPerProverClaim?: bigint;
   maxSubsidyPerRefund?: bigint;
+  subsidyPerProverClaim?: bigint;
 }
 
 async function configureWithdrawalSubsidyManager(
@@ -104,11 +103,10 @@ async function configureWithdrawalSubsidyManager(
     manager.write.setPricing([
       {
         withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        proverClaimSubsidyStartPriceWei: pricing.proverClaimSubsidyStartPriceWei ?? 0n,
         refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
         maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
-        maxSubsidyPerProverClaim: pricing.maxSubsidyPerProverClaim ?? 0n,
         maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
+        subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
       },
     ]),
   );

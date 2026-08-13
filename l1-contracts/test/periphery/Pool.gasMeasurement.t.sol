@@ -204,11 +204,12 @@ contract PoolGasMeasurementTest is ProverClaimBase {
 
   // ─── prover claims ───
 
-  function test_GivenProverBatch_ThenMeasuredGasIsTheBatchExecutionMinusTheTail()
+  function test_GivenProverBatch_ThenManagerReceivesTheClaimCount()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-measure-prover")
   {
+    // The Pool hands the manager only the claim count, which `echoCount` returns as the subsidy.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(4 ether, 0x1);
     underlying.mint(address(portal), 4 ether);
 
@@ -216,12 +217,9 @@ contract PoolGasMeasurementTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    uint256 before = gasleft();
-    uint256 measured = pool.processProverClaims(portal, echoGas, batch);
-    uint256 usedByCall = before - gasleft();
+    uint256 totalSubsidy = pool.processProverClaims(portal, echoCount, batch);
 
-    assertLe(measured, usedByCall, "measured gas cannot exceed the gas the call actually burnt");
-    assertGe(measured, usedByCall - TAIL_ALLOWANCE, "measured gas must cover the batch, not just part of it");
+    assertEq(totalSubsidy, 1, "subsidy is the echoed claim count");
   }
 
   // ─── helpers ───

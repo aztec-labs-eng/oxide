@@ -30,7 +30,7 @@ export async function startEarlyProofStarter(
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
 
-  const starter = await ProfitablePartialEpochProofStarter.createWithWithdrawalSubsidyManager({
+  const starter = await ProfitablePartialEpochProofStarter.create({
     nodeUrl: config.aztecNodeUrl,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,

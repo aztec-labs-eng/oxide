@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -44,6 +45,41 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     // Claim slot is now marked; any further claim on the same leaf is locked out.
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
     assertTrue(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
+  }
+
+  function test_GivenConfiguredSubsidy_WhenProcessProverClaims_ThenFlatSubsidySettlesOnTopOfTip()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-subsidy")
+  {
+    uint256 proverTip = 4 ether;
+    uint256 subsidyPerClaim = 0.05 ether;
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0x1);
+    underlying.mint(address(portal), proverTip);
+    underlying.mint(address(withdrawalSubsidyManager), 1 ether);
+
+    vm.prank(OWNER);
+    WithdrawalSubsidyManager(address(withdrawalSubsidyManager))
+      .setPricing(
+        WithdrawalSubsidyManager.Pricing({
+          withdrawalSubsidyStartPriceWei: 0,
+          refundSubsidyStartPriceWei: 0,
+          maxSubsidyPerWithdrawal: 0,
+          maxSubsidyPerRefund: 0,
+          subsidyPerProverClaim: subsidyPerClaim
+        })
+      );
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+    uint256 managerBefore = underlying.balanceOf(address(withdrawalSubsidyManager));
+
+    vm.prank(PROVER);
+    uint256 totalSubsidy = pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
+
+    assertEq(totalSubsidy, subsidyPerClaim, "the flat per-claim subsidy is quoted for the one claim");
+    assertEq(underlying.balanceOf(PROVER), proverTip + subsidyPerClaim, "prover nets the tip plus the subsidy");
+    assertEq(managerBefore - underlying.balanceOf(address(withdrawalSubsidyManager)), subsidyPerClaim);
   }
 
   function test_GivenNonProverCaller_WhenProcessProverClaims_ThenNothingConsumedAndProverStillCollects()

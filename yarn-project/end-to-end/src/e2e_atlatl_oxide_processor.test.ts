@@ -49,9 +49,7 @@ const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 // batch's gas is worth, so the clamp never binds and the excess-over-kick-in term is what prices the quote.
 const SUBSIDY_PRICING = {
   withdrawalSubsidyStartPriceWei: 0n,
-  proverClaimSubsidyStartPriceWei: 0n,
   maxSubsidyPerWithdrawal: 100_000n * 10n ** 18n,
-  maxSubsidyPerProverClaim: 100_000n * 10n ** 18n,
 };
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 // Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it

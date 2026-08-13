@@ -15,21 +15,22 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
 /// proofs.
 ///
-/// @dev The subsidy computes gas cost of submitting, and then computes how much to subsidize based on the min tip of
-///      0.1 USD - it tries to keep relaying profitable even at gas prices above this threshold. Then we take this
-///      value and we cap it to a per-operation configured maxima.
+/// @dev For withdrawals and refunds the subsidy computes gas cost of submitting, and then computes how much to
+///      subsidize based on the min tip of 0.1 USD - it tries to keep relaying profitable even at gas prices above
+///      this threshold. Then we take this value and we cap it to a per-operation configured maxima.
+///      Prover claims are not gas-modeled: they pay a flat configured amount per claim (see `batchProverSubsidy`).
 contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
   struct Pricing {
     // At which gas price the subsidy starts kicking in
     uint256 withdrawalSubsidyStartPriceWei;
-    uint256 proverClaimSubsidyStartPriceWei;
     uint256 refundSubsidyStartPriceWei;
     // Max subsidy per op type
     uint256 maxSubsidyPerWithdrawal;
-    uint256 maxSubsidyPerProverClaim;
     uint256 maxSubsidyPerRefund;
+    // Flat subsidy paid per prover claim
+    uint256 subsidyPerProverClaim;
   }
 
   address public immutable PORTAL;
@@ -49,8 +50,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   uint256 public constant TX_OVERHEAD_GAS = 58_000;
   // Calldata gas of one withdrawal operation, without its Merkle path (priced separately).
   uint256 public constant WITHDRAWAL_OP_BASE_GAS = 6000;
-  // Calldata gas of one prover-claim operation, without its Merkle path (priced separately).
-  uint256 public constant PROVER_CLAIM_OP_BASE_GAS = 6000;
   // Calldata gas of one refund operation (a refund carries a ~7.8KB Honk proof in calldata).
   uint256 public constant REFUND_OP_BASE_GAS = 110_000;
 
@@ -58,11 +57,10 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   uint256 public constant PER_PATH_STEP_GAS = 512;
 
   uint256 public $withdrawalSubsidyStartPriceWei;
-  uint256 public $proverClaimSubsidyStartPriceWei;
   uint256 public $refundSubsidyStartPriceWei;
   uint256 public $maxSubsidyPerWithdrawal;
-  uint256 public $maxSubsidyPerProverClaim;
   uint256 public $maxSubsidyPerRefund;
+  uint256 public $subsidyPerProverClaim;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
@@ -77,19 +75,25 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
 
   function setPricing(Pricing calldata _p) external onlyOwner {
     $withdrawalSubsidyStartPriceWei = _p.withdrawalSubsidyStartPriceWei;
-    $proverClaimSubsidyStartPriceWei = _p.proverClaimSubsidyStartPriceWei;
     $refundSubsidyStartPriceWei = _p.refundSubsidyStartPriceWei;
     $maxSubsidyPerWithdrawal = _p.maxSubsidyPerWithdrawal;
-    $maxSubsidyPerProverClaim = _p.maxSubsidyPerProverClaim;
     $maxSubsidyPerRefund = _p.maxSubsidyPerRefund;
+    $subsidyPerProverClaim = _p.subsidyPerProverClaim;
   }
 
+  /// @dev The quote pays the modeled gas of the batch and the subsidy kicks in at a gas price at which the minimum tip
+  /// of 0.1 USD no longer covers the gas cost. Anything above that minimum tip is relayer profit.
   function batchWithdrawalSubsidy(
     address _portal,
     uint256 _numNonRevertedOperations,
     uint256 _totalPathLength,
     uint256 _measuredGasUsed
   ) external view override returns (uint256) {
+    require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
+    if (_numNonRevertedOperations == 0) {
+      return 0;
+    }
+
     uint256 startPriceWei;
     uint256 maxSubsidyPerOperation;
     uint256 perOpBaseGas;
@@ -103,80 +107,35 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
       (startPriceWei, maxSubsidyPerOperation, perOpBaseGas) =
         ($withdrawalSubsidyStartPriceWei, $maxSubsidyPerWithdrawal, WITHDRAWAL_OP_BASE_GAS);
     }
-    return _quoteBatch(
-      _portal,
-      startPriceWei,
-      maxSubsidyPerOperation,
-      perOpBaseGas,
-      _numNonRevertedOperations,
-      _totalPathLength,
-      _measuredGasUsed
-    );
+
+    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
+    if (gasPrice <= startPriceWei) {
+      // Gas price is below the need of subsidy. The 0.1 USD min tip covers the cost.
+      return 0;
+    }
+
+    uint256 totalGas =
+      _measuredGasUsed + TX_OVERHEAD_GAS + _numNonRevertedOperations * perOpBaseGas + PER_PATH_STEP_GAS
+      * _totalPathLength;
+
+    // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
+    uint256 quoted = Math.mulDiv(totalGas * (gasPrice - startPriceWei), _tokenWeiPerEth(), 1e18);
+    quoted = Math.min(quoted, _numNonRevertedOperations * maxSubsidyPerOperation);
+    return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
-  // Note: Using the same subsidy model for prover subsidy as well as for withdrawals and refunds doesn't make sense
-  // because:
-  // 1. Prover should be able to just wait for convenient gas prices when claiming rewards,
-  // 2. the subsidy model is based on claim costs and it does not consider actual proving.
-  //
-  // I think we should just ignore modeling of the claim costs due to 1. and have the relayer wait for the convenient
-  // network conditions. Then instead we should model the early proof submission cost. There is not time to do this
-  // for v1 so this is staying a TODO.
-  function batchProverSubsidy(
-    address _portal,
-    uint256 _numNonRevertedOperations,
-    uint256 _totalPathLength,
-    uint256 _measuredGasUsed
-  ) external view override returns (uint256) {
-    return _quoteBatch(
-      _portal,
-      $proverClaimSubsidyStartPriceWei,
-      $maxSubsidyPerProverClaim,
-      PROVER_CLAIM_OP_BASE_GAS,
-      _numNonRevertedOperations,
-      _totalPathLength,
-      _measuredGasUsed
-    );
+  /// @notice Quote the subsidy for a batch of prover claims: a flat configured amount per claim.
+  /// @dev Prover claims do not use the gas-cost model as the prover claim submitter waits for a low gas price, where
+  ///      a claim batch costs almost nothing. The flat amount is the incentive solely for early proof submission.
+  function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
+    uint256 quoted = _numClaims * $subsidyPerProverClaim;
+    return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
     require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
-  }
-
-  /// @dev The quote pays the modeled gas of the batch and the subsidy kicks in at a gas price at which the minimum tip
-  /// of 0.1 USD no longer covers the gas cost. Anything above that minimum tip is relayer profit.
-  function _quoteBatch(
-    address _portal,
-    uint256 _startPriceWei,
-    uint256 _maxSubsidyPerOperation,
-    uint256 _perOpBaseGas,
-    uint256 _numOperations,
-    uint256 _totalPathLength,
-    uint256 _measuredGasUsed
-  ) internal view returns (uint256) {
-    require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
-    if (_numOperations == 0) {
-      return 0;
-    }
-
-    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
-    if (gasPrice <= _startPriceWei) {
-      // Gas price is below the need of subsidy. The 0.1 USD min tip covers the cost.
-      return 0;
-    }
-
-    uint256 totalGas =
-      _measuredGasUsed + TX_OVERHEAD_GAS + _numOperations * _perOpBaseGas + PER_PATH_STEP_GAS * _totalPathLength;
-
-    // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
-    uint256 quoted = Math.mulDiv(totalGas * (gasPrice - _startPriceWei), _tokenWeiPerEth(), 1e18);
-    quoted = Math.min(quoted, _numOperations * _maxSubsidyPerOperation);
-    if (TOKEN.balanceOf(address(this)) < quoted) {
-      return 0;
-    }
-    return quoted;
   }
 
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).

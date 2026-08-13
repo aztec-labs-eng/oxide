@@ -8,7 +8,6 @@ import { maxUint256 } from 'viem';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import {
   BuildProverClaimResult,
-  ClaimPolicy,
   DiscoveredClaim,
   ProverClaimDiscoverer,
   ProverClaimPortalConfig,
@@ -16,6 +15,7 @@ import {
 } from '../prover_claim_lib/index.js';
 import { Binding, portalId } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
+import { PROVER_CLAIM__GAS_PRICE_POLL_INTERVAL_MS } from './config.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimStore } from './store.js';
 
@@ -29,8 +29,12 @@ export interface ProverClaimBatchBuilderOptions {
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
   store: ProverClaimStore;
-  defaultClaimPolicy: ClaimPolicy;
+  /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
+  minBatchProfit: bigint;
   batchGasLimit: bigint;
+  maxClaimGasPriceWei: bigint;
+  /** How often the waiting gate re-reads the gas price. Defaults to PROVER_CLAIM__GAS_PRICE_POLL_INTERVAL_MS. */
+  gasPricePollIntervalMs?: number;
   /** Submitter EOA the `processProverClaims` gas simulation runs as. Must be the prover. */
   senderAddress: EthAddress;
   /** Called once when a range's background persist fails; the builder then rejects the next `onRange`. */
@@ -44,6 +48,9 @@ export class ProverClaimBatchBuilder {
   // Persists checkpoints in range order, each only after all of that range's txs are `confirmations` deep.
   private persistChain: Promise<void> = Promise.resolve();
   private fatal?: Error;
+  private stopping = false;
+  // Resolves the gas-wait sleep early so `stop()` does not hang for a full poll interval.
+  private wakeGasWait?: () => void;
 
   constructor(private readonly options: ProverClaimBatchBuilderOptions) {
     for (const portal of options.portals) {
@@ -56,6 +63,7 @@ export class ProverClaimBatchBuilder {
     if (this.fatal) {
       throw this.fatal;
     }
+    await this.waitForAffordableGas();
     const inRangeCheckpoints = range.epochCheckpoints.filter(c => c.number >= range.rangeStartCheckpoint);
     const claims = await this.options.discoverer.discover(range.epoch, inRangeCheckpoints, range.epochCheckpoints);
 
@@ -134,7 +142,6 @@ export class ProverClaimBatchBuilder {
     );
     const built = assembled.filter((claim): claim is NonNullable<typeof claim> => claim !== undefined);
 
-    const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
 
@@ -165,8 +172,6 @@ export class ProverClaimBatchBuilder {
 
     // A range can hold more claims than the item and tx-gas caps admit in one tx, so publish batch after
     // batch until the remainder is empty or no longer worth a tx.
-    // The claims were profitable when submitting the partial proof, but the subsidy and the price may have
-    // changed since.
     // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
     let remaining = built;
     while (remaining.length > 0) {
@@ -176,7 +181,7 @@ export class ProverClaimBatchBuilder {
         claims: remaining,
         priceOracle: this.options.priceOracle,
         effectiveGasPriceWei,
-        policy,
+        minBatchProfit: this.options.minBatchProfit,
         batchGasLimit: this.options.batchGasLimit,
         quote: subset => quote(subset, effectiveGasPriceWei),
       });
@@ -198,8 +203,35 @@ export class ProverClaimBatchBuilder {
   }
 
   async stop(): Promise<void> {
+    this.stopping = true;
+    this.wakeGasWait?.();
     // Await all pending checkpoint persists, swallowing errors, for clean shutdown.
     await this.persistChain.catch(() => {});
+  }
+
+  /** Block until the network gas price is at or below the configured ceiling */
+  private async waitForAffordableGas(): Promise<void> {
+    const ceiling = this.options.maxClaimGasPriceWei;
+    const intervalMs = this.options.gasPricePollIntervalMs ?? PROVER_CLAIM__GAS_PRICE_POLL_INTERVAL_MS;
+    while (!this.stopping) {
+      const price = await this.options.getEffectiveGasPriceWei();
+      if (price <= ceiling) {
+        return;
+      }
+      this.log.info(`Waiting for the gas price ${price} wei to drop to ${ceiling} wei before claiming`);
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(() => {
+          this.wakeGasWait = undefined;
+          resolve();
+        }, intervalMs);
+        this.wakeGasWait = () => {
+          clearTimeout(timer);
+          this.wakeGasWait = undefined;
+          resolve();
+        };
+      });
+    }
+    throw new Error('Prover claim builder stopped while waiting for an affordable gas price');
   }
 
   private async filterUnclaimed(

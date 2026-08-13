@@ -38,13 +38,8 @@ contract EchoSubsidyManager is IWithdrawalSubsidyManager {
     return _echo(_numNonRevertedOperations, _measuredGasUsed);
   }
 
-  function batchProverSubsidy(address, uint256 _numNonRevertedOperations, uint256, uint256 _measuredGasUsed)
-    external
-    view
-    override
-    returns (uint256)
-  {
-    return _echo(_numNonRevertedOperations, _measuredGasUsed);
+  function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
+    return _echo(_numClaims, 0);
   }
 
   /// @dev Unauthenticated on purpose — the fixture only has to move the tokens a test funded it with, so the
