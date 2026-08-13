@@ -1,0 +1,127 @@
+import { BlockNumber } from '@aztec/foundation/branded-types';
+import { createLogger } from '@aztec/foundation/log';
+
+import { Command, InvalidArgumentError } from 'commander';
+
+import { captureSnapshot } from './capture.js';
+import { createCaptureSources } from './capture_sources.js';
+import { SnapshotReader } from './snapshot_reader.js';
+import { startSnapshotServer } from './snapshot_server.js';
+import { verifySnapshot } from './verify.js';
+
+const logger = createLogger('snapshot-service');
+
+/** Builds the CLI. Exported so tests can parse arguments without running a command. */
+export function createCliProgram(): Command {
+  const program = new Command()
+    .name('snapshot-service')
+    .description('capture an L2 chain at one block, and serve reads against the capture')
+    .showHelpAfterError()
+    .action(() => program.help());
+
+  program
+    .command('capture')
+    .description('read an archival node and an L1 RPC, and write a snapshot to a data directory')
+    .requiredOption('--node-url <url>', 'archival aztec node to read from ($AZTEC_NODE_URL)', env('AZTEC_NODE_URL'))
+    .requiredOption('--l1-rpc <url>', 'L1 RPC to read the Inbox and Outbox from ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .requiredOption(
+      '--data-dir <dir>',
+      'directory to write the snapshot to ($SNAPSHOT_DATA_DIR)',
+      env('SNAPSHOT_DATA_DIR'),
+    )
+    .option('--pinned-block <number>', 'block to pin the snapshot at, defaulting to the node proven tip', integer)
+    .option('--from-l1-block <number>', 'L1 block to start the Inbox scan at', integer)
+    .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .action(async options => {
+      const sources = await createCaptureSources(options.nodeUrl, options.l1Rpc);
+      const meta = await captureSnapshot(sources, {
+        dataDir: options.dataDir,
+        pinnedBlockNumber: options.pinnedBlock === undefined ? undefined : BlockNumber(options.pinnedBlock),
+        fromL1Block: options.fromL1Block === undefined ? undefined : BigInt(options.fromL1Block),
+        mapSizeKb: options.mapSizeKb,
+        logger,
+      });
+      logger.info(
+        `Snapshot pinned at block ${meta.pinnedBlockNumber}, checkpoint ${meta.pinnedCheckpointNumber}, aztec ` +
+          `${meta.aztecVersion}`,
+      );
+    });
+
+  program
+    .command('serve')
+    .description('serve a snapshot over the aztec node JSON-RPC protocol')
+    .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
+    .option('--host <host>', 'interface to listen on ($SNAPSHOT_HOST)', env('SNAPSHOT_HOST') ?? '127.0.0.1')
+    .option('--port <number>', 'port to listen on, 0 for an ephemeral one ($SNAPSHOT_PORT)', integer, portFromEnv())
+    .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .action(async options => {
+      const snapshot = await SnapshotReader.open({
+        dataDir: options.dataDir,
+        mapSizeKb: options.mapSizeKb,
+        logger,
+      });
+      const server = await startSnapshotServer(snapshot, { host: options.host, port: options.port });
+      const meta = snapshot.getMeta();
+      logger.info(`Serving snapshot pinned at block ${meta.pinnedBlockNumber} on ${server.url}`);
+      await runUntilSignalled(async () => {
+        await server.stop();
+        await snapshot.close();
+      });
+    });
+
+  program
+    .command('verify')
+    .description('check a downloaded snapshot: replay every block into fresh trees against its own header')
+    .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
+    .option('--scratch-dir <dir>', 'where to build the scratch trees, defaulting to beside the data directory')
+    .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .action(async options => {
+      const verified = await verifySnapshot({
+        dataDir: options.dataDir,
+        scratchDir: options.scratchDir,
+        mapSizeKb: options.mapSizeKb,
+        logger,
+      });
+      if (!verified) {
+        process.exitCode = 1;
+      }
+    });
+
+  return program;
+}
+
+/** Keeps a served snapshot up until the process is asked to stop. */
+function runUntilSignalled(stop: () => Promise<void>): Promise<void> {
+  return new Promise<void>(resolve => {
+    let stopping = false;
+    const shutdown = async (signal: string) => {
+      if (stopping) {
+        return;
+      }
+      stopping = true;
+      logger.info(`${signal} received, shutting down`);
+      await stop();
+      resolve();
+    };
+    process.once('SIGINT', () => void shutdown('SIGINT'));
+    process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  });
+}
+
+function env(name: string): string | undefined {
+  const value = process.env[name];
+  return value === undefined || value === '' ? undefined : value;
+}
+
+function portFromEnv(): number | undefined {
+  const value = env('SNAPSHOT_PORT');
+  return value === undefined ? undefined : integer(value);
+}
+
+function integer(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new InvalidArgumentError(`${value} is not a non-negative integer`);
+  }
+  return parsed;
+}

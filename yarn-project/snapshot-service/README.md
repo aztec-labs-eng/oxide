@@ -1,0 +1,85 @@
+# Snapshot service
+
+A snapshot keeps the oxide recovery flows working after the rollup has stopped. It captures the L2 chain at one block into a directory on your machine, and serves that directory over the aztec node's own JSON-RPC protocol. To every recovery tool, a snapshot url works exactly like a node url.
+
+You need one when the portal is frozen, or headed there: recovery reads block data and world-state witnesses at the frozen block, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover.
+
+## Capture
+
+Run this while an archival node is still reachable. The best moment is right after the freeze:
+
+```sh
+snapshot-service capture --node-url https://node.example --l1-rpc https://eth.example --data-dir ./snapshot
+```
+
+The capture pins itself at the node's proven tip, which after a freeze is the frozen block. Pass `--pinned-block <n>` to pin at another block.
+
+A capture is safe to interrupt. Rerun the same command and it continues where it stopped; a directory that was already complete stays servable throughout a rerun. Rerunning with a higher pin extends the capture. A lower pin is refused.
+
+## Serve
+
+```sh
+snapshot-service serve --data-dir ./snapshot --host 0.0.0.0 --port 8080
+```
+
+The first serve of a fresh capture builds the world-state trees, which takes one pass over every block; it resumes where it stopped if interrupted. Later serves reuse the trees and start immediately.
+
+Point recovery tools at the printed url as if it were a node. From code, use the browser-safe client:
+
+```ts
+import { createSnapshotClient } from '@oxide/snapshot-service/snapshot_service.js';
+
+const node = createSnapshotClient('http://snapshot.example:8080');
+```
+
+## Share or download a snapshot
+
+A snapshot directory is self-contained: tar it, host it, copy it anywhere. Before you serve one that somebody else captured, check it:
+
+```sh
+snapshot-service verify --data-dir ./snapshot
+```
+
+`verify` replays every block into scratch trees and checks each against its own header, then reads every block's private logs back. It exits 1 when the snapshot does not verify. It never modifies the snapshot.
+
+A snapshot that verifies is self-consistent, not necessarily the real chain: a fabricated chain verifies too. `verify` logs the pinned archive root; check it against a source of truth — after a freeze, the portal's frozen archive on L1 — before relying on the snapshot.
+
+## Options and environment
+
+`--node-url`, `--l1-rpc`, `--data-dir`, `--host` and `--port` also read `$AZTEC_NODE_URL`, `$L1_RPC_URL`, `$SNAPSHOT_DATA_DIR`, `$SNAPSHOT_HOST` and `$SNAPSHOT_PORT`. Run `snapshot-service --help` for the rest.
+
+## Versions
+
+A snapshot is written in aztec's own on-disk formats, so **it is version-locked to the release that captured it**. The release is stamped inside the snapshot, and every version error names it.
+
+- **To capture** a chain, use the snapshot-service build whose `@aztec` stack matches the deployed rollup — the oxide release that operated that chain.
+- **To serve or verify** a snapshot, use the release that captured it.
+
+One exception is handled automatically: when only the world-state format moved between releases, `serve` rebuilds the trees from the captured blocks and carries on.
+
+## Troubleshooting
+
+| You see | It means | What to do |
+| --- | --- | --- |
+| `Snapshot was captured against aztec <x> ... Recapture from an archival node.` | The captured data is in another release's format, which this build cannot read. | Serve with the release named in the message. If it is gone and an archival node still exists, recapture with the current release. |
+| `Snapshot capture did not finish. Rerun capture to continue it.` | A capture was interrupted before it completed. | Rerun the same `capture` command; it continues where it stopped. |
+| `Node did not serve ... A snapshot needs an archival node.` | The node prunes history. A capture needs every block body from block 1, and reads at block 0. | Capture from an archival node. |
+| The L1 log scan fails or stalls. | Public L1 RPCs cap how many blocks one log query may span, and some prune old logs entirely. | Use an L1 RPC with full history. `--from-l1-block <n>` skips the L1 blocks that predate the rollup. |
+| `capture` warns: `The L1 Outbox holds no root covering checkpoint <n>, the last of epoch <e> ...` | The freeze landed part way through an epoch, so L1 never proved its tail. L2-to-L1 withdrawal witnesses for those last checkpoints cannot be built — the L1 Outbox would not accept them either. | Nothing; the rest of the snapshot is sound. Recover the affected funds through the frozen-notes path instead. |
+| `These trees were built from a different capture.` | The `world_state/` directory belongs to another snapshot. | Delete `world_state/` inside the data directory; `serve` rebuilds it from the captured blocks. |
+| `Snapshot at <dir> did NOT verify: ...` | The data does not reproduce its own headers or logs: the artifact is corrupt or tampered with. | Download it again, or recapture. Do not serve it. |
+| `verify` runs out of disk space. | The scratch trees are as large as the snapshot's own, and they default to a sibling of the data directory. | Point `--scratch-dir` at a larger disk. |
+
+## Trust model
+
+Treat a snapshot service like any RPC provider: a convenience, not an authority.
+
+**What a snapshot cannot do: forge data that gets checked against L1.** The portal stores the frozen archive root, and the Outbox stores the per-epoch message roots. The recovery flows prove every witness against one of those two roots, so a snapshot that serves a wrong witness is caught and the refund fails safely.
+
+**What a snapshot can do: hide things, and lie about things nothing anchors.** It can leave out a private log or a tx, and you cannot tell that silence from a chain where those never happened. It can serve an invented chain whose blocks, trees and logs all agree with each other. And it reports a tx mined after its pin as DROPPED, as if the tx never existed.
+
+**What to do about it.** When it matters, do not take a snapshot url on faith: capture your own from an archival node, or take the snapshot directory itself, run `verify` on it, and check the pinned archive root it logs against the portal's frozen archive on L1.
+
+## From code
+
+Everything the CLI does is exported per module: `captureSnapshot` (`capture.ts`), `SnapshotReader.open` (`snapshot_reader.ts`), `startSnapshotServer` (`snapshot_server.ts`) and `verifySnapshot` (`verify.ts`). All of those are node-only. The one browser-safe module is `snapshot_service.ts`, which holds the `SnapshotService` type and `createSnapshotClient(url)`.

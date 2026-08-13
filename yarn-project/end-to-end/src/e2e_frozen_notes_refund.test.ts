@@ -6,6 +6,10 @@
 // portals (A, B), funds Alice on A, funds Alice on B then transfers all of it to Bob, and funds Bob on B.
 // Each test then freezes one portal, builds a real Noir proof against its frozen archive, and submits
 // `refundFrozenNotes` on the corresponding L1 portal.
+//
+// The live node only builds the chain. Once the setup is proven, the suite captures a snapshot of it through the
+// production path — the node's JSON-RPC plus the L1 Inbox and Outbox — and serves it over HTTP; every chain read
+// the refund flows below perform (note discovery, archive resolution, witnesses) is answered by that snapshot.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
@@ -17,9 +21,18 @@ import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/ox
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
+import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
+import { SnapshotReader } from '@oxide/snapshot-service/snapshot_reader.js';
+import { type SnapshotServer, startSnapshotServer } from '@oxide/snapshot-service/snapshot_server.js';
+import { type SnapshotService, createSnapshotClient } from '@oxide/snapshot-service/snapshot_service.js';
 
 import { jest } from '@jest/globals';
+import { mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
+import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
 import type { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -35,6 +48,11 @@ const BOB_DEPOSIT_AMOUNT_B = 300n;
 
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+
+// Two in-cap notes summing to just over the per-tx cap, for the over-cap discovery describe.
+const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
+const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
+const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
 
 describe('e2e_frozen_notes_refund', () => {
   let rollupSetup: RollupSetup;
@@ -62,6 +80,15 @@ describe('e2e_frozen_notes_refund', () => {
   let aliceOriginalDepositOnPortalB: NullificationEffectData;
   // Bob's spendable notes on portal B, snapshotted before his refund.
   let bobNotesOnPortalB: NullificationEffectData[];
+  // Deployed and funded in the outer beforeAll with the rest of the chain state, frozen and read in the over-cap
+  // discovery describe below.
+  let overCapPortal: Portal;
+  // Every chain read of the refund flows goes through this client, served from a capture of the chain — the tests
+  // double as proof that a snapshot can drive a real recovery.
+  let snapshot: SnapshotService;
+  let snapshotReader: SnapshotReader;
+  let snapshotServer: SnapshotServer;
+  let snapshotDataDir: string;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -81,17 +108,17 @@ describe('e2e_frozen_notes_refund', () => {
       expectedAmount?: bigint;
     } = {},
   ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
-    const archive = opts.archive ?? (await portal.getFrozenArchive());
+    const archive = opts.archive ?? (await resolveArchive(snapshot, await portal.getFrozenArchiveRoot()));
     const resolveSpendMetadata = opts.resolveSpendMetadata ?? portal.resolveSpendMetadata;
     const notes =
       opts.notes ??
-      (await getRefundableFrozenNotes(portal.portal, portal.contract, aztecNode, owner, resolveSpendMetadata, archive));
+      (await getRefundableFrozenNotes(portal.portal, portal.contract, snapshot, owner, resolveSpendMetadata, archive));
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
     }
     return buildFrozenNotesRefundProof(portal.portal, {
-      chain: aztecNode,
+      chain: snapshot,
       signer: opts.signer ?? portal.signer,
       l2Token: portal.contract.address,
       archive,
@@ -123,6 +150,16 @@ describe('e2e_frozen_notes_refund', () => {
       { waitForReceipt: true },
     );
     logger.info(`[refund-gas] refundFrozenNotes (1 nullifier): real refund tx gasUsed=${receipt?.gasUsed}`);
+  }
+
+  // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
+  // spends the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
+  async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
+    const secret = Fr.random();
+    const deposit = await portal.deposit(sender, amount, secret);
+    await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
+    await portal.storeDeposit(sender, amount, secret, deposit.event!.leafIndex);
+    return await portal.transfer(sender, recipient, amount);
   }
 
   beforeAll(async () => {
@@ -201,7 +238,16 @@ describe('e2e_frozen_notes_refund', () => {
     aliceOriginalDepositOnPortalB = aliceNotesBeforeTransfer[0];
 
     logger.info(`Alice transfers ${TRANSFER_AMOUNT} on portal B to Bob`);
-    const lastSetupReceipt = await portalB.transfer(alice, bob, TRANSFER_AMOUNT);
+    await portalB.transfer(alice, bob, TRANSFER_AMOUNT);
+
+    // The over-cap discovery describe's chain state is built here with the rest, so the snapshot captured below
+    // covers every note any test reads.
+    logger.info('Materializing the over-cap portal notes');
+    overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
+    let lastSetupReceipt;
+    for (const amount of [FIRST_NOTE, SECOND_NOTE]) {
+      lastSetupReceipt = await materializeNote(overCapPortal, bob, alice, amount);
+    }
 
     // Sanity-check L2 balances + L1 portal balances before freezing.
     expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT_A);
@@ -210,14 +256,38 @@ describe('e2e_frozen_notes_refund', () => {
     expect(await portalB.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT + BOB_DEPOSIT_AMOUNT_B);
     expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_A);
     expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
+    expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
 
     // Wait for the last setup tx to be proven so each test's `portal.freeze()` captures an archive that
-    // includes all of the deposits, the materializing transfers, and the transfer above.
+    // includes all of the deposits, the materializing transfers, and the transfers above — the same archive the
+    // snapshot below pins itself at.
     logger.info('Waiting for setup txs to be proven');
-    await rollupSetup.waitForReceiptProven(lastSetupReceipt);
+    await rollupSetup.waitForReceiptProven(lastSetupReceipt!);
+
+    // Capture the chain through the production path and serve it; from here on, every chain read the refund flows
+    // perform is answered by the snapshot. The node's RPC goes away before anything is served.
+    const nodeRpc = await startAztecNodeRpcServer(rollupSetup);
+    snapshotDataDir = await mkdtemp(join(tmpdir(), 'e2e-snapshot-'));
+    try {
+      logger.info(`Capturing a snapshot of the chain into ${snapshotDataDir}`);
+      const sources = await createCaptureSources(nodeRpc.url, rollupSetup.context.aztecNodeConfig.l1RpcUrls[0]);
+      await captureSnapshot(sources, { dataDir: snapshotDataDir, logger });
+    } finally {
+      await stopAztecNodeRpcServer(nodeRpc);
+    }
+    snapshotReader = await SnapshotReader.open({ dataDir: snapshotDataDir, logger });
+    snapshotServer = await startSnapshotServer(snapshotReader);
+    snapshot = createSnapshotClient(snapshotServer.url);
   }, TIMEOUT);
 
-  afterAll(() => rollupSetup.teardown());
+  afterAll(async () => {
+    await snapshotServer?.stop();
+    await snapshotReader?.close();
+    if (snapshotDataDir) {
+      await rm(snapshotDataDir, { recursive: true, force: true });
+    }
+    await rollupSetup.teardown();
+  });
 
   describe('refund from portal A', () => {
     // The proof + finalization built in this `beforeAll` (pre-freeze) is reused in the second test
@@ -231,7 +301,7 @@ describe('e2e_frozen_notes_refund', () => {
       // verifies on L1.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
-      frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
+      frozenArchive = await resolveArchive(snapshot, provenArchiveRoot);
 
       // Snapshot Alice's refundable notes before any refund drains them on L1; the negative tests
       // below run after the refund and would otherwise see an empty candidate set. Portal A isn't
@@ -239,7 +309,7 @@ describe('e2e_frozen_notes_refund', () => {
       aliceNotesOnPortalA = await getRefundableFrozenNotes(
         portalA.portal,
         portalA.contract,
-        aztecNode,
+        snapshot,
         alice,
         portalA.resolveSpendMetadata,
         frozenArchive,
@@ -434,7 +504,7 @@ describe('e2e_frozen_notes_refund', () => {
       const frozenNotesRefundCandidates = await getRefundableFrozenNotes(
         portalB.portal,
         portalB.contract,
-        aztecNode,
+        snapshot,
         alice,
         portalB.resolveSpendMetadata,
       );
@@ -443,7 +513,7 @@ describe('e2e_frozen_notes_refund', () => {
 
       // A test harness that bypasses `getRefundableFrozenNotes` and feeds the original (nullified) deposit
       // note straight into `buildFrozenNotesRefundProof` must still fail: the transfer wrote that note's
-      // nullifier into the L2 nullifier tree, so `aztecNode.getLowNullifierMembershipWitness` can't
+      // nullifier into the L2 nullifier tree, so the snapshot's `getLowNullifierMembershipWitness` can't
       // produce a non-membership witness for it.
       await expect(
         buildWithdrawalProof(portalB, alice, ALICE_L1_RECIPIENT, { notes: [aliceOriginalDepositOnPortalB] }),
@@ -460,7 +530,7 @@ describe('e2e_frozen_notes_refund', () => {
         bobNotesOnPortalB = await getRefundableFrozenNotes(
           portalB.portal,
           portalB.contract,
-          aztecNode,
+          snapshot,
           bob,
           portalB.resolveSpendMetadata,
         );
@@ -487,13 +557,7 @@ describe('e2e_frozen_notes_refund', () => {
 
         // Both of Bob's notes are now marked spent in the L1 refund-nullifier set, so discovery drops them.
         expect(
-          await getRefundableFrozenNotes(
-            portalB.portal,
-            portalB.contract,
-            aztecNode,
-            bob,
-            portalB.resolveSpendMetadata,
-          ),
+          await getRefundableFrozenNotes(portalB.portal, portalB.contract, snapshot, bob, portalB.resolveSpendMetadata),
         ).toHaveLength(0);
       },
       TIMEOUT,
@@ -625,33 +689,9 @@ describe('e2e_frozen_notes_refund', () => {
 
   describe('discovery for balances the per-tx cap would block', () => {
     // Regression for the frozen-notes refund discovery step: a user could not refund frozen notes
-    // when sum(unspent_notes) > TX_AMOUNT_CAP.
-    let overCapPortal: Portal;
-
-    // Two in-cap notes summing to just over the per-tx cap.
-    const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
-    const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
-    const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
-
-    // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
-    // spends the deposit and mints a fresh note). Each transfer stays within the per-tx cap.
-    async function materializeNote(portal: Portal, sender: AztecAddress, recipient: AztecAddress, amount: bigint) {
-      const secret = Fr.random();
-      const deposit = await portal.deposit(sender, amount, secret);
-      await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await portal.storeDeposit(sender, amount, secret, deposit.event!.leafIndex);
-      return await portal.transfer(sender, recipient, amount);
-    }
-
+    // when sum(unspent_notes) > TX_AMOUNT_CAP. The portal's notes were materialized (and proven) in the outer
+    // beforeAll, so the freeze — and the snapshot every read below goes through — covers both of them.
     beforeAll(async () => {
-      overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
-      let lastReceipt;
-      for (const amount of [FIRST_NOTE, SECOND_NOTE]) {
-        lastReceipt = await materializeNote(overCapPortal, bob, alice, amount);
-      }
-      expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
-      // Freeze must capture an archive that includes both notes, or archive-aware discovery drops them.
-      await rollupSetup.waitForReceiptProven(lastReceipt!);
       await overCapPortal.freeze();
     }, TIMEOUT);
 
@@ -661,7 +701,7 @@ describe('e2e_frozen_notes_refund', () => {
         const notes = await getRefundableFrozenNotes(
           overCapPortal.portal,
           overCapPortal.contract,
-          aztecNode,
+          snapshot,
           alice,
           overCapPortal.resolveSpendMetadata,
         );
