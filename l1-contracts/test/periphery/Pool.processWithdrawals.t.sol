@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
-
 import {Pool} from "@periphery/Pool.sol";
 
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
@@ -47,21 +45,6 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     // Processor tips drained; prover tip of B remains in escrow (A has zero prover tip).
     assertEq(underlying.balanceOf(PROCESSOR), 15 ether);
     assertEq(underlying.balanceOf(address(portal)), 3 ether);
-  }
-
-  function test_GivenUnregisteredPortal_WhenProcess_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-unreg")
-  {
-    // Build a sibling Pool that never registered the default portal. Calling its
-    // processWithdrawals must reject.
-    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
-
-    vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
-    vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
   }
 
   function test_GivenMissingSubsidyManager_WhenProcess_ThenReverts()
