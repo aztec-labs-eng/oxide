@@ -12,6 +12,7 @@ import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -48,6 +49,7 @@ export interface DepositRelayerConfig {
   maxFeePerGas?: bigint;
   /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
   sanctionsScreening?: PredicateScreenerConfig;
+  telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -63,10 +65,13 @@ export class DepositRelayer {
     private readonly depositSyncer: DepositSyncer,
     /** Undefined runs sync-only: SIPAs and deposits are discovered but never swept. */
     private readonly submitter: DepositSweepSubmitter | undefined,
+    private readonly telemetry: RelayerTelemetry | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
     this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
+    this.telemetry?.watcherStarted('sipa_broadcaster');
+    this.telemetry?.watcherStarted('l1_transfer_discovery');
   }
 
   static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
@@ -140,12 +145,13 @@ export class DepositRelayer {
           ? async ({ sipa, recoveryAddress }) =>
               (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
           : undefined,
+        telemetry: config.telemetry,
         logger: log.createChild('deposit-submitter'),
       });
     }
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
-    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
+    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, config.telemetry, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -170,7 +176,9 @@ export class DepositRelayer {
   /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
     const sipasDiscovered = await this.sipaSyncer.runOnce();
+    this.telemetry?.watcherPolled('sipa_broadcaster');
     const depositsObserved = await this.depositSyncer.runOnce();
+    this.telemetry?.watcherPolled('l1_transfer_discovery');
     const sweepSummary = await this.submitter?.runOnce();
     const activity =
       sipasDiscovered > 0 ||

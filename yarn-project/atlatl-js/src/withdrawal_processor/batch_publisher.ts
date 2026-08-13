@@ -6,12 +6,24 @@ import { SerialQueue } from '@aztec/foundation/queue';
 import { PoolAbi } from '@oxide/l1-contracts';
 import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
-import { encodeFunctionData } from 'viem';
+import { type TransactionReceipt, encodeFunctionData } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { computeSafeGasPriceWei } from '../subsidy_model.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
+
+/** Outcome of one attempted batch, reported after the store reconciliation is written. */
+export interface BatchReconciliation {
+  /** Mined receipt of the batch tx; undefined when the send itself failed. */
+  receipt?: TransactionReceipt;
+  /** Jobs whose withdrawal consumed on the Outbox; they are hard-deleted from the store. */
+  settled: CandidateWithdrawalJob[];
+  /** Jobs returned to the retry pool. */
+  retrying: number;
+  /** Jobs tombstoned after exhausting their submission retries. */
+  failed: number;
+}
 
 export interface BatchPublisherOptions {
   store: WithdrawalJobStore;
@@ -21,6 +33,8 @@ export interface BatchPublisherOptions {
   l1TxUtils: L1TxUtils;
   maxRetries: number;
   onError?: (error: unknown) => void | Promise<void>;
+  /** Observability hook; a stale batch that was never attempted does not report. */
+  onBatchReconciled?: (outcome: BatchReconciliation) => void | Promise<void>;
   log?: Logger;
 }
 
@@ -71,23 +85,25 @@ export class BatchPublisher {
     const contract = this.options.pool.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();
 
+    let receipt: TransactionReceipt | undefined;
     try {
       // Simulate first so a batch that would revert outright fails before we spend gas.
       await contract.simulate.processWithdrawals(args, { account });
       const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
-      await this.send({ to: this.options.pool.address.toString(), data }, l1Portal);
+      receipt = await this.send({ to: this.options.pool.address.toString(), data }, l1Portal);
     } catch (error) {
       this.log.error(`Error publishing batch: ${error}`);
       await this.options.onError?.(error);
     }
 
-    await this.reconcileAttemptedBatch(batch);
+    await this.reconcileAttemptedBatch(batch, receipt);
   }
 
-  private async reconcileAttemptedBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+  private async reconcileAttemptedBatch(batch: CandidateWithdrawalJob[], receipt?: TransactionReceipt): Promise<void> {
     const toDelete: CandidateWithdrawalJob[] = [];
     const toUpdate: WithdrawalJob[] = [];
+    let failed = 0;
     for (const job of batch) {
       // Withdrawals that actually consumed are done: hard-deleted, since the Outbox record is now the source of
       // truth and the job can never be resubmitted.
@@ -104,12 +120,24 @@ export class BatchPublisher {
         this.log.error(error.message);
         await this.options.onError?.(error);
         toUpdate.push({ ...job, status: 'failed', failureReason });
+        failed++;
       } else {
         toUpdate.push({ ...job, status: 'retrying', retries });
       }
     }
     await this.options.store.deleteJobs(toDelete);
     await this.options.store.updateJobs(toUpdate);
+    try {
+      await this.options.onBatchReconciled?.({
+        receipt,
+        settled: toDelete,
+        retrying: toUpdate.length - failed,
+        failed,
+      });
+    } catch (error) {
+      // The hook is observability-only; it must not fail the publish queue.
+      this.log.error(`Error in onBatchReconciled hook: ${error}`);
+    }
   }
 
   // Return a stale batch to the proven pool with the retry budget intact, eligible again on the next poll.
@@ -127,11 +155,11 @@ export class BatchPublisher {
    * `maxFeePerGas` that still clears the model's profit floor. The priority fee is clamped to the model's tip
    * reimbursement cap.
    */
-  private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<void> {
+  private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<TransactionReceipt> {
     const { l1TxUtils } = this.options;
     if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
-      await l1TxUtils.sendAndMonitorTransaction(request);
-      return;
+      const { receipt } = await l1TxUtils.sendAndMonitorTransaction(request);
+      return receipt;
     }
 
     const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
@@ -143,7 +171,11 @@ export class BatchPublisher {
     const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
     const maxPriorityFeePerGas =
       tipCap !== undefined && tipCap < network.maxPriorityFeePerGas ? tipCap : network.maxPriorityFeePerGas;
-    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, undefined, { maxFeePerGas, maxPriorityFeePerGas });
+    const { receipt } = await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, undefined, {
+      maxFeePerGas,
+      maxPriorityFeePerGas,
+    });
+    return receipt;
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).

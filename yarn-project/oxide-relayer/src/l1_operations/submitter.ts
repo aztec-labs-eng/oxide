@@ -10,6 +10,7 @@ import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 
@@ -25,6 +26,7 @@ export interface L1OperationSubmitterDeps {
   /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
   maxFeePerGas?: bigint;
   config: L1OperationsSubmissionConfig;
+  telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -186,6 +188,7 @@ export class L1OperationSubmitter {
         }),
       );
       summary.submitted++;
+      this.deps.telemetry?.l1OperationOutcome('submitted');
       // Back off so the tx has time to confirm before the next reconcile.
       await this.defer(operation, undefined, summary, { countDeferred: false });
     } catch (err) {
@@ -228,15 +231,20 @@ export class L1OperationSubmitter {
 
     // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
     if (await txStillOccupiesNonce(this.deps.l1TxUtils.client, link.account, state)) {
+      this.deps.telemetry?.txStuckDetected('l1_operation');
       await this.defer(operation, undefined, summary, { countDeferred: false });
       return true;
     }
 
     await this.deps.store.deleteL1OperationTxLink(operation.operationId);
+    if (state.receipt) {
+      this.deps.telemetry?.gasSpentWei('l1_operation', state.receipt.gasUsed * state.receipt.effectiveGasPrice);
+    }
 
     if (isMinedSuccess(state)) {
       await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
       summary.confirmed++;
+      this.deps.telemetry?.l1OperationOutcome('confirmed');
       this.log.info('L1 operation executed on L1', {
         event: 'l1_operation_executed',
         txHash: link.txHash,
@@ -247,6 +255,7 @@ export class L1OperationSubmitter {
     }
 
     // A dropped tx (private mempools drop reverting txs silently) or an on-chain revert: re-evaluate from scratch.
+    this.deps.telemetry?.l1OperationOutcome('failed');
     this.log.warn('L1 operation tx finished without success; will re-evaluate', {
       event: 'l1_operation_tx_failed',
       txHash: link.txHash,
@@ -271,6 +280,7 @@ export class L1OperationSubmitter {
     if (attempts >= this.deps.config.maxRetries) {
       await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
       summary.dropped++;
+      this.deps.telemetry?.l1OperationOutcome('dropped');
       this.log.warn('L1 operation dropped after exhausting simulation retries', {
         event: 'l1_operation_dropped',
         attempts,
@@ -334,6 +344,7 @@ export class L1OperationSubmitter {
     });
     if (opts.countDeferred !== false) {
       summary.deferred++;
+      this.deps.telemetry?.l1OperationOutcome('deferred', reason ?? 'other');
     }
   }
 

@@ -9,7 +9,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { CachedUnitPriceOracle, type CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
-import { BatchPublisher } from './batch_publisher.js';
+import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
@@ -41,6 +41,8 @@ export interface WithdrawalProcessorCreateOptions {
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
+  // Observability hook, invoked once per attempted batch after reconciliation (see BatchReconciliation).
+  onBatchReconciled?: BatchPublisherOptions['onBatchReconciled'];
 }
 
 export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOptions {
@@ -89,6 +91,7 @@ export class WithdrawalProcessor {
       l1TxUtils: options.l1TxUtils,
       maxRetries,
       onError: options.onError,
+      onBatchReconciled: options.onBatchReconciled,
     });
 
     const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {

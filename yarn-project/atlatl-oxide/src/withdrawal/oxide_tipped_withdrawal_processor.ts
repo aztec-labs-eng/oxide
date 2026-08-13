@@ -19,6 +19,7 @@ import {
   TxSourceOptions,
   WithdrawalJobStore,
   WithdrawalProcessor,
+  type WithdrawalProcessorCreateOptions,
   omitUndefined,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
@@ -55,6 +56,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
+  // Observability hook, invoked once per attempted batch after reconciliation.
+  onBatchReconciled?: WithdrawalProcessorCreateOptions['onBatchReconciled'];
 }
 
 export class OxideTippedWithdrawalProcessor {
@@ -113,6 +116,7 @@ export class OxideTippedWithdrawalProcessor {
       deferralBackoffMs: config.deferralBackoffMs,
       store: await config.createStore?.(context),
       onError: config.onError,
+      onBatchReconciled: config.onBatchReconciled,
     });
     return new OxideTippedWithdrawalProcessor(processor, withdrawalAdaptor);
   }

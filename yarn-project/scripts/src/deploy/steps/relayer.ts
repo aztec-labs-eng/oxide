@@ -86,14 +86,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [chainId, l1RpcUrl, deploymentEnvManifestUrl, relayerUri, launchTemplateId, proverNodeUrl] = await Promise.all([
-    deploymentEnvState.chainId(),
-    deploymentEnvState.l1RpcUrl(),
-    deploymentEnvState.deploymentEnvManifestUrl(),
-    deploymentEnvState.ecrRelayerUri(),
-    deploymentEnvState.relayerHostLaunchTemplateId(),
-    deploymentEnvState.proverNodeUrl(),
-  ]);
+  const [chainId, l1RpcUrl, deploymentEnvManifestUrl, relayerUri, launchTemplateId, proverNodeUrl, otelEndpoint] =
+    await Promise.all([
+      deploymentEnvState.chainId(),
+      deploymentEnvState.l1RpcUrl(),
+      deploymentEnvState.deploymentEnvManifestUrl(),
+      deploymentEnvState.ecrRelayerUri(),
+      deploymentEnvState.relayerHostLaunchTemplateId(),
+      deploymentEnvState.proverNodeUrl(),
+      deploymentEnvState.getOtelCollectorEndpoint(),
+    ]);
 
   // Surface the signer's balance up front: it is funded by hand (the address is published in the deployment env
   // manifest), and an unfunded relayer starts but cannot submit.
@@ -129,6 +131,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
+  }
+  // Metrics flow through the env's private OTel collector. Without the endpoint the relayer runs with
+  // telemetry as a no-op, so a pre-collector env still deploys.
+  if (otelEndpoint) {
+    shellEnv.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
+  } else {
+    console.error(`WARNING: no shared otel/collector-endpoint param — the relayer will export no metrics.`);
   }
   if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
     shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;

@@ -9,8 +9,10 @@ import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type TransactionReceipt, erc20Abi, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 import { isContractDeployed } from './multicall.js';
@@ -49,6 +51,7 @@ export interface DepositSweepSubmitterDeps {
   maxFeePerGas?: bigint;
   config: DepositSubmissionConfig;
   isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
+  telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -359,6 +362,7 @@ export class DepositSweepSubmitter {
         }),
       );
       summary.submitted++;
+      this.deps.telemetry?.sweepOutcome('submitted');
       // Back off so the tx has time to confirm before the next reconcile.
       await this.defer(target, undefined, summary, { countDeferred: false });
     } catch (err) {
@@ -405,15 +409,26 @@ export class DepositSweepSubmitter {
 
     // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
     if (await txStillOccupiesNonce(this.deps.publicClient, link.account, state)) {
+      this.deps.telemetry?.txStuckDetected('deposit_sweep');
       await this.defer(target, undefined, summary, { countDeferred: false });
       return true;
     }
 
     // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
+    if (state.receipt) {
+      this.deps.telemetry?.gasSpentWei('deposit_sweep', state.receipt.gasUsed * state.receipt.effectiveGasPrice);
+    }
 
     if (isMinedSuccess(state)) {
       summary.confirmed++;
+      this.deps.telemetry?.sweepOutcome('confirmed');
+      if (state.receipt) {
+        this.deps.telemetry?.tipReceived(
+          'deposit_sweep',
+          rewardPaidTo(state.receipt, this.deps.portalToken, this.relayerAddress()),
+        );
+      }
       const remainingBalance = await this.readBalance(target);
       this.log.info('Deposit sweep confirmed on L1', {
         event: 'deposit_sweep_confirmed',
@@ -448,6 +463,7 @@ export class DepositSweepSubmitter {
       return true;
     }
 
+    this.deps.telemetry?.sweepOutcome('failed');
     this.log.warn('Deposit sweep tx finished without success; will retry', {
       event: 'deposit_sweep_failed',
       txHash: link.txHash,
@@ -534,6 +550,7 @@ export class DepositSweepSubmitter {
     );
     if (opts.countDeferred !== false) {
       summary.deferred++;
+      this.deps.telemetry?.sweepOutcome('deferred', reason ?? 'other');
     }
   }
 
@@ -551,6 +568,19 @@ export class DepositSweepSubmitter {
 
   private now(): Date {
     return this.dateProvider.nowAsDate();
+  }
+}
+
+/** Portal-token amount the sweep paid the reward receiver, read from the mined receipt's Transfer logs. */
+export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, receiver: EthAddress): bigint {
+  const tokenAddress = token.toString().toLowerCase();
+  const receiverAddress = receiver.toString().toLowerCase();
+  try {
+    return parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: receipt.logs, strict: false })
+      .filter(log => log.address.toLowerCase() === tokenAddress && log.args.to?.toLowerCase() === receiverAddress)
+      .reduce((sum, log) => sum + (log.args.value ?? 0n), 0n);
+  } catch {
+    return 0n;
   }
 }
 
