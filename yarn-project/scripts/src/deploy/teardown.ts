@@ -1,5 +1,6 @@
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -10,9 +11,9 @@ import {
 } from '@aws-sdk/client-ec2';
 import { createInterface } from 'node:readline/promises';
 
-import { deleteFleet, fleetClients } from '../fleet/fleet_infra.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
+import { runTerraform } from './terraform.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -59,16 +60,10 @@ export async function teardown(args: readonly string[]): Promise<void> {
     await confirmOrAbort(a);
   }
 
-  // Fleet resources first: the ASG force-delete terminates its own instances; the tag-based
+  // Fleet resources first: the ASG's force_delete terminates its own instances; the tag-based
   // terminate below only catches strays (or pre-fleet hosts).
   if (fleet) {
-    await deleteFleet(
-      fleetClients(DEFAULT_REGION),
-      state.deploymentEnv,
-      a.version,
-      await state.fleetShared(),
-      console.log,
-    );
+    destroyVersionStack(state.deploymentEnv, a.version, fleet.eifSha256);
   }
   await terminateHosts(ec2, ids);
 
@@ -90,6 +85,42 @@ export async function teardown(args: readonly string[]): Promise<void> {
   }
 
   console.log(`Teardown complete for '${a.version}'.`);
+}
+
+/**
+ * Destroy the version's `infra/version` stack.
+ *
+ * Terraform evaluates every variable on a destroy even though nothing is built from them, so the
+ * artifact inputs are supplied as placeholders — the EIF digest from the recorded fleet (it is the
+ * one with a format validation), empty strings for the rest. Fleet sizing comes from the profile as
+ * usual, so nothing here can disagree with what the apply used.
+ */
+function destroyVersionStack(deploymentEnv: string, version: string, eifSha256: string): void {
+  const profile = profileFor(deploymentEnv as Parameters<typeof profileFor>[0]);
+  runTerraform({
+    root: 'version',
+    deploymentEnv,
+    version,
+    action: 'destroy',
+    vars: {
+      deployment_env_name: deploymentEnv,
+      version_name: version,
+      instance_type: profile.teeFleet.instanceType,
+      max_size: profile.teeFleet.maxSize,
+      min_capacity: profile.teeFleet.minCapacity,
+      router_count: profile.teeFleet.routerCount,
+      drain_grace_seconds: profile.teeFleet.drainGraceSeconds,
+      deregister_settle_seconds: profile.teeFleet.deregisterSettleSeconds,
+      fee_juice_low_threshold: profile.teeFleet.feeJuiceLowThreshold,
+      enable_relayer_host: profile.requiresRelayer,
+      eif_s3_key: '',
+      eif_sha256: eifSha256,
+      bundle_s3_key: '',
+      proxy_image: '',
+      router_image: '',
+      registrar_image: '',
+    },
+  });
 }
 
 async function confirmOrAbort(a: TeardownArgs): Promise<void> {

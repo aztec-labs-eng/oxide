@@ -1,58 +1,36 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-
 import type { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import { depositTokensFor } from '@oxide/l1-contracts';
-
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
 /**
- * Resolves the substrate handles + resolver env `resolver-gateway-stage.sh` needs and runs it, creating or updating
- * the gateway function. Secret names are passed, never values — the function resolves them at cold start.
+ * Confirm the ENS CCIP gateway answers at its HTTP API before anything is pointed at it.
+ *
+ * The function itself is `infra/deployment-env`'s, converged by {@link applyDeploymentEnvStack}. What
+ * an apply cannot tell you is whether the image it just deployed actually boots: a gateway that
+ * exists but fails at cold start looks identical to a healthy one from Terraform's side, and the very
+ * next thing the cutover does is write its URL into the on-chain resolver record.
  */
-export async function stageResolverGateway(state: DeploymentEnvState, opts: { force: boolean }): Promise<void> {
-  const contracts = await state.getContracts();
-  if (!contracts) {
-    throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
-  }
-  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn] = await Promise.all([
-    state.ecrResolverServiceUri(),
-    state.resolverGatewaySubstrate(),
-    state.l1RpcUrl(),
-    state.token(),
-    state.chainId(),
-    state.kmsKeyArn(),
-  ]);
-  const secretIds = state.resolverGatewaySecretIds();
-  const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
+export async function smokeResolverGateway(state: DeploymentEnvState): Promise<void> {
+  const endpoint = (await state.resolverServiceUrl()).replace(/\/$/, '');
+  const url = `${endpoint}/health`;
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    DEPLOYMENT_ENV_NAME: state.deploymentEnv,
-    FORCE: opts.force ? 'true' : 'false',
-    RESOLVER_SERVICE_URI: resolverUri,
-    FUNCTION_NAME: substrate.functionName,
-    EXECUTION_ROLE_ARN: substrate.executionRoleArn,
-    KMS_KEY_ARN: kmsKeyArn,
-    SUBNET_IDS: substrate.subnetIds,
-    SECURITY_GROUP_ID: substrate.securityGroupId,
-    API_ENDPOINT: substrate.apiEndpoint,
-    API_EXECUTION_ARN: substrate.apiExecutionArn,
-    RESERVED_CONCURRENCY: substrate.reservedConcurrency,
-    SECRET_ID_PRIVATE_KEY: secretIds.privateKey,
-    SECRET_ID_DB_URL: secretIds.dbUrl,
-    SECRET_ID_REDIS_URL: secretIds.redisUrl,
-    OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
-    OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
-  };
-
-  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'resolver-gateway-stage.sh')], { stdio: 'inherit', env });
-  if (result.status !== 0) {
-    throw new Error(`resolver-gateway-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+  // Cold start on a 5 GB function pulling a fresh image is slow, and API Gateway surfaces that as a
+  // 503 rather than a wait.
+  const delaysMs = [0, 5_000, 15_000, 45_000];
+  let lastError = '';
+  for (const delay of delaysMs) {
+    if (delay > 0) {
+      await new Promise(r => setTimeout(r, delay));
+    }
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        console.error(`Gateway healthy at ${url}.`);
+        return;
+      }
+      lastError = `HTTP ${res.status}`;
+    } catch (err: unknown) {
+      lastError = (err as Error).message;
+    }
+    console.error(`  gateway not up yet at ${url} (${lastError})`);
   }
+  throw new Error(`gateway /health did not come up at ${url}: ${lastError}`);
 }

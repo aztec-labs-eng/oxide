@@ -12,7 +12,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   drainFleetToZero,
-  ensureFleetFloorAlarm,
   fleetClients,
   fleetNames,
   setFleetCapacity,
@@ -115,15 +114,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const min = profile.teeFleet.minCapacity;
   console.log(`Raising fleet ${names.asg} minimum to ${min}...`);
   await setFleetCapacity(clients, names.asg, min);
-
-  // From here the floor is a promise worth alarming on; 03 leaves the fleet at 0 deliberately.
-  await ensureFleetFloorAlarm(clients, {
-    deploymentEnvName: deploymentEnv,
-    version,
-    asgName: names.asg,
-    minCapacity: min,
-    topicArn: shared.alarmsTopicArn,
-  });
 
   await waitForInService(clients, names.asg, min, 45 * 60, console.log);
 

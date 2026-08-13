@@ -4,6 +4,7 @@ import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { applyDeploymentEnvStack } from '../lib/deployment_env_stack.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { stageServices } from '../lib/stage_services.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
@@ -65,10 +66,13 @@ async function runStep(
     case '03-resolver-signup':
       await resolverSignupStep(opts);
       break;
-    case '04-services':
-      // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
-      await stageServices(state, { force });
+    case '04-services': {
+      // Images, then the stack that runs them, then the units on the host. No resolver block: the
+      // watcher is staged disabled until a version cutover supplies its SIPABroadcaster config.
+      const stack = await applyDeploymentEnvStack(state, { force });
+      await stageServices(state, stack);
       break;
+    }
     case '05-publish':
       await envPublishStep(opts);
       break;

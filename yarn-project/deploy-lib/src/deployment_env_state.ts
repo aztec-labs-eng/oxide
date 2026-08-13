@@ -154,17 +154,9 @@ export class DeploymentEnvState {
   ecrRelayerUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
   }
-  svcHostLaunchTemplateId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
-  }
   /** Launch template for per-version relayer hosts (one small instance per deployed version). */
   relayerHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('relayer-host/launch-template-id'));
-  }
-  /** EIP allocation id the service deploy associates to the launched host. account-service is reached
-   * directly on this public IP; the resolver watcher has no inbound listener. No ALB. */
-  svcHostEipAllocationId(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('svc-host/eip-allocation-id'));
   }
   /** The deployment-env manifest handles, written by the infra bootstrap. */
   deploymentEnvManifestBucket(): Promise<string> {
@@ -187,54 +179,6 @@ export class DeploymentEnvState {
   /** Public base URL of the account service (the host's EIP). */
   accountServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-service-url'));
-  }
-
-  // ── elastic resolver gateway substrate (written by infra bootstrap) ───────────
-
-  /** The deployment env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is
-   *  granted decrypt on. */
-  kmsKeyArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('kms-key-arn'));
-  }
-
-  /** Everything `deploy/resolver-gateway-stage.sh` needs to create or update the gateway function. */
-  async resolverGatewaySubstrate(): Promise<{
-    apiEndpoint: string;
-    apiExecutionArn: string;
-    functionName: string;
-    executionRoleArn: string;
-    securityGroupId: string;
-    subnetIds: string;
-    reservedConcurrency: string;
-  }> {
-    const [apiEndpoint, apiExecutionArn, functionName, executionRoleArn, securityGroupId, subnetIds, concurrency] =
-      await Promise.all([
-        this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/api-execution-arn')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/function-name')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/execution-role-arn')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
-        this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
-      ]);
-    return {
-      apiEndpoint,
-      apiExecutionArn,
-      functionName,
-      executionRoleArn,
-      securityGroupId,
-      subnetIds,
-      reservedConcurrency: concurrency,
-    };
-  }
-
-  /** Names (not values) of the secrets the gateway resolves at cold start. */
-  resolverGatewaySecretIds(): { privateKey: string; dbUrl: string; redisUrl: string } {
-    return {
-      privateKey: this.secretId('resolver-circuit-key'),
-      dbUrl: this.secretId('resolver-db-url'),
-      redisUrl: this.secretId('resolver-redis-url'),
-    };
   }
 
   /** The shared SQL store URL. The watcher gets the value written into its host env; the gateway resolves it itself. */

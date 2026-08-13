@@ -66,6 +66,17 @@ jobs:
         with:
           version: v1.4.1
 
+      # The fleet and deployment-env stacks are Terraform roots the deploy applies. Pinned to the
+      # same minor as infra/.terraform-version and the bootstrap's required_version — a newer CLI
+      # writes state the hand-applied bootstrap cannot read back.
+      # terraform_wrapper:false matters: the wrapper decorates stdout, and deploy/terraform.sh returns
+      # `terraform output -json` on stdout for the orchestrator to parse.
+      - name: Install terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.9
+          terraform_wrapper: false
+
       - name: Set up Node + yarn
         uses: actions/setup-node@v5
         with:

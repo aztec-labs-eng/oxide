@@ -13,8 +13,9 @@ import {
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { applyDeploymentEnvStack } from '../../lib/deployment_env_stack.js';
 import { runAsScript } from '../../lib/entrypoint.js';
-import { stageResolverGateway } from '../../lib/stage_resolver_gateway.js';
+import { smokeResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
@@ -107,11 +108,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   // store) and the elastic gateway fleet serves CCIP.
   const aztecNodeUrl = await versionState.aztecNodeUrl();
 
+  // Both halves run the same image, and one apply covers the host and the gateway — so the stack is
+  // converged once here, and the two halves are then brought up in order below.
+  const stack = await applyDeploymentEnvStack(deploymentEnvState, { force });
+
   console.error(
     `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
   );
-  await stageServices(deploymentEnvState, {
-    force,
+  await stageServices(deploymentEnvState, stack, {
     resolver: {
       aztecNodeUrl,
       sipaBroadcasterAddress: l2SipaBroadcaster,
@@ -121,9 +125,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     },
   });
 
-  // 4. Gateway fleet, after the watcher: until the watcher has seeded its scan cursor the gateway refuses to hand out
+  // 4. Gateway health, after the watcher: until the watcher has seeded its scan cursor the gateway refuses to hand out
   // SIPAs, since a resolution predating the cursor could receive a deposit nothing ever scans for.
-  await stageResolverGateway(deploymentEnvState, { force });
+  await smokeResolverGateway(deploymentEnvState);
 
   // 5. Point the resolver record at whichever gateway the deployment env's infra currently publishes.
   //    Idempotent, and it is this write that performs (or rolls back) the cutover: on prod an unsequenced flip

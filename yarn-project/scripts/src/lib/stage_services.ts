@@ -8,6 +8,8 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { DeploymentEnvStack } from './deployment_env_stack.js';
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
@@ -26,34 +28,23 @@ export interface ResolverSipaBroadcasterBlock {
 
 /**
  * Resolve the addresses + secrets `deployment-env-services-stage.sh` needs from the deployment env state and
- * run it. With no `resolver` block the resolver watcher is staged disabled (the deployment env deploy); with one
- * it starts against that version's SIPABroadcaster config (the per-version cutover). account-service is
- * staged only on deployment envs that deploy the ERC-4337 stack. The relayer is not staged here — each
- * version runs its own relayer host (see steps/relayer.ts).
+ * run it against the host and images {@link applyDeploymentEnvStack} produced. With no `resolver` block the
+ * resolver watcher is staged disabled (the deployment env deploy); with one it starts against that version's
+ * SIPABroadcaster config (the per-version cutover). account-service is staged only on deployment envs that
+ * deploy the ERC-4337 stack. The relayer is not staged here — each version runs its own relayer host
+ * (see steps/relayer.ts).
  */
 export async function stageServices(
   state: DeploymentEnvState,
-  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
+  stack: DeploymentEnvStack,
+  opts: { resolver?: ResolverSipaBroadcasterBlock } = {},
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
   const stageAccount = profileFor(state.deploymentEnv).deploysAccountAbstraction;
-  const [
-    resolverUri,
-    launchTemplateId,
-    eipAllocationId,
-    l1RpcUrl,
-    portalToken,
-    resolverCircuitKey,
-    chainId,
-    redisUrl,
-    dbUrl,
-  ] = await Promise.all([
-    state.ecrResolverServiceUri(),
-    state.svcHostLaunchTemplateId(),
-    state.svcHostEipAllocationId(),
+  const [l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl, dbUrl] = await Promise.all([
     state.l1RpcUrl(),
     state.token(),
     state.resolverCircuitKey(),
@@ -66,11 +57,9 @@ export async function stageServices(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     DEPLOYMENT_ENV_NAME: state.deploymentEnv,
-    FORCE: opts.force ? 'true' : 'false',
     STAGE_ACCOUNT: stageAccount ? 'true' : 'false',
-    RESOLVER_SERVICE_URI: resolverUri,
-    LAUNCH_TEMPLATE_ID: launchTemplateId,
-    EIP_ALLOCATION_ID: eipAllocationId,
+    INSTANCE_ID: stack.serviceHostInstanceId,
+    RESOLVER_SERVICE_IMAGE: stack.images.resolverImage,
     // resolver watcher env (version-independent half). Its resolution state lives in the shared SQL store, which
     // the CCIP gateway fleet reads too — hence the store URL on both halves.
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
@@ -81,13 +70,12 @@ export async function stageServices(
     OXIDE_RESOLVER_DB_URL: dbUrl,
   };
   if (stageAccount) {
-    const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
-      state.ecrAccountServiceUri(),
+    const [domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
       state.domainOwnerKey(),
       state.pimlicoApiKey(),
       state.pimlicoSponsorshipPolicyId(),
     ]);
-    env.ACCOUNT_SERVICE_URI = accountUri;
+    env.ACCOUNT_SERVICE_IMAGE = stack.images.accountImage;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
     env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
