@@ -1,15 +1,9 @@
 name: release
 
-# Publish the public oxide-relayer image to the azteclabs Docker Hub org. The relayer is the one
-# image users need to run (it drives the escape-hatch refund flows); the resolver and TEE images
-# are deliberately not released here — an image built from source does not match the running
-# fleet's (for the TEE, a different image means a different PCR0), so distributing them is a
-# separate problem (exact-EIF distribution + reproducible builds).
-#
-# Gated the same way aztec-packages releases are: runs only on v* tags (a repo ruleset limits who
-# can create them), and the Docker Hub credentials live in the "release" GitHub Environment. That
-# environment must restrict its deployments to v* tags — without that, a workflow on any branch
-# can read the secrets. Docker login runs after all repo-controlled build code.
+# Publish the public oxide-relayer image to Docker Hub on v* tag pushes. The "release" environment
+# holds the Docker Hub credentials and MUST restrict its deployments to v* tags; without that
+# policy, a workflow on any branch can read the secrets. Login runs only after all repo-controlled
+# build code.
 
 on:
   push:
