@@ -952,6 +952,41 @@ check "resolver_throttle_fits_concurrency" {
 }
 
 # =============================================================================
+#  OTel collector (metrics pipeline)
+# =============================================================================
+#
+# The env's private OpenTelemetry collector: services export OTLP/HTTP metrics to the endpoint in
+# /oxide/<env>/shared/otel/collector-endpoint, and the collector forwards them to CloudWatch under the
+# Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
+# security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
+
+module "otel_collector" {
+  source     = "../modules/otel-collector"
+  env_name   = var.deployment_env_name
+  account_id = var.account_id
+  region     = var.region
+
+  vpc_id = data.aws_vpc.default.id
+  # The fleet's private tier: no public address, egress via its NAT.
+  subnet_ids = module.tee_fleet.private_subnet_ids
+
+  producer_security_group_ids = {
+    tee-router   = module.tee_fleet.router_security_group_id
+    svc-host     = module.service_host.security_group_id
+    relayer-host = module.relayer_host.security_group_id
+  }
+
+  peer_vpcs = {
+    resolver = {
+      vpc_id     = module.resolver_vpc.vpc_id
+      cidr_block = module.resolver_vpc.cidr_block
+    }
+  }
+
+  alarm_sns_topic_arn = module.tee_fleet.alarms_topic_arn
+}
+
+# =============================================================================
 #  Scoped deploy role
 # =============================================================================
 #
@@ -1271,6 +1306,11 @@ module "shared_config" {
     "shared/deploy-role-arn" = {
       description = "Scoped per-version deploy role ARN. The oxide repo's per-version deploy workflow assumes this."
       value       = local.deploy_role_arn
+    }
+
+    "shared/otel/collector-endpoint" = {
+      description = "Full OTLP/HTTP metrics URL of the env's private OTel collector. Set OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to this verbatim. Resolvable only inside the default VPC and the peered resolver VPC."
+      value       = module.otel_collector.metrics_endpoint_url
     }
   }
 }

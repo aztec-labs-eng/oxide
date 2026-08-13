@@ -11,6 +11,7 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -221,6 +222,12 @@ export class L1OperationSubmitter {
         status: state.status,
         ...operationLogFields(operation),
       });
+      await this.defer(operation, undefined, summary, { countDeferred: false });
+      return true;
+    }
+
+    // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
+    if (await txStillOccupiesNonce(this.deps.l1TxUtils.client, link.account, state)) {
       await this.defer(operation, undefined, summary, { countDeferred: false });
       return true;
     }

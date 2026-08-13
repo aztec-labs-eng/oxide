@@ -5741,7 +5741,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@opentelemetry/exporter-metrics-otlp-http@npm:^0.55.0":
+"@opentelemetry/exporter-metrics-otlp-http@npm:0.55.0, @opentelemetry/exporter-metrics-otlp-http@npm:^0.55.0":
   version: 0.55.0
   resolution: "@opentelemetry/exporter-metrics-otlp-http@npm:0.55.0"
   dependencies:
@@ -6329,6 +6329,7 @@ __metadata:
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/resolver-lib": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
+    "@oxide/telemetry": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
@@ -6398,6 +6399,26 @@ __metadata:
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1045.0"
     "@jest/globals": "npm:^30.0.0"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/telemetry@workspace:^, @oxide/telemetry@workspace:telemetry":
+  version: 0.0.0-use.local
+  resolution: "@oxide/telemetry@workspace:telemetry"
+  dependencies:
+    "@aztec/foundation": "npm:5.1.0"
+    "@jest/globals": "npm:^30.0.0"
+    "@opentelemetry/api": "npm:^1.9.0"
+    "@opentelemetry/exporter-metrics-otlp-http": "npm:0.55.0"
+    "@opentelemetry/resources": "npm:1.28.0"
+    "@opentelemetry/sdk-metrics": "npm:1.28.0"
+    "@opentelemetry/semantic-conventions": "npm:1.28.0"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
