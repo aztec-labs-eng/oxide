@@ -1,5 +1,10 @@
 output "api_endpoint" {
-  description = "Public HTTPS base URL of the gateway. No trailing slash; consumers append /{sender}/{data}.json."
+  description = "Public HTTPS base URL of the gateway. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge; the on-chain resolver record points at this. No trailing slash; consumers append /{sender}/{data}.json."
+  value       = "https://${aws_cloudfront_distribution.this.domain_name}"
+}
+
+output "api_origin_endpoint" {
+  description = "Internal API Gateway HTTPS base URL — the origin CloudFront forwards to. Deploy smoke checks hit this directly instead of going through the CDN so they do not have to wait for CloudFront propagation."
   value       = aws_apigatewayv2_stage.default.invoke_url
 }
 

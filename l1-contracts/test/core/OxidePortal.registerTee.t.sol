@@ -130,6 +130,7 @@ contract OxidePortalRegisterTEETest is Test {
     portal = new OxidePortal(
       OWNER,
       address(new Pool(IRollup(address(rollup)), OWNER, address(new AccountRegistry(new MockVerifier(), OWNER)))),
+      OxidePortal.FpcFunding({funder: address(0xF9C), cut: 0}),
       testCertManager,
       INitroValidator(address(nitroValidator)),
       IERC20(address(underlying)),

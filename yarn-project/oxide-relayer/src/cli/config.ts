@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations'] as const;
+export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
@@ -39,13 +39,11 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * The executor pays the tx sender, so the operator must trust the deployment it points at. Routing
+ * Operations submit through the deployment env manifest's published OperationExecutor for the version. Routing
  * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
-  /** OperationExecutor override; defaults to the deployment env manifest's published executor for the version. */
-  executor?: EthAddress;
   /** Backoff before re-checking a deferred operation. */
   retryBackoffMs: number;
   /** Failed executor simulations before an operation is dropped. */
@@ -77,10 +75,6 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  /** Multiplier applied to the simulated gas estimate before submission (deposits and withdrawals). */
-  gasSafetyMultiplier: number;
-  /** Optional ceiling on `maxFeePerGas` (wei); submissions above it are deferred (deposits and l1-operations). */
-  maxFeePerGas?: bigint;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
@@ -89,6 +83,8 @@ export interface RunConfig {
   l1OperationsPollIntervalMs?: number;
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
+  /** Interval between FPC funder bounty checks. */
+  fpcFundingPollIntervalMs?: number;
   withdrawalSubsidyManager?: EthAddress;
   /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
   withdrawalStartCheckpoint?: number;
@@ -153,14 +149,12 @@ export interface CommanderRunOptions {
   withdrawalMinTip?: string;
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;
-  operationExecutor?: string;
   l1OperationsPollIntervalMs?: number;
+  fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;
   rewardReceiver?: string;
   minProfit?: string;
-  gasSafetyMultiplier?: number;
-  maxFeePerGas?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
   predicateApiKey?: string;

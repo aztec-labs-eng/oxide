@@ -8,7 +8,7 @@ import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interface
 
 import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
 
-import { PriceOracle } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -20,28 +20,24 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const DEPOSIT_AMOUNT = 1_000n;
-const WITHDRAW_AMOUNT = 400n;
+// Both under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
+const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
+const WITHDRAW_AMOUNT = 1_000n * 10n ** 18n;
 const PROCESSOR_TIP = 0n;
-// The prover tip matches the manager's profit target — the largest value its farming gate quotes for. The
-// factory leaves the gas-price ceiling at 0, so the quote itself is zero and profitability rides on the tip
-// (the oracle prices gas as free); the starter still consults the manager on the quoting path under test.
-const PROVER_TIP = 50n;
+// Break-even for the epoch is (640k proof + 100k base + 100k/claim) gas at the live anvil price, valued through
+// the feed: ~$1.70 for a single claim at 1 gwei / $2000. The tip clears that by ~9x, so the epoch stays
+// profitable even if the chain's price climbs — this suite is about discovery → early submission, not about the
+// margin.
+const PROVER_TIP = 15n * 10n ** 18n;
+// The manager's gas leg is off (`gasPriceCeilingWei` defaults to 0) and the factory pins
+// `minTipToken = fixedProfitToken`, so `required == fixedProfitToken <= tip` and the quoted subsidy is
+// identically zero. These fund a manager that quotes nothing; the reward is the prover tip alone. The starter
+// still exercises the quoting path.
 const FIXED_PROFIT_TOKEN = 50n;
 const MAX_SUBSIDY_TOKEN = 1_000n;
 const SUBSIDY_BUDGET = 1_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-
-// A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
-// partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
-const priceOracle: PriceOracle = {
-  getGasCost: () => Promise.resolve(0n),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: value => Promise.resolve(value),
-  getTokenPrice: (_token, value) => Promise.resolve(value),
-  getTokenAmountForNative: (_token, nativeValue, _roundUp) => Promise.resolve(nativeValue),
-};
 
 describe('e2e_prover_early_submit', () => {
   let rollupSetup: RollupSetup;
@@ -51,6 +47,7 @@ describe('e2e_prover_early_submit', () => {
 
   let httpServer: Server;
   let starter: ProfitablePartialEpochProofStarter;
+  let priceOracle: ChainlinkPriceOracle;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -61,6 +58,9 @@ describe('e2e_prover_early_submit', () => {
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
+
+    const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
+    priceOracle = new ChainlinkPriceOracle(l1Client, { chainId: BigInt(l1Client.chain!.id) });
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,

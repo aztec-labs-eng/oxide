@@ -38,6 +38,8 @@ modules/                   # reusable modules (most copied from oxide/terraform)
   tee-fleet                # fleet substrate: private subnets + NAT, baked host AMI (Image Builder),
                            #   EIF bucket, ECS cluster, Cloud Map namespace, fleet IAM,
                            #   SGs (incl. the TEE hosts' only ingress)
+  otel-collector           # the env's private OTel collector: Fargate task + Cloud Map private DNS,
+                           #   forwards OTLP metrics to CloudWatch (awsemf), missing-heartbeat alarm
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
   bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)

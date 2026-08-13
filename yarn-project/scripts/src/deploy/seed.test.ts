@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { SeedArgs } from './cli_args.js';
-import { validateRelayerKey, validateSeedInputs } from './seed.js';
+import { validateFpcBeneficiary, validateRelayerKey, validateSeedInputs } from './seed.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
   return { version: 'v4', plan: false, force: false, ...overrides };
@@ -58,5 +58,20 @@ describe('validateRelayerKey', () => {
 
   it('rejects a malformed key', () => {
     expect(() => validateRelayerKey(args({ relayerKey: '0xdead' }))).toThrow(/private key/);
+  });
+});
+
+describe('validateFpcBeneficiary', () => {
+  it('is a no-op without --fpc-beneficiary', () => {
+    expect(validateFpcBeneficiary(args({}))).toBeUndefined();
+  });
+
+  it('accepts a bytes32 value', () => {
+    const value = `0x${'11'.repeat(32)}`;
+    expect(validateFpcBeneficiary(args({ fpcBeneficiary: value }))).toBe(value);
+  });
+
+  it('rejects a malformed value', () => {
+    expect(() => validateFpcBeneficiary(args({ fpcBeneficiary: '0x1234' }))).toThrow(/bytes32/);
   });
 });

@@ -39,7 +39,7 @@ contract SIPA {
   bool public swept;
 
   /// @notice Emitted on a successful sweep so the recipient can discover the deposit from L1 logs:
-  ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
+  ///         `index` is the inbox leaf index and `amount` is the L2-credited amount the portal reports.
   event Sweep(uint256 index, uint256 amount);
 
   function recipientCommitment() external view returns (bytes32) {
@@ -81,10 +81,10 @@ contract SIPA {
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
     IERC20(token).forceApprove(address(args.depositPool), balance);
-    (, uint256 index, uint256 forwardedAmount) = args.depositPool
+    (, uint256 index, uint256 creditedAmount) = args.depositPool
       .relayedDeposit(token, relayer, balance, args.recipientCommitment, subsidyManager, args.depositFeeStore);
 
-    emit Sweep(index, forwardedAmount);
+    emit Sweep(index, creditedAmount);
   }
 
   /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).

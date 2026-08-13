@@ -104,7 +104,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   const operator = accounts[alias];
   const tokenAddr = tuple.token as `0x${string}`;
-  const amount = DEFAULT_AMOUNT;
+  // Size the send on top of the portal's FPC funding cut so DEFAULT_AMOUNT lands on L2 whatever the cut is.
+  const amount = DEFAULT_AMOUNT + (await portal.getFpcFundingCut());
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 2: deposit → transfer → balance
@@ -159,7 +160,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
-  const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
+  // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
+  const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = depositEvent;
 
   console.log('  Waiting for L1→L2 message to become consumable...');
   await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
@@ -167,14 +169,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('  Storing the deposit hint in the PXE...');
   const balanceBefore = await balanceOf(l2Token, operator.address);
   await l2Token.methods
-    .store_deposit(messageLeafIndex, amount, operator.address, sharedSecretSalt)
+    .store_deposit(messageLeafIndex, creditedAmount, operator.address, sharedSecretSalt)
     .simulate({ from: operator.address });
 
   const balanceAfterStore = await balanceOf(l2Token, operator.address);
   const storeDelta = balanceAfterStore - balanceBefore;
-  if (storeDelta !== amount) {
+  if (storeDelta !== creditedAmount) {
     throw new Error(
-      `Stored-deposit balance delta ${storeDelta} ≠ deposited ${amount} (before=${balanceBefore} after=${balanceAfterStore}).`,
+      `Stored-deposit balance delta ${storeDelta} ≠ credited ${creditedAmount} (before=${balanceBefore} after=${balanceAfterStore}).`,
     );
   }
   console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
@@ -183,7 +185,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const { receipt: transferReceipt } = await l2Ops.submit({ wallet, chain: node }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
+    operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount: creditedAmount }],
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(alias, TxHash.zero()),
   });
   console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);

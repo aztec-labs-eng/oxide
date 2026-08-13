@@ -18,7 +18,8 @@
 #   KMS_KEY_ARN                  app CMK encrypting the function environment. Lambda decrypts it as the execution
 #                                role, which is granted decrypt on this key but not on the AWS-managed default
 #   SUBNET_IDS SECURITY_GROUP_ID comma-separated subnets + the fleet SG (VPC config)
-#   API_ENDPOINT API_EXECUTION_ARN   HTTP API base URL (smoke check) + execution ARN (invoke permission)
+#   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
+#                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
@@ -88,6 +89,7 @@ lambda_env="$(jq -n \
       OXIDE_RESOLVER_MODE: "gateway",
       OXIDE_RESOLVER_HTTP_HOST: "127.0.0.1",
       OXIDE_RESOLVER_HTTP_PORT: "8081",
+      OXIDE_RESOLVER_PROXY_KIND: "cloudfront",
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: $registry,
       OXIDE_RESOLVER_L1_RPC_URL: $rpc,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: $tokens,

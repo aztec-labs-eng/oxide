@@ -42,6 +42,8 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { installPriceFeedStub } from './price_feed_stub.js';
+
 /** How the suite mines L2 blocks and settles epochs. */
 export type SequencerMode =
   /**
@@ -86,6 +88,8 @@ export class RollupSetup {
     public readonly pool: PoolContract,
     /** The AccountRegistry every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
     public readonly accountRegistry: EthAddress,
+    /** The chain's ETH/USD feed */
+    public readonly priceFeed: EthAddress,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -93,8 +97,8 @@ export class RollupSetup {
 
   /**
    * Boots the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
-   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks.
-   * Run this once per test suite.
+   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
+   * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
    *
    * The accounts are generated here rather than by upstream `setup` so their secrets stay available
    * for spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
@@ -109,8 +113,17 @@ export class RollupSetup {
     // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
     // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
     // preset.
+    //
+    // `priorityFeeBumpPercentage: 0` keeps the L1 gas price on this anvil honest. The publisher prices each
+    // transaction at the 75th percentile of the tips paid in recent blocks and adds this margin to outbid the senders
+    // it sampled. It is the only sender here, so the margin compounds against its own earlier transactions: the tip
+    // grows by the margin per transaction (measured: 6 gwei after 10 sends, 240 gwei after 30) until it reaches the
+    // `maxGwei` cap, three orders of magnitude above the base fee. With no margin the loop has no gain and the price
+    // stays at the 1 gwei priority fee that anvil suggests as its floor. Suites that assert on settlement economics
+    // need this; the rest are unaffected because nothing here contends for inclusion.
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
+      priorityFeeBumpPercentage: 0,
       ...opts.setupOptions,
     };
     const ctx = await setup(0, {
@@ -160,7 +173,8 @@ export class RollupSetup {
     );
     const accountRegistry = await RollupSetup.deployAccountRegistryFor(ctx);
     const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry);
+    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, priceFeed);
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }

@@ -26,19 +26,11 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
   }
 
   async quoteBatch(contexts: RewardContext[], inputs: QuoteInputs): Promise<BatchQuote> {
-    const options = { gasPrice: inputs.gasPriceWei };
+    const options = { gasPrice: inputs.effectiveGasPriceWei };
     const subsidy = this.forProver
       ? await this.manager.batchProverSubsidy(this.portal, contexts, this.rewardRecipient, options)
       : await this.manager.batchWithdrawalSubsidy(this.portal, contexts, this.rewardRecipient, options);
     return { subsidy };
-  }
-
-  async getMaxGasPriceWei(): Promise<bigint> {
-    return (await this.manager.getPricing()).gasPriceCeilingWei;
-  }
-
-  async getMaxPriorityFeeWei(): Promise<bigint> {
-    return (await this.manager.getPricing()).maxPriorityFeeWei;
   }
 }
 

@@ -84,6 +84,11 @@ data "aws_iam_policy_document" "boundary" {
       # service-linked roles on first use, and the inline grant below pins the exact services.
       "autoscaling:*",
       "elasticloadbalancing:*",
+      # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach
+      # only; Web ACL create/delete stays in terraform and never runs under this role.
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:GetWebACLForResource",
       "ecs:*",
       "lambda:*",
       "events:*",
@@ -471,6 +476,17 @@ data "aws_iam_policy_document" "fleet" {
       "elasticloadbalancing:DescribeTargetGroupAttributes",
     ]
     resources = ["*"] # ELBv2 write ARNs embed generated ids; the oxide-tee-* names are enforced by the deploy.
+  }
+
+  statement {
+    sid    = "AssociateFleetWaf"
+    effect = "Allow"
+    actions = [
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:GetWebACLForResource",
+    ]
+    resources = ["*"] # AssociateWebACL takes two resource ARNs (Web ACL + ALB); both carry generated ids the deploy names into place.
   }
 
   statement {

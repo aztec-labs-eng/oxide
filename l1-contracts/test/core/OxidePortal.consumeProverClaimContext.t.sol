@@ -260,3 +260,30 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     assertEq(portal.L2_PORTAL(), L2_PORTAL);
   }
 }
+
+contract OxidePortalConsumeProverClaimContextFpcCutTest is OxidePortalConsumeProverClaimContextTest {
+  uint256 internal constant CUT = 25e16;
+
+  function setUp() public override {
+    fpcFundingCut = CUT;
+    super.setUp();
+  }
+
+  function test_GivenFpcCut_WhenConsumeProverClaimContext()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-claim-cut")
+  {
+    // it should report the net after tips: the cut is settlement-only and never enters policyData
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = 4 ether;
+    p.processorTip = 1 ether;
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    (,,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 1);
+
+    IOxidePortal.OxidePortalProverClaimPolicyData memory policy =
+      abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData));
+    assertEq(policy.recipientAmount, p.amount - p.processorTip - p.proverTip);
+  }
+}

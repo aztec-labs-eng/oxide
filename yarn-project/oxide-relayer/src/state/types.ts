@@ -9,7 +9,7 @@ import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js
 import type { Hex } from 'viem';
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
-export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
+export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
 /** Debug-only sources that can make a SIPA/token target worth rechecking. */
@@ -25,7 +25,7 @@ export const LogCursorSources = {
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
 /** Last observed reason an L1 operation stayed pending after a retry check. */
-export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'gas_too_high', 'simulation_reverted'] as const;
+export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted'] as const;
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
 /**

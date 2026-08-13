@@ -253,7 +253,7 @@ describe('SqliteStateStore', () => {
       // Back the token-a target off into the future; token-b stays immediately due.
       await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T01:00:00.000Z'),
-        lastReason: 'gas_too_high',
+        lastReason: 'unprofitable',
       });
 
       await expect(store.listPendingSIPASweeps({ dueAt: new Date('2026-06-16T00:30:00.000Z') })).resolves.toMatchObject(

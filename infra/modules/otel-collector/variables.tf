@@ -1,0 +1,79 @@
+variable "env_name" {
+  description = "Environment name (dev/staging/prod)."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.env_name))
+    error_message = "env_name must be a short lowercase slug."
+  }
+}
+
+variable "account_id" {
+  description = "AWS account id, used in constructed ARNs."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "account_id must be a 12-digit AWS account id."
+  }
+}
+
+variable "region" {
+  description = "Region, used in constructed ARNs, the awslogs driver, and the awsemf exporter."
+  type        = string
+}
+
+variable "vpc_id" {
+  description = "VPC the collector task, its security group, and the private DNS namespace attach to."
+  type        = string
+}
+
+variable "subnet_ids" {
+  description = "Private subnet ids the collector task runs in. Egress (image pull, CloudWatch Logs API) goes through the subnets' NAT gateway."
+  type        = list(string)
+  validation {
+    condition     = length(var.subnet_ids) > 0
+    error_message = "at least one subnet is required."
+  }
+}
+
+variable "producer_security_group_ids" {
+  description = "Security groups allowed to send OTLP/HTTP to the collector, keyed by a short producer name used in the rule description."
+  type        = map(string)
+}
+
+variable "peer_vpcs" {
+  description = "Peered VPCs whose services also send OTLP/HTTP, keyed by a short name. Each peer gets an ingress rule for its CIDR and an association of the namespace's private hosted zone, so its services can resolve the collector name. The peering connection and routes must already exist."
+  type = map(object({
+    vpc_id     = string
+    cidr_block = string
+  }))
+  default = {}
+}
+
+variable "collector_image" {
+  description = "OpenTelemetry Collector Contrib image reference. Upstream image pinned by digest: the tag alone is mutable, and the digest freezes the exact reviewed bytes."
+  type        = string
+  default     = "otel/opentelemetry-collector-contrib:0.156.0@sha256:125bdbeb7590cc1952c5b3430ecf14063568980c2c93d5b38676cc0446ed8108"
+}
+
+variable "otlp_port" {
+  description = "OTLP/HTTP port the collector listens on."
+  type        = number
+  default     = 4318
+}
+
+variable "desired_count" {
+  description = "Collector task count. One everywhere initially; raise deliberately when availability requirements justify it."
+  type        = number
+  default     = 1
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic the missing-heartbeat alarm publishes to."
+  type        = string
+}
+
+variable "tags" {
+  description = "Additional tags. Merged with provider-level default_tags."
+  type        = map(string)
+  default     = {}
+}

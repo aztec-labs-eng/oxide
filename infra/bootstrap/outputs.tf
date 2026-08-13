@@ -111,21 +111,6 @@ output "service_host_role_arn" {
   value = module.service_host.host_role_arn
 }
 
-output "resolver_service_url" {
-  description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront."
-  value       = "https://${module.resolver_cdn.domain_name}"
-}
-
-output "resolver_cdn_domain_name" {
-  description = "CloudFront *.cloudfront.net domain fronting the service host."
-  value       = module.resolver_cdn.domain_name
-}
-
-output "resolver_cdn_distribution_id" {
-  description = "CloudFront distribution ID for the resolver front."
-  value       = module.resolver_cdn.distribution_id
-}
-
 output "service_host_eip_allocation_id" {
   description = "Allocation ID of the service host's stable EIP. The per-env service deploy associates it to the launched instance."
   value       = aws_eip.svc_host.id

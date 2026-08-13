@@ -22,7 +22,7 @@ import {
   parseAbiParameters,
 } from 'viem';
 
-import type { ResolverConfig } from './config.js';
+import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
@@ -136,12 +136,26 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 }
 
 /**
- * The address the rate limiter buckets by: the last X-Forwarded-For entry — the one the trusted proxy appended;
- * earlier entries are client-forgeable, and a forged bucket is a fresh allowance per request — or the socket's peer
- * address when no proxy is trusted (then the header is ignored entirely).
+ * The address the rate limiter buckets by. What is authoritative depends on the ingress:
+ *   - `apigw`     → last X-Forwarded-For entry, the one API Gateway appended (earlier entries are client-forgeable)
+ *   - `cloudfront`→ CloudFront-Viewer-Address, which CloudFront sets itself and strips any client-supplied version
+ *                   of. XFF is now a two-hop chain and its last entry is only API Gateway's view of the CloudFront
+ *                   edge, so trusting it would collapse every viewer under one POP into one bucket
+ *   - `none`      → socket peer address; every forwarded-for header is ignored as client-controlled
+ * A missing header falls back to the socket address (never to a spoofable entry, never to `unknown`-except-as-a-last-
+ * resort).
  */
-function clientIp(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
+function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
+  if (proxyKind === 'cloudfront') {
+    const raw = req.headers['cloudfront-viewer-address'];
+    const header = Array.isArray(raw) ? raw[raw.length - 1] : raw;
+    if (typeof header === 'string' && header.length > 0) {
+      // Shape: "<ipv4>:<port>" or "[<ipv6>]:<port>". Strip the trailing `:port` and any brackets.
+      return header.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+    }
+    return req.socket.remoteAddress ?? 'unknown';
+  }
+  if (proxyKind === 'apigw') {
     const forwarded = req.headers['x-forwarded-for'];
     const header = Array.isArray(forwarded) ? forwarded[forwarded.length - 1] : forwarded;
     if (typeof header === 'string') {
@@ -234,7 +248,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     }
     const nameHash = decodeNameHash(data);
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
-    await checkRateLimit(deps, clientIp(req, deps.config.trustProxy), nameHash);
+    await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     await checkWatcherInitialized(deps);
     const response = await deps.resolve(deps, nameHash);
     sendJson(res, 200, { data: response });

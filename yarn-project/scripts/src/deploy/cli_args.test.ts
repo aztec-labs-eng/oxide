@@ -192,6 +192,10 @@ describe('parseSeedArgs', () => {
       feeJuiceAmount: '100000000000000000000',
     });
   });
+  it('parses --fpc-beneficiary', () => {
+    const value = `0x${'11'.repeat(32)}`;
+    expect(parseSeedArgs(['--version', 'v4', '--fpc-beneficiary', value])).toMatchObject({ fpcBeneficiary: value });
+  });
   it('requires --version', () => {
     expect(() => parseSeedArgs(['--aztec-node-url', 'https://n/'])).toThrow(/--version is required/);
   });

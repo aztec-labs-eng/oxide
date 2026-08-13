@@ -616,17 +616,16 @@ module "tee_host" {
 }
 
 # =============================================================================
-#  Off-chain service substrate (CloudFront + EIP + host)
+#  Off-chain service substrate (EIP + host)
 # =============================================================================
 #
 # Off-chain HTTP services run per env on one shared host, reached at the host's
 # stable EIP:
 #   - account-service: directly on its port. Testnet-only posture — it verifies
 #     nothing and its signatures cost nothing on Sepolia.
-#   - resolver-service: the ENS CCIP gateway. PUBLIC — CloudFront fronts the host's
-#     public DNS for trusted HTTPS on the default *.cloudfront.net cert. Single
-#     instance, so no load balancer; the host SG admits the resolver port only from
-#     CloudFront origin ranges.
+#   - the resolver's deposit watcher/broadcaster: no public listener at all, just a
+#     loopback /health for the host staging's gate. The ENS CCIP gateway half is
+#     PUBLIC and served by the elastic Lambda fleet, not by this host.
 # The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
 # associates the EIP, and stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
@@ -639,9 +638,9 @@ data "aws_vpc" "default" {
 }
 
 # Stable Elastic IP for the service host. account-service is reached directly on
-# its port, resolver-service via CloudFront pointed at the EIP's public DNS, and
-# relayer has no inbound listener. Allocation only; the per-deployment-env service deploy
-# associates it to the launched instance at RunInstances time.
+# its port; the resolver watcher and the relayer have no inbound listener.
+# Allocation only; the per-deployment-env service deploy associates it to the
+# launched instance at RunInstances time.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags = {
@@ -649,29 +648,10 @@ resource "aws_eip" "svc_host" {
   }
 }
 
-locals {
-  # Public DNS of the EIP. The `public_dns` attribute is only populated once the
-  # EIP is associated to an instance (which the per-deployment-env deploy does later), so
-  # derive the stable name from the public IP, which is known at allocation time.
-  # Region is us-east-1, hence the `compute-1` suffix.
-  svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
-}
-
-# CloudFront pointed straight at the host (the EIP's public DNS): trusted HTTPS on
-# the default *.cloudfront.net cert, no custom domain. This is the public
-# entrypoint clients (and the resolver-signup step) use. Single instance, so no
-# load balancer is needed — CloudFront reaches the one host by DNS.
-module "resolver_cdn" {
-  source           = "../modules/service-cdn"
-  name             = "resolver-${var.deployment_env_name}"
-  origin_domain    = local.svc_host_public_dns
-  origin_http_port = local.resolver_service_port
-}
-
 # Service host substrate: launch template + SG + host role/instance profile. No
 # running instance — the per-deployment-env service deploy launches one host from this
-# template and associates the EIP. The host SG opens the resolver port only to
-# CloudFront origin ranges and the account port publicly (testnet posture).
+# template and associates the EIP. The host SG opens the account port publicly
+# (testnet posture).
 module "service_host" {
   source   = "../modules/service-host"
   name     = local.svc_host_name
@@ -721,15 +701,16 @@ module "relayer_host" {
 # version.
 
 module "tee_fleet" {
-  source              = "../modules/tee-fleet"
-  deployment_env_name = var.deployment_env_name
-  account_id          = var.account_id
-  region              = var.region
-  kms_key_arn         = module.app_kms.arn
-  vpc_id              = data.aws_vpc.default.id
-  host_role_name      = module.tee_host.host_role_name
-  deploy_role_arn     = local.deploy_role_arn
-  container_insights  = var.tee_fleet_container_insights
+  source                = "../modules/tee-fleet"
+  deployment_env_name   = var.deployment_env_name
+  account_id            = var.account_id
+  region                = var.region
+  kms_key_arn           = module.app_kms.arn
+  vpc_id                = data.aws_vpc.default.id
+  host_role_name        = module.tee_host.host_role_name
+  deploy_role_arn       = local.deploy_role_arn
+  container_insights    = var.tee_fleet_container_insights
+  geo_blocked_countries = var.geo_blocked_countries
 }
 
 # =============================================================================
@@ -930,6 +911,8 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
+
+  geo_blocked_countries = var.geo_blocked_countries
 }
 
 module "resolver_db" {
@@ -969,6 +952,41 @@ check "resolver_throttle_fits_concurrency" {
 }
 
 # =============================================================================
+#  OTel collector (metrics pipeline)
+# =============================================================================
+#
+# The env's private OpenTelemetry collector: services export OTLP/HTTP metrics to the endpoint in
+# /oxide/<env>/shared/otel/collector-endpoint, and the collector forwards them to CloudWatch under the
+# Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
+# security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
+
+module "otel_collector" {
+  source     = "../modules/otel-collector"
+  env_name   = var.deployment_env_name
+  account_id = var.account_id
+  region     = var.region
+
+  vpc_id = data.aws_vpc.default.id
+  # The fleet's private tier: no public address, egress via its NAT.
+  subnet_ids = module.tee_fleet.private_subnet_ids
+
+  producer_security_group_ids = {
+    tee-router   = module.tee_fleet.router_security_group_id
+    svc-host     = module.service_host.security_group_id
+    relayer-host = module.relayer_host.security_group_id
+  }
+
+  peer_vpcs = {
+    resolver = {
+      vpc_id     = module.resolver_vpc.vpc_id
+      cidr_block = module.resolver_vpc.cidr_block
+    }
+  }
+
+  alarm_sns_topic_arn = module.tee_fleet.alarms_topic_arn
+}
+
+# =============================================================================
 #  Scoped deploy role
 # =============================================================================
 #
@@ -998,7 +1016,7 @@ module "deploy_role" {
   ecr_repository_arns = values(module.ecr.repository_arns)
 
   # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
-  # host EIP. HTTP services are reached at the EIP (account directly, resolver via CloudFront).
+  # host EIP. account-service is reached at the EIP directly; the resolver watcher takes no inbound.
   service_host_role_arn       = module.service_host.host_role_arn
   service_launch_template_arn = module.service_host.launch_template_arn
 
@@ -1231,18 +1249,22 @@ module "shared_config" {
       description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
       value       = module.tee_fleet.alarms_topic_arn
     }
+    "shared/fleet/web-acl-arn" = {
+      description = "Regional WAF Web ACL ARN. The per-version deploy associates it with the ALB it creates. The geo-block rule is empty unless tee_fleet_geo_blocked_countries is set."
+      value       = module.tee_fleet.web_acl_arn
+    }
     "shared/tee-host/ami" = {
       description = "Baked TEE host AMI id (Image Builder, host toolchain pre-installed). Per-version launch templates launch hosts from it."
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json. Which backend serves it is set by the resolver_url_backend tfvar."
-      value       = var.resolver_url_backend == "lambda" ? module.resolver_gateway.api_endpoint : "https://${module.resolver_cdn.domain_name}"
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
+      value       = module.resolver_gateway.api_endpoint
     }
 
     "shared/resolver-gateway/api-endpoint-url" = {
-      description = "HTTP API base URL of the elastic resolver gateway. The deploy's smoke check hits <this>/health."
-      value       = module.resolver_gateway.api_endpoint
+      description = "Internal API Gateway HTTPS base URL. The deploy's smoke check hits <this>/health directly rather than going through CloudFront, so it does not have to wait for CDN propagation."
+      value       = module.resolver_gateway.api_origin_endpoint
     }
     "shared/resolver-gateway/api-execution-arn" = {
       description = "API execution ARN. The deploy scopes the gateway's invoke permission to <this>/*/*."
@@ -1284,6 +1306,11 @@ module "shared_config" {
     "shared/deploy-role-arn" = {
       description = "Scoped per-version deploy role ARN. The oxide repo's per-version deploy workflow assumes this."
       value       = local.deploy_role_arn
+    }
+
+    "shared/otel/collector-endpoint" = {
+      description = "Full OTLP/HTTP metrics URL of the env's private OTel collector. Set OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to this verbatim. Resolvable only inside the default VPC and the peered resolver VPC."
+      value       = module.otel_collector.metrics_endpoint_url
     }
   }
 }

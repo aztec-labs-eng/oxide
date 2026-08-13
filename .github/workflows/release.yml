@@ -1,0 +1,61 @@
+name: release
+
+# Publish the public oxide-relayer image to Docker Hub on v* tag pushes. The "release" environment
+# holds the Docker Hub credentials and MUST restrict its deployments to v* tags; without that
+# policy, a workflow on any branch can read the secrets. Login runs only after all repo-controlled
+# build code.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  IMAGE: azteclabs/oxide-relayer
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          submodules: recursive
+          fetch-depth: 0 # the guard below needs main's history
+
+      - name: Require the tagged commit to be on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Bootstrap (yarn install + noir + l1 codegen + tsc)
+        run: ./bootstrap.sh
+
+      - name: Build image
+        run: |
+          # Source-epoch stamps deterministic mtimes, same convention as the deploy scripts.
+          docker build --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+            -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$GITHUB_REF_NAME" .
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+      - name: Push image
+        run: |
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          # A prerelease tag (v1.2.3-rc.1) never moves :latest — same rule as aztec-packages.
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            docker tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi

@@ -131,6 +131,14 @@ export class OxidePortalContract {
   getRollupVersion(): Promise<bigint> {
     return this.portal.read.ROLLUP_VERSION();
   }
+  @memoize
+  async getFpcFunder(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FPC_FUNDER());
+  }
+  @memoize
+  getFpcFundingCut(): Promise<bigint> {
+    return this.portal.read.FPC_FUNDING_CUT();
+  }
 
   getChainId(): bigint {
     if (!this.client.chain) {

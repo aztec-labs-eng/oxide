@@ -6,8 +6,10 @@ import {
   type ContractFunctionInteraction,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
@@ -32,12 +34,16 @@ import {
 } from './token_operations_collector.js';
 
 /**
- * Wallet + chain-data context shared across submissions. Every tx is paid by its sender from its own
- * fee-juice balance, so there is no payment method to thread.
+ * Wallet + node context shared across submissions.
  */
 export interface L2SubmitContext {
   wallet: Wallet;
   chain: ChainDataSource;
+  /**
+   * Fee payment for the submission; unset pays from the sender's own fee-juice balance. Configurable because the
+   * deployment scripts pay the fee directly and the operation scripts use the FPC.
+   */
+  paymentMethod?: FeePaymentMethod;
 }
 
 /**
@@ -51,6 +57,7 @@ export type Operation =
       from: AztecAddress;
       to: AztecAddress;
       amount: bigint;
+      meta?: Fr[];
       authwitNonce?: Fr;
     }
   | {
@@ -71,6 +78,14 @@ export interface SubmitResult {
   signOutput: SignTokenOperationOutput;
 }
 
+export function getTransferMetaLen(artifact: ContractArtifact): number {
+  const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
+  if (meta?.type.kind !== 'array') {
+    throw new Error('transfer(meta) array parameter not found in contract artifact');
+  }
+  return meta.type.length;
+}
+
 function buildOperationCall(
   contract: Contract,
   op: Operation,
@@ -80,7 +95,15 @@ function buildOperationCall(
 ): ContractFunctionInteraction {
   switch (op.kind) {
     case 'transfer':
-      return contract.methods.transfer(op.from, op.to, op.amount, authwitNonce).with({ capsules, authWitnesses });
+      return contract.methods
+        .transfer(
+          op.from,
+          op.to,
+          op.amount,
+          op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO),
+          authwitNonce,
+        )
+        .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
         .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)
@@ -250,7 +273,11 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, additionalScopes });
+  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({
+    from,
+    additionalScopes,
+    fee: ctx.paymentMethod && { paymentMethod: ctx.paymentMethod },
+  });
 
   return { receipt, tokenOperation, signOutput };
 }

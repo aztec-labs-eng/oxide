@@ -62,6 +62,8 @@ export interface FleetShared {
   teeHostAmiId: string;
   /** SNS topic the per-version fleet alarms publish to. */
   alarmsTopicArn: string;
+  /** Regional WAF Web ACL associated with each version's ALB (managed geo-block). */
+  webAclArn: string;
   /** Public subnets: the ALB and the router tasks. */
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
@@ -103,6 +105,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'withdrawal-subsidy-manager',
   'operation-executor',
   'first-prover-proof-submitter',
+  'fpc-funder',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -113,7 +116,8 @@ export const L1_L2_OUTPUT_KEYS = [
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
  * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
  * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
- * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest). Keyed by role
+ * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
+ * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to. Keyed by role
  * so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
@@ -122,6 +126,7 @@ export const SEED_INPUT_KEYS = {
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
+  fpcBeneficiary: 'fpc-beneficiary',
 } as const;
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
@@ -161,6 +166,10 @@ export interface VersionDeployment {
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Pool. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
+  /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
+  fpcFunder?: string;
+  /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
+  fpcBeneficiary?: string;
 }
 
 /**
@@ -402,6 +411,7 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      webAclArn,
       subnetIds,
       privateSubnetIds,
     ] = await Promise.all([
@@ -418,6 +428,7 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
       this.getRequiredShared(this.sharedParam('tee-host/ami')),
       this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
     ]);
@@ -435,6 +446,7 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      webAclArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
     };
@@ -456,6 +468,28 @@ export class VersionState {
   async seedInputs(): Promise<{ aztecNodeUrl?: string }> {
     const aztecNodeUrl = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
     return { aztecNodeUrl };
+  }
+  /** The version's FPC beneficiary (bytes32 L2 address), or undefined until seeded. */
+  async getFpcBeneficiary(): Promise<string | undefined> {
+    const value = (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary)))?.trim();
+    if (value && !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(`SSM ${this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary)} is not a bytes32 0x hex value.`);
+    }
+    return value || undefined;
+  }
+  /** The version's FPC beneficiary; pointed error until seeded. */
+  async fpcBeneficiary(): Promise<string> {
+    const value = await this.getFpcBeneficiary();
+    if (!value) {
+      throw new Error(
+        `no FPC beneficiary for '${this.version}' — seed one: deploy/deploy seed --deployment-env ` +
+          `${this.deploymentEnv} --version ${this.version} --fpc-beneficiary 0x…`,
+      );
+    }
+    return value;
+  }
+  writeFpcBeneficiary(value: string): Promise<void> {
+    return this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), value);
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
@@ -683,6 +717,13 @@ export class VersionState {
   setFirstProverProofSubmitter(address: string): Promise<void> {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
+  /** The FPCFunder — receives the portal's FPC funding cut and converts it into fee juice. */
+  getFpcFunder(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('fpc-funder'));
+  }
+  setFpcFunder(address: string): Promise<void> {
+    return this.put(this.versionParam('fpc-funder'), address);
+  }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
@@ -803,6 +844,8 @@ export class VersionState {
     }
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
+    const fpcFunder = await this.getFpcFunder();
+    const fpcBeneficiary = await this.getFpcBeneficiary();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -821,6 +864,8 @@ export class VersionState {
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
+      ...(fpcFunder ? { fpcFunder } : {}),
+      ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
     };
   }
 }

@@ -53,6 +53,12 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   /// @notice Reward Pool authorised to submit tipped withdrawals and to drain accrued processor / prover tips.
   address public immutable POOL;
 
+  /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
+  address public immutable FPC_FUNDER;
+
+  /// @notice Flat cut in underlying units taken from each deposit and non-frozen withdrawal.
+  uint256 public immutable FPC_FUNDING_CUT;
+
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
   /// @notice Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
@@ -86,9 +92,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
 
+  /// @notice `amount` is the net amount sent to l2, the received amount minus the FPC funding cut (if any).
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
 
-  /// @notice `amount` is net — gross withdrawal minus `processorTip` and `proverTip`.
+  /// @notice `amount` is net — gross withdrawal minus the tips and the FPC funding cut.
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
   event TipReleased(address indexed to, uint256 amount);
@@ -99,9 +106,16 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     IVerifier unprocessedDeposit;
   }
 
+  /// @dev Grouped so the constructor ABI decoder stays within stack limits.
+  struct FpcFunding {
+    address funder;
+    uint256 cut;
+  }
+
   constructor(
     address _owner,
     address _pool,
+    FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IERC20 _underlying,
@@ -112,6 +126,8 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
     POOL = _pool;
+    FPC_FUNDER = _fpcFunding.funder;
+    FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     UNDERLYING = _underlying;
@@ -246,29 +262,34 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /**
-   * @notice Deposit `amount` to aztec for a recipient hidden in `_recipientCommitment`.
+   * @notice Deposit `amount` to aztec for a recipient hidden in `_recipientCommitment`. The FPC funding cut is
+   *         skimmed to `FPC_FUNDER`, so the L2-credited amount is `_amount - FPC_FUNDING_CUT`.
    */
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
     override(IOxidePortalDeposit)
-    returns (bytes32 key, uint256 index)
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__FrozenPortal());
     require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
-    require(_amount > 0, Errors.OxidePortal__ZeroAmount());
+    require(_amount > FPC_FUNDING_CUT, Errors.OxidePortal__AmountNotAboveFpcFundingCut());
     require(_amount <= type(uint128).max, Errors.OxidePortal__AmountTooLarge());
-    _markUsage(_amount);
+    creditedAmount = _amount - FPC_FUNDING_CUT;
+    _markUsage(creditedAmount);
 
-    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _amount));
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", creditedAmount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+    if (FPC_FUNDING_CUT > 0) {
+      UNDERLYING.safeTransfer(FPC_FUNDER, FPC_FUNDING_CUT);
+    }
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
 
-    emit Deposit(_recipientCommitment, _amount, key, index);
+    emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
 
   /**
@@ -285,7 +306,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   /// @dev Body shared by the public `withdraw` (direct path) and `processWithdrawal` (Pool path).
   ///      The direct-call rule is enforced at each external entrypoint, not here, so callers reach
   ///      this helper only after the rule has been checked or bypassed by the Pool.
-  function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 recipientAmount) {
+  function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
@@ -304,10 +325,25 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path);
 
-    recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    netAfterTips = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    uint256 fpcCut = _fpcFundingCutOn(netAfterTips);
+    uint256 recipientAmount = netAfterTips - fpcCut;
+    if (fpcCut > 0) {
+      UNDERLYING.safeTransfer(FPC_FUNDER, fpcCut);
+    }
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
+  }
+
+  /// @dev Capped by the net amount — the L2->L1 message is fixed, so reverting would strand the withdrawal. Zero
+  ///      once frozen.
+  function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
+    // This is the second time we SLOAD this value in `_runWithdraw`. TODO: Consider restructuring the function.
+    if ($frozen) {
+      return 0;
+    }
+    return FPC_FUNDING_CUT < _netAfterTips ? FPC_FUNDING_CUT : _netAfterTips;
   }
 
   /// @dev Freeze boundary for withdrawal finalization and prover claims.
@@ -562,7 +598,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      uint256 recipientAmount = _runWithdraw(args);
+      uint256 netAfterTips = _runWithdraw(args);
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
@@ -570,9 +606,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
         pathLength: args.path.length,
         tip: args.content.processorTip,
         policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: args.content.recipient, recipientAmount: recipientAmount
-          })
+          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: netAfterTips})
         )
       });
     }

@@ -1,5 +1,4 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
-import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -7,13 +6,13 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
 import {
   BatchingPolicy,
-  CachedUnitPriceOracleOptions,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
-  PriceOracle,
   ProfitManagerOptions,
   TransactionPolicy,
   TxSourceOptions,
@@ -38,11 +37,14 @@ export interface OxideTippedWithdrawalProcessorConfig {
   poolAddress: EthAddress;
   portalAddress: EthAddress;
   subsidyManagerAddress: EthAddress;
+  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
+  operationExecutor: EthAddress;
   teeSigner: TeeSigner;
-  l1TxUtils: L1TxUtils;
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
+  l1TxUtils: QueuedL1TxUtils;
+  priceOracle: ChainlinkPriceOracle;
   batchingPolicy?: Partial<BatchingPolicy>;
+  // Batch withdrawals even when the reward does not cover gas.
+  allowUnprofitable: boolean;
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
@@ -102,10 +104,11 @@ export class OxideTippedWithdrawalProcessor {
     const processor = await WithdrawalProcessor.create({
       node: config.node,
       poolAddress: config.poolAddress,
+      operationExecutor: config.operationExecutor,
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
-      priceOracleOptions: config.priceOracleOptions,
+      allowUnprofitable: config.allowUnprofitable,
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,

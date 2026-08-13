@@ -6,12 +6,11 @@ import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interf
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
+import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { PartialEpochProofStarter } from '@atlatl/atlatl-js/partial_epoch_proof_starter/index.js';
 import {
-  CachedUnitPriceOracleOptions,
   ClaimPolicy,
   EarlySubmitPolicy,
-  PriceOracle,
   ProfitablePartialEpochPolicy,
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
@@ -33,8 +32,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   /** Subsidy economics the estimator prices prover claims against, one per portal, aligned with `portalAddresses`. */
   subsidyModels: SubsidyModel[];
   l1Client: ViemClient;
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
+  priceOracle: ChainlinkPriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
@@ -103,7 +101,6 @@ export class ProfitablePartialEpochProofStarter {
       l1Client: config.l1Client,
       portals,
       priceOracle: config.priceOracle,
-      priceOracleOptions: config.priceOracleOptions,
       earlySubmitPolicy: config.earlySubmitPolicy,
       rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
     });

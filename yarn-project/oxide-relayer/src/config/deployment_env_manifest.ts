@@ -21,6 +21,7 @@ export interface DeploymentEnvManifestPublicConfig {
   /** WithdrawalSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
+  fpcFunder: EthAddress;
 }
 
 export interface ResolvedDeploymentEnvManifest {
@@ -50,6 +51,7 @@ interface VersionEntry {
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
   operationExecutor: string;
+  fpcFunder: string;
 }
 
 /** Fetch `<deployment-env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
@@ -81,6 +83,7 @@ export async function resolveDeploymentEnvManifest(
       depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
       withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
       operationExecutor: EthAddress.fromString(current.operationExecutor),
+      fpcFunder: EthAddress.fromString(current.fpcFunder),
     },
   };
 }

@@ -389,6 +389,8 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
     ssm.seed(st.versionParam('operation-executor'), '0xexecutor');
     ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
+    ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
+    ssm.seed(st.versionParam('fpc-beneficiary'), `0x${'11'.repeat(32)}`);
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -406,6 +408,8 @@ describe('VersionState.readDeployment', () => {
       relayerAddress: '0xrelayer',
       operationExecutor: '0xexecutor',
       firstProverProofSubmitter: '0xsubmitter',
+      fpcFunder: '0xfunder',
+      fpcBeneficiary: `0x${'11'.repeat(32)}`,
     });
   });
 
@@ -444,6 +448,28 @@ describe('VersionState relayer key', () => {
     const { st, ssm } = newState('v9');
     ssm.seed(st.versionParam('relayer-key'), '0xdead');
     await expect(st.getRelayerKey()).rejects.toThrow(/private key/);
+  });
+});
+
+describe('VersionState FPC beneficiary', () => {
+  const value = `0x${'11'.repeat(32)}`;
+
+  it('round-trips the value', async () => {
+    const { st } = newState('v9');
+    await st.writeFpcBeneficiary(value);
+    expect(await st.fpcBeneficiary()).toBe(value);
+  });
+
+  it('points at the seed command when the value is missing', async () => {
+    const { st } = newState('v9');
+    expect(await st.getFpcBeneficiary()).toBeUndefined();
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --deployment-env dev --version v9 --fpc-beneficiary/);
+  });
+
+  it('rejects a malformed stored value', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.versionParam('fpc-beneficiary'), '0xdead');
+    await expect(st.getFpcBeneficiary()).rejects.toThrow(/bytes32/);
   });
 });
 

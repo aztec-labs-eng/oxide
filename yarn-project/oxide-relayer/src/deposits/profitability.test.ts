@@ -38,12 +38,6 @@ function callArgs(client: any, functionName: string): unknown[] {
 }
 
 describe('estimateDepositReward', () => {
-  it('is the store fee alone when no subsidy manager is configured', async () => {
-    const client = fakeClient({ fee: 100_000n });
-    const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKENS, FEE_STORE);
-    expect(reward).toBe(100_000n);
-  });
-
   it('adds the granted subsidy to the store fee', async () => {
     const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
     const reward = await estimateDepositReward(
@@ -72,8 +66,6 @@ describe('estimateDepositReward', () => {
 describe('evaluateProfit', () => {
   const base = {
     gasCostValue: 1_000_000n,
-    maxFeePerGas: 10n,
-    allowUnprofitable: false as const,
   };
 
   it('rejects a zero-reward sweep that cannot cover gas', () => {
@@ -100,27 +92,13 @@ describe('evaluateProfit', () => {
     const result = evaluateProfit({ ...base, rewardValue: 1_000_000n, minProfit: 0n });
     expect(result).toEqual({ ok: true, expectedProfit: 0n });
   });
-
-  it('submits anyway when allowUnprofitable is set', () => {
-    const result = evaluateProfit({ maxFeePerGas: 10n, allowUnprofitable: true });
-    expect(result).toEqual({ ok: true });
-  });
-
-  it('defers when maxFeePerGas exceeds the cap', () => {
-    const result = evaluateProfit({
-      maxFeePerGas: 100n,
-      allowUnprofitable: true,
-      maxFeePerGasCap: 50n,
-    });
-    expect(result).toMatchObject({ ok: false, reason: 'gas_too_high' });
-  });
 });
 
 describe('computeProfitAwareMaxFeePerGas', () => {
   const base = {
     minProfit: 0n,
     gasLimit: 100_000n,
-    nativeUnitPrice: 1n,
+    usdPerWei: 1n,
     networkMaxFeePerGas: 10n,
   };
 
@@ -135,7 +113,7 @@ describe('computeProfitAwareMaxFeePerGas', () => {
     const result = computeProfitAwareMaxFeePerGas({
       ...base,
       rewardValue: 2_000_000n,
-      nativeUnitPrice: 3n,
+      usdPerWei: 3n,
     });
     expect(result).toBe(10n);
   });
@@ -145,17 +123,8 @@ describe('computeProfitAwareMaxFeePerGas', () => {
     expect(result).toBe(10n);
   });
 
-  it('respects an operator cap even when the reward could afford more', () => {
-    const result = computeProfitAwareMaxFeePerGas({
-      ...base,
-      rewardValue: 2_000_000n,
-      maxFeePerGasCap: 12n,
-    });
-    expect(result).toBe(12n);
-  });
-
   it('falls back to the network estimate when the native unit price is unknown (zero)', () => {
-    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, nativeUnitPrice: 0n });
+    const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, usdPerWei: 0n });
     expect(result).toBe(10n);
   });
 });

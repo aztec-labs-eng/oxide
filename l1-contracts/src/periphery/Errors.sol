@@ -100,4 +100,9 @@ library Errors {
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
   error WithdrawalSubsidyManager__FeedWithoutCode();
+
+  // ── FPCFunder ──
+  error FPCFunder__ZeroBeneficiary();
+  error FPCFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
+  error FPCFunder__NothingToDeposit();
 }

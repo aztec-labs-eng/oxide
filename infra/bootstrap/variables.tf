@@ -59,6 +59,16 @@ variable "tee_fleet_container_insights" {
   default     = false
 }
 
+variable "geo_blocked_countries" {
+  description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.geo_blocked_countries : can(regex("^[A-Z]{2}$", c))])
+    error_message = "each geo_blocked_countries entry must be a two-letter uppercase ISO 3166-1 alpha-2 code."
+  }
+}
+
 variable "vpc_cidr" {
   description = "CIDR for the resolver VPC (data stores + gateway ENIs). Must not overlap the default VPC it peers with."
   type        = string
@@ -92,16 +102,6 @@ variable "resolver_api_throttle_burst" {
   validation {
     condition     = var.resolver_api_throttle_burst >= 1
     error_message = "resolver_api_throttle_burst must be at least 1."
-  }
-}
-
-variable "resolver_url_backend" {
-  description = "Which backend `shared/resolver-service-url` (and so the on-chain resolver record) points at: `cdn` (the single-host service) or `lambda` (the elastic gateway). Flipping to lambda is the cutover; see deploy/prod-runbook.md for its ordering constraints."
-  type        = string
-  default     = "cdn"
-  validation {
-    condition     = contains(["cdn", "lambda"], var.resolver_url_backend)
-    error_message = "resolver_url_backend must be cdn or lambda."
   }
 }
 

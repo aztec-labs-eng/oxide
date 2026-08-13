@@ -4,7 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { IncomingMessage } from 'node:http';
 import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
 
-import type { ResolverConfig, ResolverMode } from './config.js';
+import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import { type GatewayDeps, type RunningGateway, decodeNameHash, parseRequest, startGateway } from './gateway.js';
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
@@ -82,7 +82,7 @@ type RoundTrip = {
 
 async function startStubbedGateway(opts: {
   mode?: ResolverMode;
-  trustProxy?: boolean;
+  proxyKind?: ProxyKind;
   allow?: (ip: string, nameHash: string) => boolean | Promise<boolean>;
   cursor?: { block: bigint; hash: Hex };
   cursorReads?: { count: number };
@@ -105,7 +105,7 @@ async function startStubbedGateway(opts: {
   } as unknown as ResolverStore;
   const config = {
     mode: opts.mode ?? 'gateway',
-    trustProxy: opts.trustProxy ?? (opts.mode ?? 'gateway') === 'gateway',
+    proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
     accountRegistryAddress: EthAddress.fromString(REGISTRY),
     httpHost: '127.0.0.1',
     httpPort: 0,
@@ -248,28 +248,39 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('all mode behind a CDN still buckets by the real client, not the edge', async () => {
-    // The single-process deployment is fronted by a CDN that appends the viewer IP, so it trusts that hop too;
-    // without this every client would share one bucket per edge address.
-    const t = await startStubbedGateway({ mode: 'all', trustProxy: true, cursor: CURSOR });
-    try {
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
-        headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
-      });
-      expect(t.limiterCalls[0].ip).toBe('203.0.113.9');
-    } finally {
-      await t.gateway.close();
-    }
-  });
-
   it('ignores X-Forwarded-For entirely with no trusted proxy', async () => {
-    const t = await startStubbedGateway({ mode: 'all', trustProxy: false, cursor: CURSOR });
+    const t = await startStubbedGateway({ mode: 'all', proxyKind: 'none', cursor: CURSOR });
     try {
       await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6' },
       });
       expect(t.limiterCalls).toHaveLength(1);
       expect(t.limiterCalls[0].ip).toBe('127.0.0.1');
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('rate-limits by CloudFront-Viewer-Address when the ingress is cloudfront', async () => {
+    const t = await startStubbedGateway({ mode: 'gateway', proxyKind: 'cloudfront', cursor: CURSOR });
+    try {
+      // CloudFront sets this header itself and strips any client-supplied version, so the IP is authoritative even
+      // when XFF (which now carries a two-hop chain: CloudFront then API Gateway) points at the CloudFront edge.
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: {
+          'cloudfront-viewer-address': '203.0.113.7:52345',
+          'x-forwarded-for': '203.0.113.7, 130.176.0.10',
+        },
+      });
+      // IPv6 form: brackets and port must both come off.
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'cloudfront-viewer-address': '[2001:db8::1]:65535' },
+      });
+      // Missing header falls back to the socket peer, never to XFF.
+      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+        headers: { 'x-forwarded-for': '6.6.6.6' },
+      });
+      expect(t.limiterCalls.map(c => c.ip)).toEqual(['203.0.113.7', '2001:db8::1', '127.0.0.1']);
     } finally {
       await t.gateway.close();
     }

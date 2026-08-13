@@ -39,10 +39,11 @@ contract OxidePortalDepositTest is OxidePortalBase {
     emit Deposit(recipientCommitment, amount, primedKey, primedIndex);
 
     vm.prank(USER);
-    (bytes32 key, uint256 index) = portal.deposit(recipientCommitment, amount);
+    (bytes32 key, uint256 index, uint256 creditedAmount) = portal.deposit(recipientCommitment, amount);
 
     assertEq(key, primedKey);
     assertEq(index, primedIndex);
+    assertEq(creditedAmount, amount); // no cut configured in this suite
     assertEq(underlying.balanceOf(USER), userBalanceBefore - amount);
     assertEq(underlying.balanceOf(address(portal)), amount);
 
@@ -71,8 +72,46 @@ contract OxidePortalDepositTest is OxidePortalBase {
 
   function test_GivenZeroAmount_WhenDepositIsCalled() external givenPortalIsInitialized {
     // it should revert
-    vm.expectRevert(Errors.OxidePortal__ZeroAmount.selector);
+    vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 0);
+  }
+}
+
+contract OxidePortalDepositFpcCutTest is OxidePortalBase {
+  uint256 internal constant CUT = 25e16;
+
+  function setUp() public override {
+    fpcFundingCut = CUT;
+    super.setUp();
+  }
+
+  function test_GivenAmountAboveCut_WhenDepositIsCalled() external givenPortalIsInitialized {
+    // it should skim the cut to the funder and credit the net amount on L2
+    bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
+    uint256 amount = 100 ether;
+    uint256 netAmount = amount - CUT;
+    bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", netAmount));
+    inbox.primeNext(bytes32(uint256(0x1234)), 42);
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit Deposit(recipientCommitment, netAmount, bytes32(uint256(0x1234)), 42);
+
+    vm.prank(USER);
+    (,, uint256 creditedAmount) = portal.deposit(recipientCommitment, amount);
+
+    assertEq(creditedAmount, netAmount);
+    assertEq(underlying.balanceOf(address(portal)), netAmount);
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
+    (,, bytes32 contentHash,) = inbox.calls(0);
+    assertEq(contentHash, expectedContentHash);
+    assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - netAmount);
+  }
+
+  function test_GivenAmountAtCut_WhenDepositIsCalled() external givenPortalIsInitialized {
+    // it should revert - nothing would be left to credit on L2
+    vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(1)), CUT);
   }
 }

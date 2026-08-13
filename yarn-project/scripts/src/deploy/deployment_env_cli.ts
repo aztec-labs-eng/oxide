@@ -23,7 +23,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * skipped step errors.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
- * `seed-secrets.sh`. resolver-service is NOT started here — it is staged disabled and boots at the
+ * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the
  * per-version resolver cutover, which supplies its version-specific config. The relayer is fully
  * version-owned (its own host per version) and never touches the deployment env deploy.
  */
@@ -66,7 +66,7 @@ async function runStep(
       await resolverSignupStep(opts);
       break;
     case '04-services':
-      // No resolver block: resolver-service is staged disabled until a version cutover starts it.
+      // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
       await stageServices(state, { force });
       break;
     case '05-publish':
