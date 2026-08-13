@@ -88,6 +88,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   ///         for the earliest checkpoint covering a message may claim its prover reward.
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
+  /// @notice The capture is the only on-chain record of who proved a checkpoint first, so off-chain provers index this
+  ///         event to find the block their capture landed in.
+  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
+
   struct ProcessWithdrawalRequest {
     bytes processData;
     ITippedPortal.RewardContext subsidyContext;
@@ -405,6 +409,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     );
 
     $firstProver[_checkpointNumber] = _prover;
+    emit FirstProverRecorded(_checkpointNumber, _prover);
   }
 
   // ─── internals ───

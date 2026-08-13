@@ -3,6 +3,7 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+
 interface IWithdrawalSubsidyManager {
   function batchWithdrawalSubsidy(
     address _portal,
