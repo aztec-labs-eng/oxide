@@ -12,10 +12,7 @@ terraform {
     }
   }
 
-  # Backend is intentionally omitted here. The first apply runs against LOCAL
-  # state because the S3 backend bucket does not exist yet — this same root
-  # creates it. After the first apply:
-  #   mv backend.s3.tf.disabled backend.s3.tf
-  #   terraform init -migrate-state
-  # to move state into the bucket. See README.md.
+  # The backend lives in backend.s3.tf, always active — scripts/state-backend.sh creates the bucket
+  # and its KMS key before the first apply, so there is no local-state phase. bucket/key/region are
+  # passed with -backend-config, because a backend block cannot read variables. See README.md.
 }

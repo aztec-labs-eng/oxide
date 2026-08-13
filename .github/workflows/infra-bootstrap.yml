@@ -71,11 +71,10 @@ jobs:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Enable S3 backend
-        run: mv backend.s3.tf.disabled backend.s3.tf
-
-      # -backend-config overrides the dev-hardcoded bucket/key in the template so a
-      # dispatch for another deployment env reads that deployment env's own state.
+      # backend.s3.tf is always active; -backend-config supplies the per-env bucket/key, which a
+      # backend block cannot read from variables. The bucket itself is made by
+      # infra/scripts/state-backend.sh, outside Terraform — CI only ever reads state, so a plan for
+      # an account that has never been bootstrapped fails here, which is the correct outcome.
       - name: terraform init
         run: |
           terraform init -input=false \

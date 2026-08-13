@@ -2,13 +2,10 @@
 #
 # Bring up (or re-apply) the oxide-infra account bootstrap for one deployment env.
 #
-# This root creates the S3 bucket that will eventually hold its own Terraform
-# state, so the very first apply runs against LOCAL state and is then migrated
-# into the bucket. This script detects which case it's in by checking whether the
-# remote state object already exists:
-#
-#   first-time : local apply  ->  back up local state  ->  migrate to S3
-#   re-apply   : plan + apply against the existing S3 backend
+# The state backend (bucket + KMS key) belongs to scripts/state-backend.sh, which this script calls
+# first. So there is one path, not two: the bucket always exists before init, the root always inits
+# against S3, and no state ever lives on a laptop. It also means `terraform destroy` on this root
+# completes — it no longer manages the storage it writes to.
 #
 # Bootstrap mutates IAM, so it is hand-run by an SSO Admin and never by a
 # workflow. This script is that hand-run, made repeatable — it does not seed the
@@ -71,13 +68,9 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
   || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${TFVARS} targets ${ACCOUNT_ID}."
 
-# ---------- Phase detection (does remote state already exist?) ----------
+# ---------- State backend (create if absent, then verify) ----------
 
-if aws s3api head-object --bucket "$STATE_BUCKET" --key "$STATE_KEY" >/dev/null 2>&1; then
-  PHASE=reapply
-else
-  PHASE=firsttime
-fi
+DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$SCRIPT_DIR/state-backend.sh"
 
 cd "$BOOTSTRAP_DIR"
 
@@ -88,7 +81,6 @@ oxide-infra bootstrap
   account        : ${ACTUAL_ACCOUNT}
   region         : ${REGION}
   terraform      : $(terraform version | head -1)
-  mode           : ${PHASE}$( [ "$PHASE" = firsttime ] && echo "  (local apply -> migrate state to s3://${STATE_BUCKET})" )
   state          : s3://${STATE_BUCKET}/${STATE_KEY}
   ec2 key pair   : ${EC2_KEY}
 
@@ -96,23 +88,16 @@ EOF
 
 # ---------- Prepare backend + init ----------
 
-# The backend template omits bucket/key/region so it can't name the wrong deployment env; they come from the tfvars above.
+# The backend block omits bucket/key/region so it can't name the wrong deployment env; they come from the tfvars above.
 BACKEND_ARGS=(
   -backend-config="bucket=${STATE_BUCKET}"
   -backend-config="key=${STATE_KEY}"
   -backend-config="region=${REGION}"
 )
 
-if [ "$PHASE" = "firsttime" ]; then
-  # Start from local state — the backend bucket doesn't exist yet.
-  rm -f backend.s3.tf
-  terraform init -input=false >/dev/null
-else
-  # Re-apply: refresh the active backend file from the committed template, then init against S3.
-  # -reconfigure so a backend cached from another deployment env is replaced rather than migrated onto this one.
-  cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null
-fi
+# -reconfigure so a backend cached from another deployment env is replaced rather than migrated onto
+# this one. Every env shares the root directory and differs only in these three values.
+terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null
 
 # ---------- Plan ----------
 
@@ -145,28 +130,6 @@ fi
 echo "== Apply =="
 terraform apply -input=false tfplan
 rm -f tfplan
-
-# ---------- First-time only: back up local state, then migrate to S3 ----------
-
-if [ "$PHASE" = "firsttime" ]; then
-  backup="$HOME/oxide-infra-bootstrap-${DEPLOYMENT_ENV_NAME}-$(date -u +%Y%m%dT%H%M%SZ).tfstate.bak"
-  cp terraform.tfstate "$backup"
-  echo "local state backed up to ${backup}"
-
-  echo "== Migrate state to S3 =="
-  cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -migrate-state -force-copy -input=false "${BACKEND_ARGS[@]}"
-
-  echo "== Verify (expect no changes) =="
-  rc=0
-  terraform plan -input=false -detailed-exitcode -var-file="deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars" >/dev/null || rc=$?
-  case "$rc" in
-    0) echo "  clean — state is in S3 and matches the config." ;;
-    2) echo "  WARNING: post-migration plan shows drift; inspect with 'terraform plan' before trusting the backend." ;;
-    *) echo "  WARNING: post-migration plan errored (exit ${rc}); inspect with 'terraform plan'." ;;
-  esac
-  echo "Remove the local terraform.tfstate* only after confirming the S3 copy is healthy (backup kept at ${backup})."
-fi
 
 # ---------- Next steps ----------
 

@@ -1,5 +1,6 @@
-# Activated by renaming to `backend.s3.tf` AFTER the first apply succeeds and
-# before running `terraform init -migrate-state`. See README.md.
+# Always active. `scripts/state-backend.sh` creates the bucket and its KMS key before the first
+# apply, so there is no local-state phase and nothing to migrate — this root has never managed the
+# storage it writes to. See README.md.
 #
 # `bucket`, `key` and `region` are deliberately absent. They differ per account and
 # per env, and a backend block cannot read Terraform variables — hardcoding them
@@ -11,8 +12,10 @@
 #                  -backend-config="key=oxide-infra/<deployment-env>/terraform.tfstate" \
 #                  -backend-config="region=<region>"
 #
-# The lock table and KMS alias below carry the same names in every account this
-# root creates, so they are safe to pin.
+# The KMS alias below carries the same name in every account, so it is safe to pin.
+#
+# `use_lockfile` rather than a DynamoDB table, matching infra/version, infra/deployment-env and
+# infra/keys — one locking mechanism across every root in the repo.
 #
 # These names are dedicated to oxide-infra (the `oxide-infra-` prefix) so this
 # repo's state never collides with the legacy `oxide-tfstate-*` bucket the oxide
@@ -20,8 +23,8 @@
 
 terraform {
   backend "s3" {
-    dynamodb_table = "oxide-infra-tfstate-locks"
-    encrypt        = true
-    kms_key_id     = "alias/oxide-infra-tfstate"
+    use_lockfile = true
+    encrypt      = true
+    kms_key_id   = "alias/oxide-infra-tfstate"
   }
 }

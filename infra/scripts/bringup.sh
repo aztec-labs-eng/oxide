@@ -27,7 +27,7 @@
 #   ... --plan                 preflight + print the sequence, touch nothing
 #
 # Steps:
-#   preflight    tools, credentials, account guard, placeholder + state-bucket checks (read-only)
+#   preflight    tools, credentials, account guard, placeholders; creates the state backend
 #   bootstrap    infra/bootstrap — IAM, KMS, ECR, buckets, SSM handles   (hand-applied, gated)
 #   keys         infra/keys      — the KMS signing keys                  (hand-applied, gated)
 #   fund         wait until the published deployer address holds L1 gas  (human)
@@ -184,16 +184,19 @@ if (run_step version || run_step seed-version) && [ -z "$VERSION" ]; then
   die "--version is required for the '${DEPLOYMENT_ENV_NAME}' version steps (e.g. --version v1)."
 fi
 
-# Every later root stores state in a bucket the bootstrap creates — it is the one root that starts
-# on local state, because it builds the backend it then migrates into. So a run that resumes past
-# `bootstrap` on an account that never had it fails inside `terraform init` with an S3 error that
-# does not name the cause. Check it here instead.
+# Every root stores state in this bucket, and no root creates it — scripts/state-backend.sh does,
+# which is what lets the bootstrap init against S3 on a fresh account and lets a teardown destroy
+# the bootstrap without destroying the thing holding its state.
+#
+# A run that resumes past `bootstrap` would otherwise fail inside `terraform init` with an S3 error
+# that never names the cause, so it is created (or verified) here for every selection.
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
-if ! run_step bootstrap; then
+if [ "$PLAN" = true ]; then
   aws s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1 \
-    || die "state bucket ${STATE_BUCKET} not found. The bootstrap step creates it (and the
-  alias/oxide-infra-tfstate key that encrypts it), so run this without --from/--only first, or
-  run infra/scripts/bootstrap.sh by hand."
+    && say "  state backend: s3://${STATE_BUCKET} exists" \
+    || say "  state backend: s3://${STATE_BUCKET} absent — a real run would create it"
+else
+  DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$SCRIPT_DIR/state-backend.sh"
 fi
 
 say "  env=${DEPLOYMENT_ENV_NAME} account=${ACCOUNT_ID} region=${AWS_REGION}${VERSION:+ version=${VERSION}}"
@@ -213,8 +216,8 @@ fi
 if run_step bootstrap; then
   rule "bootstrap — infra/bootstrap"
   say "  IAM roles (incl. oxide-deploy + its permissions boundary), the app CMK, ECR repos, the"
-  say "  manifest + static-site buckets, the fleet Web ACL, and the shared SSM handles. On a fresh"
-  say "  account this is also the local-state apply that creates its own state bucket and migrates."
+  say "  manifest + static-site buckets, the fleet Web ACL, and the shared SSM handles. Inits"
+  say "  straight against S3 — preflight already made the backend."
   gate bootstrap "apply infra/bootstrap to ${ACCOUNT_ID}"
   DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$SCRIPT_DIR/bootstrap.sh" --yes
 fi

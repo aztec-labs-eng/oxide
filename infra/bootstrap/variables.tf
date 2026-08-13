@@ -153,12 +153,6 @@ variable "state_bucket_name" {
   default     = ""
 }
 
-variable "lock_table_name" {
-  description = "DynamoDB lock table name. Must match backend.s3.tf."
-  type        = string
-  default     = "oxide-infra-tfstate-locks"
-}
-
 variable "state_kms_alias" {
   description = "Alias for the KMS key encrypting state objects. Must match backend.s3.tf kms_key_id."
   type        = string

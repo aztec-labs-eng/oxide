@@ -13,14 +13,14 @@ output "region" {
 # ---------- State backend (paste into backend.s3.tf after the first apply) ----------
 
 output "backend_config" {
-  description = "Snippet for backend.s3.tf. Run `terraform init -migrate-state` after enabling it. Each env gets its own state key."
+  description = "The -backend-config values for this env. The bucket and key already exist (scripts/state-backend.sh), so this is a reference rather than a migration step."
   value = {
-    bucket         = local.state_bucket_name
-    key            = "oxide-infra/${var.deployment_env_name}/terraform.tfstate"
-    region         = var.region
-    dynamodb_table = var.lock_table_name
-    kms_key_id     = var.state_kms_alias
-    encrypt        = true
+    bucket       = local.state_bucket_name
+    key          = "oxide-infra/${var.deployment_env_name}/terraform.tfstate"
+    region       = var.region
+    use_lockfile = true
+    kms_key_id   = var.state_kms_alias
+    encrypt      = true
   }
 }
 

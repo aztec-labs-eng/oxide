@@ -109,111 +109,61 @@ module "account" {
 #  Terraform state backend
 # =============================================================================
 #
-# Dedicated Terraform state backend for oxide-infra: S3 bucket + DynamoDB lock
-# table + a KMS key for state-object encryption. This root creates the bucket it
-# (eventually) stores its own state in — hence the local-first-then-migrate dance
-# in README.md.
+# The bucket and KMS key are created by `scripts/state-backend.sh` before the first apply, so this
+# root always inits against S3 and never manages the storage its own state lives in. What remains
+# here is reading them, and the `removed` blocks that carry an already-applied account across the
+# change.
 #
 # Names carry the `oxide-infra-` prefix so this state never collides with the
 # legacy `oxide-tfstate-*` bucket the oxide repo still uses during migration.
-# Keep these in sync with backend.s3.tf.disabled.
+# Keep these in sync with backend.s3.tf.
 
-# ---------- KMS key for state encryption ----------
+# ---------- State backend: owned by scripts/state-backend.sh, not by this root ----------
+#
+# The KMS key and S3 bucket that hold this account's Terraform state used to be resources here,
+# which made this root the manager of the storage its own state lives in. That cost two things:
+# bring-up needed a local-state apply and an `init -migrate-state` (so state briefly existed only on
+# a laptop), and teardown was impossible — secure-bucket pins `prevent_destroy`, so `terraform
+# destroy` here failed the plan outright rather than leaving the bucket behind.
+#
+# They are now created by `scripts/state-backend.sh` before the first apply, with the same settings
+# secure-bucket applied, re-asserted and verified on every run. This root reads them.
+#
+# The `removed` blocks below drop them from the state of an account that already has them, WITHOUT
+# destroying anything — they are what makes this change safe to apply to a live environment. They
+# stay until every environment has been applied once; deleting them earlier would make the next
+# apply plan a destroy that `prevent_destroy` then fails.
 
-data "aws_iam_policy_document" "tfstate_kms" {
-  # checkov:skip=CKV_AWS_109:KMS key policies must grant kms:* to :root so IAM-based delegation works (AWS-documented pattern). Trust is bounded by the account boundary.
-  # checkov:skip=CKV_AWS_111:Same as CKV_AWS_109 — the kms:* on :root is the canonical KMS key-policy idiom.
-  # checkov:skip=CKV_AWS_356:resources="*" is required because the key policy is attached to the key itself.
-  statement {
-    sid     = "RootAdmin"
-    actions = ["kms:*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:aws:iam::${var.account_id}:root"]
-    }
-    resources = ["*"]
-  }
+removed {
+  from = module.tfstate_kms
+  lifecycle { destroy = false }
+}
+removed {
+  from = module.tfstate_bucket
+  lifecycle { destroy = false }
 }
 
-# One oxide env per account, so the deployment env owns its account's state backend
-# (KMS key, S3 bucket, DynamoDB lock table) outright. The root-only policy is
-# simple enough to attach inline via the module's policy_json.
-module "tfstate_kms" {
-  source      = "../modules/kms-key"
-  description = "Encrypts oxide-infra Terraform state."
-  alias       = var.state_kms_alias
-  policy_json = data.aws_iam_policy_document.tfstate_kms.json
+data "aws_kms_key" "tfstate" {
+  key_id = var.state_kms_alias
 }
 
-moved {
-  from = aws_kms_key.tfstate
-  to   = module.tfstate_kms.aws_kms_key.this
-}
-moved {
-  from = aws_kms_alias.tfstate
-  to   = module.tfstate_kms.aws_kms_alias.this
+data "aws_s3_bucket" "tfstate" {
+  bucket = local.state_bucket_name
 }
 
-# ---------- S3 state bucket ----------
+# ---------- Locking ----------
+#
+# S3-native locking (`use_lockfile` in backend.s3.tf), matching infra/version, infra/deployment-env
+# and infra/keys — all three already lock that way because the deploy role's permissions boundary
+# has no `dynamodb` at all. Bootstrap was the last root holding a lock table for itself.
+#
+# The table is dropped from state rather than destroyed: an account that has one keeps it, inert,
+# until somebody removes it by hand. Deleting a lock table out from under a concurrent apply is not
+# a risk worth automating for a resource that costs nothing to leave.
 
-# Dedicated bucket for this deployment env's Terraform state. secure-bucket supplies
-# versioning, SSE with the tfstate CMK, the full public-access block,
-# BucketOwnerEnforced, and prevent_destroy. No access logging by design: a log
-# bucket would itself need a log bucket (turtles all the way down), and
-# CloudTrail data events cover S3 access for forensics.
-module "tfstate_bucket" {
-  source      = "../modules/secure-bucket"
-  name        = local.state_bucket_name
-  kms_key_arn = module.tfstate_kms.arn
-}
-
-# Map the previously-inlined state-bucket resource addresses onto the
-# secure-bucket module so the live bucket is renamed in state, never recreated.
-moved {
-  from = aws_s3_bucket.tfstate
-  to   = module.tfstate_bucket.aws_s3_bucket.this
-}
-moved {
-  from = aws_s3_bucket_versioning.tfstate
-  to   = module.tfstate_bucket.aws_s3_bucket_versioning.this
-}
-moved {
-  from = aws_s3_bucket_server_side_encryption_configuration.tfstate
-  to   = module.tfstate_bucket.aws_s3_bucket_server_side_encryption_configuration.this
-}
-moved {
-  from = aws_s3_bucket_public_access_block.tfstate
-  to   = module.tfstate_bucket.aws_s3_bucket_public_access_block.this
-}
-moved {
-  from = aws_s3_bucket_ownership_controls.tfstate
-  to   = module.tfstate_bucket.aws_s3_bucket_ownership_controls.this
-}
-
-# ---------- DynamoDB lock table ----------
-
-resource "aws_dynamodb_table" "tfstate_locks" {
-  # checkov:skip=CKV_AWS_119:Lock table holds ephemeral lock-id markers, not data. Default AWS-owned key encryption is sufficient.
-  name         = var.lock_table_name
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "LockID"
-
-  attribute {
-    name = "LockID"
-    type = "S"
-  }
-
-  point_in_time_recovery {
-    enabled = true
-  }
-
-  server_side_encryption {
-    enabled = true
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
+removed {
+  from = aws_dynamodb_table.tfstate_locks
+  lifecycle { destroy = false }
 }
 
 # =============================================================================
@@ -345,7 +295,7 @@ data "aws_iam_policy_document" "tfstate_decrypt" {
     sid       = "DecryptTfstate"
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:DescribeKey"]
-    resources = [module.tfstate_kms.arn]
+    resources = [data.aws_kms_key.tfstate.arn]
   }
 }
 
@@ -1058,8 +1008,8 @@ module "deploy_role" {
 
   # The deploy applies the per-version and per-deployment-env roots, whose state lives in this
   # account's own backend bucket under its own CMK.
-  state_bucket_arn  = module.tfstate_bucket.arn
-  state_kms_key_arn = module.tfstate_kms.arn
+  state_bucket_arn  = data.aws_s3_bucket.tfstate.arn
+  state_kms_key_arn = data.aws_kms_key.tfstate.arn
 
   # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
   # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at

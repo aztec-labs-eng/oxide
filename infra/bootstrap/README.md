@@ -6,11 +6,9 @@ re-applied, always by hand by an SSO Admin.
 
 ## What it creates
 
-- **State backend** — dedicated S3 bucket `oxide-infra-tfstate-<account-id>`
-  (versioned, KMS-encrypted, `prevent_destroy`), DynamoDB lock table
-  `oxide-infra-tfstate-locks`, KMS key `alias/oxide-infra-tfstate`. The
-  `oxide-infra-` prefix keeps this state separate from the legacy `oxide-tfstate-*`
-  bucket the `oxide` repo still uses during migration.
+- **Nothing for the state backend.** The bucket `oxide-infra-tfstate-<account-id>` and its KMS key
+  `alias/oxide-infra-tfstate` are created by `scripts/state-backend.sh`, deliberately outside this
+  root — see "The state backend is not Terraform's" below. This root only reads them.
 - **Account guard + default tags** — a plan-time assertion that the assumed
   account matches the tfvars, and the shared default tag set
   (`../modules/oxide-account`). Account-LEVEL settings (EBS default encryption,
@@ -119,53 +117,57 @@ scripts rather than reimplementing them, so this document stays the reference fo
 
    The bootstrap reads it via a data source and fails loudly if it is absent.
 
-## First-time apply (local state → S3 migration)
+## The state backend is not Terraform's
 
-This is the only time you apply with local state — this root creates the bucket
-that will hold its own state. Every later apply is also hand-run (this root
-mutates IAM, so it is never applied by a workflow); the difference is only that
-subsequent applies use the migrated S3 backend.
+The bucket and KMS key that hold this account's state are created by `scripts/state-backend.sh`,
+which `scripts/bootstrap.sh` calls before every apply. It is idempotent, and it re-asserts and
+verifies versioning, SSE with the CMK, bucket keys, all four public-access blocks and
+BucketOwnerEnforced on every run.
 
-`scripts/bootstrap.sh` automates the whole flow below (and the plain re-apply): it
-guards the target account, applies, backs up and migrates the state on the first
-run, and ensures the EC2 key pair exists. The manual steps are equivalent:
+They used to be resources in this root, which meant it managed the storage its own state lived in.
+That bought two problems:
+
+- **Bring-up needed a local-state apply** followed by `terraform init -migrate-state`. Between the
+  two, the only copy of an account's state was a file on somebody's laptop.
+- **Teardown was impossible.** `secure-bucket` pins `prevent_destroy`, so `terraform destroy` here
+  did not leave the bucket standing — it failed the plan outright. An environment meant to be
+  rebuilt on a loop could not be taken down at all.
+
+Owning the backend outside Terraform inverts both. Bring-up and teardown are mirror images: the
+bucket is there before the first `init`, and `terraform destroy` runs to completion because the root
+no longer manages what it writes to.
+
+The cost, stated plainly: those resources no longer appear in a plan or in checkov. `state-backend.sh`
+carries the settings `secure-bucket` applied, and fails loudly on drift, which is the mitigation —
+not an equivalent.
+
+Deleting the backend is not automated. Emptying a versioned state bucket is the last step of tearing
+an account down, and it stays a decision rather than a flag.
+
+## First apply
 
 ```bash
-cd bootstrap
-
-# 1. Local-state apply.
-terraform init                                  # local backend
-terraform plan  -var-file=deployment-envs/dev.tfvars -out plan.bin
-terraform apply plan.bin
-
-# 2. Back up local state before migrating.
-cp terraform.tfstate "$HOME/oxide-infra-bootstrap-$(date -u +%Y%m%dT%H%M%SZ).tfstate.bak"
-
-# 3. Flip to the S3 backend and migrate. The template omits bucket/key/region —
-#    a backend block can't read variables, so they are passed per env.
-cp backend.s3.tf.disabled backend.s3.tf
-terraform init -migrate-state -force-copy \
-  -backend-config="bucket=oxide-infra-tfstate-<account-id>" \
-  -backend-config="key=oxide-infra/dev/terraform.tfstate" \
-  -backend-config="region=us-east-1"
-
-# 4. Sanity-check.
-terraform state list
-terraform plan -var-file=deployment-envs/dev.tfvars        # must show "No changes."
+cd infra
+DEPLOYMENT_ENV_NAME=<deployment-env> scripts/bootstrap.sh
 ```
 
-Delete the local `terraform.tfstate*` only after confirming the S3 copy is
-healthy.
+There is one path, not two — the same command on a fresh account and on the hundredth re-apply. By
+hand it is:
 
-> **Clean rebuild vs. legacy dev.** The app-side resources here reuse their
-> canonical names (`oxide-tee`, `alias/oxide-dev`, `oxide-deployment-env-manifest-dev`, the
-> `oxide/dev/*` secrets, `/oxide/dev/*` SSM). The dev account's legacy
-> `terraform/deployment-envs/dev` in the `oxide` repo owns the same names. Tear that down
-> first before applying here, or the two roots collide — `scripts/destroy-legacy-dev.sh`
-> automates it (empties the versioned buckets and ECR repos, runs `terraform
-destroy` in the legacy root, then force-purges the secrets so their names free
-> immediately). Only the state backend is freshly named, so there is no state
-> archaeology — just a clean rebuild. Dev is disposable; re-standup is cheap.
+```bash
+infra/scripts/state-backend.sh                 # create if absent, verify either way
+cd bootstrap
+terraform init -reconfigure \
+  -backend-config="bucket=oxide-infra-tfstate-<account-id>" \
+  -backend-config="key=oxide-infra/<deployment-env>/terraform.tfstate" \
+  -backend-config="region=<region>"
+terraform plan  -var-file=deployment-envs/<deployment-env>.tfvars -out plan.bin
+terraform apply plan.bin
+```
+
+Locking is S3-native (`use_lockfile`), matching `infra/version`, `infra/deployment-env` and
+`infra/keys`. The old `oxide-infra-tfstate-locks` DynamoDB table is dropped from state rather than
+destroyed, so an account that has one keeps it, inert, until someone removes it by hand.
 
 ## Re-applying
 
