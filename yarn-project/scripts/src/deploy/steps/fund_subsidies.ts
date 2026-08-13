@@ -1,6 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
@@ -8,7 +9,6 @@ import { VersionState } from '@oxide/deploy-lib/state.js';
 import { IFPCFunderAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, formatUnits, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import { type FundedDeposit, waitForFPCDepositToBeClaimableAndClaim } from '../../lib/fpc_claims.js';
@@ -109,7 +109,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (shortfalls.length > 0) {
-    const deployer = privateKeyToAccount((await state.deployerKey()) as Hex);
+    const deployer = await deployerAccount(state);
     const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
     for (const [label, address, amount] of shortfalls) {
       console.error(`Minting ${formatUnits(amount, decimals)} tokens to the ${label} (${address})...`);

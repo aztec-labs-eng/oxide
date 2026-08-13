@@ -1,10 +1,12 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import {
   type Hex,
+  type LocalAccount,
   createPublicClient,
   createWalletClient,
   formatEther,
@@ -13,7 +15,6 @@ import {
   parseAbi,
   parseEther,
 } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
 
@@ -40,11 +41,13 @@ export async function run(): Promise<void> {
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env contracts step first.');
   }
-  const [chainId, l1RpcUrl, deployerKey] = await Promise.all([state.chainId(), state.l1RpcUrl(), state.deployerKey()]);
+  const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
+  // Annotated because @oxide/deploy-lib only resolves once it is built; without it the account
+  // degrades to `any` in an unbuilt tree and viem stops inferring it onto the wallet client.
+  const funder: LocalAccount = await deployerAccount(state);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const funder = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: funder, chain, transport: http(l1RpcUrl) });
   const entryPoint = getAddress(contracts.entryPoint);
   const paymaster = getAddress(contracts.paymaster);

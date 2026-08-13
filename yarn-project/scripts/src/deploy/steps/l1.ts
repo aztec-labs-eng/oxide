@@ -1,5 +1,6 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
+import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -10,7 +11,6 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
@@ -172,10 +172,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass. Only
     // the address is needed, so take the published one when it exists rather than reading the key.
-    const deployer: string =
-      (await state.signingKeyAddress('deployer')) ??
-      privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
-    const owner = process.env.OXIDE_OWNER ?? deployer;
+    const owner = process.env.OXIDE_OWNER ?? (await deployerAddress(state));
     forgeEnv.OXIDE_OWNER = owner;
     console.error('== Simulation (no broadcast) ==');
     execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', owner], {

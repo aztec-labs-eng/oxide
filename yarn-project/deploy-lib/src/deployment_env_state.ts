@@ -75,6 +75,10 @@ export class DeploymentEnvState {
   private secretId(key: string): string {
     return `oxide/${this.deploymentEnv}/${key}`;
   }
+  /** /oxide/<deployment-env>/keys/<id>/<key> — published by the `infra/keys` root. */
+  keyParam(id: string, key: string): string {
+    return `/oxide/${this.deploymentEnv}/keys/${id}/${key}`;
+  }
 
   // ── SSM primitives ──────────────────────────────────────────────────────────
 
@@ -325,8 +329,25 @@ export class DeploymentEnvState {
     return this.requireHexKey('bundler-key');
   }
 
+  // ── KMS signing keys ────────────────────────────────────────────────────────
+  //
+  // The env-scoped half of the same pair `VersionState` exposes. Optional: an env whose `infra/keys`
+  // root has not been applied has no such parameters, and every consumer keeps its Secrets Manager
+  // path until the whole estate has moved.
+
+  /** KMS key ARN for a manifest key id, or undefined when `infra/keys` has not been applied here. */
+  signingKeyArn(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'arn'));
+  }
+
+  /** The address the key derives, published alongside the ARN. */
+  signingKeyAddress(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'address'));
+  }
+
   /** The deployment env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
-   * Owns the ENS name (sets the resolver) and broadcasts the deployment env contract deploys. */
+   * Owns the ENS name (sets the resolver) and broadcasts the deployment env contract deploys.
+   * Prefer `deployerAccount(state)`, which uses the KMS key when one is provisioned. */
   deployerKey(): Promise<string> {
     return this.requireHexKey('portal-deployer-key');
   }

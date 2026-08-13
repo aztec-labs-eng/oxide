@@ -1,5 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
@@ -54,15 +55,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [chainId, l1RpcUrl, deployerKey, domainOwnerKey] = await Promise.all([
+  const [chainId, l1RpcUrl, deployer, domainOwnerKey] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
-    state.deployerKey(),
+    deployerAccount(state),
     state.domainOwnerKey(),
   ]);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
-  const deployer = privateKeyToAccount(deployerKey as Hex);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
 

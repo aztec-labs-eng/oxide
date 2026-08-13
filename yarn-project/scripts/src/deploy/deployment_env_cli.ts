@@ -1,8 +1,7 @@
+import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type DeploymentEnv, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { applyDeploymentEnvStack } from '../lib/deployment_env_stack.js';
 import { runAsScript } from '../lib/entrypoint.js';
@@ -120,7 +119,7 @@ async function main(): Promise<void> {
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
   // Surface the deployer/record-owner/bundler addresses up front; they must be funded.
-  const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
+  const deployer = await deployerAddress(state);
   log(`\noxide deployment-env deploy: deployment-env=${deploymentEnv} deployer=${deployer} steps=${steps.join(',')}`);
 
   for (const step of steps) {

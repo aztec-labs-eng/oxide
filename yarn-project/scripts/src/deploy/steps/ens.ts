@@ -1,10 +1,19 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
+import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 
-import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import {
+  type Address,
+  type Hex,
+  type LocalAccount,
+  createPublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  parseAbi,
+} from 'viem';
 import { namehash } from 'viem/ens';
 
 import { runAsScript } from '../../lib/entrypoint.js';
@@ -53,13 +62,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!ourRegistry) {
     throw new Error('no deployment-env AccountRegistry recorded — run the deployment-env contracts step first.');
   }
-  const [domain, ensRegistry, chainId, l1RpcUrl, deployerKey] = await Promise.all([
+  const [domain, ensRegistry, chainId, l1RpcUrl] = await Promise.all([
     state.ensDomain(),
     state.ensRegistry(),
     state.chainId(),
     state.l1RpcUrl(),
-    state.deployerKey(),
   ]);
+  // Annotated for the same reason as fund_paymaster: viem infers the wallet client's account from
+  // this type, and an unbuilt @oxide/deploy-lib would collapse it to `any`.
+  const owner: LocalAccount = await deployerAccount(state);
   const version = versionFlag ?? (await state.getEnsVersion()) ?? 'v1';
   if (version !== 'v1' && version !== 'v2') {
     throw new Error(`--ens-version must be 'v1' or 'v2', got '${version}'.`);
@@ -67,7 +78,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const owner = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
   const registry = getAddress(ensRegistry);
   const target = getAddress(ourRegistry);
