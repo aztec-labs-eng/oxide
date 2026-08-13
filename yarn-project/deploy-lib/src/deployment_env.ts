@@ -19,7 +19,11 @@ import {
 
 export type { CachedL2Account, DeploymentEnv, L2AccountRole, VersionDeployment };
 
-const SUPPORTED_DEPLOYMENT_ENVS: readonly DeploymentEnv[] = ['dev', 'staging', 'prod'];
+// Every member of `DeploymentEnv`. The type widening and this list have to move together: the type
+// is what lets `sandbox` be written, this is what lets it be *read* — `requireDeploymentEnv` runs
+// inside the registrar Lambda on every enclave launch, so an env missing here fails registration on
+// a fleet that otherwise came up clean.
+const SUPPORTED_DEPLOYMENT_ENVS: readonly DeploymentEnv[] = ['dev', 'staging', 'prod', 'sandbox'];
 
 /** Validate a bare deployment env value against the supported whitelist. Throws on any unknown value. */
 export function requireDeploymentEnv(value: string): DeploymentEnv {

@@ -3,8 +3,8 @@ import { describe, expect, it } from '@jest/globals';
 import { type DeploymentEnv, parseDeploymentEnvFlag, requireDeploymentEnv } from './deployment_env.js';
 
 describe('requireDeploymentEnv', () => {
-  it('accepts every supported deployment env, including prod', () => {
-    for (const deploymentEnv of ['dev', 'staging', 'prod'] as DeploymentEnv[]) {
+  it('accepts every supported deployment env, including prod and sandbox', () => {
+    for (const deploymentEnv of ['dev', 'staging', 'prod', 'sandbox'] as DeploymentEnv[]) {
       expect(requireDeploymentEnv(deploymentEnv)).toBe(deploymentEnv);
     }
   });

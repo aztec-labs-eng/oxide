@@ -74,6 +74,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     // owned by this env's deployer.
     doesEns: false,
     requiresRelayer: true,
+    fpcFundingCut: '250000000000000000',
     teeFleet: {
       instanceType: 'c5.xlarge',
       minCapacity: 1,

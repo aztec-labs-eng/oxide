@@ -172,12 +172,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass. Only
     // the address is needed, so take the published one when it exists rather than reading the key.
-    const deployer =
+    const deployer: string =
       (await state.signingKeyAddress('deployer')) ??
       privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
-    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? deployer;
+    const owner = process.env.OXIDE_OWNER ?? deployer;
+    forgeEnv.OXIDE_OWNER = owner;
     console.error('== Simulation (no broadcast) ==');
-    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
+    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', owner], {
       cwd: L1_DIR,
       env: forgeEnv,
       stdio: 'inherit',
