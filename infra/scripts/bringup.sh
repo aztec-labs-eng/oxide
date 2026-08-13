@@ -27,7 +27,7 @@
 #   ... --plan                 preflight + print the sequence, touch nothing
 #
 # Steps:
-#   preflight    tools, credentials, account guard, placeholder scan
+#   preflight    tools, credentials, account guard, placeholder + state-bucket checks (read-only)
 #   bootstrap    infra/bootstrap — IAM, KMS, ECR, buckets, SSM handles   (hand-applied, gated)
 #   keys         infra/keys      — the KMS signing keys                  (hand-applied, gated)
 #   fund         wait until the published deployer address holds L1 gas  (human)
@@ -182,6 +182,18 @@ fi
 
 if (run_step version || run_step seed-version) && [ -z "$VERSION" ]; then
   die "--version is required for the '${DEPLOYMENT_ENV_NAME}' version steps (e.g. --version v1)."
+fi
+
+# Every later root stores state in a bucket the bootstrap creates — it is the one root that starts
+# on local state, because it builds the backend it then migrates into. So a run that resumes past
+# `bootstrap` on an account that never had it fails inside `terraform init` with an S3 error that
+# does not name the cause. Check it here instead.
+STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
+if ! run_step bootstrap; then
+  aws s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1 \
+    || die "state bucket ${STATE_BUCKET} not found. The bootstrap step creates it (and the
+  alias/oxide-infra-tfstate key that encrypts it), so run this without --from/--only first, or
+  run infra/scripts/bootstrap.sh by hand."
 fi
 
 say "  env=${DEPLOYMENT_ENV_NAME} account=${ACCOUNT_ID} region=${AWS_REGION}${VERSION:+ version=${VERSION}}"
