@@ -16,6 +16,11 @@
 # no ERC-4337 stack. The resolver's L2 account is not seeded here on any deployment env — the
 # resolver cutover generates it into version-scoped SSM, like the operator account.
 #
+# KMS-aware: a slot whose key infra/keys provisions AND whose consumer reads it is skipped rather
+# than prompted for, because seeding both leaves two addresses for one role. Slots whose key exists
+# in KMS but whose consumer still reads raw hex are prompted for as before, with a note. See
+# "Which slots infra/keys has taken over" below — that comment is the list.
+#
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
 #
@@ -100,15 +105,45 @@ prompt_hex32_secret() {
   fi
 }
 
+# ---------- Which slots infra/keys has taken over ----------
+#
+# A slot is only superseded when BOTH halves are true: infra/keys has published a key handle, and
+# the consumer actually reads it. Seeding a raw key beside a KMS key that something still reads
+# creates a second identity for the same role — the env-level contracts owned by one address and the
+# version's by another — and nothing fails, so it is not discovered until it is on chain.
+#
+# Today that is the deployer alone. tee-registrar and resolver-record-owner are provisioned in KMS
+# but their consumers still read raw hex, so their slots are still load-bearing; they are flagged
+# rather than skipped.
+
+kms_key_arn() { aws ssm get-parameter --name "/oxide/${DEPLOYMENT_ENV_NAME}/keys/$1/arn" \
+  --query Parameter.Value --output text 2>/dev/null || true; }
+
+DEPLOYER_KMS_ARN="$(kms_key_arn deployer)"
+
+note_unconsumed_kms_key() {
+  local id="$1" consumer="$2"
+  [ -n "$(kms_key_arn "$id")" ] || return 0
+  echo "    note: a KMS '${id}' key exists, but ${consumer} still reads this secret. Both are live;"
+  echo "          the raw one is what signs. Retire this slot when that consumer is converted."
+}
+
 # ---------- 1. Deployer EOA private key ----------
 
-read -rsp "Deployer EOA private key for ${KEY_SECRET} (0x + 64 hex): " key; echo
-if [ -n "$key" ]; then
-  [[ "$key" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "deployer key must be 0x followed by 64 hex chars (32 bytes)."
-  put_secret "$KEY_SECRET" "$key"
-  echo "  - ${KEY_SECRET}: new version written"
+if [ -n "$DEPLOYER_KMS_ARN" ]; then
+  echo "  - ${KEY_SECRET}: skipped — infra/keys provisions this key and the deploy signs with it"
+  echo "    (${DEPLOYER_KMS_ARN})"
+  echo "    The slot stays as the fallback for an env whose keys root has not been applied; seeding"
+  echo "    it here would fund and track a second deployer address nothing signs with."
 else
-  echo "  - ${KEY_SECRET}: skipped"
+  read -rsp "Deployer EOA private key for ${KEY_SECRET} (0x + 64 hex): " key; echo
+  if [ -n "$key" ]; then
+    [[ "$key" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "deployer key must be 0x followed by 64 hex chars (32 bytes)."
+    put_secret "$KEY_SECRET" "$key"
+    echo "  - ${KEY_SECRET}: new version written"
+  else
+    echo "  - ${KEY_SECRET}: skipped"
+  fi
 fi
 
 # ---------- 2. L1 RPC URL ----------
@@ -169,11 +204,13 @@ prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
 # ---------- 6. resolver-service keys ----------
 
+note_unconsumed_kms_key resolver-record-owner "resolver_signup and resolver_cutover"
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
 prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
 
 # ---------- 7. TEE fleet registrar key ----------
 
+note_unconsumed_kms_key tee-registrar "the registrar Lambda"
 prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key (gas-only)"
 
 # ---------- 8. Deployment-env manifest seed object (create only; never clobber) ----------

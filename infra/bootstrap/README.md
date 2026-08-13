@@ -69,6 +69,21 @@ writes don't fight state:
 It also never touches org-level resources (the AWS Org root, Identity Center,
 org CloudTrail/StackSets) — those belong to the management account.
 
+## Standing up a whole account
+
+This root is the first of eight steps, and the rest are spread across four more scripts and a second
+Terraform root. `infra/scripts/bringup.sh` runs the whole sequence in order, with a typed
+confirmation before anything that mints a key or broadcasts a transaction:
+
+```bash
+AWS_PROFILE=oxide-sandbox infra/scripts/bringup.sh --deployment-env sandbox --version v1
+AWS_PROFILE=oxide-sandbox infra/scripts/bringup.sh --deployment-env sandbox --version v1 --plan
+```
+
+It is resumable (`--from` / `--to` / `--only`), which matters because one step is a wait on a human
+funding an address. Everything below still works by hand — the script delegates to these same
+scripts rather than reimplementing them, so this document stays the reference for what each does.
+
 ## Prerequisites
 
 1. AWS profile with `AdministratorAccess` SSO on the target account:
