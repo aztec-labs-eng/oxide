@@ -55,6 +55,7 @@ COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/pack
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json

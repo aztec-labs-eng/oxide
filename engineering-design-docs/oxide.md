@@ -635,8 +635,4 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 
 ### Reading the frozen chain
 
-Every recovery flow above reads L2 data: block headers and bodies, tx effects, private logs for note discovery, and world-state membership witnesses at the frozen tip. A live node answers all of that. After the freeze the rollup stops producing blocks, and there is no reason to expect anyone to keep an archival node of the old rollup running for as long as users have funds to recover.
-
-The snapshot service closes that gap. It captures the chain once, at the frozen block, into a directory. It then serves reads against that directory over the node's own JSON-RPC protocol, so a snapshot url is interchangeable with a node url for the subset of methods recovery uses. The world-state trees are derived from the captured blocks, and every block is checked against its own header as the trees are built, so an artifact that opens is one whose witnesses verify.
-
-The trust model follows from what the recovery flows already anchor: the L1 portal pins `frozenArchiveRoot` and the L1 Outbox holds the per-epoch roots, so a forged witness proved against either is rejected. A snapshot url is an availability dependency, not an authority. Anyone can capture their own snapshot from any archival node of the same chain while one still exists, and can verify a snapshot they were given by replaying it and checking its pinned archive root against the L1 portal.
+Every recovery flow above reads the L2 chain, and a live node answers those reads. After the freeze the rollup stops, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover. The snapshot service takes that role: a user captures the chain into a directory on their own machine, from an archival node and an L1 RPC, while an archival node still exists. The user can then serve that directory for all recovery routes.
