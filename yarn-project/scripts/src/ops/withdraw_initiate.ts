@@ -6,7 +6,7 @@ import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
-import { sponsoredFeeClaimingFunded } from './sponsored_fpc.js';
+import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -39,7 +39,7 @@ async function main() {
       `(processorTip=${processorTip}, proverTip=${proverTip})`,
   );
 
-  const paymentMethod = await sponsoredFeeClaimingFunded(node, wallet, from.address);
+  const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
   const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,

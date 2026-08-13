@@ -51,7 +51,7 @@ contract FPCFunderBOLDForkTest is MainnetForkFixture {
   }
 
   function test_GivenBoldBalance_WhenFunded_ThenFeeJuiceDepositedThroughRealRoute() external {
-    (uint256 balance, uint256 bounty) = funder.quoteBounty();
+    (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, FUNDED_BALANCE);
     // Deploy and call share the pinned block, so the ramp is at its start: the minimum share.
     assertEq(bounty, (FUNDED_BALANCE * 1) / 10_000);
@@ -74,7 +74,7 @@ contract FPCFunderBOLDForkTest is MainnetForkFixture {
   }
 
   function test_GivenExecutorPath_WhenFunded_ThenBountySweptToCaller() external {
-    (, uint256 bounty) = funder.quoteBounty();
+    (, uint256 bounty) = funder.quoteBalanceAndBounty();
 
     uint256 payout = executor.execute(
       address(funder), abi.encodeCall(IFPCFunder.swapAndDepositAsFeeJuice, ()), OzIERC20(address(BOLD)), bounty

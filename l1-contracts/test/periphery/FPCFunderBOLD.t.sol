@@ -309,18 +309,18 @@ contract FPCFunderBOLDTest is FPCFunderBase {
     assertEq(MintableToken(BOLD).balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
   }
 
-  function test_QuoteBountyMatchesThePaidBounty() external {
+  function test_QuoteBalanceAndBountyMatchesThePaidBounty() external {
     assertEq(address(funder.inputToken()), BOLD);
 
     MintableToken(BOLD).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
-    (uint256 balance, uint256 bounty) = funder.quoteBounty();
+    (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, MIN_FUNDABLE_BALANCE - 1);
     // Below the minimum the call reverts, so the quote is zero.
     assertEq(bounty, 0);
 
     MintableToken(BOLD).mint(address(funder), 1 + 100e18);
     vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
-    (balance, bounty) = funder.quoteBounty();
+    (balance, bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, MIN_FUNDABLE_BALANCE + 100e18);
 
     funder.swapAndDepositAsFeeJuice();

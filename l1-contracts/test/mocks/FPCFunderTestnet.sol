@@ -66,7 +66,7 @@ contract FPCFunderTestnet is IFPCFunder {
    *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
    */
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
-    (uint256 balance, uint256 bounty) = quoteBounty();
+    (uint256 balance, uint256 bounty) = quoteBalanceAndBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
     $lastFundedAt = block.timestamp;
@@ -88,7 +88,7 @@ contract FPCFunderTestnet is IFPCFunder {
 
   /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
   ///         zero when the balance is below the fundable minimum.
-  function quoteBounty() public view override returns (uint256 balance, uint256 bounty) {
+  function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
     balance = TESTNET_TOKEN.balanceOf(address(this));
     if (balance < MIN_FUNDABLE_BALANCE) {
       return (balance, 0);

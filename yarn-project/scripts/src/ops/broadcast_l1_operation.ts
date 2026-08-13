@@ -7,7 +7,7 @@ import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-clie
 import { readFileSync } from 'node:fs';
 import { type Address, type Hex, encodePacked, keccak256 } from 'viem';
 
-import { sponsoredFeeClaimingFunded } from './sponsored_fpc.js';
+import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
 /**
  * Broadcast an L1-operation payload `{target, payoutToken, calldata}` (as emitted by an old tree's
@@ -47,7 +47,7 @@ async function main() {
     `Broadcasting L1 operation ${operationId}: target ${target.toString()}, payout token ${payoutToken.toString()}, ` +
       `${calldata.length} calldata bytes`,
   );
-  const paymentMethod = await sponsoredFeeClaimingFunded(node, wallet, sender.address);
+  const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, sender.address);
   const { receipt } = await broadcastL1Operation(broadcaster, target, payoutToken, calldata).send({
     from: sender.address,
     fee: { paymentMethod },

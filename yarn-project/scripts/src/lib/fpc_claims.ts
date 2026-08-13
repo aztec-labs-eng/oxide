@@ -24,13 +24,8 @@ export interface FundedDeposit {
   index: bigint;
 }
 
-/**
- * Sweep the FPCFunder's recent `Funded` deposits (default log lookback) and claim the consumable ones for the
- * funder's beneficiary. The sponsored ops call this before operating, so usage tops the sponsor up. Messages
- * that are not consumable yet are skipped — a later op picks them up. Prints the beneficiary's fee juice
- * balance at the end.
- */
-export async function claimPendingFundedDeposits(
+/** Claims claimable deposits to the FPC. */
+export async function claimFPCDeposits(
   node: AztecNode,
   wallet: EmbeddedWallet,
   from: AztecAddress,
@@ -67,19 +62,14 @@ export async function claimPendingFundedDeposits(
       console.log(`  Funded deposit at leaf ${index} is not consumable yet; skipping.`);
       continue;
     }
-    await claimFundedDeposit(node, wallet, from, beneficiary, { feeAssetAmount, key, index }, opts);
+    await waitForFPCDepositToBeClaimableAndClaim(node, wallet, from, beneficiary, { feeAssetAmount, key, index }, opts);
   }
 
   const balance = await getFeeJuiceBalance(beneficiary, node);
   console.log(`FPC ${beneficiary.toString()} fee juice balance: ${balance}`);
 }
 
-/**
- * Claim one `Funded` deposit on L2 for `beneficiary` (the funder's constant secret is public). Waits until the
- * message is consumable, then sends `FeeJuice.claim` from `from`. Returns false when the message was already
- * claimed.
- */
-export async function claimFundedDeposit(
+export async function waitForFPCDepositToBeClaimableAndClaim(
   node: AztecNode,
   wallet: EmbeddedWallet,
   from: AztecAddress,

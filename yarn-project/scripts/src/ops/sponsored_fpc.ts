@@ -9,7 +9,7 @@ import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import { claimPendingFundedDeposits } from '../lib/fpc_claims.js';
+import { claimFPCDeposits } from '../lib/fpc_claims.js';
 
 /**
  * Canonical SponsoredFPC fee payment for the ops scripts. Ops txs are sponsored — no fee juice bridging,
@@ -40,13 +40,13 @@ export async function sponsoredFeePaymentMethod(
  * Sponsored payment for an operating script: sweeps the funder's claimable `Funded` deposits first (paid with
  * the same sponsored fee, sent by `from`), so normal usage tops the sponsor up before drawing from it.
  */
-export async function sponsoredFeeClaimingFunded(
+export async function getFundedSponsoredFeePaymentMethod(
   node: AztecNode,
   wallet: EmbeddedWallet,
   from: AztecAddress,
 ): Promise<SponsoredFeePaymentMethod> {
   const paymentMethod = await sponsoredFeePaymentMethod(node, wallet);
-  await claimPendingFundedDeposits(node, wallet, from, { paymentMethod });
+  await claimFPCDeposits(node, wallet, from, { paymentMethod });
   return paymentMethod;
 }
 
