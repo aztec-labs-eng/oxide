@@ -49,7 +49,7 @@ async function main() {
   const node = withResilientReads(createAztecNodeClient(env.nodeUrl()));
   const info = await node.getNodeInfo();
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
-  const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
+  const l1 = createExtendedL1Client([env.ethereumHost()], await env.l1Account(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
   const registry = env.accountRegistryAddress();
   const token = env.tokenAddress();

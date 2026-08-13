@@ -1,7 +1,8 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 
 import 'dotenv/config';
-import type { Hex } from 'viem';
+import type { Hex, LocalAccount } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 
@@ -23,6 +24,20 @@ export function ethereumHost(): string {
 
 export function l1PrivateKey(): Hex {
   return requireEnv('L1_PRIVATE_KEY') as Hex;
+}
+
+/**
+ * The L1 signer, as a viem account. Every path that takes its key from `hydrateProcessEnvFor` goes
+ * through here, so moving the deployer to KMS is a change to this function rather than to each
+ * caller: `createExtendedL1Client` accepts any `LocalAccount`, and a KMS-backed account is one.
+ *
+ * Async because a KMS-backed account must fetch its public key to derive an address.
+ *
+ * `fund_sponsored_fpc` is deliberately not a caller — it is a standalone local-rollup script with
+ * its own funder key and its own env plumbing, not part of the AWS deploy flow.
+ */
+export function l1Account(): Promise<LocalAccount> {
+  return Promise.resolve(privateKeyToAccount(l1PrivateKey()));
 }
 
 // Free-tier RPCs cap eth_getLogs at 10k blocks, counting inclusively and against a drifting `latest`; 9k

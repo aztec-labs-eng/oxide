@@ -4,10 +4,9 @@ import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 
 import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import { createPublicClient, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { readDevL2AccountAddress } from './deployment_env.js';
-import { ethereumHost, l1PrivateKey, nodeUrl } from './env.js';
+import { ethereumHost, l1Account, nodeUrl } from './env.js';
 import type { DeploymentEnv } from './state.js';
 
 /**
@@ -24,7 +23,7 @@ export async function publishFleetBalanceMetrics(
   const data: { MetricName: string; Value: number; Dimensions: { Name: string; Value: string }[] }[] = [];
 
   const l1 = createPublicClient({ transport: http(ethereumHost()) });
-  const wei = await l1.getBalance({ address: privateKeyToAccount(l1PrivateKey()).address });
+  const wei = await l1.getBalance({ address: (await l1Account()).address });
   data.push({ MetricName: 'RegistrarEthBalance', Value: Number(wei) / 1e18, Dimensions: [deploymentEnvDim] });
 
   const operator = await readDevL2AccountAddress(deploymentEnv, version, 'operator');

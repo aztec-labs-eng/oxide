@@ -91,7 +91,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   if (opts.l1 || opts.portal || opts.tee) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
-    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
+    l1Client = createExtendedL1Client([ethHost], await env.l1Account(), chain.chainInfo);
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 
