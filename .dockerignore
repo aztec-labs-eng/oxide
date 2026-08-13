@@ -15,6 +15,11 @@ enclave/nsm-attest/target
 *.pem
 *.key
 
+# Machine-local tool caches. .eslintcache sits untracked inside the two workspace dirs the
+# enclave Dockerfile COPYs wholesale (oxide-lib, tee-enclave); without this exclusion it
+# leaks into the enclave image and changes PCR0 per checkout.
+**/.eslintcache
+
 # L1-contracts submodule + Solidity sources. Neither the enclave image nor the
 # proxy image touches them; keep the whole tree out of every build context.
 l1-contracts

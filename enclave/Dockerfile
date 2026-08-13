@@ -10,18 +10,40 @@
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
+# Debian snapshot pins, shared by all three stages. Every apt-get below resolves against these
+# dated snapshot.debian.org archives instead of the live mirrors, so the package set (toolchain
+# included: g++ builds native node modules, musl-tools links nsm-attest) cannot drift with a
+# mirror update and silently change PCR0. The timestamps are canonical snapshot names (the
+# service 302s near-misses; canonical names keep the URLs stable). Rotate both together.
+ARG DEBIAN_SNAPSHOT=20260731T202417Z
+ARG DEBIAN_SECURITY_SNAPSHOT=20260731T213502Z
+
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
-# Rust base image pinned by tag here (digest can be added the same way as the node
-# pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
-# the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
-# the tag is the floor and rustup may resolve to the toolchain file. Keep the two
-# in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
-FROM rust:1.83-slim-bookworm AS nsm-attest-builder
+# Base image pinned by manifest-list digest, same convention as the node pin below (pull the
+# tag, copy the `Digest:` line, paste over). The toolchain channel is *also* pinned in
+# enclave/nsm-attest/rust-toolchain.toml; keep the two in lockstep so `cargo` doesn't fetch an
+# unexpected toolchain mid-build. rustup's `target add` below fetches the version-addressed
+# musl rust-std from static.rust-lang.org and hash-checks it against the 1.83.0 channel
+# manifest, so its bytes are frozen by the toolchain pin.
+FROM rust:1.83-slim-bookworm@sha256:540c902e99c384163b688bbd8b5b8520e94e7731b27f7bd0eaa56ae1960627ab AS nsm-attest-builder
 WORKDIR /build
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     CARGO_NET_OFFLINE=false \
     CARGO_TERM_COLOR=never
+
+# Point apt at the dated snapshot (see the ARG block up top). Check-Valid-Until must be off:
+# snapshotted Release files expire after about two weeks. Retries soften snapshot.debian.org's
+# rate limiting. The -security URI is rewritten first because the plain URI is its substring.
+# http, not https: the slim images ship no ca-certificates at this point, and apt's GPG
+# verification of the (snapshotted, hence frozen) Release files is the integrity mechanism.
+ARG DEBIAN_SNAPSHOT
+ARG DEBIAN_SECURITY_SNAPSHOT
+RUN sed -i \
+        -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}|" \
+        -e "s|http://deb.debian.org/debian|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+        /etc/apt/sources.list.d/debian.sources \
+    && printf 'Acquire::Check-Valid-Until "false";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-snapshot
 
 # musl-tools provides the musl-gcc linker the x86_64-unknown-linux-musl target uses.
 RUN apt-get update && apt-get install -y --no-install-recommends musl-tools \
@@ -44,6 +66,15 @@ RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
 WORKDIR /repo
 
+# Dated apt snapshot, same mechanics as the rust stage (see the comment there).
+ARG DEBIAN_SNAPSHOT
+ARG DEBIAN_SECURITY_SNAPSHOT
+RUN sed -i \
+        -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}|" \
+        -e "s|http://deb.debian.org/debian|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+        /etc/apt/sources.list.d/debian.sources \
+    && printf 'Acquire::Check-Valid-Until "false";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-snapshot
+
 # Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
 # and Node's bundler outputs to stamp deterministic mtimes; the locale + TZ pins
 # keep `sort`, `find`, and any tool that prints dates/strings consistent across
@@ -60,7 +91,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
-RUN corepack enable && corepack prepare yarn@4.5.2 --activate
+# The +sha512 suffix makes corepack verify the fetched yarn bundle against a committed hash. The
+# pin must live in the spec itself: `corepack prepare` runs before any package.json exists here,
+# and it ignores the packageManager field's hash anyway.
+RUN corepack enable && corepack prepare 'yarn@4.5.2+sha512.570504f67349ef26d2d86a768dc5ec976ead977aa086b0bb4237e97d5db7ae5c620f9f0e0edf3ea5047205063faff102bf2a2d778664a94eaaa1085ad483fe2e' --activate
 
 # Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
@@ -123,6 +157,16 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
     printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
 
+# Dated apt snapshot, same mechanics as the rust stage (see the comment there). This stage's
+# packages land directly in the EIF filesystem, so this pin is the one PCR0 feels most.
+ARG DEBIAN_SNAPSHOT
+ARG DEBIAN_SECURITY_SNAPSHOT
+RUN sed -i \
+        -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}|" \
+        -e "s|http://deb.debian.org/debian|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
+        /etc/apt/sources.list.d/debian.sources \
+    && printf 'Acquire::Check-Valid-Until "false";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-snapshot
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
@@ -142,10 +186,23 @@ COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/n
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
 # to 1 in start.ts), full BN254 G2, and the full Grumpkin G1 v2 flat file (16 MB; bb.js reads only
 # grumpkin_g1_v2.flat.dat and loads it whole regardless of srsSize).
+#
+# The committed sha256s make the CDN a verified input instead of a silent PCR0 one: without
+# them, a content change (or an edge that stops honoring the 128-byte Range request; the G1
+# hash covers the as-served slice) would drift the image with nothing failing. To rotate:
+# download the new files, sha256sum them, update the ARGs, republish PCR0.
+ARG CRS_BN254_G2_SHA256=01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f
+ARG CRS_BN254_G1_SLICE_SHA256=c31e48521dee7e67349c230e835a69dd4afd6d306a4a3a2d94b8ad4d8726e6c2
+ARG CRS_GRUMPKIN_G1_SHA256=87fe782860dd58f09a81f797b56346398aabe6e0ed98e0a5ccf14604dd8baee2
 RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
     curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" && \
+    printf '%s  %s\n' \
+        "${CRS_BN254_G2_SHA256}" /app/.bb-crs/bn254_g2.dat \
+        "${CRS_BN254_G1_SLICE_SHA256}" /app/.bb-crs/bn254_g1.dat \
+        "${CRS_GRUMPKIN_G1_SHA256}" /app/.bb-crs/grumpkin_g1_v2.flat.dat \
+        | sha256sum -c - && \
     apt-get purge -y curl && apt-get autoremove -y && rm -f /var/cache/ldconfig/aux-cache
 ENV CRS_PATH=/app/.bb-crs
 

@@ -134,9 +134,24 @@ else
   install -m 0644 "${REPO_ROOT}"/enclave/fleet/systemd/* "$BUNDLE/systemd/"
   tar -czf "$WORK/boot-bundle.tar.gz" -C "$BUNDLE" .
 
+  # Record the exact inputs behind this PCR0 next to the measurements. A third party needs this
+  # tuple (plus the commit) to reproduce the measurement from source; without it a published
+  # PCR0 is unverifiable in practice. See enclave/VERIFYING.md.
+  jq -nc \
+    --arg gitSha "$(git -C "$REPO_ROOT" rev-parse HEAD)" \
+    --arg portalAddress "$PORTAL_ADDRESS" \
+    --arg l1ChainId "$L1_CHAIN_ID" \
+    --arg l2TokenAddress "$L2_TOKEN_ADDRESS" \
+    --arg rollupVersion "$ROLLUP_VERSION" \
+    --arg sourceDateEpoch "${SOURCE_DATE_EPOCH:-0}" \
+    '{gitSha:$gitSha, portalAddress:$portalAddress, l1ChainId:$l1ChainId,
+      l2TokenAddress:$l2TokenAddress, rollupVersion:$rollupVersion,
+      sourceDateEpoch:$sourceDateEpoch}' > "$WORK/build-inputs.json"
+
   log "== Upload EIF + bundle to s3://${EIF_BUCKET} =="
   with_retry aws s3 cp "$WORK/oxide-tee.eif" "s3://${EIF_BUCKET}/${EIF_S3_KEY}" --no-progress --metadata "sha256=${EIF_SHA}"
   with_retry aws s3 cp "$WORK/measurements.json" "s3://${EIF_BUCKET}/${MEASUREMENTS_S3_KEY}" --no-progress
+  with_retry aws s3 cp "$WORK/build-inputs.json" "s3://${EIF_BUCKET}/versions/${VERSION}/${TAG}/build-inputs.json" --no-progress
   with_retry aws s3 cp "$WORK/boot-bundle.tar.gz" "s3://${EIF_BUCKET}/${BUNDLE_S3_KEY}" --no-progress
 
   # ---------- Service images ----------
