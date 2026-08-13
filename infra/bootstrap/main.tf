@@ -56,6 +56,11 @@ locals {
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
+  # Where this deployment env lives, per infra/envs.json. The deploy-applied roots take only a
+  # deployment env name and read the rest from there; this root still carries tfvars for the settings
+  # only it has (the EC2 key pair, the L1 chain id, host sizing), so the overlap is asserted below.
+  env_config = jsondecode(file("${path.module}/../envs.json"))[var.deployment_env_name]
+
   # The scoped deploy role's ARN is constructable from account + name, so the
   # buckets and secrets can reference it as a writer/reader without a dependency
   # cycle (the deploy-role module creates the actual role).
@@ -1053,6 +1058,16 @@ module "deploy_role" {
   router_task_role_arn      = module.tee_fleet.router_task_role_arn
   router_execution_role_arn = module.tee_fleet.router_execution_role_arn
   registrar_role_arn        = module.tee_fleet.registrar_role_arn
+}
+
+# Two files name this deployment env's account and region: this root's tfvars and infra/envs.json,
+# which every other root reads. Fail at plan time rather than let a bootstrap apply and a deploy apply
+# target different accounts.
+check "env_config_matches_tfvars" {
+  assert {
+    condition     = local.env_config.account_id == var.account_id && local.env_config.region == var.region
+    error_message = "infra/envs.json has ${var.deployment_env_name} at ${local.env_config.account_id}/${local.env_config.region}, but deployment-envs/${var.deployment_env_name}.tfvars says ${var.account_id}/${var.region}."
+  }
 }
 
 # Guard the deploy-role-arn / module-name coupling: if someone renames the

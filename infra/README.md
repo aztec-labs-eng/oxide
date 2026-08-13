@@ -26,11 +26,17 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 `noir-projects/`, `yarn-project/`), built by the repo-root `bootstrap.sh`.
 
 ```
+envs.json                  # account + region per deployment env; every root, script and workflow
+                           #   that needs to know where an env lives reads this
 bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
                            #   static sites, secrets, host role, tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
+version/                   # per (deployment env, version): the TEE fleet + the version's relayer
+                           #   host. Applied by the per-version deploy, not by hand
+deployment-env/            # per deployment env: the resolver gateway function + the service host.
+                           #   Applied by the deployment-env deploy once the service images exist
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key
