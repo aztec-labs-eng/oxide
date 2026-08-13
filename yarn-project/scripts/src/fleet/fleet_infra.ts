@@ -67,6 +67,12 @@ import {
   ListServicesCommand,
   ServiceDiscoveryClient,
 } from '@aws-sdk/client-servicediscovery';
+import {
+  AssociateWebACLCommand,
+  GetWebACLForResourceCommand,
+  WAFNonexistentItemException,
+  WAFV2Client,
+} from '@aws-sdk/client-wafv2';
 
 /**
  * Per-version fleet resources, created by 03-enclave-fleet and deleted by teardown. Everything is
@@ -122,6 +128,7 @@ export interface FleetClients {
   events: EventBridgeClient;
   cloudMap: ServiceDiscoveryClient;
   cw: CloudWatchClient;
+  wafv2: WAFV2Client;
 }
 
 export function fleetClients(region = 'us-east-1'): FleetClients {
@@ -135,6 +142,7 @@ export function fleetClients(region = 'us-east-1'): FleetClients {
     events: new EventBridgeClient(config),
     cloudMap: new ServiceDiscoveryClient(config),
     cw: new CloudWatchClient(config),
+    wafv2: new WAFV2Client(config),
   };
 }
 
@@ -295,7 +303,7 @@ export interface AlbHandles {
 export async function ensureAlb(
   c: FleetClients,
   name: string,
-  opts: { subnetIds: string[]; albSecurityGroupId: string; routerPort: number },
+  opts: { subnetIds: string[]; albSecurityGroupId: string; routerPort: number; webAclArn: string },
 ): Promise<AlbHandles> {
   const existing = await c.elb.send(new DescribeLoadBalancersCommand({ Names: [name] })).catch(() => undefined);
   let alb = existing?.LoadBalancers?.[0];
@@ -359,7 +367,24 @@ export async function ensureAlb(
       }),
     );
   }
+  await ensureWebAclAssociation(c, alb.LoadBalancerArn!, opts.webAclArn);
   return { albArn: alb.LoadBalancerArn!, albDns: alb.DNSName!, targetGroupArn: tgArn };
+}
+
+// Skip AssociateWebACL when the ALB already carries this Web ACL, so a re-converge doesn't churn. Right after
+// CreateLoadBalancer, WAFv2 hasn't indexed the resource yet and GetWebACLForResource throws WAFNonexistentItemException
+// during the propagation window; treat that as "no association" and fall through to associate.
+async function ensureWebAclAssociation(c: FleetClients, albArn: string, webAclArn: string): Promise<void> {
+  const current = await c.wafv2.send(new GetWebACLForResourceCommand({ ResourceArn: albArn })).catch(e => {
+    if (e instanceof WAFNonexistentItemException) {
+      return undefined;
+    }
+    throw e;
+  });
+  if (current?.WebACL?.ARN === webAclArn) {
+    return;
+  }
+  await c.wafv2.send(new AssociateWebACLCommand({ ResourceArn: albArn, WebACLArn: webAclArn }));
 }
 
 async function resolveVpcId(c: FleetClients, subnetIds: string[]): Promise<string> {

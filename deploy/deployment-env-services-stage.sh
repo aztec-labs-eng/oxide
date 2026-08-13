@@ -246,7 +246,7 @@ RESOLVER_SVC=oxide-resolver-watcher
 # than 8081 keeps it clear of the port the host SG still opens.
 RESOLVER_DEFAULT_PORT=8083
 # Serves /health on loopback only; no proxy in front of it.
-RESOLVER_TRUST_PROXY=false
+RESOLVER_PROXY_KIND=none
 # Checked here so a missing store fails the stage, not the staged unit's config load.
 [ -n "${OXIDE_RESOLVER_DB_URL:-}" ] || die "deployment-env-services-stage: the resolver watcher requires OXIDE_RESOLVER_DB_URL."
 
@@ -258,7 +258,7 @@ resolver_env="$(cat <<EOF
 OXIDE_RESOLVER_MODE=watcher
 OXIDE_RESOLVER_HTTP_HOST=0.0.0.0
 OXIDE_RESOLVER_HTTP_PORT=${RESOLVER_PORT}
-OXIDE_RESOLVER_TRUST_PROXY=${RESOLVER_TRUST_PROXY}
+OXIDE_RESOLVER_PROXY_KIND=${RESOLVER_PROXY_KIND}
 OXIDE_RESOLVER_PRIVATE_KEY=${OXIDE_RESOLVER_PRIVATE_KEY:?OXIDE_RESOLVER_PRIVATE_KEY required}
 OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS=${OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS:?OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS required}
 OXIDE_RESOLVER_L1_RPC_URL=${OXIDE_RESOLVER_L1_RPC_URL:?OXIDE_RESOLVER_L1_RPC_URL required}

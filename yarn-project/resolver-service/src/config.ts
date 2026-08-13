@@ -21,6 +21,17 @@ export type SipaBroadcasterConfig = {
  */
 export type ResolverMode = 'all' | 'gateway' | 'watcher';
 
+/**
+ * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
+ * bucketing:
+ *   - `none`      → socket peer address; every forwarded-for header is ignored as client-controlled
+ *   - `apigw`     → API Gateway is the sole hop; last `X-Forwarded-For` entry is what API Gateway appended
+ *   - `cloudfront`→ CloudFront + API Gateway; read `CloudFront-Viewer-Address`, which CloudFront sets itself and
+ *                   strips any client-supplied version of, so it is unforgeable. XFF is now a two-hop chain and its
+ *                   last entry is API Gateway's view of the CloudFront edge IP — useless as a client identifier.
+ */
+export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
+
 export type ResolverConfig = {
   mode: ResolverMode;
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
@@ -35,11 +46,10 @@ export type ResolverConfig = {
   httpHost: string;
   httpPort: number;
   /**
-   * Whether exactly one trusted proxy fronts this listener: true → the client IP is the last X-Forwarded-For entry,
-   * false → the socket's peer address. Wrong either way breaks rate limiting — trusting a hop that isn't there lets
+   * Which ingress fronts this listener. Wrong either way breaks rate limiting — trusting a hop that is not there lets
    * clients forge their bucket; not trusting one that is buckets everyone under the proxy's address.
    */
-  trustProxy: boolean;
+  proxyKind: ProxyKind;
   pollIntervalMs: number;
   /** Local state dir: LMDB store (when no dbUrl) + the watcher's SQLite transfer cache. Absent in gateway mode. */
   dataDir?: string;
@@ -97,6 +107,20 @@ function loadMode(): ResolverMode {
   return mode;
 }
 
+function loadProxyKind(mode: ResolverMode): ProxyKind {
+  // In production, the gateway Lambda sits behind CloudFront in front of API Gateway; the deploy sets this env var
+  // explicitly. If it is unset (dev image, or a bare API-GW-only deploy), fall back to `apigw` in gateway mode and
+  // `none` everywhere else — that matches the pre-CloudFront default without a client-controlled bucket.
+  const raw = optionalEnv('OXIDE_RESOLVER_PROXY_KIND');
+  if (raw === undefined) {
+    return mode === 'gateway' ? 'apigw' : 'none';
+  }
+  if (raw !== 'none' && raw !== 'apigw' && raw !== 'cloudfront') {
+    throw new Error(`OXIDE_RESOLVER_PROXY_KIND must be none, apigw or cloudfront (got '${raw}')`);
+  }
+  return raw;
+}
+
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
 
@@ -141,9 +165,9 @@ export function loadConfig(): ResolverConfig {
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
-    // Gateway instances always sit behind the API's proxy hop. Every other posture must say so explicitly, so a
-    // direct-connection dev run defaults to the socket address rather than a header the client controls.
-    trustProxy: optionalEnv('OXIDE_RESOLVER_TRUST_PROXY') === 'true' || mode === 'gateway',
+    // Gateway instances always sit behind an ingress. The rest of the postures default to a direct connection, so a
+    // dev run reads the socket address rather than a header the client controls.
+    proxyKind: loadProxyKind(mode),
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),

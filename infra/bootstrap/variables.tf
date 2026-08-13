@@ -59,6 +59,16 @@ variable "tee_fleet_container_insights" {
   default     = false
 }
 
+variable "geo_blocked_countries" {
+  description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.geo_blocked_countries : can(regex("^[A-Z]{2}$", c))])
+    error_message = "each geo_blocked_countries entry must be a two-letter uppercase ISO 3166-1 alpha-2 code."
+  }
+}
+
 variable "vpc_cidr" {
   description = "CIDR for the resolver VPC (data stores + gateway ENIs). Must not overlap the default VPC it peers with."
   type        = string
