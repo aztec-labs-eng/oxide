@@ -1,17 +1,7 @@
-variable "name" {
-  description = "Role key. The actual role name is `oxide-<name>`; the boundary is `oxide-<name>-boundary`."
+variable "role_name" {
+  description = "Existing deploy role name. The role and boundary are owned by the bootstrap core state."
   type        = string
-  default     = "deploy"
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.name))
-    error_message = "name must be lowercase, start with a letter, 2-32 chars (letters/digits/hyphen)."
-  }
-}
-
-variable "description" {
-  description = "Human-readable role description. Shows up in CloudTrail and the SSO portal."
-  type        = string
-  default     = "Scoped per-version deploy role. No IAM-write, no terraform-admin."
+  default     = "oxide-deploy"
 }
 
 variable "account_id" {
@@ -27,24 +17,6 @@ variable "region" {
   description = "Region used to construct SSM / Secrets Manager / EC2 ARNs."
   type        = string
   default     = "us-east-1"
-}
-
-variable "oidc_provider_arn" {
-  description = "ARN of the GitHub Actions OIDC provider this role trusts."
-  type        = string
-}
-
-variable "subject_patterns" {
-  description = "OIDC `sub` claim patterns (StringLike) the deploy workflow presents. Never a bare wildcard tail (`:*`)."
-  type        = list(string)
-  validation {
-    condition     = length(var.subject_patterns) > 0
-    error_message = "subject_patterns must list at least one OIDC subject."
-  }
-  validation {
-    condition     = alltrue([for p in var.subject_patterns : !endswith(p, ":*")])
-    error_message = "subject_patterns must not end in a bare wildcard `:*` (lets fork PRs assume the role)."
-  }
 }
 
 variable "ssm_path_prefix" {
@@ -160,20 +132,4 @@ variable "resolver_gateway_execution_role_arn" {
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string
-}
-
-variable "max_session_seconds" {
-  description = "Maximum session duration in seconds. Default 3600 (1h)."
-  type        = number
-  default     = 3600
-  validation {
-    condition     = var.max_session_seconds >= 3600 && var.max_session_seconds <= 43200
-    error_message = "max_session_seconds must be between 3600 (1h) and 43200 (12h)."
-  }
-}
-
-variable "tags" {
-  description = "Tags to apply to the role and boundary policy."
-  type        = map(string)
-  default     = {}
 }

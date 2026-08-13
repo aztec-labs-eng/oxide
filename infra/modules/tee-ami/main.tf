@@ -1,24 +1,16 @@
-# ---------- Fleet host AMI (Image Builder) ----------
-#
-# Hosts launch from a pre-baked AMI carrying the whole host toolchain, so scale-out — and the
-# replacement path every failure mode relies on — installs nothing from the internet: boot-time
-# dependencies collapse to S3 (EIF + boot bundle, via the gateway endpoint) and ECR. The image is
-# built by `terraform apply` itself (aws_imagebuilder_image blocks until the build finishes,
-# ~20 min) and rebuilds only when the recipe content changes; a routine apply is a no-op. The AL2023
-# parent resolves to the latest release at build time, so bumping `bake_revision` alone is enough to
-# pick up base + package patches.
-#
-# Replaced images leave their old AMI registered — existing launch templates keep referencing it
-# until the next per-version deploy. Prune superseded AMIs by hand.
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.40, < 7.0"
+    }
+  }
+}
 
 locals {
-  # Node runs the tee-proxy and the host agents' probe. Must stay on the major the proxy image is
-  # built and tested on (node:24-slim in the Dockerfiles). Pin from
-  # https://nodejs.org/dist/<version>/SHASUMS256.txt (linux-x64.tar.xz).
-  node_version = "v24.19.0"
-  node_sha256  = "14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647"
-
-  # Bump to force a rebake with unchanged contents (fresh AL2023 base + package patches).
+  node_version  = "v24.19.0"
+  node_sha256   = "14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647"
   bake_revision = 1
 
   host_component_yaml = yamlencode({
@@ -77,9 +69,6 @@ locals {
     ]
   })
 
-  # Components and recipes are immutable per (name, version); deriving the patch from the content
-  # makes any change mint a new version (create-before-destroy, then a rebuild) while an unchanged
-  # config keeps the existing image.
   bake_version = "1.0.${parseint(substr(sha256("${local.bake_revision}:${local.host_component_yaml}"), 0, 5), 16)}"
 }
 
@@ -141,8 +130,6 @@ resource "aws_imagebuilder_image_recipe" "host" {
   }
 }
 
-# No subnet/SG: the builder runs in the default VPC's default subnet with a public IP — it needs the
-# AL2023 repos and nodejs.org, and fleet hosts' private subnets deliberately have no such access.
 resource "aws_imagebuilder_infrastructure_configuration" "host" {
   name                          = "oxide-tee-host-${var.deployment_env_name}"
   instance_profile_name         = aws_iam_instance_profile.ami_builder.name

@@ -1,188 +1,218 @@
 #!/usr/bin/env bash
 #
-# Bring up (or re-apply) the oxide-infra account bootstrap for one deployment env.
+# Hand-run orchestration for the split oxide-infra Terraform bootstrap.
 #
-# This root creates the S3 bucket that will eventually hold its own Terraform
-# state, so the very first apply runs against LOCAL state and is then migrated
-# into the bucket. This script detects which case it's in by checking whether the
-# remote state object already exists:
-#
-#   first-time : local apply  ->  back up local state  ->  migrate to S3
-#   re-apply   : plan + apply against the existing S3 backend
-#
-# Bootstrap mutates IAM, so it is hand-run by an SSO Admin and never by a
-# workflow. This script is that hand-run, made repeatable — it does not seed the
-# secret values or the deployment-env manifest object (those are out-of-band; see
-# bootstrap/README.md "Seed the secret values"), and it prints the next steps at
-# the end.
+# This script is intentionally local-only: every apply runs under the operator's
+# SSO Admin session. It applies prerequisite waves in order and runs independent
+# states in a wave concurrently. Each wave is planned only after the preceding
+# wave has applied, so data-source reads cannot be captured before their
+# producers exist.
 #
 # Usage:
 #   scripts/bootstrap.sh [--yes]
 #
-#     --yes   skip the typed confirmation (Terraform still applies a saved plan)
-#
 # Environment overrides:
-#   DEPLOYMENT_ENV_NAME      env to bring up (selects bootstrap/deployment-envs/<deployment-env>.tfvars)  (default: dev)
-#   AWS_PROFILE   AWS profile / SSO session                             (default: inherited)
-#
-# account_id, region, and ec2_key_name are read from the selected tfvars so this
-# stays in sync with what Terraform applies.
+#   DEPLOYMENT_ENV_NAME  deployment env to apply (default: dev)
+#   AWS_PROFILE          AWS profile / SSO session (default: inherited)
+#   TF_PARALLELISM       Terraform graph concurrency per state (default: 8)
+#   TF_STATE_CONCURRENCY number of state operations run together (default: 4)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BOOTSTRAP_DIR="$REPO_ROOT/bootstrap"
+STACK_TOOL="$SCRIPT_DIR/terraform-stack.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
+TF_PARALLELISM="${TF_PARALLELISM:-8}"
+TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
-[ "${1:-}" = "--yes" ] && AUTO_YES=true
+
+usage() {
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --yes) AUTO_YES=true ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+is_positive_integer() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+    *) [ "$1" -gt 0 ] ;;
+  esac
+}
+
+is_positive_integer "$TF_PARALLELISM" \
+  || die "TF_PARALLELISM must be a positive integer (got '${TF_PARALLELISM}')."
+is_positive_integer "$TF_STATE_CONCURRENCY" \
+  || die "TF_STATE_CONCURRENCY must be a positive integer (got '${TF_STATE_CONCURRENCY}')."
 
 TFVARS="$BOOTSTRAP_DIR/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 
-die() { echo "ERROR: $*" >&2; exit 1; }
-
-# Pull a scalar value out of the tfvars file (handles `key = "value"`).
 tfvar() {
-  grep -E "^[[:space:]]*$1[[:space:]]*=" "$TFVARS" | head -1 \
-    | sed -E "s/^[^=]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*\$/\1/"
+  sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$TFVARS" \
+    | head -1
 }
 
-# ---------- Preflight ----------
-
-command -v aws       >/dev/null 2>&1 || die "aws CLI not found on PATH."
+command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
 command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
-[ -d "$BOOTSTRAP_DIR" ]              || die "bootstrap dir not found: $BOOTSTRAP_DIR"
-[ -f "$TFVARS" ]                     || die "tfvars not found: $TFVARS (set DEPLOYMENT_ENV_NAME)."
+[ -x "$STACK_TOOL" ] || die "stack helper is not executable: $STACK_TOOL"
+[ -f "$TFVARS" ] || die "tfvars not found: $TFVARS"
 
 ACCOUNT_ID="$(tfvar account_id)"
 REGION="$(tfvar region)"
 EC2_KEY="$(tfvar ec2_key_name)"
-export AWS_REGION="$REGION"
 
 [ -n "$ACCOUNT_ID" ] || die "could not read account_id from $TFVARS"
-[ -n "$EC2_KEY" ]    || die "could not read ec2_key_name from $TFVARS"
+[ -n "$REGION" ] || die "could not read region from $TFVARS"
+[ -n "$EC2_KEY" ] || die "could not read ec2_key_name from $TFVARS"
 
-STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
-STATE_KEY="oxide-infra/${DEPLOYMENT_ENV_NAME}/terraform.tfstate"
+export AWS_REGION="$REGION"
+export TF_PARALLELISM
+export TF_STATE_CONCURRENCY
 
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
   || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${TFVARS} targets ${ACCOUNT_ID}."
 
-# ---------- Phase detection (does remote state already exist?) ----------
-
-if aws s3api head-object --bucket "$STATE_BUCKET" --key "$STATE_KEY" >/dev/null 2>&1; then
-  PHASE=reapply
-else
-  PHASE=firsttime
-fi
-
-cd "$BOOTSTRAP_DIR"
+# Child stack operations inherit this verified identity, avoiding repeated STS
+# calls when a wave runs several roots concurrently. terraform-stack.sh still
+# performs the same guard when invoked directly.
+export OXIDE_VERIFIED_ACCOUNT="$ACTUAL_ACCOUNT"
 
 cat <<EOF
 
-oxide-infra bootstrap
-  env            : ${DEPLOYMENT_ENV_NAME}
-  account        : ${ACTUAL_ACCOUNT}
-  region         : ${REGION}
-  terraform      : $(terraform version | head -1)
-  mode           : ${PHASE}$( [ "$PHASE" = firsttime ] && echo "  (local apply -> migrate state to s3://${STATE_BUCKET})" )
-  state          : s3://${STATE_BUCKET}/${STATE_KEY}
-  ec2 key pair   : ${EC2_KEY}
+oxide-infra split bootstrap
+  env                   : ${DEPLOYMENT_ENV_NAME}
+  account               : ${ACTUAL_ACCOUNT}
+  region                : ${REGION}
+  terraform             : $(terraform version | head -1)
+  per-state parallelism : ${TF_PARALLELISM}
+  concurrent states     : ${TF_STATE_CONCURRENCY}
 
 EOF
 
-# ---------- Prepare backend + init ----------
+wait_batch() {
+  local rc=0
+  local pid
 
-# The backend template omits bucket/key/region so it can't name the wrong deployment env; they come from the tfvars above.
-BACKEND_ARGS=(
-  -backend-config="bucket=${STATE_BUCKET}"
-  -backend-config="key=${STATE_KEY}"
-  -backend-config="region=${REGION}"
-)
+  for pid in "$@"; do
+    if ! wait "$pid"; then
+      rc=1
+    fi
+  done
 
-if [ "$PHASE" = "firsttime" ]; then
-  # Start from local state — the backend bucket doesn't exist yet.
-  rm -f backend.s3.tf
-  terraform init -input=false >/dev/null
-else
-  # Re-apply: refresh the active backend file from the committed template, then init against S3.
-  # -reconfigure so a backend cached from another deployment env is replaced rather than migrated onto this one.
-  cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null
-fi
+  return "$rc"
+}
 
-# ---------- Plan ----------
+# Run one action over a wave, in batches compatible with the older Bash shipped
+# by macOS (no wait -n dependency).
+run_bounded() {
+  local action="$1"
+  shift
 
-echo "== Plan =="
-terraform plan -input=false -var-file="deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars" -out=tfplan
+  local stack
+  local rc=0
+  local -a pids=()
 
-# ---------- Confirm ----------
+  for stack in "$@"; do
+    if [ "$action" = "apply" ]; then
+      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" apply "$stack" --yes &
+    else
+      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" &
+    fi
+    pids+=("$!")
 
-if [ "$AUTO_YES" != "true" ]; then
+    if [ "${#pids[@]}" -ge "$TF_STATE_CONCURRENCY" ]; then
+      wait_batch "${pids[@]}" || rc=1
+      pids=()
+    fi
+  done
+
+  if [ "${#pids[@]}" -gt 0 ]; then
+    wait_batch "${pids[@]}" || rc=1
+  fi
+
+  return "$rc"
+}
+
+confirm_wave() {
+  local wave_name="$1"
+  shift
+
+  if [ "$AUTO_YES" = true ]; then
+    return
+  fi
+
+  local reply
   echo
-  read -r -p "Apply this plan to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
-  [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] || { rm -f tfplan; die "aborted (got '${reply}')."; }
-fi
+  echo "Plans are ready for ${wave_name}: $*"
+  read -r -p "Apply this wave to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+  [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] \
+    || die "aborted before ${wave_name} (got '${reply}'). Earlier waves, if any, remain applied."
+}
 
-# ---------- Ensure the EC2 key pair exists (referenced by the launch template) ----------
+run_wave() {
+  local wave_name="$1"
+  shift
+  local -a stacks=("$@")
 
-if aws ec2 describe-key-pairs --key-names "$EC2_KEY" >/dev/null 2>&1; then
-  echo "key pair ${EC2_KEY}: exists"
-else
-  pem="$HOME/.ssh/${EC2_KEY}.pem"
-  [ -e "$pem" ] && die "key pair ${EC2_KEY} is missing in AWS but ${pem} already exists locally; resolve by hand to avoid clobbering it."
-  mkdir -p "$HOME/.ssh"
-  aws ec2 create-key-pair --key-name "$EC2_KEY" --query KeyMaterial --output text > "$pem"
-  chmod 600 "$pem"
-  echo "key pair ${EC2_KEY}: created, private key at ${pem}"
-fi
+  echo
+  echo "== ${wave_name}: plan =="
+  run_bounded plan "${stacks[@]}" \
+    || die "${wave_name} planning failed; no state in this wave was applied."
 
-# ---------- Apply ----------
+  confirm_wave "$wave_name" "${stacks[@]}"
 
-echo "== Apply =="
-terraform apply -input=false tfplan
-rm -f tfplan
+  echo
+  echo "== ${wave_name}: apply =="
+  run_bounded apply "${stacks[@]}" \
+    || die "${wave_name} apply failed. Some independent states in the wave may have completed; inspect them before retrying."
+}
 
-# ---------- First-time only: back up local state, then migrate to S3 ----------
+# 00-backend is the only root that can start on local state. Its helper migrates
+# that local state to the unique remote key after the first successful apply.
+run_wave "wave 00 (state backend)" \
+  00-backend
 
-if [ "$PHASE" = "firsttime" ]; then
-  backup="$HOME/oxide-infra-bootstrap-${DEPLOYMENT_ENV_NAME}-$(date -u +%Y%m%dT%H%M%SZ).tfstate.bak"
-  cp terraform.tfstate "$backup"
-  echo "local state backed up to ${backup}"
+run_wave "wave 10 (shared core)" \
+  10-core
 
-  echo "== Migrate state to S3 =="
-  cp backend.s3.tf.disabled backend.s3.tf
-  terraform init -migrate-state -force-copy -input=false "${BACKEND_ARGS[@]}"
+# These roots consume core through data sources but have no links to one another.
+run_wave "wave 20 (independent platform branches)" \
+  20-platform \
+  20-tee-fleet \
+  20-tee-ami \
+  20-resolver
 
-  echo "== Verify (expect no changes) =="
-  rc=0
-  terraform plan -input=false -detailed-exitcode -var-file="deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars" >/dev/null || rc=$?
-  case "$rc" in
-    0) echo "  clean — state is in S3 and matches the config." ;;
-    2) echo "  WARNING: post-migration plan shows drift; inspect with 'terraform plan' before trusting the backend." ;;
-    *) echo "  WARNING: post-migration plan errored (exit ${rc}); inspect with 'terraform plan'." ;;
-  esac
-  echo "Remove the local terraform.tfstate* only after confirming the S3 copy is healthy (backup kept at ${backup})."
-fi
-
-# ---------- Next steps ----------
+# Both tails depend on wave 20, but neither depends on the other.
+run_wave "wave 30 (observability and access)" \
+  30-observability \
+  30-access
 
 cat <<EOF
 
 Bootstrap apply complete for '${DEPLOYMENT_ENV_NAME}'.
 
-Next steps (out-of-band, see bootstrap/README.md):
-  1. Seed the secret values:
-       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key --secret-string '0x<32-byte-hex>'
-       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url        --secret-string 'https://<provider>/<api-key>'
-       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
-       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url \\
-         --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
-  2. Seed the deployment-env manifest object:
-       echo '{"schemaVersion":"3","versions":{}}' | aws s3 cp - s3://oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}/${DEPLOYMENT_ENV_NAME}.json \\
-         --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-${DEPLOYMENT_ENV_NAME}
-  3. Enable plan-only CI: add repo variable AWS_ACCOUNT_ID = ${ACCOUNT_ID}.
+Every stack now has an independent backend key under:
+  s3://oxide-infra-tfstate-${ACCOUNT_ID}/oxide-infra/${DEPLOYMENT_ENV_NAME}/<stack>.tfstate
+
+Secret values and the deployment-env manifest remain operator-owned and must be
+seeded out of band as documented in infra/bootstrap/README.md.
 EOF

@@ -1,27 +1,19 @@
 name: infra-bootstrap-plan
 
-# Plan-only CI for infra/bootstrap. It NEVER applies — applying mutates
-# IAM and is a hand-run local operation by an SSO Admin (see
-# infra/bootstrap/README.md). This workflow assumes the read-only
-# `oxide-ci-readonly` role and produces a plan for review; there is no standing
-# Admin credential anywhere.
-#
-# Meaningful only after the first local apply has created the state backend.
-
 on:
   pull_request:
     paths:
       - "infra/bootstrap/**"
       - "infra/modules/**"
+      - "infra/scripts/bootstrap.sh"
+      - "infra/scripts/terraform-stack.sh"
       - ".github/workflows/infra-bootstrap.yml"
   workflow_dispatch:
     inputs:
       deployment_env:
-        description: "Target deployment env (selects deployment-envs/<deployment-env>.tfvars + state key)."
+        description: Target deployment env.
         type: choice
-        options:
-          - dev
-          - staging
+        options: [dev, staging]
         default: dev
 
 permissions:
@@ -33,18 +25,29 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Keep in lockstep with infra/bootstrap/versions.tf and the version used for local
-  # applies (a newer minor rewrites S3 state to a format an older binary can't read).
   TF_VERSION: "1.14.9"
   AWS_REGION: us-east-1
   TF_DEPLOYMENT_ENV: ${{ github.event.inputs.deployment_env || 'dev' }}
+  TF_PARALLELISM: "8"
 
 jobs:
   plan:
+    name: plan ${{ matrix.stack }}
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra/bootstrap
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack:
+          - 00-backend
+          - 10-core
+          - 20-platform
+          - 20-tee-fleet
+          - 20-tee-ami
+          - 20-resolver
+          - 30-observability
+          - 30-access
+
     steps:
       - uses: actions/checkout@v4
 
@@ -53,53 +56,55 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: terraform fmt
-        working-directory: infra
-        run: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive infra
 
-      # The target account comes from the deployment env's tfvars — the same source of truth a
-      # local apply uses — so a second account never needs a second repo variable.
       - name: Resolve deployment env account
         id: env-config
+        working-directory: infra/bootstrap
         run: |
           account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars")"
           [ -n "$account_id" ] || { echo "no account_id in deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" >&2; exit 1; }
           echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure AWS credentials (OIDC → oxide-ci-readonly)
+      - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Enable S3 backend
-        run: mv backend.s3.tf.disabled backend.s3.tf
+      - name: Enable backend for backend stack
+        if: matrix.stack == '00-backend'
+        working-directory: infra/bootstrap/stacks/00-backend
+        run: cp backend.s3.tf.disabled backend.s3.tf
 
-      # -backend-config overrides the dev-hardcoded bucket/key in the template so a
-      # dispatch for another deployment env reads that deployment env's own state.
       - name: terraform init
+        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
         run: |
           terraform init -input=false \
             -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
-            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/terraform.tfstate"
+            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/${{ matrix.stack }}.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="dynamodb_table=oxide-infra-tfstate-locks" \
+            -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=alias/oxide-infra-tfstate"
 
       - name: terraform validate
+        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
         run: terraform validate
 
-      # -lock=false: ci-readonly has no DynamoDB write, and a read-only plan
-      # never needs the state lock.
-      #
-      # -refresh=false: this job validates the configuration diff a PR proposes, against the state as recorded.
-      # Refreshing would additionally read every managed resource's live value, including the composed
-      # connection-URL secrets — data-plane reads that ci-readonly deliberately lacks, and that would mean handing a
-      # PR-assumable role the resolver store's credential. Drift detection belongs to the hand-run apply, which
-      # refreshes under SSO admin.
       - name: terraform plan
-        run: terraform plan -input=false -lock=false -refresh=false -var-file="deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" -out=tfplan
+        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
+        run: |
+          terraform plan -input=false -lock=false -refresh=false \
+            -parallelism="${TF_PARALLELISM}" \
+            -var-file="../../deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" \
+            -out=tfplan
 
       - name: Render plan to job summary
+        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
         run: |
           {
-            echo '## terraform plan (`'"${TF_DEPLOYMENT_ENV}"'`)'
+            echo "## \`${{ matrix.stack }}\` (\`${TF_DEPLOYMENT_ENV}\`)"
             echo '```'
             terraform show -no-color tfplan
             echo '```'
@@ -108,6 +113,6 @@ jobs:
       - name: Upload plan
         uses: actions/upload-artifact@v4
         with:
-          name: tfplan-${{ env.TF_DEPLOYMENT_ENV }}
-          path: infra/bootstrap/tfplan
+          name: tfplan-${{ env.TF_DEPLOYMENT_ENV }}-${{ matrix.stack }}
+          path: infra/bootstrap/stacks/${{ matrix.stack }}/tfplan
           retention-days: 5

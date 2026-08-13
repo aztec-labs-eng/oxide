@@ -27,7 +27,7 @@ terraform.rc
 # deliberately NOT committed: a fresh clone must start backend-less so the first
 # apply in a new account runs on local state and can create the very bucket this
 # file would point at. Committing it (the "on" form) would break that first apply.
-bootstrap/backend.s3.tf
+bootstrap/**/backend.s3.tf
 
 # Local env overrides.
 .env

@@ -50,105 +50,6 @@ locals {
   slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
 }
 
-# The role + its GitHub-OIDC trust are built by the shared github-oidc module (see
-# the `module "oidc"` call at the bottom); this module layers on the bespoke
-# permissions boundary + inline policies the deploy role needs.
-
-# ---------- Permissions boundary ----------
-
-data "aws_iam_policy_document" "boundary" {
-  # Ceiling: the deploy role may only ever touch this service set, regardless of
-  # what its own inline policies say.
-  statement {
-    sid    = "DeployServiceCeiling"
-    effect = "Allow"
-    actions = [
-      "s3:*",
-      "ecr:*",
-      "ssm:*",
-      "ec2:*",
-      "secretsmanager:*",
-      "cloudfront:*",
-      "kms:*",
-      "logs:*",
-      "lambda:*",
-      "sts:GetCallerIdentity",
-      "iam:PassRole",
-      "iam:GetRole",
-      "iam:GetRolePolicy",
-      "iam:ListRolePolicies",
-      "iam:GetInstanceProfile",
-      # TEE fleet services (per-version ASG + ALB + router ECS service + registrar Lambda +
-      # lifecycle-hook EventBridge rule + Cloud Map service). iam:CreateServiceLinkedRole is the one
-      # IAM write admitted through the ceiling: AWS auto-creates the ecs/elb/autoscaling
-      # service-linked roles on first use, and the inline grant below pins the exact services.
-      "autoscaling:*",
-      "elasticloadbalancing:*",
-      # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach
-      # only; Web ACL create/delete stays in terraform and never runs under this role.
-      "wafv2:AssociateWebACL",
-      "wafv2:DisassociateWebACL",
-      "wafv2:GetWebACLForResource",
-      "ecs:*",
-      "lambda:*",
-      "events:*",
-      "servicediscovery:*",
-      # Cloud Map register/deregister manages Route 53 health checks with the caller's credentials,
-      # even for custom-health services in HTTP namespaces.
-      "route53:CreateHealthCheck",
-      "route53:GetHealthCheck",
-      "route53:UpdateHealthCheck",
-      "route53:DeleteHealthCheck",
-      "iam:CreateServiceLinkedRole",
-    ]
-    resources = ["*"]
-  }
-
-  # Floor: no IAM mutation, no org/account control — ever. This is the invariant
-  # that keeps a deploy from minting or widening a role.
-  statement {
-    sid    = "DenyIamAndOrgWrites"
-    effect = "Deny"
-    actions = [
-      "iam:CreateRole",
-      "iam:DeleteRole",
-      "iam:UpdateRole",
-      "iam:UpdateAssumeRolePolicy",
-      "iam:AttachRolePolicy",
-      "iam:DetachRolePolicy",
-      "iam:PutRolePolicy",
-      "iam:DeleteRolePolicy",
-      "iam:PutRolePermissionsBoundary",
-      "iam:DeleteRolePermissionsBoundary",
-      "iam:CreatePolicy",
-      "iam:DeletePolicy",
-      "iam:CreatePolicyVersion",
-      "iam:DeletePolicyVersion",
-      "iam:CreateUser",
-      "iam:DeleteUser",
-      "iam:CreateAccessKey",
-      "iam:PutUserPolicy",
-      "iam:AttachUserPolicy",
-      "iam:CreateInstanceProfile",
-      "iam:DeleteInstanceProfile",
-      "iam:AddRoleToInstanceProfile",
-      "iam:RemoveRoleFromInstanceProfile",
-      "iam:CreateOpenIDConnectProvider",
-      "iam:DeleteOpenIDConnectProvider",
-      "organizations:*",
-      "account:*",
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_policy" "boundary" {
-  name        = "oxide-${var.name}-boundary"
-  description = "Permissions boundary for the oxide ${var.name} role. Caps effective permissions to the deploy service set and denies all IAM mutation."
-  policy      = data.aws_iam_policy_document.boundary.json
-  tags        = var.tags
-}
-
 # ---------- Inline policy: artifacts (ECR, S3, CloudFront, Secrets, SSM params, KMS) ----------
 
 data "aws_iam_policy_document" "artifacts" {
@@ -630,46 +531,24 @@ data "aws_iam_policy_document" "fleet" {
   }
 }
 
-# ---------- Role + trust + inline policies, via the shared github-oidc module ----------
-
-# The role name (oxide-<name>), the GitHub-OIDC trust (scoped subjects, wildcard-
-# tail rejection), and the two inline policies above are all minted by github-oidc.
-# This module supplies the boundary (passed as permissions_boundary) and the inline
-# policy documents; everything IAM-shaped lives in one place.
-module "oidc" {
-  source       = "../github-oidc"
-  account_id   = var.account_id
-  provider_arn = var.oidc_provider_arn
-
-  roles = {
-    (var.name) = {
-      description          = var.description
-      subject_patterns     = var.subject_patterns
-      max_session_seconds  = var.max_session_seconds
-      permissions_boundary = aws_iam_policy.boundary.arn
-      inline_policies = merge(
-        {
-          artifacts = data.aws_iam_policy_document.artifacts.json
-          compute   = data.aws_iam_policy_document.compute.json
-        },
-        var.fleet_enabled ? { fleet = data.aws_iam_policy_document.fleet[0].json } : {},
-      )
-    }
-  }
+# The role and its permissions boundary are owned by the 10-core state. This
+# module owns only the resource-specific policies and attaches them after all
+# producer states exist.
+resource "aws_iam_role_policy" "artifacts" {
+  name   = "artifacts"
+  role   = var.role_name
+  policy = data.aws_iam_policy_document.artifacts.json
 }
 
-# Preserve the live role + inline policies across the move into github-oidc — the
-# role name (oxide-deploy) is unchanged, so this is a state rename, not a replace.
-# The key is the single instantiated role ("deploy"); this module has one consumer.
-moved {
-  from = aws_iam_role.this
-  to   = module.oidc.aws_iam_role.this["deploy"]
+resource "aws_iam_role_policy" "compute" {
+  name   = "compute"
+  role   = var.role_name
+  policy = data.aws_iam_policy_document.compute.json
 }
-moved {
-  from = aws_iam_role_policy.artifacts
-  to   = module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]
-}
-moved {
-  from = aws_iam_role_policy.compute
-  to   = module.oidc.aws_iam_role_policy.inline["deploy:compute"]
+
+resource "aws_iam_role_policy" "fleet" {
+  count  = var.fleet_enabled ? 1 : 0
+  name   = "fleet"
+  role   = var.role_name
+  policy = data.aws_iam_policy_document.fleet[0].json
 }
