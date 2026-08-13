@@ -44,6 +44,36 @@ locals {
   api_origin_id   = "apigw-${var.name}"
 }
 
+# Whitelist instead of a forward-everything managed policy: execute-api routes by Host, so a forwarded
+# cloudfront.net Host gets a 403 ForbiddenException from API Gateway. A whitelisted `CloudFront-Viewer-Address`
+# is added by CloudFront itself (any client-supplied copy is stripped), so the gateway reads it as the
+# unforgeable client IP.
+resource "aws_cloudfront_origin_request_policy" "api" {
+  name = "oxide-${var.name}-apigw-origin"
+
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  query_strings_config {
+    query_string_behavior = "all"
+  }
+  # Origin + the two Access-Control-Request-* headers must pass through: API Gateway emits its CORS response
+  # headers only when the request carries them, and browser wallets fetch the gateway cross-origin.
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      items = [
+        "Accept",
+        "Access-Control-Request-Headers",
+        "Access-Control-Request-Method",
+        "CloudFront-Viewer-Address",
+        "Content-Type",
+        "Origin",
+      ]
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "this" {
   enabled         = true
   is_ipv6_enabled = true
@@ -74,10 +104,7 @@ resource "aws_cloudfront_distribution" "this" {
     # keyed on (client IP, name) sees it; SIPA answers can also update across resolves.
     cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 
-    # AWS-managed "AllViewerAndCloudFrontHeaders-2022-06". Forwards every viewer header plus every
-    # CloudFront-added header — including `CloudFront-Viewer-Address`, which the gateway reads as the
-    # unforgeable client IP (CloudFront strips any client-supplied version before setting its own).
-    origin_request_policy_id = "33f36d7e-f396-46d9-90e0-52428a34d9dc"
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.api.id
   }
 
   # Geo enforcement lives at the WAF above;
