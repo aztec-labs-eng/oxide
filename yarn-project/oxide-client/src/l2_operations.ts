@@ -10,6 +10,7 @@ import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
@@ -53,6 +54,7 @@ export type Operation =
       from: AztecAddress;
       to: AztecAddress;
       amount: bigint;
+      meta?: Fr[];
       authwitNonce?: Fr;
     }
   | {
@@ -73,6 +75,14 @@ export interface SubmitResult {
   signOutput: SignTokenOperationOutput;
 }
 
+export function getTransferMetaLen(artifact: ContractArtifact): number {
+  const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
+  if (meta?.type.kind !== 'array') {
+    throw new Error('transfer(meta) array parameter not found in contract artifact');
+  }
+  return meta.type.length;
+}
+
 function buildOperationCall(
   contract: Contract,
   op: Operation,
@@ -82,7 +92,15 @@ function buildOperationCall(
 ): ContractFunctionInteraction {
   switch (op.kind) {
     case 'transfer':
-      return contract.methods.transfer(op.from, op.to, op.amount, authwitNonce).with({ capsules, authWitnesses });
+      return contract.methods
+        .transfer(
+          op.from,
+          op.to,
+          op.amount,
+          op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO),
+          authwitNonce,
+        )
+        .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
         .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)

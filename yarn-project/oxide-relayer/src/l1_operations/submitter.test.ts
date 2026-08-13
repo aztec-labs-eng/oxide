@@ -1,10 +1,9 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -93,13 +92,9 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
   return { l1TxUtils, l1TxStore, sendTransaction: sendTransactionWithGasPrice, setStateOutcome };
 }
 
-const identityOracle: PriceOracle = {
-  getGasCost: (gas: bigint) => Promise.resolve(gas),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
-  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-  getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) => Promise.resolve(nativeValue),
-};
+const identityOracle = {
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
+} as unknown as ChainlinkPriceOracle;
 
 function buildSubmitter(
   store: StateStore,
@@ -107,12 +102,18 @@ function buildSubmitter(
     quote?: () => Promise<{ result: bigint }>;
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
+    /** Account nonces for the NOT_MINED mempool check; defaults model a genuinely dropped tx (nonce free). */
+    latestNonce?: number;
+    pendingNonce?: number;
   } = {},
 ) {
   const l1 = fakeL1TxUtilsAndStore(overrides.gasPrice);
   const quote = overrides.quote ?? (() => Promise.resolve({ result: PAYOUT }));
   const simulateContract = jest.fn((_args: unknown) => quote());
-  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract };
+  const getTransactionCount = jest.fn(({ blockTag }: { blockTag: 'latest' | 'pending' }) =>
+    Promise.resolve(blockTag === 'latest' ? (overrides.latestNonce ?? 0) : (overrides.pendingNonce ?? 0)),
+  );
+  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract, getTransactionCount };
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
     l1TxUtils: l1.l1TxUtils,
@@ -142,12 +143,13 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = gasLimit (100k) x maxFeePerGas (1) in token units.
+      // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
+      // maxFeePerGas (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
         PAYOUT_TOKEN.toChecksumString(),
-        100_000n,
+        100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
       ]);
       await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
     });
@@ -186,7 +188,60 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('defers an operation below the payout floor without burning an attempt', async () => {
+  it('holds the link while a NOT_MINED tx still occupies its nonce in the mempool', async () => {
+    await withStore(async store => {
+      // Nonce 0 is unconsumed on-chain but a tx for it is still pending.
+      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store, {
+        latestNonce: 0,
+        pendingNonce: 1,
+      });
+      await submitter.runOnce();
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+
+      // A cancellation that failed to send records NOT_MINED while the original is still live; re-sending now
+      // would stack a duplicate execute at the next nonce.
+      setStateOutcome(0, TxUtilsState.NOT_MINED);
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, dropped: 0 });
+
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
+  it('keeps submitting other operations while one is held on a stuck nonce', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store, {
+        latestNonce: 0,
+        pendingNonce: 1,
+      });
+      await submitter.runOnce();
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+      setStateOutcome(0, TxUtilsState.NOT_MINED);
+
+      const otherId = `0x${'cd'.repeat(32)}` as Hex;
+      await store.upsertPendingL1Operation({ ...OPERATION, operationId: otherId });
+
+      // The stuck operation holds its link; the unrelated one is submitted as usual.
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, dropped: 0 });
+      expect(sendTransaction).toHaveBeenCalledTimes(2);
+      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
+      await expect(store.getL1OperationTxLink(otherId)).resolves.toBeDefined();
+    });
+  });
+
+  it('re-sends once a NOT_MINED tx has dropped out of the mempool', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store);
+      await submitter.runOnce();
+      setStateOutcome(0, TxUtilsState.NOT_MINED);
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+      expect(sendTransaction).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('defers an operation below the minimum payout without burning an attempt', async () => {
     await withStore(async store => {
       // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
       const { submitter, sendTransaction } = buildSubmitter(store, {

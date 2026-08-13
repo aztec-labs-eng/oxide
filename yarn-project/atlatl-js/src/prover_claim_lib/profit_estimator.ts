@@ -1,7 +1,7 @@
 import { RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch } from '../batch_selection.js';
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ClaimPolicy, ProverPortalConfig } from './types.js';
 
 const BPS_DENOMINATOR = 10_000n;
@@ -18,19 +18,20 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   portal,
   claims,
   priceOracle,
+  effectiveGasPriceWei,
   policy: { maxItemsPerBatch, minBatchProfit, minBatchProfitMarginBps },
   batchGasLimit,
   estimateGas,
 }: {
   portal: ProverPortalConfig;
   claims: T[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
+  /** The L1 gas price the batch is quoted and checked at. */
+  effectiveGasPriceWei: bigint;
   policy: ClaimPolicy;
   batchGasLimit: bigint;
   estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
 }): Promise<{ rewardValue: bigint; batchGas: bigint; candidates: T[] }> {
-  const token = portal.context.token;
-  const gasPriceWei = await priceOracle.getGasCost(1n);
   const { subsidyModel } = portal;
 
   const quote = async (subset: readonly T[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
@@ -38,19 +39,17 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
       return { totalGas: 0n, subsidy: 0n };
     }
     const contexts = subset.map(c => c.rewardContext);
-    const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei });
+    const { subsidy } = await subsidyModel.quoteBatch(contexts, { effectiveGasPriceWei });
     const totalGas = await estimateGas(contexts, [...subset]);
     return { totalGas, subsidy };
   };
 
+  // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
-    const [rewardValue, gasCostValue] = await Promise.all([
-      priceOracle.getTokenPrice(token, reward),
-      gasValue(priceOracle, gas),
-    ]);
+    const gasCostValue = await priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     return isProfitable({
-      profit: rewardValue - gasCostValue,
-      rewardValue,
+      profit: reward - gasCostValue,
+      rewardValue: reward,
       minProfit: minBatchProfit,
       minProfitMarginBps: minBatchProfitMarginBps,
     });
@@ -69,8 +68,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
 
   const { totalGas, subsidy } = finalQuote;
   const totalTip = candidates.reduce((sum, c) => sum + c.rewardContext.tip, 0n);
-  const rewardValue = await priceOracle.getTokenPrice(token, totalTip + subsidy);
-  return { rewardValue, batchGas: totalGas, candidates };
+  return { rewardValue: totalTip + subsidy, batchGas: totalGas, candidates };
 }
 
 function isProfitable({
@@ -85,9 +83,4 @@ function isProfitable({
   minProfitMarginBps: bigint;
 }): boolean {
   return profit >= minProfit && profit * BPS_DENOMINATOR >= rewardValue * minProfitMarginBps;
-}
-
-async function gasValue(priceOracle: PriceOracle, gas: bigint): Promise<bigint> {
-  const gasCost = await priceOracle.getGasCost(gas);
-  return await priceOracle.getNativeTokenPrice(gasCost);
 }

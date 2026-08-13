@@ -30,9 +30,6 @@ re-applied, always by hand by an SSO Admin.
 - **Deployment-env manifest + static site** — `oxide-deployment-env-manifest-<deployment-env>` and
   `oxide-registration-ui-<deployment-env>`, each private behind CloudFront with OAC;
   `oxide-deploy` is the writer.
-- **Resolver CDN** — a CloudFront distribution fronting the resolver service over
-  HTTPS on its default `*.cloudfront.net` cert (no custom domain / Route53); origin
-  is the service host's Elastic IP over HTTP, caching disabled.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
@@ -267,8 +264,8 @@ services:
 deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-registry <ens-v2-registry>
 ```
 
-It launches the service host, associates its EIP, fronts the resolver with
-CloudFront, and publishes the `shared` block of `<deployment-env>.json`. The deployer key
+It launches the service host, associates its EIP, and publishes the `shared`
+block of `<deployment-env>.json`. The deployer key
 must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
 chain. The resolver-service starts only at the first per-version deploy (it needs
 that version's L2 SIPABroadcaster config). See the header of

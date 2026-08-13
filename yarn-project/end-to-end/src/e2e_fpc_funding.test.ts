@@ -151,9 +151,7 @@ describe('e2e_fpc_funding', () => {
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
-          gasSafetyMultiplier: 1.2,
-          // Profit-gating needs a real price oracle (only the identity placeholder exists); run with the
-          // profit check off, matching the deploy default, so the guard in main.ts admits startup.
+          // Profit policy is not this test's subject.
           allowUnprofitable: true,
           fpcFundingPollIntervalMs: 2_000,
         };

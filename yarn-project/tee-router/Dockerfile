@@ -30,6 +30,7 @@ COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contrac
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json

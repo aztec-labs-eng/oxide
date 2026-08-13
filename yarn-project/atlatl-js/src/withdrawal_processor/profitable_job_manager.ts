@@ -6,13 +6,13 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
-import { computeSafeGasPriceWei } from '../subsidy_model.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
+import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
 import {
   BatchingPolicy,
   CandidateWithdrawalJob,
   PortalConfig,
-  PriceOracle,
   ProvenWithdrawalJob,
   TransactionPolicy,
   omitUndefined,
@@ -25,9 +25,12 @@ export interface ProfitableJobManagerOptions {
   outbox: OutboxContract;
   pool: PoolContract;
   senderAddress: EthAddress;
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
+  /** The per-gas price the batch tx is expected to pay. */
+  getEffectiveGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
+  allowUnprofitable: boolean;
   intervalMs: number;
   deferralBackoffMs: number;
   maxRetries: number;
@@ -189,6 +192,7 @@ export class ProfitableJobManager {
       ...this.options.defaultBatchingPolicy,
       ...omitUndefined(portalPolicy ?? {}),
     };
+    const { allowUnprofitable } = this.options;
 
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
@@ -218,47 +222,38 @@ export class ProfitableJobManager {
     // Get tx gas from simulating the Pool call; get subsidy from the manager, at the given gas price.
     const quote = async (
       jobs: readonly ProvenWithdrawalJob[],
-      gasPriceWei: bigint,
+      effectiveGasPriceWei: bigint,
     ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      // Skip the subsidy-manager query when the policy submits regardless of profit.
-      const subsidy = policy.allowUnprofitable
+      // Skip the subsidy-manager query when the relayer submits regardless of profit.
+      const subsidy = allowUnprofitable
         ? 0n
-        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { gasPriceWei })).subsidy;
+        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { effectiveGasPriceWei })).subsidy;
       const args = [
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
       ] as const;
-      // Gas estimation is still needed to honour the batch gas cap.
-      const totalGas = await poolContract.estimateGas.processWithdrawals(args, { account });
+      const totalGas =
+        (await poolContract.estimateGas.processWithdrawals(args, { account })) + EXECUTOR_MAX_OVERHEAD_GAS;
       return { totalGas, subsidy };
     };
 
-    const isBatchProfitable = (gas: bigint, reward: bigint, gasPriceWei: bigint): Promise<boolean> =>
-      policy.allowUnprofitable
+    const isBatchProfitable = (gas: bigint, reward: bigint, effectiveGasPriceWei: bigint): Promise<boolean> =>
+      allowUnprofitable
         ? Promise.resolve(true)
         : this.isProfitable({
-            token: context.token,
             gas,
-            gasPriceWei,
+            effectiveGasPriceWei,
             reward,
             minProfit: policy.minBatchProfit,
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // The price a batch is quoted, checked, and pinned at: the network estimate raised to the model's
-    // reimbursement ceiling when one is known (see computeSafeGasPriceWei).
-    const safeGasPrice = async (): Promise<bigint> =>
-      computeSafeGasPriceWei({
-        networkGasPriceWei: await this.options.priceOracle.getGasCost(1n),
-        maxGasPriceWei: await subsidyModel.getMaxGasPriceWei?.(),
-      });
-
-    // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
-    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await safeGasPrice();
+    // Prices only feed the profitability check, so skip them when the relayer submits regardless of profit.
+    const gasPriceAtSelection = allowUnprofitable ? 0n : await this.options.getEffectiveGasPriceWei();
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
@@ -270,30 +265,28 @@ export class ProfitableJobManager {
   }
 
   private async isProfitable({
-    token,
     gas,
-    gasPriceWei,
+    effectiveGasPriceWei,
     reward,
     minProfit,
     minProfitMarginBps,
   }: {
-    token: EthAddress;
     gas: bigint;
-    /** Same price the batch was quoted and will be pinned at; keeps this check consistent with the quote. */
-    gasPriceWei: bigint;
+    /** Same price the batch was quoted at; keeps this check consistent with the quote. */
+    effectiveGasPriceWei: bigint;
     reward: bigint;
     minProfit: bigint;
     minProfitMarginBps: bigint;
   }): Promise<boolean> {
-    const gasCostValue = await this.options.priceOracle.getNativeTokenPrice(gas * gasPriceWei);
-    const rewardPrice = await this.options.priceOracle.getTokenPrice(token, reward);
-    const profit = rewardPrice - gasCostValue;
+    // The reward is in the 18-decimal USD-pegged Portal underlying, so it is already on the oracle's quote scale.
+    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
+    const profit = reward - gasCostValue;
 
     if (profit < minProfit) {
       return false;
     }
 
-    return profit * 10_000n >= rewardPrice * minProfitMarginBps;
+    return profit * 10_000n >= reward * minProfitMarginBps;
   }
 }
 

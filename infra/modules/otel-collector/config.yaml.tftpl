@@ -1,0 +1,126 @@
+# OpenTelemetry Collector configuration, rendered by Terraform into the task definition's OTEL_CONFIG
+# environment variable (the container runs with --config=env:OTEL_CONFIG). Config changes are Terraform
+# diffs; the image itself is upstream and unmodified.
+#
+# Validated against otel/opentelemetry-collector-contrib:0.156.0 (`validate --config=env:OTEL_CONFIG`).
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:${otlp_port}
+  # Self-scrape of the collector's own Prometheus endpoint (see service.telemetry below). Only the
+  # heartbeat survives the filter; see the metrics/internal pipeline.
+  prometheus/internal:
+    config:
+      scrape_configs:
+        - job_name: oxide-otel-collector
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:8888"]
+
+processors:
+  # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 80
+  # The collector stamps the environment authoritatively; a client-supplied value is overwritten.
+  # `deployment.environment.name` is the key @oxide/telemetry allowlists. service.version is only
+  # inserted when the producer omitted it: awsemf silently skips metric extraction when a declared
+  # dimension is missing, so a versionless producer must land as `unknown` rather than disappear.
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env_name}
+        action: upsert
+      - key: service.version
+        value: unknown
+        action: insert
+  # CloudWatch EMF only accepts its fixed unit vocabulary. awsemf translates the plain UCUM units the
+  # registry uses (s, ms, By); the {annotation} units are dimensionless counts, which this rewrites to
+  # Count so CloudWatch does not reject the document.
+  transform/units:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - set(unit, "Count") where IsMatch(unit, "^\\{.*\\}$")
+  # Drop every internal metric except the heartbeat. The full internal catalogue is not shipped:
+  # export-failure counters travel through the exporter they measure, and every series costs money.
+  filter/heartbeat:
+    error_mode: ignore
+    metrics:
+      metric:
+        - name != "${heartbeat_metric}"
+  batch: {}
+
+exporters:
+  # awsemf writes EMF documents through CloudWatch Logs; CloudWatch extracts the metrics. Only the
+  # declared dimension sets become CloudWatch dimensions — service.instance.id deliberately stays a
+  # plain attribute so task churn does not mint new time series. NoDimensionRollup stops the exporter
+  # from multiplying the custom-metric count across dimension subsets.
+  #
+  # Two accepted limitations of this exporter, deliberate for the lean deployment:
+  #   - no sending queue: awsemf does not expose the exporter-helper queue; delivery is synchronous
+  #     PutLogEvents with AWS SDK retries, and the batch processor is the only buffering,
+  #   - cumulative counters lose their first observation per producer run (it becomes the delta
+  #     baseline). retain_initial_value_of_delta_metric stays off: replaying the full cumulative value
+  #     after a collector restart would double-count, which is worse than a missing first increment.
+  awsemf/app:
+    region: ${region}
+    namespace: Oxide
+    log_group_name: ${emf_log_group}
+    log_stream_name: app
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+    metric_declarations:
+      # A metric collects the dimension sets of every declaration it matches. The catch-all supplies the
+      # base service/env/version set for every metric; the declarations above it add only the attribute
+      # breakdowns (bounded enums from the @oxide/telemetry registry). The base set stays on the
+      # attributed metrics because CloudWatch alarms cannot use SEARCH expressions: totals and alarms
+      # query the base set, dashboards break down on the extended one.
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             http.route, http.response.status_code, oxide.tee_router.outcome]
+        metric_name_selectors: ["^oxide\\.tee_router\\.request\\.(count|duration)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.discovery_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.discovery\\.failure$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
+      - dimensions: [[service.name, deployment.environment.name, service.version]]
+        metric_name_selectors: [".*"]
+  awsemf/internal:
+    region: ${region}
+    namespace: Oxide/Collector
+    log_group_name: ${emf_internal_log_group}
+    log_stream_name: internal
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+    metric_declarations:
+      - dimensions: [[deployment.environment.name]]
+        metric_name_selectors: ["^${heartbeat_metric}$"]
+
+service:
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    metrics/app:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, transform/units, batch]
+      exporters: [awsemf/app]
+    metrics/internal:
+      receivers: [prometheus/internal]
+      processors: [memory_limiter, filter/heartbeat, resource/env, batch]
+      exporters: [awsemf/internal]

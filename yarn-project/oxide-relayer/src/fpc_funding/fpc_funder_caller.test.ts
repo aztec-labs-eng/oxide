@@ -1,9 +1,8 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData } from 'viem';
 
@@ -14,36 +13,24 @@ const FUNDER = EthAddress.random();
 const EXECUTOR = EthAddress.random();
 const TOKEN = EthAddress.random();
 
-interface GasPrice {
-  maxFeePerGas: bigint;
-  maxPriorityFeePerGas: bigint;
-}
+const BOUNTY = 10n ** 18n;
 
-const identityOracle: PriceOracle = {
-  getGasCost: (gas: bigint) => Promise.resolve(gas),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
-  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-  getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) => Promise.resolve(nativeValue),
-};
+const identityOracle = {
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
+} as unknown as ChainlinkPriceOracle;
 
 function buildCaller(
   overrides: {
-    /** quoteBounty result: [balance, bounty]. */
-    quote?: [bigint, bigint];
+    /** Simulated `execute` result. Reject to model a funder the call would revert on. */
+    quote?: () => Promise<{ result: bigint }>;
     allowUnprofitable?: boolean;
-    maxFeePerGas?: bigint;
-    gasPrice?: GasPrice;
     gasLimit?: bigint;
   } = {},
 ) {
-  const gasPrice = overrides.gasPrice ?? { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
-  const quote = overrides.quote ?? [200n * 10n ** 18n, 10n ** 18n];
+  const quote = overrides.quote ?? (() => Promise.resolve({ result: BOUNTY }));
+  const simulateContract = jest.fn((_args: unknown) => quote());
 
   const readContract = jest.fn((args: { functionName: string }) => {
-    if (args.functionName === 'quoteBounty') {
-      return Promise.resolve(quote);
-    }
     if (args.functionName === 'inputToken') {
       return Promise.resolve(TOKEN.toString());
     }
@@ -58,9 +45,9 @@ function buildCaller(
     sendTransactionWithGasPrice,
     monitor: jest.fn(() => Promise.resolve()),
     estimateGas: jest.fn(() => Promise.resolve(overrides.gasLimit ?? 100_000n)),
-    getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
+    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
-    client: { readContract },
+    client: { readContract, simulateContract },
   } as unknown as QueuedL1TxUtils;
 
   const caller = FpcFunderCaller.create({
@@ -69,15 +56,16 @@ function buildCaller(
     l1TxUtils,
     priceOracle: identityOracle,
     allowUnprofitable: overrides.allowUnprofitable ?? false,
-    maxFeePerGas: overrides.maxFeePerGas,
   });
 
-  return { caller, readContract, sendTransactionWithGasPrice, l1TxUtils };
+  return { caller, readContract, simulateContract, sendTransactionWithGasPrice, l1TxUtils };
 }
 
 describe('FpcFunderCaller', () => {
-  it('skips without estimating when the quote is zero (below the fundable minimum)', async () => {
-    const { caller, sendTransactionWithGasPrice, l1TxUtils } = buildCaller({ quote: [50n * 10n ** 18n, 0n] });
+  it('skips without estimating when the simulation reverts (below the fundable minimum)', async () => {
+    const { caller, sendTransactionWithGasPrice, l1TxUtils } = buildCaller({
+      quote: () => Promise.reject(new Error('FPCFunder__BalanceBelowMinimum')),
+    });
 
     await caller.runOnce();
 
@@ -86,11 +74,15 @@ describe('FpcFunderCaller', () => {
   });
 
   it('submits through the executor with the break-even floor as minPayout', async () => {
-    // Identity oracle: floor = gasLimit * maxFeePerGas = 100k. The 1e18 bounty is far above it.
-    const { caller, sendTransactionWithGasPrice, l1TxUtils } = buildCaller();
+    // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
+    // maxFeePerGas (1). The 1e18 bounty is far above it.
+    const { caller, sendTransactionWithGasPrice, simulateContract, l1TxUtils } = buildCaller();
 
     await caller.runOnce();
 
+    expect(simulateContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: EXECUTOR.toString(), functionName: 'execute' }),
+    );
     expect(sendTransactionWithGasPrice).toHaveBeenCalledTimes(1);
     const [request, gasConfig] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [
       { to: string; data: Hex },
@@ -103,8 +95,8 @@ describe('FpcFunderCaller', () => {
     expect(EthAddress.fromString(target).equals(FUNDER)).toBe(true);
     expect(decodeFunctionData({ abi: IFPCFunderAbi, data: innerData }).functionName).toBe('swapAndDepositAsFeeJuice');
     expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
-    expect(minPayout).toBe(100_000n);
-    expect(gasConfig.gasLimit).toBe(100_000n);
+    expect(minPayout).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
+    expect(gasConfig.gasLimit).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
     expect(l1TxUtils.monitor as jest.Mock).toHaveBeenCalledTimes(1);
   });
 
@@ -120,8 +112,10 @@ describe('FpcFunderCaller', () => {
   });
 
   it('defers when the bounty is below the gas floor', async () => {
-    // floor = 100k gas * 1 wei; a 50k-unit bounty is below break-even.
-    const { caller, sendTransactionWithGasPrice } = buildCaller({ quote: [200n * 10n ** 18n, 50_000n] });
+    // A 50k-unit bounty is below the ~100k break-even of the 100k-gas tx.
+    const { caller, sendTransactionWithGasPrice } = buildCaller({
+      quote: () => Promise.resolve({ result: 50_000n }),
+    });
 
     await caller.runOnce();
 
@@ -130,7 +124,7 @@ describe('FpcFunderCaller', () => {
 
   it('submits a below-floor bounty with a zero minPayout when allowUnprofitable is set', async () => {
     const { caller, sendTransactionWithGasPrice } = buildCaller({
-      quote: [200n * 10n ** 18n, 50_000n],
+      quote: () => Promise.resolve({ result: 50_000n }),
       allowUnprofitable: true,
     });
 
@@ -140,16 +134,5 @@ describe('FpcFunderCaller', () => {
     const [request] = sendTransactionWithGasPrice.mock.calls[0] as unknown as [{ to: string; data: Hex }];
     const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data });
     expect((decoded.args as [string, Hex, string, bigint])[3]).toBe(0n);
-  });
-
-  it('defers when maxFeePerGas is above the configured cap', async () => {
-    const { caller, sendTransactionWithGasPrice } = buildCaller({
-      maxFeePerGas: 1n,
-      gasPrice: { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n },
-    });
-
-    await caller.runOnce();
-
-    expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
   });
 });

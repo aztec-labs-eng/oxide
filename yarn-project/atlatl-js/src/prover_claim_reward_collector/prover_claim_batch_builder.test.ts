@@ -11,13 +11,12 @@ import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
 import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
 
-// Identity price oracle: token/native prices pass through, so profit is exactly tip - gas.
+// Identity price oracle: token/native prices pass through and gas costs 1 wei, so profit is exactly tip - gas.
 const priceOracle = {
-  getGasCost: (g: bigint) => Promise.resolve(g),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (c: bigint) => Promise.resolve(c),
-  getTokenPrice: (_t: EthAddress, amt: bigint) => Promise.resolve(amt),
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as any;
+
+const getEffectiveGasPriceWei = () => Promise.resolve(1n);
 
 const zeroPolicy: ClaimPolicy = {
   minClaimProfit: 0n,
@@ -76,6 +75,8 @@ describe('ProverClaimBatchBuilder', () => {
     onFatal?: (err: unknown) => void,
     // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
     cutOffBlocks: Set<number> = new Set(),
+    // Blocks whose claim the adaptor throws on, as the signer does for an unsignable withdrawal.
+    throwBlocks: Set<number> = new Set(),
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
@@ -87,20 +88,22 @@ describe('ProverClaimBatchBuilder', () => {
       adaptor: {
         buildProverClaims: () => Promise.resolve([]),
         buildProverClaimData: (txRef: any, _wi: number, proofLength: bigint) =>
-          Promise.resolve(
-            cutOffBlocks.has(txRef.blockNumber)
-              ? { status: 'error', reason: 'cut off by freeze' }
-              : {
-                  status: 'success',
-                  proverClaim: {
-                    claimData: '0x',
-                    path: [],
-                    proofLength,
-                    checkpointNumber: CheckpointNumber(1),
-                    subsidyContext: byBlock.get(txRef.blockNumber)!,
-                  },
-                },
-          ),
+          throwBlocks.has(txRef.blockNumber)
+            ? Promise.reject(new Error(`Signature verification failed for withdrawal in ${txRef.blockNumber}`))
+            : Promise.resolve(
+                cutOffBlocks.has(txRef.blockNumber)
+                  ? { status: 'error', reason: 'cut off by freeze' }
+                  : {
+                      status: 'success',
+                      proverClaim: {
+                        claimData: '0x',
+                        path: [],
+                        proofLength,
+                        checkpointNumber: CheckpointNumber(1),
+                        subsidyContext: byBlock.get(txRef.blockNumber)!,
+                      },
+                    },
+              ),
       },
       subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
       policy: portalPolicy,
@@ -109,6 +112,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [portal],
       priceOracle,
+      getEffectiveGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve(claims) } as any,
       publisher: { publish } as any,
@@ -193,6 +197,21 @@ describe('ProverClaimBatchBuilder', () => {
     const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
     // The block-1 claim is cut off by a freeze; only the block-2 claim reaches the batch.
     const builder = build(claims, {}, 50_000n, undefined, new Set([1]));
+
+    await builder.onRange(range);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publishedTips()).toEqual([[2_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
+  it('excludes a claim the adaptor throws on, still publishing its same-portal siblings', async () => {
+    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
+    // Anyone can publish a withdrawal log the signer refuses to sign; that claim must not abort the portal batch.
+    const builder = build(claims, {}, 50_000n, undefined, new Set(), new Set([1]));
 
     await builder.onRange(range);
 
@@ -289,6 +308,7 @@ describe('ProverClaimBatchBuilder', () => {
       pool,
       portals: [makePortal(context), makePortal(contextB)],
       priceOracle,
+      getEffectiveGasPriceWei,
       binding: {} as any,
       discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
       publisher: { publish } as any,

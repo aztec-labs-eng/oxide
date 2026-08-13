@@ -161,8 +161,8 @@ export class DeploymentEnvState {
   relayerHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('relayer-host/launch-template-id'));
   }
-  /** EIP allocation id the service deploy associates to the launched host. Both services are reached
-   * via this public IP — account-service directly, resolver-service through CloudFront. No ALB. */
+  /** EIP allocation id the service deploy associates to the launched host. account-service is reached
+   * directly on this public IP; the resolver watcher has no inbound listener. No ALB. */
   svcHostEipAllocationId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/eip-allocation-id'));
   }
@@ -176,11 +176,11 @@ export class DeploymentEnvState {
   deploymentEnvManifestUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-url'));
   }
-  /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
+  /** Public base URL of the elastic resolver gateway — the URL the on-chain resolver record points at. */
   resolverServiceUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('resolver-service-url'));
   }
-  /** Optional read of the resolver base URL — empty until the resolver host is provisioned. */
+  /** Optional read of the resolver base URL — empty until the infra bootstrap has provisioned the gateway. */
   getResolverServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('resolver-service-url'));
   }
@@ -190,12 +190,6 @@ export class DeploymentEnvState {
   }
 
   // ── elastic resolver gateway substrate (written by infra bootstrap) ───────────
-
-  /** Present once this deployment env's bootstrap has provisioned the elastic gateway; absent ones stay
-   *  single-process. */
-  getResolverGatewayFunctionName(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('resolver-gateway/function-name'));
-  }
 
   /** The deployment env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is
    *  granted decrypt on. */

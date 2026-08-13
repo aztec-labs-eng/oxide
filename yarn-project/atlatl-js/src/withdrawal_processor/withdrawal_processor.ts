@@ -1,5 +1,4 @@
 import { OutboxContract, RollupContract } from '@aztec/ethereum/contracts';
-import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -8,17 +7,17 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { CachedUnitPriceOracle, type CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
 import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
-import { Binding, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
+import { Binding, PortalConfig, TransactionPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
-export type { CachedUnitPriceOracleOptions };
 export type TxSourceOptions = Partial<
   Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
 >;
@@ -27,16 +26,19 @@ export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'in
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
   poolAddress: EthAddress;
+  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
+  operationExecutor: EthAddress;
   portals: PortalConfig[];
-  priceOracle: PriceOracle;
-  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
-  l1TxUtils: L1TxUtils;
+  priceOracle: ChainlinkPriceOracle;
+  l1TxUtils: QueuedL1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
+  // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
+  allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
-  // How long an unprofitable batch is held out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  // How long the profit manager holds an unprofitable set out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -47,7 +49,6 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
   pool: PoolContract;
   outbox: OutboxContract;
   binding: Binding;
-  l1TxUtils: L1TxUtils;
 }
 
 export class WithdrawalProcessor {
@@ -85,17 +86,12 @@ export class WithdrawalProcessor {
       store,
       pool: options.pool,
       outbox: options.outbox,
-      portals: options.portals,
+      operationExecutor: options.operationExecutor,
+      priceOracle: options.priceOracle,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
+      allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,
-    });
-
-    const priceOracle = new CachedUnitPriceOracle(options.priceOracle, {
-      gasCostTtlMs: config.PRICE_ORACLE__GAS_COST_TTL_MS,
-      nativeTokenPriceTtlMs: config.PRICE_ORACLE__NATIVE_TOKEN_PRICE_TTL_MS,
-      tokenPriceTtlMs: config.PRICE_ORACLE__TOKEN_PRICE_TTL_MS,
-      ...options.priceOracleOptions,
     });
 
     this.manager = new ProfitableJobManager({
@@ -107,16 +103,17 @@ export class WithdrawalProcessor {
       pool: options.pool,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
-      priceOracle,
+      priceOracle: options.priceOracle,
+      getEffectiveGasPriceWei: () => options.l1TxUtils.client.getGasPrice(),
       deferralBackoffMs,
       maxRetries,
+      allowUnprofitable: options.allowUnprofitable,
       defaultBatchingPolicy: {
         minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
         minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
         minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-        allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
       publisher: this.publisher,
       onError: options.onError,
