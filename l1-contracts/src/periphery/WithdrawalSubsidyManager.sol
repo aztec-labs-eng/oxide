@@ -15,15 +15,9 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
 /// proofs.
 ///
-/// @dev The subsidy does not look at tips at all. A withdrawal carries a fixed tip that is expected to pay for
-///      its processing in normal network conditions; the subsidy opens up only above a gas price set per
-///      operation type and pays the gas of the batch at the excess rate. A tip above the fixed level is the
-///      relayer's to keep and serves to bid for preferential selection.
-///
-///      There is a per operation-type cap (prover claim, plain withdrawal, refund) which defines maximum subsidy we
-///      are willing to pay. In network conditions above this gas price the system is not expected to stay live.
-///
-///      This subsidy not being farmable relies on the gas costs to be estimated correctly.
+/// @dev The subsidy computes gas cost of submitting, and then computes how much to subsidize based on the min tip of
+///      0.1 USD - it tries to keep relaying profitable even at gas prices above this threshold. Then we take this
+///      value and we cap it to a per-operation configured maxima.
 contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
