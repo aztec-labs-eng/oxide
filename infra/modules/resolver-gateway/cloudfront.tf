@@ -38,6 +38,27 @@ resource "aws_wafv2_web_acl" "cdn" {
   tags = var.tags
 }
 
+# CORS is stamped at the edge, not at API Gateway: the gateway's CORS config ignores `Origin: null`, which is what
+# sandboxed browser contexts (MetaMask's CCIP-Read fetch among them) send. This policy answers every request that
+# carries an Origin header, whatever its value, and overrides whatever the origin returned.
+resource "aws_cloudfront_response_headers_policy" "cors" {
+  name = "oxide-${var.name}-cors"
+
+  cors_config {
+    origin_override                  = true
+    access_control_allow_credentials = false
+    access_control_allow_origins {
+      items = ["*"]
+    }
+    access_control_allow_headers {
+      items = ["*"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "POST", "OPTIONS", "HEAD"]
+    }
+  }
+}
+
 # The origin is the API Gateway HTTPS endpoint
 locals {
   api_origin_host = replace(replace(aws_apigatewayv2_stage.default.invoke_url, "https://", ""), "/", "")
@@ -104,7 +125,8 @@ resource "aws_cloudfront_distribution" "this" {
     # keyed on (client IP, name) sees it; SIPA answers can also update across resolves.
     cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 
-    origin_request_policy_id = aws_cloudfront_origin_request_policy.api.id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.api.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
   }
 
   # Geo enforcement lives at the WAF above;
