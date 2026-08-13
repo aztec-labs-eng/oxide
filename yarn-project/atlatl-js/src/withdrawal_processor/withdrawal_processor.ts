@@ -9,7 +9,7 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import { BatchPublisher } from './batch_publisher.js';
+import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobBatchSubmitter, ProfitableJobBatchSubmitterOptions } from './profitable_job_batch_submitter.js';
@@ -43,6 +43,8 @@ export interface WithdrawalProcessorCreateOptions {
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
+  // Observability hook, invoked once per attempted batch after reconciliation (see BatchReconciliation).
+  onBatchReconciled?: BatchPublisherOptions['onBatchReconciled'];
 }
 
 export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOptions {
@@ -87,6 +89,7 @@ export class WithdrawalProcessor {
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,
+      onBatchReconciled: options.onBatchReconciled,
     });
 
     this.submitter = new ProfitableJobBatchSubmitter({

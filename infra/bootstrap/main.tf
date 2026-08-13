@@ -691,6 +691,9 @@ module "relayer_host" {
   name     = local.relayer_host_name
   key_name = var.ec2_key_name
 
+  deployment_env_name = var.deployment_env_name
+  region              = var.region
+
   vpc_id = data.aws_vpc.default.id
 
   root_volume_kms_key_id = module.app_kms.arn

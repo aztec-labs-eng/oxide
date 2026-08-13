@@ -176,6 +176,10 @@ export class DeploymentEnvState {
   deploymentEnvManifestUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-url'));
   }
+  /** Optional read of the env's OTel collector OTLP metrics URL — empty until the bootstrap deploys the collector. */
+  getOtelCollectorEndpoint(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('otel/collector-endpoint'));
+  }
   /** Public base URL of the elastic resolver gateway — the URL the on-chain resolver record points at. */
   resolverServiceUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('resolver-service-url'));
