@@ -57,15 +57,6 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 // Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it
 // at describe the same world: 1 token == 1 USD.
 const TOKEN_WEI_PER_ETH = FEED_ANSWER * 10n ** 10n;
-// The manager reimburses at most `basefee + MAX_PRIORITY_FEE_WEI` (0.1 gwei), so a relayer that bids a priority fee
-// above that pays the excess itself — by design, since an uncapped priority fee is how a farmer would drain the
-// subsidy. This suite's anvil carries a ~1000 wei basefee but a fee history the estimator reads as ~100 gwei, so
-// left alone the processor bids three orders of magnitude past the cap and the shortfall it eats swamps the
-// modeling slack the profit test is there to measure. Capping the max fee at the manager's own ceiling keeps the
-// bid inside the reimbursed band, which is where a relayer that wants its gas paid runs anyway.
-const PROFIT_TX_UTILS_CONFIG = {
-  maxGwei: 0.1,
-};
 
 const MIN_PAYOUT_TX_UTILS_CONFIG = {
   minimumPriorityFeePerGas: 30,
@@ -173,7 +164,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, undefined, PROFIT_TX_UTILS_CONFIG);
+    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer);
     profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
