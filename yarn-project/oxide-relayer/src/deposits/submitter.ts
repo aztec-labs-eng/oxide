@@ -5,10 +5,9 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -41,12 +40,12 @@ export interface DepositSweepSubmitterDeps {
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
-  priceOracle: PriceOracle;
+  /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
+  depositSubsidyManager: EthAddress;
+  priceOracle: ChainlinkPriceOracle;
   chainId: bigint;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
-  maxFeePerGas?: bigint;
   config: DepositSubmissionConfig;
   isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
   logger?: Logger;
@@ -254,43 +253,33 @@ export class DepositSweepSubmitter {
     try {
       gasPrice = await this.gasPrice();
       if (this.deps.allowUnprofitable) {
-        profit = evaluateProfit({
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          allowUnprofitable: true,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
+        // Submitting regardless of profit skips the reward quote entirely, so there is nothing to evaluate.
+        profit = { ok: true };
       } else {
         const reward = await estimateDepositReward(
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
-            depositSubsidyManager: this.deps.config.depositSubsidyManager,
+            depositSubsidyManager: this.deps.depositSubsidyManager,
           },
           { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
         );
-        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.portalToken, reward);
-        const nativeUnitPrice = await this.deps.priceOracle.getNativeTokenPrice(1n);
+        // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
+        const rewardValue = reward;
+        const usdPerWei = await this.deps.priceOracle.weiToUSD(1n);
         gasPrice = {
           ...gasPrice,
           maxFeePerGas: computeProfitAwareMaxFeePerGas({
             rewardValue,
             minProfit: this.deps.config.minProfit,
             gasLimit,
-            nativeUnitPrice,
+            usdPerWei,
             networkMaxFeePerGas: gasPrice.maxFeePerGas,
-            maxFeePerGasCap: this.deps.maxFeePerGas,
           }),
         };
-        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
-        profit = evaluateProfit({
-          rewardValue,
-          gasCostValue,
-          maxFeePerGas: gasPrice.maxFeePerGas,
-          minProfit: this.deps.config.minProfit,
-          allowUnprofitable: false,
-          maxFeePerGasCap: this.deps.maxFeePerGas,
-        });
+        const gasCostValue = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+        profit = evaluateProfit({ rewardValue, gasCostValue, minProfit: this.deps.config.minProfit });
       }
     } catch (err) {
       this.log.warn('Profitability check failed; deferring sweep', {
@@ -477,13 +466,14 @@ export class DepositSweepSubmitter {
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.depositSubsidyManagerAddress().toString(),
+        subsidyManager: this.deps.depositSubsidyManager.toString(),
       },
     });
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    // L1TxUtils applies its own `gasLimitBufferPercentage` (derived from `gasSafetyMultiplier`).
+    // The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent
+    // with and the gas the profit check prices.
     return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
   }
 
@@ -543,10 +533,6 @@ export class DepositSweepSubmitter {
 
   private relayerAddress(): EthAddress {
     return this.deps.config.rewardReceiver ?? this.deps.l1TxUtils.getSenderAddress();
-  }
-
-  private depositSubsidyManagerAddress(): EthAddress {
-    return this.deps.config.depositSubsidyManager ?? EthAddress.ZERO;
   }
 
   private now(): Date {

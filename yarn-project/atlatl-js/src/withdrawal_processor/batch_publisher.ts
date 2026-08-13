@@ -1,38 +1,38 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { type L1TxRequest, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { TimeoutError } from '@aztec/foundation/error';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
-import { PoolAbi } from '@oxide/l1-contracts';
+import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
 import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
-import { encodeFunctionData } from 'viem';
+import { type Hex, encodeFunctionData } from 'viem';
 
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import { computeSafeGasPriceWei } from '../subsidy_model.js';
-import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
+import { CandidateWithdrawalJob, ProvenWithdrawalJob, WithdrawalJob } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export interface BatchPublisherOptions {
   store: WithdrawalJobStore;
   pool: PoolContract;
   outbox: OutboxContract;
-  portals: PortalConfig[];
-  l1TxUtils: L1TxUtils;
+  operationExecutor: EthAddress;
+  priceOracle: ChainlinkPriceOracle;
+  l1TxUtils: QueuedL1TxUtils;
   maxRetries: number;
+  allowUnprofitable: boolean;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
 
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
-  private readonly subsidyModelByPortal = new Map<string, PortalConfig['subsidyModel']>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
-    for (const { context, subsidyModel } of options.portals) {
-      this.subsidyModelByPortal.set(portalId(context.l1Portal), subsidyModel);
-    }
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
   }
 
@@ -57,46 +57,86 @@ export class BatchPublisher {
       return;
     }
 
-    // A stale batch (a job dropped from candidates, e.g. by a re-org) was never ours to submit: return its survivors
-    // to the proven pool with the budget intact, ready for the next poll.
-    if (await this.isBatchStale(batch)) {
+    // A job dropped from candidates (e.g. by a re-org) makes the batch stale: return the survivors to the proven pool.
+    if (await this.#isBatchStale(batch)) {
       this.log.warn('Skipping batch: some jobs are no longer candidates');
-      await this.deferBatch(batch);
+      await this.#deferBatch(batch);
       return;
     }
 
-    const { l1Portal, subsidyManager } = batch[0].portal;
+    const { l1Portal, subsidyManager, token } = batch[0].portal;
     const withdrawals = batch.map(toWithdrawalRequest);
     const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals] as const;
-    const contract = this.options.pool.getContract();
-    const account = this.options.l1TxUtils.getSenderAddress().toString();
+    const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
+    let chargeRetry = true;
     try {
-      // Simulate first so a batch that would revert outright fails before we spend gas.
-      await contract.simulate.processWithdrawals(args, { account });
-      const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
+      // Get the batch payout, gas price and estimate gas limit
+      const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
+        this.#quotePayout(data, token),
+        this.options.l1TxUtils.getGasPrice(),
+        this.options.l1TxUtils.estimateGas(this.options.l1TxUtils.getSenderAddress().toString(), {
+          to: this.options.operationExecutor.toString(),
+          data: this.#executeCalldata(data, token, 0n),
+        }),
+      ]);
+      // Non-zero `minPayout` costs extra gas so we need to manually add it here.
+      const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 
-      await this.send({ to: this.options.pool.address.toString(), data }, l1Portal);
+      // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
+      // carries, so a payout of at least that value keeps the tx from landing at a loss.
+      const minPayout = this.options.allowUnprofitable
+        ? 0n
+        : await this.options.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+
+      if (quotedPayout < minPayout) {
+        this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);
+        await this.#deferBatch(batch);
+        return;
+      }
+
+      await this.options.l1TxUtils.sendAndMonitorTransactionWithGasPrice(
+        { to: this.options.operationExecutor.toString(), data: this.#executeCalldata(data, token, minPayout) },
+        { gasLimit },
+        gasPrice,
+      );
     } catch (error) {
-      this.log.error(`Error publishing batch: ${error}`);
-      await this.options.onError?.(error);
+      // An expired tx costs nothing: the private relay drops it rather than landing it at a loss. So this is a price
+      // event, like a quote below the floor, and not a submission failure - the batch keeps its full retry budget.
+      chargeRetry = !(error instanceof TimeoutError);
+      if (chargeRetry) {
+        this.log.error(`Error publishing batch: ${error}`);
+        await this.options.onError?.(error);
+      } else {
+        this.log.info('Deferring batch: the tx expired before it was included, so it is re-quoted at a fresh price');
+      }
     }
 
-    await this.reconcileAttemptedBatch(batch);
+    await this.#reconcileAttemptedBatch(batch, chargeRetry);
   }
 
-  private async reconcileAttemptedBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+  /**
+   * Settle the jobs of a batch that was attempted. `chargeRetry` is false when the attempt cost nothing, which keeps
+   * the survivors' retry budget intact.
+   */
+  async #reconcileAttemptedBatch(batch: CandidateWithdrawalJob[], chargeRetry: boolean): Promise<void> {
     const toDelete: CandidateWithdrawalJob[] = [];
+    // TODO(benesjan): A withdrawal job should not ever fail if it was not already relayed so drop the `toUpdate` here
+    // and declutter this file from the `chargeRetry` flag.
     const toUpdate: WithdrawalJob[] = [];
+    const toDefer: CandidateWithdrawalJob[] = [];
     for (const job of batch) {
-      // Withdrawals that actually consumed are done: hard-deleted, since the Outbox record is now the source of
-      // truth and the job can never be resubmitted.
+      // Consumed withdrawals are done: hard-delete, the Outbox record is now the source of truth. This is checked
+      // even for a batch that expired, since a tx can land in the window between the timeout and this reconciliation.
       if (await this.options.outbox.hasMessageBeenConsumedAtEpoch(job.tx.epochNumber, job.message.leafId)) {
         toDelete.push(job);
         continue;
       }
-      // The rest either were skipped (a per-op revert) or never landed. Mark them 'retrying' unless they have
-      // exhausted their retry budget.
+      if (!chargeRetry) {
+        toDefer.push(job);
+        continue;
+      }
+      // The rest were skipped (a per-op revert) or never landed: 'retrying' until the retry budget runs out.
       const retries = job.retries + 1;
       if (retries > this.options.maxRetries) {
         const failureReason = `after ${job.retries} submission retries`;
@@ -110,11 +150,12 @@ export class BatchPublisher {
     }
     await this.options.store.deleteJobs(toDelete);
     await this.options.store.updateJobs(toUpdate);
+    await this.#deferBatch(toDefer);
   }
 
-  // Return a stale batch to the proven pool with the retry budget intact, eligible again on the next poll.
-  private async deferBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
-    // A batch can be stale because a re-org dropped one of its jobs: updateJobs skips any id no longer in the store.
+  /** Return the batch to the proven pool with the retry budget intact; the jobs are eligible again next poll. */
+  async #deferBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+    // updateJobs skips ids no longer in the store (e.g. dropped by a re-org).
     const throwIfMissing = false;
     await this.options.store.updateJobs(
       batch.map(job => ({ ...job, status: 'proven', deferredUntil: undefined })),
@@ -122,32 +163,28 @@ export class BatchPublisher {
     );
   }
 
-  /**
-   * Reads the subsidy model's gas-price ceiling and tip reimbursement cap, and sends the batch at the highest
-   * `maxFeePerGas` that still clears the model's profit floor. The priority fee is clamped to the model's tip
-   * reimbursement cap.
-   */
-  private async send(request: L1TxRequest, l1Portal: PortalConfig['context']['l1Portal']): Promise<void> {
-    const { l1TxUtils } = this.options;
-    if (!(l1TxUtils instanceof QueuedL1TxUtils)) {
-      await l1TxUtils.sendAndMonitorTransaction(request);
-      return;
-    }
-
-    const subsidyModel = this.subsidyModelByPortal.get(portalId(l1Portal));
-    const network = await l1TxUtils.getGasPrice();
-    const maxFeePerGas = computeSafeGasPriceWei({
-      networkGasPriceWei: network.maxFeePerGas,
-      maxGasPriceWei: await subsidyModel?.getMaxGasPriceWei?.(),
+  /** `eth_call` the exact execution with `minPayout = 0`; returns the payout the batch yields now. */
+  async #quotePayout(data: Hex, token: EthAddress): Promise<bigint> {
+    const { result } = await this.options.l1TxUtils.client.simulateContract({
+      address: this.options.operationExecutor.toString(),
+      abi: OperationExecutorAbi,
+      functionName: 'execute',
+      args: [this.options.pool.address.toString(), data, token.toString(), 0n],
+      account: this.options.l1TxUtils.getSenderAddress().toString(),
     });
-    const tipCap = await subsidyModel?.getMaxPriorityFeeWei?.();
-    const maxPriorityFeePerGas =
-      tipCap !== undefined && tipCap < network.maxPriorityFeePerGas ? tipCap : network.maxPriorityFeePerGas;
-    await l1TxUtils.sendAndMonitorTransactionWithGasPrice(request, undefined, { maxFeePerGas, maxPriorityFeePerGas });
+    return result;
+  }
+
+  #executeCalldata(data: Hex, token: EthAddress, minPayout: bigint): Hex {
+    return encodeFunctionData({
+      abi: OperationExecutorAbi,
+      functionName: 'execute',
+      args: [this.options.pool.address.toString(), data, token.toString(), minPayout],
+    });
   }
 
   // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
-  private async isBatchStale(batch: CandidateWithdrawalJob[]): Promise<boolean> {
+  async #isBatchStale(batch: CandidateWithdrawalJob[]): Promise<boolean> {
     const portal = batch[0].portal;
     const candidateJobs = await this.options.store.getJobs({ portal: portal.l1Portal, statuses: ['candidate'] });
     const candidateIds = new Set(candidateJobs.map(job => job.id));
@@ -155,6 +192,7 @@ export class BatchPublisher {
   }
 }
 
+// TODO(benesjan): This is not a place for a utility function like this.
 export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {
   return {
     processData: job.processData!,

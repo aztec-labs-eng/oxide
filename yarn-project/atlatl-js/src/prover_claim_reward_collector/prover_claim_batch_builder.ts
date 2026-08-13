@@ -3,7 +3,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 
 import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
-import { PriceOracle } from '../price_oracle/index.js';
+import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import {
   BuildProverClaimResult,
   ClaimPolicy,
@@ -20,7 +20,9 @@ import { ProverClaimStore } from './store.js';
 export interface ProverClaimBatchBuilderOptions {
   pool: PoolContract;
   portals: ProverClaimPortalConfig[];
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
+  /** The per-gas price the batch tx is expected to pay. */
+  getEffectiveGasPriceWei: () => Promise<bigint>;
   binding: Binding;
   discoverer: ProverClaimDiscoverer;
   publisher: BatchPublisher;
@@ -158,6 +160,7 @@ export class ProverClaimBatchBuilder {
         portal,
         claims: remaining,
         priceOracle: this.options.priceOracle,
+        effectiveGasPriceWei: await this.options.getEffectiveGasPriceWei(),
         policy,
         batchGasLimit: this.options.batchGasLimit,
         estimateGas,

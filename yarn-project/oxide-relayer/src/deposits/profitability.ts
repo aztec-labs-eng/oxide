@@ -10,8 +10,7 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
   portal: EthAddress;
-  /** Unset when no deposit subsidy manager funds the sweep. */
-  depositSubsidyManager?: EthAddress;
+  depositSubsidyManager: EthAddress;
 }
 
 export interface DepositRewardTokens {
@@ -38,37 +37,20 @@ export async function estimateDepositReward(
     args: [tokens.portalToken.toString()],
   });
 
-  let subsidy = 0n;
-  if (deps.depositSubsidyManager) {
-    const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-    subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
-  }
+  const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
+  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
 
   return fee + subsidy;
 }
 
-interface BaseEvaluateProfitParams {
-  maxFeePerGas: bigint;
-  /** Optional ceiling on `maxFeePerGas`. */
-  maxFeePerGasCap?: bigint;
-}
-
-interface AllowUnprofitableParams extends BaseEvaluateProfitParams {
-  /** Bypass the profit check entirely (test deployment envs, incident response). */
-  allowUnprofitable: true;
-}
-
-interface ProfitCheckParams extends BaseEvaluateProfitParams {
+export interface EvaluateProfitParams {
   /** Sweep reward converted to the oracle's common quote currency. */
   rewardValue: bigint;
   /** Gas cost converted to the oracle's common quote currency. */
   gasCostValue: bigint;
   /** Minimum acceptable profit in the oracle's common quote currency. */
   minProfit: bigint;
-  allowUnprofitable: false;
 }
-
-export type EvaluateProfitParams = AllowUnprofitableParams | ProfitCheckParams;
 
 export interface ProfitEvaluation {
   ok: boolean;
@@ -83,10 +65,9 @@ interface ProfitAwareFeeCapParams {
   minProfit: bigint;
   /** Gas units the sweep is expected to consume. */
   gasLimit: bigint;
-  /** Quote-currency value of one wei of the native gas token (the oracle's per-wei native-token price). */
-  nativeUnitPrice: bigint;
+  /** Value of one wei in the oracle's common quote currency, so a wei count divides out of a quoted value. */
+  usdPerWei: bigint;
   networkMaxFeePerGas: bigint;
-  maxFeePerGasCap?: bigint;
 }
 
 /**
@@ -96,8 +77,8 @@ interface ProfitAwareFeeCapParams {
  * Floor at `networkMaxFeePerGas` as minimum needed for inclusion.
  */
 export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams): bigint {
-  const { rewardValue, minProfit, gasLimit, nativeUnitPrice, networkMaxFeePerGas, maxFeePerGasCap } = params;
-  if (gasLimit <= 0n || nativeUnitPrice <= 0n) {
+  const { rewardValue, minProfit, gasLimit, usdPerWei, networkMaxFeePerGas } = params;
+  if (gasLimit <= 0n || usdPerWei <= 0n) {
     return networkMaxFeePerGas;
   }
 
@@ -106,27 +87,16 @@ export function computeProfitAwareMaxFeePerGas(params: ProfitAwareFeeCapParams):
     return networkMaxFeePerGas;
   }
 
-  const feeCeiling = affordableValue / nativeUnitPrice / gasLimit;
-  const capped = maxFeePerGasCap === undefined || feeCeiling < maxFeePerGasCap ? feeCeiling : maxFeePerGasCap;
-  return capped > networkMaxFeePerGas ? capped : networkMaxFeePerGas;
+  const feeCeiling = affordableValue / usdPerWei / gasLimit;
+  return feeCeiling > networkMaxFeePerGas ? feeCeiling : networkMaxFeePerGas;
 }
 
 /**
- * Decide whether a sweep clears the operator's profit floor. Reward and gas cost are quote-currency values when the
- * profit check is enabled.
+ * Decide whether a sweep clears the operator's profit floor. Reward and gas cost are quote-currency values. A
+ * relayer configured to submit regardless of profit does not call this at all.
  */
 export function evaluateProfit(params: EvaluateProfitParams): ProfitEvaluation {
-  if (params.allowUnprofitable) {
-    if (params.maxFeePerGasCap !== undefined && params.maxFeePerGas > params.maxFeePerGasCap) {
-      return { ok: false, reason: 'gas_too_high' };
-    }
-    return { ok: true };
-  }
-
   const expectedProfit = params.rewardValue - params.gasCostValue;
-  if (params.maxFeePerGasCap !== undefined && params.maxFeePerGas > params.maxFeePerGasCap) {
-    return { ok: false, expectedProfit, reason: 'gas_too_high' };
-  }
   if (expectedProfit < params.minProfit) {
     return { ok: false, expectedProfit, reason: 'unprofitable' };
   }

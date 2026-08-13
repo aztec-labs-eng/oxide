@@ -3,7 +3,7 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import {
@@ -14,8 +14,7 @@ import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
-import { deriveRelayerL1TxUtilsConfig } from './l1_tx_utils_config.js';
-import { assertProfitGateSupported, createPriceOracle } from './price_oracle.js';
+import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -47,12 +46,13 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       ? createQueuedL1TxUtils(
           createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
           l1TxStore,
-          deriveRelayerL1TxUtilsConfig(config),
+          RELAYER_V1_L1_TX_UTILS_CONFIG,
         )
       : undefined;
     if (l1TxUtils) {
       await l1TxUtils.loadStateAndResumeMonitoring();
     }
+    const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, { chainId });
     console.log(
       [
         `oxide-relayer starting version=${manifest.selectedVersion}`,
@@ -65,6 +65,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
+        `priceFeed=${priceOracle.feed.toString()}`,
       ].join(' '),
     );
 
@@ -82,16 +83,17 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           chainId,
           l1TxUtils,
           l1TxStore,
+          priceOracle,
         )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, publicClient, l1TxUtils, l1TxStore)
+      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, l1TxStore, priceOracle)
       : undefined;
 
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node)
+        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node, priceOracle)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -99,7 +101,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
     const earlyProofs =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils)
+        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils, priceOracle)
         : undefined;
     if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
       console.log('early withdrawal proofs disabled; no prover node URL configured.');
@@ -169,13 +171,10 @@ async function startDepositRelayer(
   chainId: bigint,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
+  priceOracle: ChainlinkPriceOracle,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  assertProfitGateSupported(!!config.depositSubmission, config.allowUnprofitable, 'Deposit sweep');
-  const priceOracle = config.depositSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
-    : undefined;
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -193,7 +192,6 @@ async function startDepositRelayer(
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
     allowUnprofitable: config.allowUnprofitable,
-    maxFeePerGas: config.maxFeePerGas,
     sanctionsScreening: config.sanctionsScreening,
     pollIntervalMs: config.depositPollIntervalMs,
   });
@@ -207,34 +205,21 @@ function startL1OperationRelayer(
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
-  publicClient: ViemPublicClient,
   l1TxUtils: QueuedL1TxUtils | undefined,
   l1TxStore: IL1TxStore | undefined,
+  priceOracle: ChainlinkPriceOracle,
 ): L1OperationRelayer {
-  assertProfitGateSupported(!!config.l1OperationsSubmission, config.allowUnprofitable, 'L1 operation');
-  const priceOracle = config.l1OperationsSubmission
-    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
-    : undefined;
-
-  // The CLI flag overrides the version's published executor.
-  const l1OperationsSubmission = config.l1OperationsSubmission
-    ? {
-        ...config.l1OperationsSubmission,
-        executor: config.l1OperationsSubmission.executor ?? publicConfig.operationExecutor,
-      }
-    : undefined;
-
   const relayer = L1OperationRelayer.create({
     node,
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
     rollupVersion: publicConfig.rollupVersion,
-    l1OperationsSubmission,
+    l1OperationsSubmission: config.l1OperationsSubmission,
+    executor: publicConfig.operationExecutor,
     l1TxUtils,
     l1TxStore,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
-    maxFeePerGas: config.maxFeePerGas,
     pollIntervalMs: config.l1OperationsPollIntervalMs,
   });
   relayer.start();

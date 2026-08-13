@@ -6,18 +6,12 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/**
- * @title OperationExecutor
- * @notice Permissionless executor for broadcast L1 operations: calls `target` with `data`, requires the call to have
- *         paid this contract at least `minPayout` of `payoutToken`, then forwards the full token balance to the
- *         caller. Meant to be submitted through a private mempool (e.g. Flashbots Protect) so a lost race or an
- *         unprofitable operation reverts without ever landing on-chain.
- */
 contract OperationExecutor {
   using SafeERC20 for IERC20;
 
-  /// @return payout The payout-token amount sent to the caller: the contract's full post-call balance, so any
-  ///         pre-existing dust is swept along. `eth_call` this with `_minPayout = 0` to quote an operation.
+  /**
+   * Executes an operation while giving a caller the guarantee of receiving at least `_minPayout` as a reward
+   */
   function execute(address _target, bytes calldata _data, IERC20 _payoutToken, uint256 _minPayout)
     external
     returns (uint256 payout)

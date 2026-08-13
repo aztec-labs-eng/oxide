@@ -108,8 +108,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,
     disableSubmission,
-    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
-    maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
@@ -159,7 +157,7 @@ function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreene
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `depositSubsidyManager`/`rewardReceiver`/`maxFeePerGas` are unset when the corresponding CLI flags are omitted.
+ * `depositSubsidyManager`/`rewardReceiver` are unset when the corresponding CLI flags are omitted.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
@@ -183,7 +181,6 @@ function toEarlyProofPolicy(opts: CommanderRunOptions): RunConfig['earlyProofPol
 
 function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1OperationsSubmissionConfig {
   return {
-    executor: opts.operationExecutor ? EthAddress.fromString(opts.operationExecutor) : undefined,
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
     maxRetries: opts.l1OperationsMaxRetries!,
   };

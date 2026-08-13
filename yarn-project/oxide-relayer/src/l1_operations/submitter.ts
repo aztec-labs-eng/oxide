@@ -3,10 +3,9 @@ import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } f
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -19,11 +18,9 @@ export interface L1OperationSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   l1TxStore: IL1TxStore;
   store: StateStore;
-  priceOracle: PriceOracle;
+  priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
   allowUnprofitable: boolean;
-  /** Optional ceiling on `maxFeePerGas` (wei); operations above it are deferred. */
-  maxFeePerGas?: bigint;
   config: L1OperationsSubmissionConfig;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -93,25 +90,22 @@ export class L1OperationSubmitter {
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let minPayout = 0n;
     try {
-      // Estimate against a zero floor: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here.
-      gasLimit = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
+      // Estimate against `minPayout = 0`: the execution path is identical, and estimation cannot be raced into
+      // a revert by a payout change between the quote and here. Raise it to cover the non-zero `minPayout` of the
+      // sent transaction, so the `minPayout` below is the break-even of that exact transaction.
+      const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
         to: this.deps.executor.toString(),
         data: this.executeCalldata(operation, 0n),
       });
+      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
       if (!this.deps.allowUnprofitable) {
-        // Break-even for the exact tx being sent, in payout-token units, rounded up so the floor is never
-        // underestimated.
-        minPayout = await this.deps.priceOracle.getTokenAmountForNative(
-          operation.payoutToken,
-          gasLimit * gasPrice.maxFeePerGas,
-          true,
-        );
+        // Break-even for the exact tx being sent, in payout-token units.
+        minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
       }
     } catch (err) {
-      this.log.warn('L1 operation gas/floor evaluation failed; deferring', {
+      this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
         cause: 'evaluation_error',
         error: errMessage(err),
@@ -121,19 +115,8 @@ export class L1OperationSubmitter {
       return;
     }
 
-    if (this.deps.maxFeePerGas !== undefined && gasPrice.maxFeePerGas > this.deps.maxFeePerGas) {
-      this.log.info('L1 operation deferred by gas price cap', {
-        event: 'l1_operation_deferred',
-        cause: 'gas_too_high',
-        maxFeePerGas: gasPrice.maxFeePerGas.toString(),
-        ...operationLogFields(operation),
-      });
-      await this.defer(operation, 'gas_too_high', summary);
-      return;
-    }
-
     if (payout < minPayout) {
-      this.log.info('L1 operation deferred by payout floor', {
+      this.log.info('L1 operation deferred by minimum payout', {
         event: 'l1_operation_deferred',
         cause: 'unprofitable',
         payout: payout.toString(),
@@ -289,7 +272,7 @@ export class L1OperationSubmitter {
     await this.defer(operation, 'simulation_reverted', summary, { incrementAttempts: true });
   }
 
-  /** `eth_call` the exact execution with a zero floor: the return value is the payout the operation yields now. */
+  /** `eth_call` the exact execution with `minPayout = 0`: the return value is the payout the operation yields now. */
   private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
     const { result } = await this.deps.l1TxUtils.client.simulateContract({
       address: this.deps.executor.toString(),

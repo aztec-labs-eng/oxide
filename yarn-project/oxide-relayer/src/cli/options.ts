@@ -10,7 +10,6 @@ import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
-const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
@@ -49,14 +48,11 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
-  'OXIDE_RELAYER_OPERATION_EXECUTOR',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
-  'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
-  'OXIDE_RELAYER_MAX_FEE_PER_GAS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
@@ -245,12 +241,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
   },
   {
-    flags: '--operation-executor <address>',
-    description: 'OperationExecutor for broadcast L1 operations (defaults to the env manifest entry)',
-    env: 'OXIDE_RELAYER_OPERATION_EXECUTOR',
-    parseVal: value => parseAddress(value, 'operation executor'),
-  },
-  {
     flags: '--l1-operations-poll-interval-ms <ms>',
     description: 'interval between L1 operation poll cycles',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
@@ -283,19 +273,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_MIN_PROFIT',
     defaultValue: '0',
     parseVal: value => parseNonNegativeIntString(value, 'min profit'),
-  },
-  {
-    flags: '--gas-safety-multiplier <number>',
-    description: 'multiplier applied to the simulated gas estimate',
-    env: 'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
-    defaultValue: DEFAULT_GAS_SAFETY_MULTIPLIER,
-    parseVal: value => parseMultiplier(value, 'gas safety multiplier'),
-  },
-  {
-    flags: '--max-fee-per-gas <wei>',
-    description: 'ceiling on maxFeePerGas in wei; sweeps and L1 operations above it are deferred',
-    env: 'OXIDE_RELAYER_MAX_FEE_PER_GAS',
-    parseVal: value => parseNonNegativeIntString(value, 'max fee per gas'),
   },
   {
     flags: '--allow-unprofitable [value]',
@@ -418,14 +395,6 @@ function parseNonNegativeIntString(value: string | boolean, label: string): stri
     throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
   }
   return parsed.toString();
-}
-
-function parseMultiplier(value: string | boolean, label: string): number {
-  const parsed = typeof value === 'string' ? Number(value) : NaN;
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    throw new InvalidArgumentError(`${label} must be a number >= 1.`);
-  }
-  return parsed;
 }
 
 function parseAddress(value: string | boolean, label: string): string {

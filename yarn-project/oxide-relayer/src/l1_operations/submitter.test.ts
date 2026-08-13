@@ -1,10 +1,9 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 
-import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -93,13 +92,9 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
   return { l1TxUtils, l1TxStore, sendTransaction: sendTransactionWithGasPrice, setStateOutcome };
 }
 
-const identityOracle: PriceOracle = {
-  getGasCost: (gas: bigint) => Promise.resolve(gas),
-  getBaseFee: () => Promise.resolve(0n),
-  getNativeTokenPrice: (value: bigint) => Promise.resolve(value),
-  getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value),
-  getTokenAmountForNative: (_token: EthAddress, nativeValue: bigint, _roundUp: boolean) => Promise.resolve(nativeValue),
-};
+const identityOracle = {
+  weiToUSD: (wei: bigint) => Promise.resolve(wei),
+} as unknown as ChainlinkPriceOracle;
 
 function buildSubmitter(
   store: StateStore,
@@ -148,12 +143,13 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // Identity oracle: break-even = gasLimit (100k) x maxFeePerGas (1) in token units.
+      // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
+      // maxFeePerGas (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
         PAYOUT_TOKEN.toChecksumString(),
-        100_000n,
+        100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
       ]);
       await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
     });
@@ -245,7 +241,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('defers an operation below the payout floor without burning an attempt', async () => {
+  it('defers an operation below the minimum payout without burning an attempt', async () => {
     await withStore(async store => {
       // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
       const { submitter, sendTransaction } = buildSubmitter(store, {

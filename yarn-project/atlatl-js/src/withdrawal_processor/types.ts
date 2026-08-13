@@ -8,7 +8,6 @@ import type { Hex } from 'viem';
 import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export type { PriceOracle } from '../price_oracle/index.js';
 export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
 export { omitUndefined, portalId } from '../types.js';
@@ -61,9 +60,6 @@ export interface BatchingPolicy {
   minBatchProfit: bigint;
   // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
   minBatchProfitMarginBps: bigint;
-  // Batch withdrawals even when the reward does not cover gas.
-  // Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
-  allowUnprofitable: boolean;
   // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
   // bound the batch.
   maxItemsPerBatch?: number;
@@ -114,6 +110,8 @@ interface WithdrawalJobBase {
   deferredUntil?: number;
 }
 
+// TODO(benesjan): This type looks bizzare. Why have this union and not just one type with an enum for status and some
+// optional fields? This is type system torture.
 export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
