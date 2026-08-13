@@ -1,0 +1,220 @@
+# Oxide dev keys. Testnet material, so custody is not the point — this env exists to run the
+# machinery prod depends on before prod does.
+
+version: 1
+project: oxide
+
+signers:
+  - id: ops
+    # REPLACE: the dev Identity Center permission-set role.
+    sso_role_arns: ["arn:aws:iam::694559095512:role/aws-reserved/sso.amazonaws.com/us-east-1/AWSReservedSSO_REPLACE_ME"]
+    users: ["randy@aztec-labs.com"]
+
+keys:
+  # ---------------------------------------------------------------------------
+  # Provisioned here
+  # ---------------------------------------------------------------------------
+  - id: deployer
+    owner: oxide
+    use_case: A1
+    tier: kms
+    blast_radius_tier: governance
+    signs: the per-version L1 tuple broadcast, and the env-level contract deploys
+    rotatable: true
+    blast_radius: Owns the portal between deploy and renounce; testnet funds only.
+
+    provision:
+      name: oxide-dev-deployer
+      description: Oxide dev L1 deployer — forge --aws signer
+      byok: false
+      two_person_rule: >-
+        accepted-risk: testnet. This key exists to prove the forge --aws path works before the
+        mainnet deployer runs once, from a laptop, with no second party.
+
+  - id: tee-registrar
+    owner: oxide
+    use_case: A4
+    tier: kms
+    blast_radius_tier: routine
+    signs: the L1 registerTee transaction for each enclave fleet member
+    rotatable: true
+    blast_radius: Gas only. Registration is permissionless.
+
+    provision:
+      name: oxide-dev-tee-registrar
+      description: Oxide dev TEE registrar — the registrar Lambda's registerTee signer
+      byok: false
+      workload_role_arns: ["arn:aws:iam::694559095512:role/oxide-tee-registrar-dev"]
+
+  - id: resolver-record-owner
+    owner: oxide
+    use_case: A2
+    tier: kms
+    blast_radius_tier: governance
+    signs: the resolver record's creation and every version-cutover repoint
+    rotatable: true
+    blast_radius: Redirects all future deposits for the name on this testnet.
+
+    provision:
+      name: oxide-dev-resolver-record-owner
+      description: Oxide dev resolver record owner — signs resolverSignup and each cutover repoint
+      byok: false
+      human_signers: [ops]
+      two_person_rule: >-
+        accepted-risk: testnet. Mainnet's record is already bound to a live address, so its key
+        is a BYOK import and cannot be rehearsed. This rehearses the A2 signer path instead.
+
+  - id: l2-operator-account
+    owner: oxide
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: >-
+      Aztec L2 accounts are Schnorr over Grumpkin. KMS implements RSA, three NIST curves,
+      secp256k1 and SM2 — not this algebra — so the key can never be a KMS key.
+    expiry: "2027-02-01"
+    signs: the L2 transaction that consumes the enclave registration message
+    rotatable: true
+    blast_radius: Loss stalls registration for a version; no user funds at risk.
+
+    # Seeder and reader must be different principals: the deploy writes, the registrar reads.
+    provision:
+      name: oxide-dev-l2-operator-account
+      description: Oxide dev L2 operator account — Grumpkin secret the registrar re-derives from
+      wrapper_role_arns: ["arn:aws:iam::694559095512:role/oxide-deploy"]
+      workload_reader_role_arns: ["arn:aws:iam::694559095512:role/oxide-tee-registrar-dev"]
+
+  # ---------------------------------------------------------------------------
+  # Declared
+  # ---------------------------------------------------------------------------
+  - id: domain-owner
+    owner: oxide
+    use_case: A3
+    tier: kms
+    blast_radius_tier: governance
+    signs: NameClaims against this env's AccountRegistry
+    rotatable: true
+    blast_radius: A leak mints arbitrary names against the dev AccountRegistry.
+    # Held by oxide here, unlike prod: this env deploys its own AccountRegistry and stages
+    # account-service. Migrating it needs kms-signer wired into account-service.
+
+  - id: paymaster-signer
+    owner: oxide
+    use_case: A3
+    tier: kms
+    blast_radius_tier: routine
+    signs: ERC-4337 paymaster sponsorship approvals
+    rotatable: false
+    blast_radius: A leak sponsors arbitrary userOps until the paymaster's deposit is drained.
+    # Live whenever pimlico-api-key is unseeded — the two are a boot-time either/or. Not rotatable
+    # because OxidePaymaster.signer is immutable, so moving it means redeploying the paymaster.
+
+  - id: bundler
+    owner: oxide
+    use_case: A4
+    tier: kms
+    blast_radius_tier: routine
+    signs: EntryPoint handleOps bundles
+    rotatable: true
+    blast_radius: Gas only.
+    # Same either/or as paymaster-signer.
+
+  - id: relayer
+    owner: oxide
+    use_case: A4
+    tier: kms-remote
+    blast_radius_tier: routine
+    signs: deposit sweeps and withdrawal batches
+    rotatable: true
+    blast_radius: Gas, plus stalled sweeps until it is replaced.
+    # kms-remote, not kms: the relayer's signer backends are env and keystore, so it reaches a key
+    # through Web3Signer rather than KMS directly. Seeded per version at versions/<v>/relayer-key.
+
+  - id: resolver-circuit
+    owner: oxide
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: secp256k1
+    wrap_reason: unsupported-operation
+    justification: >-
+      The resolver multiplies this key by a public tweak (privateKeyTweakMul in
+      yarn-project/resolver-lib/src/resolution.ts) before the ECDH step, so the raw scalar has to
+      be in the resolver's process. KMS offers no scalar arithmetic.
+    expiry: "2027-02-01"
+    signs: nothing — it is derivation material, not a signer
+    rotatable: false
+    blast_radius: A leak breaks deposit privacy for the name on this testnet.
+
+  - id: l2-resolver-account
+    owner: oxide
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: Same Schnorr-over-Grumpkin constraint as the operator account.
+    expiry: "2027-02-01"
+    signs: SIPA discovery notes broadcast on L2
+    rotatable: true
+    blast_radius: Loss stalls deposit discovery.
+
+  - id: enclave-signing
+    owner: nobody
+    tier: enclave-only
+    blast_radius_tier: governance
+    signs: every note spend, withdrawal finalization and refund, as the TEE co-signature
+    rotatable: true
+    blast_radius: Boot-generated in the enclave and never persisted; a restart replaces it.
+
+  - id: enclave-hpke
+    owner: nobody
+    tier: enclave-only
+    blast_radius_tier: routine
+    signs: nothing — it decrypts client request payloads
+    rotatable: true
+    blast_radius: Enclave-internal and ephemeral; its public half is attested in user_data.
+
+# ---------------------------------------------------------------------------
+# Credentials that are not keys
+# ---------------------------------------------------------------------------
+secrets:
+  - id: l1-rpc-url
+    owner: oxide
+    what: L1 JSON-RPC endpoint whose path embeds the provider API key
+    leak_cost: quota-theft
+    rotation: provider
+
+  - id: etherscan-api-key
+    owner: oxide
+    what: Verifies deployed contracts after a broadcast
+    leak_cost: quota-theft
+    rotation: provider
+
+  - id: prover-node-url
+    owner: oxide
+    what: Prover node the relayer submits partial-epoch proofs to
+    leak_cost: quota-theft
+    rotation: provider
+
+  - id: pimlico-api-key
+    owner: oxide
+    what: Pimlico bundler and verifying paymaster; its presence switches account-service off its own keys
+    leak_cost: spends-money
+    rotation: provider
+
+  - id: pimlico-sponsorship-policy-id
+    owner: oxide
+    what: Pimlico sponsorship policy the paymaster charges against
+    leak_cost: spends-money
+    rotation: provider
+
+# ---------------------------------------------------------------------------
+# Absent on purpose
+# ---------------------------------------------------------------------------
+#
+# fee-juice-claim is prod-only: this env pays through a SponsoredFPC and bridges nothing.
+#
+# OXIDE_OWNER, the Safe owning Pool and both subsidy managers: a multisig is `two_person_rule` on
+# a key here, never a key.
+#
+# The one EC2 keypair per env is not a signing key.
