@@ -271,6 +271,19 @@ resource "aws_cloudwatch_dashboard" "relayer" {
           ]
         }
       },
+      {
+        type   = "log"
+        x      = 16
+        y      = 26
+        width  = 8
+        height = 6
+        properties = {
+          title  = "Relayer warnings and errors (latest)"
+          region = var.region
+          view   = "table"
+          query  = "SOURCE '${aws_cloudwatch_log_group.relayer.name}' | fields @timestamp, @message | filter @message like /WARN|ERROR/ | sort @timestamp desc | limit 50"
+        }
+      },
     ]
   })
 }
