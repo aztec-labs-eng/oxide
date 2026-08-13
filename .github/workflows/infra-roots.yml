@@ -1,0 +1,64 @@
+name: infra-roots
+
+# Static validation for the deploy-applied Terraform roots: infra/version (one per
+# (deployment env, version) TEE fleet) and infra/deployment-env (the resolver gateway function + the
+# service host).
+#
+# Validate-only, and deliberately so. Unlike infra/bootstrap, these roots cannot be planned in CI:
+# their inputs are deploy-time facts — an image URI that only exists after a build, the artifact keys
+# fleet-stage.sh measures — and the deployment-env root additionally takes a secret `oxide-ci-readonly`
+# cannot read. Drift surfaces in the deploy's own plan instead. See infra/deployment-env/README.md.
+#
+# No AWS credentials are involved, so this needs no OIDC and gates every PR that touches the roots.
+
+on:
+  pull_request:
+    paths:
+      - "infra/version/**"
+      - "infra/deployment-env/**"
+      - "infra/modules/**"
+      - ".github/workflows/infra-roots.yml"
+  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-roots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in lockstep with infra/.terraform-version, both roots' required_version, and the pin in
+  # deploy.yml — the deploy applies these roots, and a newer minor rewrites state the hand-applied
+  # bootstrap cannot read back.
+  TF_VERSION: "1.14.9"
+
+jobs:
+  validate:
+    name: terraform validate (infra roots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      # Recursive from infra/, so this also covers modules/ and bootstrap/ on a PR that only touches
+      # the roots. infra-bootstrap.yml runs the same check for PRs that only touch bootstrap.
+      - name: terraform fmt
+        working-directory: infra
+        run: terraform fmt -check -recursive
+
+      # -backend=false: no state, no credentials. This checks the configuration itself — provider
+      # schema, argument names, variable validation, module wiring.
+      - name: terraform validate
+        run: |
+          for root in version deployment-env; do
+            echo "== infra/${root} =="
+            terraform -chdir="infra/${root}" init -backend=false -input=false
+            terraform -chdir="infra/${root}" validate
+          done
