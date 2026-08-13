@@ -11,25 +11,33 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
     private readonly manager: WithdrawalSubsidyManagerContract,
     private readonly forProver: boolean,
     readonly portal: EthAddress,
-    private readonly rewardRecipient: EthAddress,
   ) {}
 
   static async create(
     client: ViemClient,
     managerAddress: EthAddress,
-    rail: 'processor' | 'prover',
-    rewardRecipient: EthAddress,
+    operation: 'withdrawal' | 'proverClaim',
   ): Promise<WithdrawalSubsidyModel> {
     const manager = new WithdrawalSubsidyManagerContract(client, managerAddress);
     const portal = await manager.portal();
-    return new WithdrawalSubsidyModel(manager, rail === 'prover', portal, rewardRecipient);
+    return new WithdrawalSubsidyModel(manager, operation === 'proverClaim', portal);
   }
 
   async quoteBatch(contexts: RewardContext[], inputs: QuoteInputs): Promise<BatchQuote> {
-    const options = { gasPrice: inputs.effectiveGasPriceWei };
+    const { effectiveGasPriceWei, measuredGasUsed } = inputs;
+    const options = { gasPrice: effectiveGasPriceWei };
+    // The manager prices the shape of the batch, not the operations themselves.
+    const numOperations = BigInt(contexts.length);
+    const totalPathLength = contexts.reduce((sum, ctx) => sum + ctx.pathLength, 0n);
     const subsidy = this.forProver
-      ? await this.manager.batchProverSubsidy(this.portal, contexts, this.rewardRecipient, options)
-      : await this.manager.batchWithdrawalSubsidy(this.portal, contexts, this.rewardRecipient, options);
+      ? await this.manager.batchProverSubsidy(this.portal, numOperations, totalPathLength, measuredGasUsed, options)
+      : await this.manager.batchWithdrawalSubsidy(
+          this.portal,
+          numOperations,
+          totalPathLength,
+          measuredGasUsed,
+          options,
+        );
     return { subsidy };
   }
 }
@@ -42,8 +50,7 @@ export async function createAlignedWithdrawalSubsidyModels(
   client: ViemClient,
   portalAddresses: EthAddress[],
   subsidyManagerAddresses: EthAddress[],
-  rail: 'processor' | 'prover',
-  rewardRecipient: EthAddress,
+  operation: 'withdrawal' | 'proverClaim',
 ): Promise<WithdrawalSubsidyModel[]> {
   if (subsidyManagerAddresses.length !== portalAddresses.length) {
     throw new Error(
@@ -53,7 +60,7 @@ export async function createAlignedWithdrawalSubsidyModels(
   }
   return await Promise.all(
     portalAddresses.map(async (portal, i) => {
-      const model = await WithdrawalSubsidyModel.create(client, subsidyManagerAddresses[i], rail, rewardRecipient);
+      const model = await WithdrawalSubsidyModel.create(client, subsidyManagerAddresses[i], operation);
       if (!model.portal.equals(portal)) {
         throw new Error(
           `Subsidy manager ${subsidyManagerAddresses[i]} is pinned to portal ${model.portal}, not ${portal}`,

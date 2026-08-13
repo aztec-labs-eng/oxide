@@ -40,7 +40,6 @@ library Errors {
   error Pool__FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
   error Pool__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
   error Pool__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
-  error Pool__TruncateLengthTooLarge();
 
   // ── ProverClaimLib ──
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);

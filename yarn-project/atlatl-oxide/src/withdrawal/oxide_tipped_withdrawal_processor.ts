@@ -22,7 +22,6 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
-import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 
@@ -85,19 +84,9 @@ export class OxideTippedWithdrawalProcessor {
       adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
     }
 
-    // The submitter is credited the batch reward.
-    const rewardRecipient = config.l1TxUtils.getSenderAddress();
-    const subsidyModel = await WithdrawalSubsidyModel.create(
-      client,
-      config.subsidyManagerAddress,
-      'processor',
-      rewardRecipient,
-    );
-
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      subsidyModel,
       policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...omitUndefined(config.batchingPolicy ?? {}) },
     };
 

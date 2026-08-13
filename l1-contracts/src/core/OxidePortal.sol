@@ -77,7 +77,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
-  bool public $frozen;
+  bool public override $frozen;
   uint256 public $freezeCheckpointNumber;
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;
@@ -588,6 +588,8 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
+  // TODO(benesjan): There is so much indirection everywhere. There is no need for this. Also don't mix in refund
+  // and withdraw terminology as that makes the code incomprehensible and it the
   function processWithdrawal(bytes calldata _processData)
     external
     override(ITippedPortal)

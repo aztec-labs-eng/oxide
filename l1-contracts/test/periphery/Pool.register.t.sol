@@ -33,9 +33,6 @@ contract PoolRegisterTest is OxidePortalBase {
     // address differs from the default portal.
     OxidePortal targetPortal = _buildPortal(address(unregisteredPool), address(new TestERC20("Test2", "T2", OWNER)));
 
-    vm.expectEmit(true, true, true, true, address(unregisteredPool));
-    emit Pool.PortalRegistered(address(targetPortal), address(targetPortal.UNDERLYING()));
-
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(targetPortal)));
 

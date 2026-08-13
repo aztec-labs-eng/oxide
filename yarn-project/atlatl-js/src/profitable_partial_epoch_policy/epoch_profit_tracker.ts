@@ -171,7 +171,6 @@ export class EpochProfitTracker {
       groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
         return await estimateBatchProfit({
-          portal,
           claims: portalClaims,
           priceOracle: this.options.priceOracle,
           effectiveGasPriceWei,
@@ -180,12 +179,19 @@ export class EpochProfitTracker {
             ...portal.policy,
           },
           batchGasLimit: this.options.batchGasLimit,
-          // Forward-looking: the epoch isn't proven yet, so the claim batch can't be simulated. Price it
-          // coarsely from constants.
-          estimateGas: contexts =>
-            Promise.resolve(
-              EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS * BigInt(contexts.length),
-            ),
+          // Forward-looking: the epoch isn't proven yet, so the claim batch can't be simulated. Price its
+          // execution gas coarsely from constants and ask the manager to predict the subsidy from that. The
+          // claim tx's own intrinsic gas and calldata are left out of the cost side, which understates it a
+          // little; the epoch proof's 640k dominates this decision either way.
+          quote: async claims => {
+            const measuredGasUsed =
+              EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS * BigInt(claims.length);
+            const { subsidy } = await portal.subsidyModel.quoteBatch(
+              claims.map(c => c.rewardContext),
+              { effectiveGasPriceWei, measuredGasUsed },
+            );
+            return { totalGas: measuredGasUsed, subsidy };
+          },
         });
       }),
     );

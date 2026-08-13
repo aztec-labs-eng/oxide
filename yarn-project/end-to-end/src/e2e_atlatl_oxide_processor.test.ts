@@ -38,14 +38,22 @@ const PROCESSOR_ADDRESS_INDICES = [50, 51];
 const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
 const MIN_PAYOUT_PROCESSOR_ADDRESS_INDEX = 53;
 
-// Fixed-profit-subsidy test: the manager is loaded with the real gas model plus a gas-price ceiling and
-// token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
-// large relative to the gas cost, so the gas the model does not price stays a small fraction of it.
-const FIXED_PROFIT_TOKEN = 1_000n * 10n ** 18n;
+// Subsidy test: the manager starts paying from a zero gas price, so it reimburses the whole modeled gas of the
+// batch and the processor is left with its tip. That is the manager's most generous setting and therefore the
+// tightest test of the property that matters — it must never reimburse more gas than the transaction burnt.
+// The tip is large relative to the gas cost, so the modeling slack the operator absorbs stays well inside the
+// 1% band the assertion allows.
+const PROCESSOR_TIP_TOKEN = 1_000n * 10n ** 18n;
 const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
-const MAX_SUBSIDY_TOKEN = 2_000n * 10n ** 18n;
+// A kick-in price of 0 makes the manager pay from the first wei of gas. The caps are far above what a test
+// batch's gas is worth, so the clamp never binds and the excess-over-kick-in term is what prices the quote.
+const SUBSIDY_PRICING = {
+  withdrawalSubsidyStartPriceWei: 0n,
+  proverClaimSubsidyStartPriceWei: 0n,
+  maxSubsidyPerWithdrawal: 100_000n * 10n ** 18n,
+  maxSubsidyPerProverClaim: 100_000n * 10n ** 18n,
+};
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
-const GAS_PRICE_CEILING_WEI = 1_000n * 10n ** 9n; // 1000 gwei — above any test tx gas price, so gas is fully priced
 // Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it
 // at describe the same world: 1 token == 1 USD.
 const TOKEN_WEI_PER_ETH = FEED_ANSWER * 10n ** 10n;
@@ -142,14 +150,12 @@ describe('e2e_atlatl_oxide_processor', () => {
     }
     await Promise.all(processors.map(p => p.start()));
 
-    // Profit test: a withdrawal subsidy manager that reimburses gas on top of FIXED_PROFIT_TOKEN, on its own portal
-    // with a single processor.
+    // Profit test: a withdrawal subsidy manager that reimburses the batch's modeled gas, on its own portal with
+    // a single processor.
     profitPortal = await factory.deployPortal({
       mintAmount: PROFIT_DEPOSIT_AMOUNT,
-      fixedProfitToken: FIXED_PROFIT_TOKEN,
-      maxSubsidyToken: MAX_SUBSIDY_TOKEN,
+      subsidyPricing: SUBSIDY_PRICING,
       subsidyBudget: SUBSIDY_BUDGET,
-      gasPriceCeilingWei: GAS_PRICE_CEILING_WEI,
     });
     const profitL1Signer = createExtendedL1Client(
       l1RpcUrls,
@@ -287,7 +293,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   );
 
   it(
-    'nets at most the configured fixed profit, and within 3% of it, after paying for the settlement tx',
+    'keeps its tip after the subsidy reimburses the settlement tx, and never more',
     async () => {
       const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
       const recipient = profitProcessorAddress.toString() as Hex;
@@ -297,8 +303,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
       const ethBefore = await l1Client.getBalance({ address: recipient });
 
-      const withdrawnAmount = FIXED_PROFIT_TOKEN + 400n;
-      const processorTip = FIXED_PROFIT_TOKEN;
+      const withdrawnAmount = PROCESSOR_TIP_TOKEN + 400n;
+      const processorTip = PROCESSOR_TIP_TOKEN;
       const proverTip = 5n;
       logger.info(`Alice initiates a profit-test withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
       const init = await profitPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);
@@ -323,25 +329,20 @@ describe('e2e_atlatl_oxide_processor', () => {
       const txPriceInTokens = (ethPaid * TOKEN_WEI_PER_ETH) / 10n ** 18n;
       const profit = tokensReceived - txPriceInTokens;
 
-      const shortfallPct = (Number(FIXED_PROFIT_TOKEN - profit) / Number(FIXED_PROFIT_TOKEN)) * 100;
+      const shortfallPct = (Number(PROCESSOR_TIP_TOKEN - profit) / Number(PROCESSOR_TIP_TOKEN)) * 100;
       logger.info(
         `[profit] received=${tokensReceived} txPrice=${txPriceInTokens} profit=${profit} ` +
-          `ceiling=${FIXED_PROFIT_TOKEN} (shortfall=${shortfallPct.toFixed(3)}%)`,
+          `tip=${PROCESSOR_TIP_TOKEN} (1-profit/tip=${shortfallPct.toFixed(3)}%)`,
       );
 
-      // The subsidy reimbursed the gas on top of the fixed profit, so the processor received strictly more than
-      // the bare fixed profit.
-      expect(tokensReceived).toBeGreaterThan(FIXED_PROFIT_TOKEN);
-      // The configured profit is a ceiling, not a target: the manager quotes from a model that prices less gas than
-      // the tx burns, so a settled op can only net less than it. Over-reimbursement is what a farmer would exploit,
-      // so this bound stays exact.
-      expect(profit).toBeLessThanOrEqual(FIXED_PROFIT_TOKEN);
-      // Under the ceiling, the shortfall is the gas the committed model does not price: the tx's intrinsic 21k, plus
-      // the OperationExecutor hop this rail settles through — the `execute` frame, the CALL into the Pool, and the
-      // transfer that forwards the payout to the processor EOA. That is ~82k gas, or ~2% of the fixed profit at the
-      // gas price of this suite; the percentage moves with that price, so the bound is 3%. Pricing the whole tx needs
-      // the batch gas measured at run time, which a committed model cannot do.
-      expect(profit * 100n).toBeGreaterThanOrEqual(FIXED_PROFIT_TOKEN * 97n);
+      // The subsidy paid the gas on top of the tip, so the processor received strictly more than the tip.
+      expect(tokensReceived).toBeGreaterThan(PROCESSOR_TIP_TOKEN);
+      // The subsidy can never exceed what the transaction really cost: the manager's gas constants sit below
+      // the measured values so the model can never exceed a farmer's real spend. The processor therefore ends
+      // up with its tip and not a base unit more, whatever the subsidy paid.
+      expect(profit).toBeLessThanOrEqual(PROCESSOR_TIP_TOKEN);
+      // It keeps nearly all of it: the deliberate modeling slack plus rounding stays inside 1% here.
+      expect(profit * 100n).toBeGreaterThanOrEqual(PROCESSOR_TIP_TOKEN * 99n);
     },
     TIMEOUT,
   );
@@ -349,7 +350,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   it(
     'defers a batch whose quoted payout is below the executor minPayout, submitting nothing',
     async () => {
-      // Own portal + processor, both rails priced by the suite's real oracle. The processor floors its priority
+      // Own portal + processor, withdrawals and prover claims priced by the suite's real oracle. The processor floors its priority
       // fee far above the chain's, so its break-even minPayout sits well above the price the batch is selected
       // at, and a tip in between is handed to the publisher and then declined by it.
       const minPayoutPortal = await factory.deployPortal({ mintAmount: MIN_PAYOUT_DEPOSIT_AMOUNT });

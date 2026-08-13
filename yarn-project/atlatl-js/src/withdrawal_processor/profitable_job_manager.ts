@@ -3,7 +3,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
+import { PoolContract } from '@oxide/l1-contracts/pool.js';
+
+import { maxUint256 } from 'viem';
 
 import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
@@ -181,7 +183,7 @@ export class ProfitableJobManager {
   }
 
   private async findProfitableJobs(
-    { context, subsidyModel, policy: portalPolicy }: PortalConfig,
+    { context, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
   ): Promise<{
     batch: ProvenWithdrawalJob[];
@@ -211,15 +213,15 @@ export class ProfitableJobManager {
         [context.l1Portal.toString(), context.subsidyManager.toString(), screened.map(toWithdrawalRequest)],
         { account },
       );
-      eligibleJobs = screened.filter((_, i) => result[i].success);
-      portalFailedJobs = screened.filter((_, i) => !result[i].success);
+      const [results] = result;
+      eligibleJobs = screened.filter((_, i) => results[i].success);
+      portalFailedJobs = screened.filter((_, i) => !results[i].success);
     }
 
     if (eligibleJobs.length === 0) {
       return { batch: [], portalFailedJobs, underTippedJobs };
     }
 
-    // Get tx gas from simulating the Pool call; get subsidy from the manager, at the given gas price.
     const quote = async (
       jobs: readonly ProvenWithdrawalJob[],
       effectiveGasPriceWei: bigint,
@@ -227,10 +229,6 @@ export class ProfitableJobManager {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      // Skip the subsidy-manager query when the relayer submits regardless of profit.
-      const subsidy = allowUnprofitable
-        ? 0n
-        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { effectiveGasPriceWei })).subsidy;
       const args = [
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
@@ -238,7 +236,16 @@ export class ProfitableJobManager {
       ] as const;
       const totalGas =
         (await poolContract.estimateGas.processWithdrawals(args, { account })) + EXECUTOR_MAX_OVERHEAD_GAS;
-      return { totalGas, subsidy };
+      // Skip the simulation when the relayer submits regardless of profit.
+      if (allowUnprofitable) {
+        return { totalGas, subsidy: 0n };
+      }
+      const { result } = await poolContract.simulate.processWithdrawals(args, {
+        account,
+        gasPrice: effectiveGasPriceWei,
+        stateOverride: [{ address: account, balance: maxUint256 }],
+      });
+      return { totalGas, subsidy: result[1] };
     };
 
     const isBatchProfitable = (gas: bigint, reward: bigint, effectiveGasPriceWei: bigint): Promise<boolean> =>
@@ -288,15 +295,4 @@ export class ProfitableJobManager {
 
     return profit * 10_000n >= reward * minProfitMarginBps;
   }
-}
-
-function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
-  return {
-    operationSelector: job.message.operationSelector,
-    epochNumber: job.tx.epochNumber,
-    messageLeafIndex: job.message.membershipWitness.leafIndex,
-    pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
-    tip: job.message.processorTip,
-    policyData: job.message.policyData,
-  };
 }

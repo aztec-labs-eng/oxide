@@ -15,19 +15,11 @@ import {
 } from 'viem';
 
 import { WithdrawalSubsidyManagerAbi } from './artifacts.js';
-import { type RewardContext, toRewardContextArgs } from './pool.js';
 
 export interface SubsidyQuoteOptions {
   /** `tx.gasprice` for the eth_call, so the manager prices its gas reimbursement at the intended submission
    *  price. Omit to run at the node default. */
   gasPrice?: bigint;
-}
-
-/** gas-pricing knobs read from `WithdrawalSubsidyManager.getPricing()`. */
-interface WithdrawalSubsidyPricing {
-  gasPriceCeilingWei: bigint;
-  maxPriorityFeeWei: bigint;
-  tokenWeiPerEth: bigint;
 }
 
 export class WithdrawalSubsidyManagerContract {
@@ -67,40 +59,32 @@ export class WithdrawalSubsidyManagerContract {
     return this.balanceOf(this.address.toString());
   }
 
-  /** Not memoized: governance can update these via `setPricing`. */
-  async getPricing(): Promise<WithdrawalSubsidyPricing> {
-    const pricing = await this.manager.read.getPricing();
-    return {
-      gasPriceCeilingWei: pricing.gasPriceCeilingWei,
-      maxPriorityFeeWei: pricing.maxPriorityFeeWei,
-      tokenWeiPerEth: pricing.tokenWeiPerEth,
-    };
-  }
-
   batchWithdrawalSubsidy(
     portal: EthAddress,
-    contexts: RewardContext[],
-    rewardRecipient: EthAddress,
+    numNonRevertedOperations: bigint,
+    totalPathLength: bigint,
+    measuredGasUsed: bigint,
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
     const data = encodeFunctionData({
       abi: WithdrawalSubsidyManagerAbi,
       functionName: 'batchWithdrawalSubsidy',
-      args: [portal.toString(), contexts.map(toRewardContextArgs), rewardRecipient.toString()],
+      args: [portal.toString(), numNonRevertedOperations, totalPathLength, measuredGasUsed],
     });
     return this.quoteSubsidy('batchWithdrawalSubsidy', data, options);
   }
 
   batchProverSubsidy(
     portal: EthAddress,
-    contexts: RewardContext[],
-    rewardRecipient: EthAddress,
+    numNonRevertedOperations: bigint,
+    totalPathLength: bigint,
+    measuredGasUsed: bigint,
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
     const data = encodeFunctionData({
       abi: WithdrawalSubsidyManagerAbi,
       functionName: 'batchProverSubsidy',
-      args: [portal.toString(), contexts.map(toRewardContextArgs), rewardRecipient.toString()],
+      args: [portal.toString(), numNonRevertedOperations, totalPathLength, measuredGasUsed],
     });
     return this.quoteSubsidy('batchProverSubsidy', data, options);
   }

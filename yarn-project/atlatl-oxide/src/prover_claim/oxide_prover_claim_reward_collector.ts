@@ -60,8 +60,7 @@ export class OxideProverClaimRewardCollector {
       l1Client,
       config.portalAddresses,
       config.subsidyManagerAddresses,
-      'prover',
-      config.proverId,
+      'proverClaim',
     );
     return this.create({ ...config, subsidyModels });
   }

@@ -42,10 +42,18 @@ describe('EpochProfitTracker', () => {
       (_, i) => ({ number: CheckpointNumber(i + 1), archive: { root: `0x${fork}${i + 1}` } }) as unknown as Checkpoint,
     );
 
+  /** Every `measuredGasUsed` the tracker passed the subsidy model, in call order. */
+  let quotedGas: bigint[];
+
   const portal = {
     context: { l1Portal, token, l2Portal: undefined, subsidyManager: EthAddress.random() },
     adaptor: {},
-    subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
+    subsidyModel: {
+      quoteBatch: (_contexts: unknown, inputs: { measuredGasUsed: bigint }) => {
+        quotedGas.push(inputs.measuredGasUsed);
+        return Promise.resolve({ subsidy: 0n });
+      },
+    },
   } as unknown as ProverPortalConfig;
 
   // Mainnet-scale pricing: 1 gwei of L1 gas and 2_000 USD per ETH.
@@ -67,15 +75,15 @@ describe('EpochProfitTracker', () => {
   const CLAIM_BATCH_GAS = EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS;
   const EPOCH_GAS = CLAIM_BATCH_GAS + ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
 
-  // The same gas, priced through the rates above: 840_000 gas at 1 gwei is 0.00084 ETH, or 1.68 USD at 2_000 USD
+  // The same gas, priced through the rates above: 790_000 gas at 1 gwei is 0.00079 ETH, or 1.58 USD at 2_000 USD
   // per ETH.
-  const EPOCH_GAS_COST = usd(1n, 68n);
+  const EPOCH_GAS_COST = usd(1n, 58n);
   // The tip on the discovered withdrawal, the only income. It is far above the gas to capture it, so the prefix
   // is profitable until an off-chain proving cost is charged.
   const REWARD = usd(100n);
-  // 100.00 reward − 1.68 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
+  // 100.00 reward − 1.58 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
   // from the chain, and each test sets its own.
-  const PROFIT_BEFORE_PROVING = usd(98n, 32n);
+  const PROFIT_BEFORE_PROVING = usd(98n, 42n);
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
@@ -112,6 +120,7 @@ describe('EpochProfitTracker', () => {
 
   beforeEach(() => {
     covered = new Map();
+    quotedGas = [];
     discover = jest.fn(() => Promise.resolve([claim(REWARD)]));
   });
 
@@ -120,35 +129,38 @@ describe('EpochProfitTracker', () => {
     expect(decision.submit).toBe(true);
     expect(decision.details?.provingCostValue).toBe(0n);
     expect(decision.details?.profit).toBe(PROFIT_BEFORE_PROVING);
+    // The epoch is unproven, so the batch cannot be simulated: the manager is asked to predict the subsidy
+    // from the constant execution-gas estimate (base plus one claim item).
+    expect(quotedGas).toEqual([CLAIM_BATCH_GAS]);
   });
 
   it('charges the epoch for the proof gas on top of the claim batch', async () => {
     const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
-    // The claim batch alone is 200_000 gas, or 0.40 USD. The epoch pays for the proof submission too, priced at
+    // The claim batch alone is 150_000 gas, or 0.30 USD. The epoch pays for the proof submission too, priced at
     // the same gas price and through the same oracle.
     expect(decision.details?.totalGas).toBe(EPOCH_GAS);
     expect(decision.details?.totalGasCostValue).toBe(EPOCH_GAS_COST);
   });
 
   it('rejects the same prefix once the proving cost outweighs the profit', async () => {
-    // 110.00 to prove one checkpoint against 98.32 of profit leaves the epoch 11.68 short.
+    // 110.00 to prove one checkpoint against 98.42 of profit leaves the epoch 11.58 short.
     const decision = await makeTracker(usd(110n)).evaluate(EpochNumber(1), checkpoints(1));
     expect(decision.submit).toBe(false);
     expect(decision.details?.provingCostValue).toBe(usd(110n));
-    expect(decision.details?.profit).toBe(-usd(11n, 68n));
+    expect(decision.details?.profit).toBe(-usd(11n, 58n));
   });
 
   it('scales the proving cost with prefix length, rejecting a longer prefix with no extra claims', async () => {
-    // 40.00 per checkpoint: a 2-checkpoint prefix still clears (98.32 − 80.00), a 3-checkpoint one does not.
+    // 40.00 per checkpoint: a 2-checkpoint prefix still clears (98.42 − 80.00), a 3-checkpoint one does not.
     const short = await makeTracker(usd(40n)).evaluate(EpochNumber(1), checkpoints(2));
     expect(short.submit).toBe(true);
     expect(short.details?.provingCostValue).toBe(usd(80n));
-    expect(short.details?.profit).toBe(usd(18n, 32n));
+    expect(short.details?.profit).toBe(usd(18n, 42n));
 
     const long = await makeTracker(usd(40n)).evaluate(EpochNumber(2), checkpoints(3));
     expect(long.submit).toBe(false);
     expect(long.details?.provingCostValue).toBe(usd(120n));
-    expect(long.details?.profit).toBe(-usd(21n, 68n));
+    expect(long.details?.profit).toBe(-usd(21n, 58n));
   });
 
   it('declines a prefix with no tipped withdrawals without pricing it', async () => {
@@ -187,8 +199,8 @@ describe('EpochProfitTracker', () => {
 
     expect(discover).toHaveBeenCalledTimes(2);
     expect((discover.mock.calls[1] as unknown[])[1]).toHaveLength(2); // both checkpoints rediscovered
-    // 50.00 reward − 1.68 gas: the stale 100.00 claim is gone from the estimate.
-    expect(afterReorg.details?.profit).toBe(usd(48n, 32n));
+    // 50.00 reward − 1.58 gas: the stale 100.00 claim is gone from the estimate.
+    expect(afterReorg.details?.profit).toBe(usd(48n, 42n));
   });
 
   it('re-includes the claim once a reorg drops the first-prover coverage', async () => {

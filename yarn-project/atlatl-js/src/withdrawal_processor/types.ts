@@ -5,10 +5,8 @@ import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import type { Hex } from 'viem';
 
-import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export type { SubsidyModel } from '../subsidy_model.js';
 export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
 export { omitUndefined, portalId } from '../types.js';
 
@@ -73,7 +71,6 @@ export interface TransactionPolicy {
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  subsidyModel: SubsidyModel;
   policy?: Partial<BatchingPolicy>;
 }
 

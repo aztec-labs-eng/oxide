@@ -61,8 +61,7 @@ export class ProfitablePartialEpochProofStarter {
       config.l1Client,
       config.portalAddresses,
       config.subsidyManagerAddresses,
-      'prover',
-      config.rewardRecipient,
+      'proverClaim',
     );
     return this.create({ ...config, subsidyModels });
   }

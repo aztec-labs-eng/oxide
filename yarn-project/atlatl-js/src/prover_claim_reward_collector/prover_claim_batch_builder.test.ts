@@ -81,7 +81,11 @@ describe('ProverClaimBatchBuilder', () => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
       claimed,
-      getContract: () => ({ estimateGas: { processProverClaims: () => Promise.resolve(gas) } }),
+      getContract: () => ({
+        estimateGas: { processProverClaims: () => Promise.resolve(gas) },
+        // The Pool returns `(totalTip, totalSubsidy)`; the builder reads the subsidy out of the simulation.
+        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
+      }),
     } as any;
     const portal = {
       context,
@@ -301,6 +305,7 @@ describe('ProverClaimBatchBuilder', () => {
               ? Promise.reject(new Error('WrongPortal'))
               : Promise.resolve(50_000n),
         },
+        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
       }),
     } as any;
 
