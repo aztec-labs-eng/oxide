@@ -91,12 +91,16 @@ export interface DevConfig {
 export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version: string): Promise<DevConfig> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
 
+  // The KMS handles are read first: when the deployer key is provisioned there is no reason to pull
+  // the raw one, so the secret read below is skipped on the same terms as an already-set signer.
+  const [kmsKeyId, kmsAddress] = await Promise.all([st.signingKeyArn('deployer'), st.signingKeyAddress('deployer')]);
+
   const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
-    process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
+    process.env.L1_PRIVATE_KEY || kmsKeyId ? Promise.resolve(undefined) : st.deployerKey(),
   ]);
   const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion };
 
@@ -106,6 +110,12 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
   setIfUnset('AZTEC_NODE_URL', config.l2NodeUrl);
   if (deployerKey) {
     setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  }
+  // `l1Account()` prefers these over L1_PRIVATE_KEY. Exported as env vars rather than read from SSM
+  // there so `env.ts` stays free of AWS state, matching how every other hydrated value reaches it.
+  if (kmsKeyId && kmsAddress) {
+    setIfUnset('OXIDE_L1_KMS_KEY_ID', kmsKeyId);
+    setIfUnset('OXIDE_L1_KMS_ADDRESS', kmsAddress);
   }
   setIfUnset('L1_CHAIN_ID', config.l1ChainId);
 

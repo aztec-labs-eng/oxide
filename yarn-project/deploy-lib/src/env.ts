@@ -1,5 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 
+import { createKmsAccount } from '@aztec-labs-eng/kms-signer';
 import 'dotenv/config';
 import type { Hex, LocalAccount } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -28,16 +29,35 @@ export function l1PrivateKey(): Hex {
 
 /**
  * The L1 signer, as a viem account. Every path that takes its key from `hydrateProcessEnvFor` goes
- * through here, so moving the deployer to KMS is a change to this function rather than to each
- * caller: `createExtendedL1Client` accepts any `LocalAccount`, and a KMS-backed account is one.
+ * through here: `createExtendedL1Client` accepts any `LocalAccount`, and a KMS-backed account is one.
+ *
+ * KMS when the deployer key is provisioned (`hydrateProcessEnvFor` exports the handles it published),
+ * the raw key otherwise — both stay until the whole estate has moved, so an env without `infra/keys`
+ * applied still deploys and a KMS problem never blocks a rebuild.
+ *
+ * `expectedAddress` is not belt-and-braces. KMS returns only (r, s); the recovery id is found by
+ * trying both parities and matching the derived address, so getting the key wrong does not throw —
+ * it yields a well-formed signature that recovers to a different address, which surfaces later as
+ * an unfunded sender or a revert on an owner-gated call. Asserting here fails at construction
+ * instead, against the address the registry published.
  *
  * Async because a KMS-backed account must fetch its public key to derive an address.
  *
  * `fund_sponsored_fpc` is deliberately not a caller — it is a standalone local-rollup script with
  * its own funder key and its own env plumbing, not part of the AWS deploy flow.
  */
-export function l1Account(): Promise<LocalAccount> {
-  return Promise.resolve(privateKeyToAccount(l1PrivateKey()));
+export async function l1Account(): Promise<LocalAccount> {
+  const keyId = process.env.OXIDE_L1_KMS_KEY_ID;
+  if (!keyId) {
+    return privateKeyToAccount(l1PrivateKey());
+  }
+  // Awaited rather than returned: the address assertion and the GetPublicKey call both happen here,
+  // so a bad key surfaces with this frame on the stack instead of at the first signature.
+  return await createKmsAccount({
+    keyId,
+    region: process.env.AWS_REGION ?? 'us-east-1',
+    expectedAddress: process.env.OXIDE_L1_KMS_ADDRESS as `0x${string}` | undefined,
+  });
 }
 
 // Free-tier RPCs cap eth_getLogs at 10k blocks, counting inclusively and against a drifting `latest`; 9k

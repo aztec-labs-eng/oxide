@@ -36,6 +36,7 @@ on:
 permissions:
   id-token: write # OIDC token to assume oxide-deploy
   contents: read
+  packages: read # @aztec-labs-eng/kms-signer, resolved by deploy/build.sh's yarn install
 
 concurrency:
   # Serialize deploys of the same deployment env+version; let other combinations run concurrently.
@@ -46,6 +47,8 @@ env:
   AWS_REGION: us-east-1
   # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
   AZTEC_VERSION: "5.1.0"
+  # yarn-project/.yarnrc.yml reads this for the @aztec-labs-eng scope on GitHub Packages.
+  GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   deploy:
