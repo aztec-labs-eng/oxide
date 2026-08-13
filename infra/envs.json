@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "The account and region behind each deployment env. One file so a root, a script, or a workflow",
+    "that needs to know where an env lives reads the same answer.",
+    "",
+    "Roots read it with jsondecode(file(...)) and take only deployment_env_name as an input.",
+    "bootstrap/ still carries its own tfvars for the settings only it has (the EC2 key pair, the L1",
+    "chain id, host sizing); a check block there asserts its account_id and region agree with this",
+    "file, so the two cannot drift while that migration is outstanding."
+  ],
+  "dev": {
+    "account_id": "694559095512",
+    "region": "us-east-1"
+  },
+  "staging": {
+    "account_id": "REPLACE_WITH_STAGING_ACCOUNT_ID",
+    "region": "us-east-1"
+  },
+  "prod": {
+    "account_id": "REPLACE_WITH_PROD_ACCOUNT_ID",
+    "region": "us-east-1"
+  }
+}
