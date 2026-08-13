@@ -72,6 +72,9 @@ data "aws_iam_policy_document" "boundary" {
       "kms:*",
       "logs:*",
       "lambda:*",
+      # The per-version fleet alarms. The inline fleet policy below scopes the writes to oxide-tee-*;
+      # without the service here the boundary caps them away and every alarm call is denied.
+      "cloudwatch:*",
       "sts:GetCallerIdentity",
       "iam:PassRole",
       "iam:GetRole",
@@ -231,7 +234,30 @@ data "aws_iam_policy_document" "artifacts" {
       "kms:GenerateDataKeyWithoutPlaintext",
       "kms:ReEncrypt*",
     ]
-    resources = [var.kms_key_arn]
+    resources = concat([var.kms_key_arn], var.state_kms_key_arn != "" ? [var.state_kms_key_arn] : [])
+  }
+
+  # The deploy applies infra/version and infra/deployment-env, so it reads and writes their state
+  # objects. Locking is the S3 lock object beside the state (`use_lockfile`), not a DynamoDB table —
+  # which is why the boundary needs no dynamodb.
+  dynamic "statement" {
+    for_each = var.state_bucket_arn != "" ? [1] : []
+    content {
+      sid       = "TerraformStateObjects"
+      effect    = "Allow"
+      actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+      resources = ["${var.state_bucket_arn}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.state_bucket_arn != "" ? [1] : []
+    content {
+      sid       = "TerraformStateBucket"
+      effect    = "Allow"
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketVersioning"]
+      resources = [var.state_bucket_arn]
+    }
   }
 }
 

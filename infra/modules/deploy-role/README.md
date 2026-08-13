@@ -19,6 +19,10 @@ passes the boundary into that role.
 - Read/write the lane's SSM params (`/oxide/<deployment-env>/*`).
 - Sync + invalidate the deployment-env manifest / static-site CloudFront origins.
 - Use the app CMK for SSE-KMS / Secrets / ECR.
+- Stand up a version's fleet (ASG, ALB, router service, registrar Lambda, Cloud Map service) and its
+  alarms, and apply the Terraform roots that own them — which means reading and writing their state
+  objects in the backend bucket under its own CMK. Locking is the S3 lock object beside the state, so
+  the boundary admits no `dynamodb`.
 
 ## What it can never do
 
@@ -38,8 +42,9 @@ boundary is the real ceiling.
 `account_id`, `oidc_provider_arn`, `subject_patterns`, `ssm_path_prefix`,
 `secrets_name_prefix`, `ecr_repository_arns`, `manifest_bucket_arn`,
 `static_site_bucket_arns`, `cloudfront_distribution_arns`, `host_role_arn`,
-`kms_key_arn` (required); `launch_template_arn`, `name`, `description`, `region`,
-`max_session_seconds`, `tags`.
+`kms_key_arn` (required); `state_bucket_arn`, `state_kms_key_arn`,
+`launch_template_arn`, `name`, `description`, `region`, `max_session_seconds`,
+`tags`.
 
 ## Outputs
 
