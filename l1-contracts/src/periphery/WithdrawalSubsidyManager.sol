@@ -116,8 +116,8 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
 
   // Note: Using the same subsidy model for prover subsidy as well as for withdrawals and refunds doesn't make sense
   // because:
-  // 1. Prover should be able to just wait for convenient gas prices,
-  // 2. the subsidy is model based on claim costs and it does not consider actual proving.
+  // 1. Prover should be able to just wait for convenient gas prices when claiming rewards,
+  // 2. the subsidy model is based on claim costs and it does not consider actual proving.
   //
   // I think we should just ignore modeling of the claim costs due to 1. and have the relayer wait for the convenient
   // network conditions. Then instead we should model the early proof submission cost. There is not time to do this
