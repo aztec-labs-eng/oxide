@@ -42,6 +42,10 @@ data "aws_ssm_parameter" "alb_security_group_id" {
   name = "${local.ssm_prefix}/shared/fleet/alb-security-group-id"
 }
 
+data "aws_ssm_parameter" "web_acl_arn" {
+  name = "${local.ssm_prefix}/shared/fleet/web-acl-arn"
+}
+
 data "aws_ssm_parameter" "router_security_group_id" {
   name = "${local.ssm_prefix}/shared/fleet/router-security-group-id"
 }

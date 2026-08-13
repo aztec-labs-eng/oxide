@@ -146,7 +146,6 @@ resource "aws_launch_template" "fleet" {
 
 resource "aws_lb" "fleet" {
   # checkov:skip=CKV_AWS_150:Per-version ALBs are deleted with their version; deletion protection would make every teardown a two-step.
-  # checkov:skip=CKV2_AWS_28:Sealed-call payloads are encrypted end-to-end to the enclave and the router authenticates them; a WAF in front adds cost, not a check this fleet lacks.
   name               = local.fleet_name
   load_balancer_type = "application"
   internal           = false
@@ -157,6 +156,14 @@ resource "aws_lb" "fleet" {
   idle_timeout = 240
 
   drop_invalid_header_fields = true
+}
+
+# The Web ACL itself is the deployment env's, created once by the bootstrap and published to SSM; every version's
+# ALB attaches to that one ACL. The rule set is empty unless the env sets tee_fleet_geo_blocked_countries, so this
+# association is what makes the geo block reach the fleet rather than a config the bootstrap can apply on its own.
+resource "aws_wafv2_web_acl_association" "fleet" {
+  resource_arn = aws_lb.fleet.arn
+  web_acl_arn  = data.aws_ssm_parameter.web_acl_arn.insecure_value
 }
 
 resource "aws_lb_target_group" "fleet" {

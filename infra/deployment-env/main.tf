@@ -52,9 +52,16 @@ resource "aws_lambda_function" "resolver_gateway" {
 
   environment {
     variables = {
-      OXIDE_RESOLVER_MODE                     = "gateway"
-      OXIDE_RESOLVER_HTTP_HOST                = "127.0.0.1"
-      OXIDE_RESOLVER_HTTP_PORT                = "8081"
+      OXIDE_RESOLVER_MODE      = "gateway"
+      OXIDE_RESOLVER_HTTP_HOST = "127.0.0.1"
+      OXIDE_RESOLVER_HTTP_PORT = "8081"
+
+      # CloudFront fronts the API, so the caller's address is in CloudFront-Viewer-Address. Unset, the service falls
+      # back to `apigw` in gateway mode and reads the last X-Forwarded-For entry, which behind CloudFront is an edge
+      # address — every caller would then share one rate-limit bucket.
+      OXIDE_RESOLVER_PROXY_KIND = "cloudfront"
+
+
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = var.account_registry_address
       OXIDE_RESOLVER_L1_RPC_URL               = var.l1_rpc_url
       OXIDE_RESOLVER_DEPOSIT_TOKENS           = var.deposit_tokens
