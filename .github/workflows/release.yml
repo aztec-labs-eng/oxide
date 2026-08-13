@@ -1,6 +1,11 @@
 name: release
 
-# Publish the public oxide images (oxide-relayer + oxide-resolver) to the azteclabs Docker Hub org.
+# Publish the public oxide-relayer image to the azteclabs Docker Hub org. The relayer is the one
+# image users need to run (it drives the escape-hatch refund flows); the resolver and TEE images
+# are deliberately not released here — an image built from source does not match the running
+# fleet's (for the TEE, a different image means a different PCR0), so distributing them is a
+# separate problem (exact-EIF distribution + reproducible builds).
+#
 # Gated the same way aztec-packages releases are: runs only on v* tags (a repo ruleset limits who
 # can create them), and the Docker Hub credentials live in the "release" GitHub Environment. That
 # environment must restrict its deployments to v* tags — without that, a workflow on any branch
@@ -17,7 +22,7 @@ concurrency:
   group: release-${{ github.ref }}
 
 env:
-  ORG: azteclabs
+  IMAGE: azteclabs/oxide-relayer
 
 jobs:
   release:
@@ -40,14 +45,11 @@ jobs:
       - name: Bootstrap (yarn install + noir + l1 codegen + tsc)
         run: ./bootstrap.sh
 
-      - name: Build images
+      - name: Build image
         run: |
           # Source-epoch stamps deterministic mtimes, same convention as the deploy scripts.
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
-          docker build --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
-            -f yarn-project/oxide-relayer/Dockerfile -t "$ORG/oxide-relayer:$GITHUB_REF_NAME" .
-          docker build --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
-            -f yarn-project/resolver-service/Dockerfile -t "$ORG/oxide-resolver:$GITHUB_REF_NAME" .
+          docker build --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+            -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$GITHUB_REF_NAME" .
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -55,13 +57,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
-      - name: Push images
+      - name: Push image
         run: |
-          for image in oxide-relayer oxide-resolver; do
-            docker push "$ORG/$image:$GITHUB_REF_NAME"
-            # A prerelease tag (v1.2.3-rc.1) never moves :latest — same rule as aztec-packages.
-            if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-              docker tag "$ORG/$image:$GITHUB_REF_NAME" "$ORG/$image:latest"
-              docker push "$ORG/$image:latest"
-            fi
-          done
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          # A prerelease tag (v1.2.3-rc.1) never moves :latest — same rule as aztec-packages.
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            docker tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
