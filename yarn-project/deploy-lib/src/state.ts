@@ -17,7 +17,7 @@ import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeploymentEnv = 'dev' | 'staging' | 'prod';
+export type DeploymentEnv = 'dev' | 'staging' | 'prod' | 'sandbox';
 
 const DEFAULT_REGION = 'us-east-1';
 

@@ -12,12 +12,12 @@ variable "account_id" {
 }
 
 variable "deployment_env_name" {
-  description = "Logical env name (dev | staging | prod). Drives resource naming, SSM/secret prefixes, and OIDC subjects."
+  description = "Logical env name (dev | staging | prod | sandbox). Drives resource naming, SSM/secret prefixes, and OIDC subjects."
   type        = string
   default     = "dev"
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.deployment_env_name)
-    error_message = "deployment_env_name must be one of dev, staging, prod."
+    condition     = contains(["dev", "staging", "prod", "sandbox"], var.deployment_env_name)
+    error_message = "deployment_env_name must be one of dev, staging, prod, sandbox."
   }
 }
 
@@ -41,6 +41,16 @@ variable "ec2_key_name" {
   description = "EC2 key pair name for the TEE host launch template. Created out-of-band (see README) and referenced by name; replacing it forces a new launch-template version."
   type        = string
   default     = "oxide-tee-dev"
+}
+
+variable "secret_recovery_window_days" {
+  description = "Days a destroyed secret slot stays recoverable, during which its NAME cannot be reused. The default protects real environments; the sandbox sets 0 so a rebuild is not blocked for a month by the previous teardown."
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.secret_recovery_window_days == 0 || var.secret_recovery_window_days >= 7
+    error_message = "secret_recovery_window_days must be 0 (immediate) or >= 7 (the AWS minimum)."
+  }
 }
 
 variable "svc_host_instance_type" {

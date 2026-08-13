@@ -61,6 +61,29 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
       feeJuiceLowThreshold: 10,
     },
   },
+  // The parallel rip-it-up account. Mirrors dev's behaviour so the machinery under test is the same
+  // one dev runs; it exists to be destroyed and rebuilt, which dev cannot be.
+  sandbox: {
+    deploymentEnv: 'sandbox',
+    l1Token: 'deploy-test',
+    deploysAccountAbstraction: true,
+    stagesServices: true,
+    // No ENS name registered for this env yet. Wildcard name resolution is the only thing that needs
+    // one, and nothing else in the sequence reads it — resolver signup and the manifest publish both
+    // tolerate its absence — so the rig comes up without it. Flip to true once the name exists and is
+    // owned by this env's deployer.
+    doesEns: false,
+    requiresRelayer: true,
+    teeFleet: {
+      instanceType: 'c5.xlarge',
+      minCapacity: 1,
+      maxSize: 4,
+      routerCount: 1,
+      drainGraceSeconds: 30,
+      deregisterSettleSeconds: 0,
+      feeJuiceLowThreshold: 10,
+    },
+  },
   staging: {
     deploymentEnv: 'staging',
     l1Token: 'deploy-test',

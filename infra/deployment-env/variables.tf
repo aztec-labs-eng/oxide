@@ -1,9 +1,9 @@
 variable "deployment_env_name" {
-  description = "Logical env name (dev | staging | prod). Selects the /oxide/<deployment-env>/shared/* handles this root reads."
+  description = "Logical env name (dev | staging | prod | sandbox). Selects the /oxide/<deployment-env>/shared/* handles this root reads."
   type        = string
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.deployment_env_name)
-    error_message = "deployment_env_name must be one of dev, staging, prod."
+    condition     = contains(["dev", "staging", "prod", "sandbox"], var.deployment_env_name)
+    error_message = "deployment_env_name must be one of dev, staging, prod, sandbox."
   }
 }
 

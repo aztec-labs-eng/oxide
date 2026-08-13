@@ -481,10 +481,11 @@ module "registration_ui" {
 # applied while the slot was named bridge-deployer-key must have its value copied to the new name
 # before this rename applies — the rename replaces the secret, it cannot carry the value over.
 module "portal_deployer_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/portal-deployer-key"
-  description = "L1 deployer EOA private key. 32-byte hex. Funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/portal-deployer-key"
+  description             = "L1 deployer EOA private key. 32-byte hex. Funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -500,10 +501,11 @@ moved {
 # hash as still-unstaged on the next pre-flight read, reverting the on-chain
 # attestation verify during enclave registration.
 module "l1_rpc_url" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/l1-rpc-url"
-  description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/l1-rpc-url"
+  description             = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -514,10 +516,11 @@ module "l1_rpc_url" {
 # verifies the portal + escape-door verifiers. Stored per-deployment-env
 # so the deploy role's read stays scoped to oxide/<deployment-env>/*.
 module "etherscan_api_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/etherscan-api-key"
-  description = "Etherscan V2 API key. One key across all chains. Authorizes block-explorer source verification of deployed L1 contracts. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/etherscan-api-key"
+  description             = "Etherscan V2 API key. One key across all chains. Authorizes block-explorer source verification of deployed L1 contracts. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -537,73 +540,81 @@ module "etherscan_api_key" {
 # (/oxide/<deployment-env>/versions/<version>/relayer-key), seeded by the per-version seed.
 
 module "domain_owner_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/domain-owner-key"
-  description = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/domain-owner-key"
+  description             = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "pimlico_api_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/pimlico-api-key"
-  description = "Optional Pimlico API key. When populated, account-service uses Pimlico for both verifying-paymaster sponsorship and bundling. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/pimlico-api-key"
+  description             = "Optional Pimlico API key. When populated, account-service uses Pimlico for both verifying-paymaster sponsorship and bundling. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "pimlico_sponsorship_policy_id" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/pimlico-sponsorship-policy-id"
-  description = "Optional Pimlico sponsorship policy id. Used only when pimlico-api-key is populated. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/pimlico-sponsorship-policy-id"
+  description             = "Optional Pimlico sponsorship policy id. Used only when pimlico-api-key is populated. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "paymaster_signer_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/paymaster-signer-key"
-  description = "account-service paymaster signer EOA private key. 32-byte hex. Signs verifying-paymaster sponsorships. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/paymaster-signer-key"
+  description             = "account-service paymaster signer EOA private key. 32-byte hex. Signs verifying-paymaster sponsorships. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "bundler_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/bundler-key"
-  description = "account-service bundler EOA private key. 32-byte hex. Broadcasts bootstrap + bundle txs and receives the gas refund. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/bundler-key"
+  description             = "account-service bundler EOA private key. 32-byte hex. Broadcasts bootstrap + bundle txs and receives the gas refund. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "resolver_record_owner_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/resolver-record-owner-key"
-  description = "resolver-service record owner EOA private key. 32-byte hex. Owns the on-chain resolver record. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/resolver-record-owner-key"
+  description             = "resolver-service record owner EOA private key. 32-byte hex. Owns the on-chain resolver record. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "resolver_circuit_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/resolver-circuit-key"
-  description = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/resolver-circuit-key"
+  description             = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "prover_node_url" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/prover-node-url"
-  description = "oxide-relayer ProverNode JSON-RPC endpoint URL for early withdrawal proofs. Populated out-of-band."
-  kms_key_arn = module.app_kms.arn
+  source                  = "../modules/secrets"
+  name                    = "${local.secrets_prefix}/prover-node-url"
+  description             = "oxide-relayer ProverNode JSON-RPC endpoint URL for early withdrawal proofs. Populated out-of-band."
+  kms_key_arn             = module.app_kms.arn
+  recovery_window_in_days = var.secret_recovery_window_days
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -782,7 +793,7 @@ resource "aws_secretsmanager_secret" "resolver_db_url" {
   description = "postgres:// URL for the resolver store, via its RDS Proxy. Written by the infra apply from values Terraform holds."
   kms_key_id  = module.app_kms.arn
 
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.secret_recovery_window_days == 0 ? 0 : 7
 }
 
 # Write-only secret values: plan/refresh checks version existence via ListSecretVersionIds instead of
@@ -810,7 +821,7 @@ resource "aws_secretsmanager_secret" "resolver_redis_url" {
   description = "rediss:// URL for the resolver rate-limiter cache. Written by the infra apply from values Terraform holds."
   kms_key_id  = module.app_kms.arn
 
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.secret_recovery_window_days == 0 ? 0 : 7
 }
 
 locals {

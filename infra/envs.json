@@ -3,11 +3,20 @@
     "The account and region behind each deployment env. One file so a root, a script, or a workflow",
     "that needs to know where an env lives reads the same answer.",
     "",
-    "Roots read it with jsondecode(file(...)) and take only deployment_env_name as an input.",
-    "bootstrap/ still carries its own tfvars for the settings only it has (the EC2 key pair, the L1",
-    "chain id, host sizing); a check block there asserts its account_id and region agree with this",
-    "file, so the two cannot drift while that migration is outstanding."
+    "Roots read it with jsondecode(file(...)) and take only deployment_env_name as an input. keys/",
+    "additionally carries per-env tfvars for the org identity ARNs it cannot derive, and bootstrap/",
+    "still carries its own tfvars for the settings only it has (the EC2 key pair, the L1 chain id,",
+    "host sizing); a check block there asserts its account_id and region agree with this file, so",
+    "the two cannot drift while that migration is outstanding.",
+    "",
+    "sandbox is the parallel, disposable account: stood up and torn down repeatedly to exercise the",
+    "deploy, the roots and the key machinery. It is a separate env name precisely so nothing it does",
+    "— the ENS name it points at above all — can reach dev."
   ],
+  "sandbox": {
+    "account_id": "REPLACE_WITH_SANDBOX_ACCOUNT_ID",
+    "region": "us-east-1"
+  },
   "dev": {
     "account_id": "694559095512",
     "region": "us-east-1"

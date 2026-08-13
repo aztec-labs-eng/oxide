@@ -33,6 +33,8 @@ bootstrap/                 # the account bootstrap (Terraform root)
                            #   static sites, secrets, host role, tee-fleet substrate, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
+keys/                      # per deployment env: the KMS signing keys, in their own state so a
+                           #   teardown of everything else leaves them standing. Hand-applied
 version/                   # per (deployment env, version): the TEE fleet + the version's relayer
                            #   host. Applied by the per-version deploy, not by hand
 deployment-env/            # per deployment env: the resolver gateway function + the service host.
