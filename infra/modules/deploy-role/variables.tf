@@ -162,6 +162,18 @@ variable "kms_key_arn" {
   type        = string
 }
 
+variable "state_bucket_arn" {
+  description = "ARN of the oxide-infra Terraform state bucket. The deploy applies the per-version and per-deployment-env roots, so it reads and writes their state objects and the S3 lock beside them. Empty = the deploy runs no Terraform."
+  type        = string
+  default     = ""
+}
+
+variable "state_kms_key_arn" {
+  description = "ARN of the CMK encrypting state objects. Separate from the app CMK, so it is granted separately. Required when state_bucket_arn is set."
+  type        = string
+  default     = ""
+}
+
 variable "max_session_seconds" {
   description = "Maximum session duration in seconds. Default 3600 (1h)."
   type        = number

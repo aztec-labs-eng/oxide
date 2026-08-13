@@ -1040,6 +1040,11 @@ module "deploy_role" {
   host_role_arn = module.tee_host.host_role_arn
   kms_key_arn   = module.app_kms.arn
 
+  # The deploy applies the per-version and per-deployment-env roots, whose state lives in this
+  # account's own backend bucket under its own CMK.
+  state_bucket_arn  = module.tfstate_bucket.arn
+  state_kms_key_arn = module.tfstate_kms.arn
+
   # TEE fleet: per-version ASG/ALB/router/registrar creation + EIF artifact pushes. The literal
   # bool gates the fleet inline policy's count — a resource attribute there would be unknowable at
   # plan time.
