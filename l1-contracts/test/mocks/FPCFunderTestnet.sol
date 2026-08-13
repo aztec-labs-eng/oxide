@@ -24,9 +24,9 @@ contract FPCFunderTestnet is IFPCFunder {
 
   // Caller-bounty and minimum-balance config.
   uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
-  uint256 internal constant MIN_BOUNTY_BPS = 50;
-  uint256 internal constant MAX_BOUNTY_BPS = 500;
-  uint256 internal constant BOUNTY_RAMP_DURATION = 4 hours;
+  uint256 internal constant MIN_BOUNTY_BPS = 1;
+  uint256 internal constant MAX_BOUNTY_BPS = 1000;
+  uint256 internal constant BOUNTY_RAMP_DURATION = 24 hours;
 
   // Sepolia UniversalRouter — every test environment runs on Sepolia.
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =

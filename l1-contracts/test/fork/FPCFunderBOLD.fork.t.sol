@@ -27,8 +27,8 @@ contract FPCFunderBOLDForkTest is MainnetForkFixture {
   bytes32 internal constant BENEFICIARY = bytes32(uint256(0xFBC));
   uint256 internal constant FUNDED_BALANCE = 1000e18;
 
-  /// @dev Expected AZTEC out for the 995 BOLD swapped at `FORK_BLOCK` spot prices (BOLD ~= 1.0002 USDC on Curve,
-  ///      ETH ~= 1878.7 USDC on v3, 1 ETH ~= 138,616 AZTEC on v4) is ~73,350e18; the band allows ~3% for fees,
+  /// @dev Expected AZTEC out for the 999.9 BOLD swapped at `FORK_BLOCK` spot prices (BOLD ~= 1.0002 USDC on Curve,
+  ///      ETH ~= 1878.7 USDC on v3, 1 ETH ~= 138,616 AZTEC on v4) is ~73,710e18; the band allows ~3% for fees,
   ///      impact and hook behavior.
   uint256 internal constant DEPOSIT_BAND_LOW = 71_000e18;
   uint256 internal constant DEPOSIT_BAND_HIGH = 75_500e18;
@@ -54,7 +54,7 @@ contract FPCFunderBOLDForkTest is MainnetForkFixture {
     (uint256 balance, uint256 bounty) = funder.quoteBounty();
     assertEq(balance, FUNDED_BALANCE);
     // Deploy and call share the pinned block, so the ramp is at its start: the minimum share.
-    assertEq(bounty, (FUNDED_BALANCE * 50) / 10_000);
+    assertEq(bounty, (FUNDED_BALANCE * 1) / 10_000);
     IERC20 feeAsset = funder.FEE_ASSET();
     address portal = address(funder.FEE_JUICE_PORTAL());
     uint256 portalBefore = feeAsset.balanceOf(portal);
