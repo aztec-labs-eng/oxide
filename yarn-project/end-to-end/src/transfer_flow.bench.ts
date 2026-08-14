@@ -293,7 +293,7 @@ describe('transfer flow benchmark', () => {
   });
 
   function submitVia(from: AztecAddress, operations: l2Ops.Operation[], onPhase?: (phase: l2Ops.SubmitPhase) => void) {
-    return l2Ops.submit({ wallet: rollupSetup.context.wallet, node: bench.node }, from, {
+    return l2Ops.submit({ wallet: rollupSetup.context.wallet, chain: bench.node }, from, {
       contract: portal.contract,
       signer: portal.signer,
       operations,
