@@ -55,6 +55,13 @@ const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 // Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it
 // at describe the same world: 1 token == 1 USD.
 const TOKEN_WEI_PER_ETH = FEED_ANSWER * 10n ** 10n;
+// The manager reimburses gas at no more than `basefee + MAX_PRIORITY_FEE_WEI` (0.1 gwei); anything bid above that is
+// the relayer's own cost. This anvil's bogus fee history makes the estimator bid far past the cap, and the resulting
+// shortfall would swamp the <1% modeling slack the profit test measures. Pin the bid to the reimbursed band, where a
+// relayer that wants its gas paid runs anyway.
+const PROFIT_TX_UTILS_CONFIG = {
+  maxGwei: 0.1,
+};
 
 const MIN_PAYOUT_TX_UTILS_CONFIG = {
   minimumPriorityFeePerGas: 30,
@@ -162,7 +169,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer);
+    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, undefined, PROFIT_TX_UTILS_CONFIG);
     profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
