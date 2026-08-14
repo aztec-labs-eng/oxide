@@ -178,6 +178,30 @@ wait_batch() {
   return "$rc"
 }
 
+run_stack_action() {
+  local action="$1"
+  local stack="$2"
+
+  if [ "$action" = "apply" ] || [ "$action" = "destroy" ]; then
+    DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" --yes
+  else
+    DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack"
+  fi
+}
+
+prefix_stack_output() {
+  local stack="$1"
+  local prefix="[${stack}]"
+  local line
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "$prefix"*) printf '%s\n' "$line" ;;
+      *) printf '%s %s\n' "$prefix" "$line" ;;
+    esac
+  done
+}
+
 # Run one action over a wave, in batches compatible with the older Bash shipped
 # by macOS (no wait -n dependency).
 run_bounded() {
@@ -189,11 +213,7 @@ run_bounded() {
   local -a pids=()
 
   for stack in "$@"; do
-    if [ "$action" = "apply" ] || [ "$action" = "destroy" ]; then
-      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" --yes &
-    else
-      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" &
-    fi
+    run_stack_action "$action" "$stack" 2>&1 | prefix_stack_output "$stack" &
     pids+=("$!")
 
     if [ "${#pids[@]}" -ge "$TF_STATE_CONCURRENCY" ]; then
