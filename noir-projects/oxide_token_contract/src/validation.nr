@@ -202,12 +202,11 @@ pub unconstrained fn validate_note(
     contract_address: AztecAddress,
     storage_slot: Field,
     owner: AztecAddress,
-    tx_hash: Field,
+    maybe_effect: Option<TxEffect>,
 ) -> Option<(Field, Field)> {
     let inner_note_hash = note.compute_note_hash(owner, storage_slot, note.randomness);
     let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
 
-    let maybe_effect = aztec::oracle::message_processing::get_tx_effect(tx_hash);
     if maybe_effect.is_none() {
         Option::none()
     } else {

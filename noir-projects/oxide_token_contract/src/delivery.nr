@@ -202,8 +202,8 @@ pub unconstrained fn sync_state_batched(
     );
     let pending_count = pending.len();
     if pending_count != 0 {
-        // Caches all tx-effects for the pending notes in one batched fetch in the PXE.
-        let _ = get_tx_effects(pending.map(|request: NoteValidationRequest| {
+        // Batched so the node round-trips stay constant per sync instead of per note.
+        let effects = get_tx_effects(pending.map(|request: NoteValidationRequest| {
             DiscoveredNote::deserialize(request.serialize()).tx_hash
         }));
 
@@ -217,7 +217,7 @@ pub unconstrained fn sync_state_batched(
                 contract_address,
                 discovered.storage_slot,
                 discovered.owner,
-                discovered.tx_hash,
+                effects.get(i),
             );
             if maybe_validated.is_some() {
                 let (unique_note_hash, anchor_block_hash) = maybe_validated.unwrap_unchecked();
