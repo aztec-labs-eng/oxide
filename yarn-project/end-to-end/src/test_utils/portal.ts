@@ -497,14 +497,14 @@ export class Portal {
   /** L2SubmitContext shape oxide-client `l2Ops.submit` expects. */
   private subCtx(): l2Ops.L2SubmitContext {
     const { wallet, aztecNode } = this.rollupSetup.context;
-    return { wallet, node: aztecNode };
+    return { wallet, chain: aztecNode };
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
   private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
-      node: this.rollupSetup.context.aztecNode,
+      chain: this.rollupSetup.context.aztecNode,
       signer,
       l2Token: this.contract.address,
     };

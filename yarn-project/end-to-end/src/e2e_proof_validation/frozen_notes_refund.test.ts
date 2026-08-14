@@ -75,7 +75,7 @@ describe('proof_validation frozen-notes refund', () => {
       expect(notes.length).toBeGreaterThan(0);
 
       const { proof, publicInputs } = await buildFrozenNotesRefundProof(portal.portal, {
-        node: rollupSetup.context.aztecNode,
+        chain: rollupSetup.context.aztecNode,
         signer: portal.signer,
         l2Token: portal.contract.address,
         archive,

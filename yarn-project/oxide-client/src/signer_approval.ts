@@ -1,10 +1,11 @@
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { BlockHash } from '@aztec/stdlib/block';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { PublicDataWitness } from '@aztec/stdlib/trees';
 
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
+
+import type { ChainDataSource } from './chain_data_source.js';
 
 /**
  * Fetches the public-data inclusion proof showing that the TEE signer with secp256k1 pubkey
@@ -13,13 +14,13 @@ import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
  * (hi, lo) field halves the L2 contract writes from `consume_signer_registration`.
  */
 export async function fetchSignerApprovalWitness(
-  node: AztecNode,
+  chain: ChainDataSource,
   tokenAddress: AztecAddress,
   publicKey: SecpPublicKey,
   referenceBlock: BlockHash,
 ): Promise<PublicDataWitness> {
   const leafSlot = await computeSignerApprovalLeafSlot(tokenAddress, publicKey);
-  const witness = await node.getPublicDataWitness(referenceBlock, leafSlot);
+  const witness = await chain.getPublicDataWitness(referenceBlock, leafSlot);
   if (!witness) {
     throw new Error(
       `No public data witness for signer approval slot ${leafSlot} (signer pubkey x=${publicKey.x}, y=${publicKey.y})` +

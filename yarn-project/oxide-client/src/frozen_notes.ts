@@ -1,7 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
@@ -22,6 +21,7 @@ import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_re
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { signFrozenNotesRefundAuth } from './refund_signature.js';
 import {
@@ -45,7 +45,7 @@ const logger = createLogger('oxide-client:frozen_notes');
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
   contract: Contract,
-  node: AztecNode,
+  chain: ChainDataSource,
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
   archive?: ArchiveRef,
@@ -58,7 +58,7 @@ export async function getRefundableFrozenNotes(
         'Cannot get refundable frozen notes: portal is not frozen (pass an explicit archive to run pre-freeze).',
       );
     }
-    resolvedArchive = await resolveArchive(node, freezeArchiveRoot);
+    resolvedArchive = await resolveArchive(chain, freezeArchiveRoot);
   }
   const anchorBlockHash = await resolvedArchive.checkpointEndBlockHeader.hash();
 
@@ -83,12 +83,12 @@ export async function getRefundableFrozenNotes(
 
     // One batched existence lookup per tree covers the whole page; the L1 refund-set reads run concurrently.
     const [inArchive, spentBeforeFreeze, refundedOnL1] = await Promise.all([
-      node.findLeavesIndexes(
+      chain.findLeavesIndexes(
         anchorBlockHash,
         MerkleTreeId.NOTE_HASH_TREE,
         candidates.map(note => note.provenNoteHash),
       ),
-      node.findLeavesIndexes(anchorBlockHash, MerkleTreeId.NULLIFIER_TREE, nullifiers),
+      chain.findLeavesIndexes(anchorBlockHash, MerkleTreeId.NULLIFIER_TREE, nullifiers),
       Promise.all(nullifiers.map(nullifier => portal.isRefundNullifierSpent(nullifier))),
     ]);
 
@@ -108,7 +108,7 @@ export async function getRefundableFrozenNotes(
 export async function buildFrozenNotesRefundProof(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     signer: TeeSigner;
     l2Token: AztecAddress;
     archive: ArchiveRef;
@@ -135,7 +135,7 @@ export async function buildFrozenNotesRefundProof(
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
-    args.node,
+    args.chain,
     args.l2Token,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
@@ -151,7 +151,7 @@ export async function buildFrozenNotesRefundProof(
   const lowNullifierMembershipWitnesses = await Promise.all(
     noteNullifiers.map(async nullifier => {
       try {
-        const witness = await args.node.getLowNullifierMembershipWitness(frozenTipHash, nullifier);
+        const witness = await args.chain.getLowNullifierMembershipWitness(frozenTipHash, nullifier);
         if (!witness) {
           throw new Error(`Missing low-nullifier witness for frozen note nullifier ${nullifier}`);
         }
@@ -162,7 +162,7 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const frozenTipMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
     args.archive.witnessReferenceBlockNumber,
     frozenTipHash,
   );
@@ -198,7 +198,7 @@ export async function buildFrozenNotesRefundProof(
   });
 
   const proofInputNotes = await buildProofInputNotes(
-    args.node,
+    args.chain,
     args.notes,
     spentNotes,
     lowNullifierMembershipWitnesses,
@@ -230,7 +230,7 @@ export async function buildFrozenNotesRefundProof(
 }
 
 async function buildProofInputNotes(
-  node: AztecNode,
+  chain: ChainDataSource,
   inputNotes: NullificationEffectData[],
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
@@ -240,7 +240,7 @@ async function buildProofInputNotes(
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
-      const noteMembershipWitness = await node.getNoteHashMembershipWitness(frozenTipHash, n.provenNoteHash);
+      const noteMembershipWitness = await chain.getNoteHashMembershipWitness(frozenTipHash, n.provenNoteHash);
       if (!noteMembershipWitness) {
         throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${frozenTipHash}`);
       }

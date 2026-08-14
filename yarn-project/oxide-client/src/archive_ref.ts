@@ -1,9 +1,10 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
 import { L2Block } from '@aztec/stdlib/block';
 import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+
+import type { ChainDataSource } from './chain_data_source.js';
 
 /**
  * Minimum archive info every TEE-signed L1 finalization / refund proof needs.
@@ -25,13 +26,13 @@ export interface ArchiveRef {
  * (whose archive IS `archiveRoot`) and derives the checkpoint number and witness-reference block
  * number.
  *
- * Throws if the checkpoint-end block isn't on the node yet.
+ * Throws if the checkpoint-end block isn't on the chain yet.
  */
-export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<ArchiveRef> {
+export async function resolveArchive(chain: ChainDataSource, archiveRoot: Fr): Promise<ArchiveRef> {
   if (archiveRoot.equals(Fr.ZERO)) {
     throw new Error('resolveArchive called with zero archive root.');
   }
-  const checkpointEnd = await node.getBlockData({ archive: archiveRoot });
+  const checkpointEnd = await chain.getBlockData({ archive: archiveRoot });
   if (!checkpointEnd) {
     throw new Error(`No L2 block found whose archive matches ${archiveRoot}.`);
   }
@@ -55,13 +56,13 @@ export function checkpointContainsBlock(
  * Resolve the archive root of the checkpoint containing the burn tx — the default anchor for a
  * withdrawal finalization.
  */
-export async function resolveBurnCheckpointArchive(node: AztecNode, txHash: TxHash): Promise<Fr> {
-  const { slotNumber, blockNumber } = await node.getTxReceipt(txHash);
+export async function resolveBurnCheckpointArchive(chain: ChainDataSource, txHash: TxHash): Promise<Fr> {
+  const { slotNumber, blockNumber } = await chain.getTxReceipt(txHash);
   if (slotNumber === undefined || blockNumber === undefined) {
     throw new Error(`Burn tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
   }
   // The containing checkpoint is anchored at or before the burn's slot, so scan backwards from it.
-  const [checkpoint] = await node.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
+  const [checkpoint] = await chain.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
   if (!checkpoint || !checkpointContainsBlock(checkpoint, blockNumber)) {
     throw new Error(`No checkpoint containing burn block ${blockNumber} for tx ${txHash}.`);
   }

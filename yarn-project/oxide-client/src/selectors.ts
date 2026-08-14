@@ -1,5 +1,5 @@
 // OxidePortal operation selectors and per-op policy decoding.
-import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 
 import { type Abi, type AbiFunction, type Hex, decodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
 

@@ -90,7 +90,7 @@ describe('proof_validation unprocessed-deposit refund', () => {
       );
 
       const { proof, publicInputs } = await buildUnprocessedDepositRefundProof(portal.portal, {
-        node: rollupSetup.context.aztecNode,
+        chain: rollupSetup.context.aztecNode,
         signer: portal.signer,
         l2Token: portal.contract.address,
         frozenArchive,

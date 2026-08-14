@@ -8,7 +8,6 @@ import {
 } from '@aztec/aztec.js/contracts';
 import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
@@ -26,6 +25,7 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
+import type { ChainDataSource } from './chain_data_source.js';
 import {
   type DepositSpendMetadataResolver,
   type SpendMetadataResolver,
@@ -38,7 +38,7 @@ import {
  */
 export interface L2SubmitContext {
   wallet: Wallet;
-  node: AztecNode;
+  chain: ChainDataSource;
   /**
    * Fee payment for the submission; unset pays from the sender's own fee-juice balance. Configurable because the
    * deployment scripts pay the fee directly and the operation scripts use the FPC.
@@ -129,7 +129,7 @@ export async function submit(
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
-  const { wallet, node } = ctx;
+  const { wallet, chain } = ctx;
 
   // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
   // passes must share them.
@@ -173,7 +173,7 @@ export async function submit(
     );
   }
   for (const spent of collected.deposits) {
-    const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, spent.messageHash);
+    const witness = await chain.getL1ToL2MessageMembershipWitness(anchorBlockHash, spent.messageHash);
     if (!witness) {
       throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`);
     }
@@ -208,7 +208,7 @@ export async function submit(
 
   // 3. TokenOperation + TEE sign.
   const tokenOperation = await buildTokenOperation(
-    node,
+    chain,
     contract.address,
     anchorBlockHeader,
     collected,
