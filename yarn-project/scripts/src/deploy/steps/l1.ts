@@ -40,7 +40,7 @@ import { readPricingConfigEnv } from './config.js';
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
  * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
  * deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
- * FPCFunderBOLD hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
+ * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
 
@@ -399,11 +399,11 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
-    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed BOLD route.
+    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.
     [
       'fpcFunder',
       chainId === '1'
-        ? 'src/periphery/fpc_funder/FPCFunderBOLD.sol:FPCFunderBOLD'
+        ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
         : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
     ],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],

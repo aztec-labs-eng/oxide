@@ -29,7 +29,7 @@
 #     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
 #                      without one, e.g. a mock aggregator on a fresh local anvil)
 #     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
-#                      (symbol/decimals). Required on prod (e.g. Liquity BOLD), rejected elsewhere
+#                      (symbol/decimals). Required on prod (e.g. DAI), rejected elsewhere
 #     --plan           dry run: report SSM state, build, run the guards + an in-memory
 #                      simulation, print what would be written — no broadcast, no writes
 #     --force          deploy even if the SSM handles already exist
@@ -99,7 +99,7 @@ fi
 [ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
 if [ "$MODE" != "verify-only" ]; then
   if [ "$DEPLOY_TOKEN" = false ]; then
-    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. BOLD)."
+    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. DAI)."
     [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
   fi
 fi

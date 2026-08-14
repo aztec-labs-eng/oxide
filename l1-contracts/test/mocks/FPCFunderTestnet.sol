@@ -16,7 +16,7 @@ import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Test-environment FPC funder: one Uniswap v4 pool from the portal underlying to the fee asset, through
 ///         the UniversalRouter. The pool is per environment — each environment has its own token. Deployed by
-///         `DeployOxide` on every chain except mainnet, which gets `FPCFunderBOLD`.
+///         `DeployOxide` on every chain except mainnet, which gets `FPCFunderDAI`.
 contract FPCFunderTestnet is IFPCFunder {
   using SafeERC20 for IERC20;
 

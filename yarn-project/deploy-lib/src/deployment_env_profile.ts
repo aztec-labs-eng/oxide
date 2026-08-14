@@ -7,7 +7,7 @@ import type { DeploymentEnv } from './state.js';
  */
 export interface DeploymentEnvProfile {
   deploymentEnv: DeploymentEnv;
-  /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: Liquity BOLD). */
+  /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: DAI). */
   l1Token: 'deploy-test' | 'seeded';
   /** Whether the deployment env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
   deploysAccountAbstraction: boolean;

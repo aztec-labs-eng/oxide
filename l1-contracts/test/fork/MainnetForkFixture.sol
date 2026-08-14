@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
-/// @notice Base for the `test/fork/*` suites: puts the mainnet state the tests touch (Curve pools, BOLD/USDC/USDT,
+/// @notice Base for the `test/fork/*` suites: puts the mainnet state the tests touch (the Curve 3pool, DAI/USDC/USDT,
 ///         the Chainlink ETH/USD feed, the Uniswap v3/v4 route, the Aztec deployment) at block `FORK_BLOCK` into the
 ///         local EVM, with no live RPC.
 ///

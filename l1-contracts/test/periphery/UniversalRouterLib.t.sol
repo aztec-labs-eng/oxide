@@ -6,7 +6,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
 
-/// @notice Pool-key ordering of `v4SwapAllInput`. `FPCFunderBOLD` only reaches the `zeroForOne` case — its v4 leg
+/// @notice Pool-key ordering of `v4SwapAllInput`. `FPCFunderDAI` only reaches the `zeroForOne` case — its v4 leg
 ///         always sends native ETH, which sorts below every fee asset — so both cases are covered here instead.
 contract UniversalRouterLibTest is Test {
   address internal constant CURRENCY_OUT = address(0x2222);

@@ -79,7 +79,7 @@ describe('e2e_fpc_funding', () => {
       const inputTokenContract = getContract({ address: inputToken, abi: TestERC20Abi, client: l1Client });
 
       // Etch the mock router at the funder's pinned route address: no mainnet liquidity exists on the sandbox L1,
-      // so the swap leg is stubbed. The real route is covered by `test/fork/FPCFunderBOLD.fork.t.sol`.
+      // so the swap leg is stubbed. The real route is covered by `test/fork/FPCFunderDAI.fork.t.sol`.
       const mockRouter = await deploy(l1Client, MockSwapRouterAbi, MockSwapRouterBytecode);
       const mockRouterCode = await l1Client.getCode({ address: mockRouter });
       await l1Client.request({

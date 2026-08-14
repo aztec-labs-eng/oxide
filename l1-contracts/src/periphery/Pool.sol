@@ -13,7 +13,6 @@ import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {ICurveStableSwapNg} from "./interfaces/ICurveStableSwapNg.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -22,9 +21,9 @@ import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 
-// Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC swaps to BOLD through the Curve
-// BOLD/USDC stableswap-ng pool; USDT hops through the Curve 3pool into USDC first (no BOLD/USDT pool exists).
-IERC20 constant BOLD = IERC20(0x6440f144b7e50D6a8439336510312d2F54beB01D);
+// Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
+// single hop through the Curve 3pool, which holds all three tokens.
+IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
 IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
 IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
@@ -41,8 +40,8 @@ IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  *
- *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into BOLD through
- *         hardcoded Curve pools before depositing. On every other chain only tokens with a registered Portal
+ *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into DAI through
+ *         the hardcoded Curve 3pool before depositing. On every other chain only tokens with a registered Portal
  *         can deposit.
  */
 contract Pool is Ownable, IDepositPool, IFirstProverCapture {
@@ -59,20 +58,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   address public immutable SIPA_IMPLEMENTATION;
 
   // ##### SWAP RELATED CONSTANTS #####
-  ICurveStableSwapNg public constant BOLD_USDC_POOL = ICurveStableSwapNg(0xEFc6516323FbD28e80B85A497B65A86243a54B3E);
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
-  int128 internal constant BOLD_IDX = 0;
-  int128 internal constant USDC_IDX = 1;
+  int128 internal constant POOL3_DAI_IDX = 0;
   int128 internal constant POOL3_USDC_IDX = 1;
   int128 internal constant POOL3_USDT_IDX = 2;
-
-  /// @dev USDC and USDT are 6-decimal, BOLD is 18-decimal.
-  uint256 internal constant SIX_TO_EIGHTEEN = 1e12;
-  uint256 internal constant BPS = 10_000;
-  uint256 internal constant USDC_SLIPPAGE_BPS = 50;
-  /// @dev The USDT route crosses two pools; the wider band absorbs the 3pool fee and USDT/USDC drift.
-  uint256 internal constant USDT_SLIPPAGE_BPS = 75;
 
   uint256 internal constant MAINNET_CHAIN_ID = 1;
   // ##################################
@@ -121,7 +111,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     SIPA_IMPLEMENTATION = AccountRegistry(_accountRegistry).sipaImplementation();
 
     if (block.chainid == MAINNET_CHAIN_ID) {
-      USDC.forceApprove(address(BOLD_USDC_POOL), type(uint256).max);
+      USDC.forceApprove(address(THREE_POOL), type(uint256).max);
       USDT.forceApprove(address(THREE_POOL), type(uint256).max);
     }
   }
@@ -200,7 +190,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /**
    * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the Portal it lands in. A token with its own
-   *         Portal is held here for the Portal to pull; on mainnet USDC/USDT without one is swapped into BOLD.
+   *         Portal is held here for the Portal to pull; on mainnet USDC/USDT without one is swapped into DAI.
    */
   function _pullDepositAndResolvePortal(IERC20 _tokenIn, uint256 _amount)
     internal
@@ -213,47 +203,33 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
 
     // There is no supported portal for the _tokenIn so we check if we are dealing with USDC or USDT on mainnet and
-    // if yes we swap to BOLD.
+    // if yes we swap to DAI.
     require(
       block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
       Errors.Pool__NoPortalForToken(address(_tokenIn))
     );
-    depositToken = BOLD;
-    portal = IOxidePortalDeposit(address($portalFor[BOLD]));
-    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(address(BOLD)));
+    depositToken = DAI;
+    portal = IOxidePortalDeposit(address($portalFor[DAI]));
+    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(address(DAI)));
     _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
-    depositAmount = _swapToBold(_tokenIn, _amount);
+    depositAmount = _swapToDai(_tokenIn, _amount);
   }
 
   /**
-   * @notice Swap this contract's `_amountIn` of USDC/USDT into BOLD through the pinned Curve pools.
+   * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI through the pinned Curve 3pool.
    *
-   * @dev    Min-out is anchored to the BOLD/USDC pool's EMA oracle: deposits keep clearing when BOLD trades away from
-   *         1:1, while a sandwich can extract at most the band below the EMA price, which in-block manipulation cannot
-   *         move.
-   *         Note that sandwiching is not much of a concern here as we have low deposit caps and when the deposit caps
-   *         are to be removed it is expected that the swap here will be dropped as we will support more than 1
-   *         underlying asset.
+   * @dev    The swap carries no min-out: sandwiching is not much of a concern here as we have low deposit caps and
+   *         when the deposit caps are to be removed it is expected that the swap here will be dropped as we will
+   *         support more than 1 underlying asset.
+   *         The 3pool returns nothing so the output is read as a balance delta. Reading the whole balance instead
+   *         would let anyone brick the route by donating DAI: the donation would ride along into every swap and push
+   *         the deposit over the cap.
    */
-  function _swapToBold(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
-    if (address(_tokenIn) == address(USDC)) {
-      return
-        BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, _amountIn, _minOut(_amountIn, USDC_SLIPPAGE_BPS), address(this));
-    }
-    // The 3pool returns nothing so the hop's output is read as a balance delta. Reading the whole balance instead
-    // would let anyone brick the USDT route by donating USDC: the donation would ride along into every swap and push
-    // the deposit over the cap.
-    uint256 usdcBefore = USDC.balanceOf(address(this));
-    THREE_POOL.exchange(POOL3_USDT_IDX, POOL3_USDC_IDX, _amountIn, 0);
-    uint256 usdcOut = USDC.balanceOf(address(this)) - usdcBefore;
-    // Anchored to the original USDT amount so the band bounds the whole two-hop route.
-    return BOLD_USDC_POOL.exchange(USDC_IDX, BOLD_IDX, usdcOut, _minOut(_amountIn, USDT_SLIPPAGE_BPS), address(this));
-  }
-
-  /// @dev Least acceptable BOLD out for `_amountIn` of a 6-decimal dollar stable: the EMA USDC-in-BOLD price minus
-  ///      the band.
-  function _minOut(uint256 _amountIn, uint256 _slippageBps) internal view returns (uint256) {
-    return (_amountIn * SIX_TO_EIGHTEEN * BOLD_USDC_POOL.price_oracle(0) * (BPS - _slippageBps)) / (1e18 * BPS);
+  function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
+    int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
+    uint256 daiBefore = DAI.balanceOf(address(this));
+    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
+    return DAI.balanceOf(address(this)) - daiBefore;
   }
 
   /**

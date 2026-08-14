@@ -198,8 +198,8 @@ describe('VersionState L2 accounts', () => {
 describe('VersionState shared L1 token + price feed', () => {
   it('reads the canonical token-address', async () => {
     const { st, ssm } = newState();
-    ssm.seed(st.l1Param('token-address'), '0xbold');
-    expect(await st.token()).toBe('0xbold');
+    ssm.seed(st.l1Param('token-address'), '0xdai');
+    expect(await st.token()).toBe('0xdai');
   });
 
   it('falls back to the legacy test-token-address', async () => {
@@ -210,9 +210,9 @@ describe('VersionState shared L1 token + price feed', () => {
 
   it('prefers the canonical key when both are set', async () => {
     const { st, ssm } = newState();
-    ssm.seed(st.l1Param('token-address'), '0xbold');
+    ssm.seed(st.l1Param('token-address'), '0xdai');
     ssm.seed(st.l1Param('test-token-address'), '0xtst');
-    expect(await st.token()).toBe('0xbold');
+    expect(await st.token()).toBe('0xdai');
   });
 
   it('points at the shared L1 deploy when the token is missing', async () => {
