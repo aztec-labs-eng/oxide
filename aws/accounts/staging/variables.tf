@@ -21,10 +21,8 @@ variable "domain_name" {
   default     = "staging.oxide.zk.money"
 }
 
-# Off until `dig +short NS staging.oxide.zk.money` resolves: ACM validation needs the delegation from
-# oxide.zk.money, whose account does not exist yet, and otherwise parks the apply for 75 minutes.
 variable "enable_certificate" {
   description = "Request and validate the wildcard cert. Requires the delegation from oxide.zk.money to be live."
   type        = bool
-  default     = false
+  default     = true
 }

@@ -3,7 +3,7 @@
 
 data "aws_caller_identity" "current" {}
 
-resource "aws_route53_zone" "oxide_staging" {
+resource "aws_route53_zone" "oxide_zkmoney_staging" {
   name    = var.domain_name
   comment = "staging.oxide.zk.money — managed by terraform (aws/accounts/staging)"
 }

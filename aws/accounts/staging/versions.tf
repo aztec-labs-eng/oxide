@@ -1,5 +1,6 @@
 terraform {
-  required_version = ">= 1.5.0, < 2.0.0"
+  # use_lockfile (S3 conditional writes, no DynamoDB table) needs 1.10 or newer.
+  required_version = ">= 1.10"
 
   required_providers {
     aws = {
@@ -8,5 +9,11 @@ terraform {
     }
   }
 
-  # Backend added once this account has a state bucket.
+  backend "s3" {
+    bucket       = "oxide-tfstate-469938015483"
+    key          = "aws/core/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
 }

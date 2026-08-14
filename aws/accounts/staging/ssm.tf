@@ -11,14 +11,14 @@ resource "aws_ssm_parameter" "fleet_acm_certificate_arn" {
   name        = "${local.fleet_shared_prefix}/acm-certificate-arn"
   description = "Wildcard cert for per-version fleet ALB HTTPS listeners."
   type        = "String"
-  value       = aws_acm_certificate_validation.fleet[0].certificate_arn
+  value       = aws_acm_certificate_validation.oxide_zkmoney_staging[0].certificate_arn
 }
 
 resource "aws_ssm_parameter" "fleet_route53_zone_id" {
   name        = "${local.fleet_shared_prefix}/route53-zone-id"
   description = "Zone the per-version <version>.staging.oxide.zk.money records are created in."
   type        = "String"
-  value       = aws_route53_zone.oxide_staging.zone_id
+  value       = aws_route53_zone.oxide_zkmoney_staging.zone_id
 }
 
 resource "aws_ssm_parameter" "fleet_domain_name" {
