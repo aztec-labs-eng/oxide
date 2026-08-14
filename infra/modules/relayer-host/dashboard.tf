@@ -1,15 +1,7 @@
 # ---------- Relayer dashboard ----------
 #
 # One env-stable dashboard over the Labs relayer's OTel metrics (CloudWatch namespace `Oxide`, written by
-# the env's collector). Widgets query with Metrics Insights, so per-version relayers appear and disappear
-# with their deploys — the dashboard needs no per-version deploy step.
-#
-# Reading notes:
-#   - Counters are sparse deltas: a quiet relayer publishes nothing, so gaps mean "no work", not "down".
-#     Watcher age and the ETH balance gauge export every minute; their silence means missing telemetry.
-#   - Tips are whole portal-underlying tokens (deposit sweep rewards + withdrawal tips). Gas is whole ETH
-#     from mined receipts. L1 operation payouts are not metered yet (broadcaster-chosen tokens, GK-894).
-#   - Gauges pin period 60 so a longer period does not double-count export intervals.
+# the env's collector).
 
 locals {
   # The awsemf dimension sets (see infra/modules/otel-collector/config.yaml.tftpl). Metrics Insights
@@ -36,7 +28,6 @@ locals {
     gas_spent              = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     tips_received          = "SELECT SUM(\"oxide.relayer.tips.received\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     eth_balance            = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
-    tx_stuck               = "SELECT SUM(\"oxide.relayer.tx.stuck\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
   }
 }
 
@@ -54,9 +45,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         properties = {
           markdown = join(" ", [
             "## Relayer (${var.deployment_env_name})",
-            "All versions of the Labs relayer, via Metrics Insights over the `Oxide` namespace.",
-            "Counters are sparse: gaps mean no work. Tips are portal-underlying tokens; gas is ETH.",
-            "No alarms bind to these metrics yet.",
+            "",
           ])
         }
       },
@@ -73,7 +62,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
           region  = var.region
           period  = 60
           view    = "timeSeries"
-          stacked = true
+          stacked = false
           metrics = [[{ expression = local.relayer_mi.sweeps_by_outcome, id = "sweeps" }]]
         }
       },
@@ -114,11 +103,12 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         width  = 8
         height = 6
         properties = {
-          title   = "Sweep defers by reason (per min)"
+          title   = "Pending sweep targets per version"
           region  = var.region
           period  = 60
           view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.sweep_defer_reasons, id = "sdefer" }]]
+          metrics = [[{ expression = local.relayer_mi.sweep_backlog, id = "sbacklog" }]]
+          yAxis   = { left = { min = 0 } }
         }
       },
       {
@@ -157,51 +147,6 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         width  = 8
         height = 6
         properties = {
-          title   = "Pending sweep targets per version"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.sweep_backlog, id = "sbacklog" }]]
-          yAxis   = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 8
-        y      = 14
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Pending L1 operations per version"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.l1_op_backlog, id = "obacklog" }]]
-          yAxis   = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 16
-        y      = 14
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Watcher age by stream (s; flatline growth = stuck)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.watcher_age, id = "age" }]]
-          yAxis   = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 20
-        width  = 8
-        height = 6
-        properties = {
           title   = "Gas spent by subsystem (ETH per 5 min)"
           region  = var.region
           period  = 300
@@ -213,7 +158,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 8
-        y      = 20
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -228,7 +173,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 16
-        y      = 20
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -243,21 +188,37 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 0
-        y      = 26
+        y      = 20
         width  = 8
         height = 6
         properties = {
-          title   = "Stuck-nonce checks by subsystem (per min)"
+          title   = "Pending L1 operations per version"
           region  = var.region
           period  = 60
           view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.tx_stuck, id = "stuck" }]]
+          metrics = [[{ expression = local.relayer_mi.l1_op_backlog, id = "obacklog" }]]
+          yAxis   = { left = { min = 0 } }
         }
       },
       {
         type   = "metric"
         x      = 8
-        y      = 26
+        y      = 20
+        width  = 8
+        height = 6
+        properties = {
+          title   = "Watcher age by stream (s; flatline growth = stuck)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.relayer_mi.watcher_age, id = "age" }]]
+          yAxis   = { left = { min = 0 } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 16
+        y      = 20
         width  = 8
         height = 6
         properties = {
@@ -272,11 +233,25 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         }
       },
       {
-        type   = "log"
-        x      = 16
+        type   = "metric"
+        x      = 0
         y      = 26
         width  = 8
         height = 6
+        properties = {
+          title   = "Sweep defers by reason (per min)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.relayer_mi.sweep_defer_reasons, id = "sdefer" }]]
+        }
+      },
+      {
+        type   = "log"
+        x      = 0
+        y      = 32
+        width  = 24
+        height = 8
         properties = {
           title  = "Relayer warnings and errors (latest)"
           region = var.region
