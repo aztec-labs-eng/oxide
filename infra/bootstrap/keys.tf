@@ -151,18 +151,20 @@ module "signing_key_ssm" {
   source = "../modules/ssm-params"
   env    = var.env_name
 
+  # Keyed off the manifest, not the module outputs: a for_each key that waits on the created
+  # key's derived address is unknown on the first plan and fails it.
   parameters = merge(
     {
-      for id, k in module.signing_key : "keys/${id}/arn" => {
+      for id, k in local.signing_keys : "keys/${id}/arn" => {
         description = "KMS signing key ARN for '${id}'. Set AWS_KMS_KEY_ID to this for forge --aws."
-        value       = k.key_arn
+        value       = module.signing_key[id].key_arn
       }
     },
     {
-      for id, k in module.signing_key : "keys/${id}/address" => {
+      for id, k in local.signing_keys : "keys/${id}/address" => {
         description = "Ethereum address derived from the '${id}' KMS public key."
-        value       = k.ethereum_address
-      } if try(k.ethereum_address, null) != null
+        value       = module.signing_key[id].ethereum_address
+      } if try(k.derive_address, true)
     },
   )
 }
