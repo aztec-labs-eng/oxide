@@ -5,41 +5,44 @@ import {Test} from "forge-std/Test.sol";
 
 import {DeployWithdrawalSubsidyManager} from "../../script/DeployWithdrawalSubsidyManager.s.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 /// @dev `run()` broadcasts, which tests can't drive; expose the pricing assembly alone.
 contract DeployHarness is DeployWithdrawalSubsidyManager {
-  function buildPricing() external view returns (WithdrawalSubsidyManager.Pricing memory) {
-    return _buildPricing(_readBusinessParams(msg.sender));
+  function pricing() external view returns (WithdrawalSubsidyManager.Pricing memory) {
+    return _readBusinessParams(msg.sender).pricing;
   }
 }
 
-/// Pins the pricing env-var wiring: rail-wide values apply to every selector unless a per-selector
-/// override names one.
+/// Pins the pricing env-var wiring: a kick-in gas price per operation type plus the caps that bound each one.
 contract DeployWithdrawalSubsidyManagerTest is Test {
-  function test_buildPricingAppliesPerSelectorOverrides() public {
+  function setUp() public {
     vm.setEnv("OXIDE_PORTAL", vm.toString(address(0xdead)));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(0xfeed)));
-    vm.setEnv("OXIDE_PROCESSOR_FIXED_PROFIT", "100");
-    vm.setEnv("OXIDE_PROCESSOR_MAX_SUBSIDY", "200");
-    vm.setEnv("OXIDE_PROVER_FIXED_PROFIT", "300");
-    vm.setEnv("OXIDE_PROVER_MAX_SUBSIDY", "400");
-    vm.setEnv("OXIDE_MAX_SUBSIDY_refundFrozenNotes", "5000");
-    vm.setEnv("OXIDE_MIN_TIP_refundFrozenDeposit", "7");
+  }
 
-    WithdrawalSubsidyManager.Pricing memory pricing = new DeployHarness().buildPricing();
+  /// @dev One test for both halves: `vm.setEnv` writes the forge process's environment, which every test in
+  ///      the run shares, so the defaults can only be read before any test sets the optional keys.
+  function test_GivenPricingEnv_ThenDefaultsApplyUntilOverridden() public {
+    WithdrawalSubsidyManager.Pricing memory p = new DeployHarness().pricing();
 
-    assertEq(pricing.processor[0].selector, IOxidePortal.withdraw.selector);
-    assertEq(pricing.processor[0].config.fixedProfitToken, 100);
-    assertEq(pricing.processor[0].config.maxSubsidyToken, 200);
-    assertEq(pricing.processor[1].selector, IOxidePortal.refundFrozenNotes.selector);
-    assertEq(pricing.processor[1].config.fixedProfitToken, 100); // rail-wide fallback
-    assertEq(pricing.processor[1].config.maxSubsidyToken, 5000); // per-selector override
-    assertEq(pricing.processor[1].config.minTipToken, 100); // defaults to the resolved profit
-    assertEq(pricing.processor[2].config.minTipToken, 7); // per-selector override
-    assertEq(pricing.prover[0].selector, IOxidePortal.withdraw.selector);
-    assertEq(pricing.prover[0].config.fixedProfitToken, 300);
-    assertEq(pricing.prover[0].config.maxSubsidyToken, 400);
-    assertEq(pricing.prover[0].config.minTipToken, 300);
+    assertEq(p.withdrawalSubsidyStartPriceWei, 0, "an unset kick-in price subsidizes from 0");
+    assertEq(p.refundSubsidyStartPriceWei, 0);
+    assertEq(p.maxSubsidyPerWithdrawal, 0, "an unset cap deploys withdrawals switched off");
+    assertEq(p.maxSubsidyPerRefund, 0, "an unset refund cap deploys refunds switched off");
+    assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
+
+    vm.setEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");
+    vm.setEnv("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", "3000000000");
+    vm.setEnv("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", "60000000000000000000");
+    vm.setEnv("OXIDE_MAX_SUBSIDY_PER_REFUND", "90000000000000000000");
+    vm.setEnv("OXIDE_SUBSIDY_PER_PROVER_CLAIM", "75000000000000000000");
+
+    p = new DeployHarness().pricing();
+
+    assertEq(p.withdrawalSubsidyStartPriceWei, 2 gwei);
+    assertEq(p.refundSubsidyStartPriceWei, 3 gwei);
+    assertEq(p.maxSubsidyPerWithdrawal, 60 ether);
+    assertEq(p.maxSubsidyPerRefund, 90 ether);
+    assertEq(p.subsidyPerProverClaim, 75 ether);
   }
 }

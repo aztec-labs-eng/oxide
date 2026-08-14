@@ -9,8 +9,6 @@
 #   ./bootstrap.sh build            # forge build only
 #   ./bootstrap.sh deps             # submodule init + yarn install only
 #   ./bootstrap.sh generate         # regenerate src/generated/*Verifier.sol only
-#   ./bootstrap.sh gas-model        # measure raw slices to generated/, fold to config/oxide_subsidy_gas_model.json
-#   ./bootstrap.sh subsidy-coverage # regenerate the generated/subsidy_coverage.json diagnostic (built project)
 #   ./bootstrap.sh format           # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check   # `forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh test             # `forge test` — runs every Solidity test under test/
@@ -128,23 +126,6 @@ test_cmd() {
   forge test "$@"
 }
 
-# Regenerates the gas model: measures the raw slices into generated/, then folds them into the committed
-# simplified config (config/oxide_subsidy_gas_model.json) the on-chain manager consumes.
-gas_model() {
-  ensure_node_modules
-  echo "==> Measuring raw gas models -> generated/{pool,oxide_portal,withdrawal_subsidy}_gas_model.json"
-  node "$PWD/script/measure_gas_models.mjs" "$PWD/generated"
-  echo "==> Folding -> config/oxide_subsidy_gas_model.json"
-  node "$PWD/script/fold_gas_model.mjs" "$PWD/generated" "$PWD/config/oxide_subsidy_gas_model.json"
-}
-
-# Regenerates the subsidy-coverage diagnostic (generated/subsidy_coverage.json) measured against the committed models.
-subsidy_coverage() {
-  ensure_node_modules
-  echo "==> Regenerating generated/subsidy_coverage.json (subsidy coverage vs the committed models)"
-  node "$PWD/script/measure_subsidy_coverage.mjs" "$PWD/generated/subsidy_coverage.json"
-}
-
 clean_lite() {
   echo "==> Cleaning forge artifacts + generated verifiers"
   rm -rf out cache src/generated
@@ -163,15 +144,13 @@ case "$cmd" in
   deps)       deps ;;
   build)      build ;;
   generate)   generate ;;
-  gas-model)  gas_model ;;
-  subsidy-coverage) subsidy_coverage ;;
   format)     format "$@" ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|deps|build|generate|gas-model|subsidy-coverage|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|deps|build|generate|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

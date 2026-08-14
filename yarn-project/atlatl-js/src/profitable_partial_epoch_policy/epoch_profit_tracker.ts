@@ -5,17 +5,9 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../withdrawal_processor/types.js';
-import { EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS, EARLY_SUBMIT__CLAIM_PER_ITEM_GAS } from './config.js';
-import {
-  ClaimPolicy,
-  DiscoveredClaim,
-  PartialProofDecision,
-  ProverPortalConfig,
-  ProverProfitEstimate,
-} from './types.js';
+import { DiscoveredClaim, EarlySubmitPortalConfig, PartialProofDecision, ProverProfitEstimate } from './types.js';
 
 const BPS_DENOMINATOR = 10_000n;
 
@@ -29,13 +21,11 @@ interface EpochCache {
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
   pool: PoolContract;
-  portals: ProverPortalConfig[];
+  portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  /** The per-gas price the batch tx is expected to pay. */
+  /** The per-gas price the proof submission tx is expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
-  defaultClaimPolicy: ClaimPolicy;
   rollupSubmitEpochProofGas: bigint;
-  batchGasLimit: bigint;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
   provingCostPerCheckpoint: bigint;
@@ -43,7 +33,7 @@ export interface EpochProfitTrackerOptions {
 }
 
 export class EpochProfitTracker {
-  private readonly portals = new Map<string, ProverPortalConfig>();
+  private readonly portals = new Map<string, EarlySubmitPortalConfig>();
   private cache = new Map<EpochNumber, EpochCache>();
   private readonly log: Logger;
 
@@ -163,30 +153,15 @@ export class EpochProfitTracker {
       byPortal.set(claim.portalId, group);
     }
 
-    // One price for the whole epoch: every portal's claims and the proof itself are priced against it.
-    const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
-
+    // Claiming happens later, in a cheap-gas window, so a claim's reward is its tip plus the flat subsidy and
+    // its gas is not a cost of the epoch.
     const groups = [...byPortal.entries()];
     const settled = await Promise.allSettled(
       groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
-        return await estimateBatchProfit({
-          portal,
-          claims: portalClaims,
-          priceOracle: this.options.priceOracle,
-          effectiveGasPriceWei,
-          policy: {
-            ...this.options.defaultClaimPolicy,
-            ...portal.policy,
-          },
-          batchGasLimit: this.options.batchGasLimit,
-          // Forward-looking: the epoch isn't proven yet, so the claim batch can't be simulated. Price it
-          // coarsely from constants.
-          estimateGas: contexts =>
-            Promise.resolve(
-              EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS * BigInt(contexts.length),
-            ),
-        });
+        const subsidy = await portal.quoteProverSubsidy(BigInt(portalClaims.length));
+        const totalTip = portalClaims.reduce((sum, claim) => sum + claim.rewardContext.tip, 0n);
+        return { rewardValue: totalTip + subsidy, claimCount: portalClaims.length };
       }),
     );
     // A portal whose pricing fails contributes nothing: reward is understated, never overstated, and the
@@ -199,18 +174,18 @@ export class EpochProfitTracker {
       return [result.value];
     });
 
-    const { rewardValue, batchGas, claimCount } = portalEstimates.reduce(
+    const { rewardValue, claimCount } = portalEstimates.reduce(
       (acc, estimate) => {
         return {
           rewardValue: acc.rewardValue + estimate.rewardValue,
-          batchGas: acc.batchGas + estimate.batchGas,
-          claimCount: acc.claimCount + estimate.candidates.length,
+          claimCount: acc.claimCount + estimate.claimCount,
         };
       },
-      { rewardValue: 0n, batchGas: 0n, claimCount: 0 },
+      { rewardValue: 0n, claimCount: 0 },
     );
 
-    const gas = batchGas + this.options.rollupSubmitEpochProofGas;
+    const gas = this.options.rollupSubmitEpochProofGas;
+    const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
     const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     const provingCostValue = this.options.provingCostPerCheckpoint * BigInt(checkpointCount);
     const profit = rewardValue - gasCostValue - provingCostValue;

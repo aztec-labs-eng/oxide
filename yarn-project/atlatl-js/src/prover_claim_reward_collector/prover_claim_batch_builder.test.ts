@@ -5,11 +5,12 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { maxUint256 } from 'viem';
 
-import { BuildProverClaimResult, ClaimPolicy, DiscoveredClaim } from '../prover_claim_lib/index.js';
+import { BuildProverClaimResult, DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { PortalContext, portalId } from '../types.js';
 import { CapturedRange } from './first_prover_tracker.js';
-import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
+import { ProverClaimBatchBuilder, ProverClaimBatchBuilderOptions } from './prover_claim_batch_builder.js';
 
 // Identity price oracle: token/native prices pass through and gas costs 1 wei, so profit is exactly tip - gas.
 const priceOracle = {
@@ -17,13 +18,6 @@ const priceOracle = {
 } as any;
 
 const getEffectiveGasPriceWei = () => Promise.resolve(1n);
-
-const zeroPolicy: ClaimPolicy = {
-  minClaimProfit: 0n,
-  minClaimProfitMarginBps: 0n,
-  minBatchProfit: 0n,
-  minBatchProfitMarginBps: 0n,
-};
 
 describe('ProverClaimBatchBuilder', () => {
   let context: PortalContext;
@@ -70,18 +64,27 @@ describe('ProverClaimBatchBuilder', () => {
 
   const build = (
     claims: DiscoveredClaim[],
-    portalPolicy: Partial<ClaimPolicy>,
-    gas: bigint,
+    // Estimated gas per claim: the mock's batch estimate scales with the claim count, so the tx gas cap can
+    // drive batch splitting.
+    gasPerClaim: bigint,
     onFatal?: (err: unknown) => void,
     // Blocks whose claim the adaptor reports as cut off, so the builder must exclude them from the batch.
     cutOffBlocks: Set<number> = new Set(),
     // Blocks whose claim the adaptor throws on, as the signer does for an unsignable withdrawal.
     throwBlocks: Set<number> = new Set(),
+    overrides: Partial<ProverClaimBatchBuilderOptions> = {},
   ) => {
     const byBlock = new Map(claims.map(c => [c.txRef.blockNumber as number, c.rewardContext]));
     const pool = {
       claimed,
-      getContract: () => ({ estimateGas: { processProverClaims: () => Promise.resolve(gas) } }),
+      getContract: () => ({
+        estimateGas: {
+          processProverClaims: (args: readonly any[]) =>
+            Promise.resolve(gasPerClaim * BigInt((args[2] as unknown[]).length)),
+        },
+        // The Pool returns `(totalTip, totalSubsidy)`; the builder reads the subsidy out of the simulation.
+        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
+      }),
     } as any;
     const portal = {
       context,
@@ -105,8 +108,6 @@ describe('ProverClaimBatchBuilder', () => {
                     },
               ),
       },
-      subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
-      policy: portalPolicy,
     } as any;
     return new ProverClaimBatchBuilder({
       pool,
@@ -117,10 +118,12 @@ describe('ProverClaimBatchBuilder', () => {
       discoverer: { discover: () => Promise.resolve(claims) } as any,
       publisher: { publish } as any,
       store: { setLastProcessedCheckpoint } as any,
-      defaultClaimPolicy: zeroPolicy,
+      minBatchProfit: 0n,
       batchGasLimit: 10_000_000n,
+      maxClaimGasPriceWei: maxUint256,
       senderAddress: EthAddress.random(),
       onFatal,
+      ...overrides,
     });
   };
 
@@ -142,27 +145,10 @@ describe('ProverClaimBatchBuilder', () => {
     claimed = jest.fn(() => Promise.resolve(false));
   });
 
-  it('publishes multiple batches when claims overflow the per-batch item cap', async () => {
-    const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2), makeClaim(1_000_000n, 3)];
-    const builder = build(claims, { maxItemsPerBatch: 1 }, 50_000n);
-
-    await builder.onRange(range);
-
-    expect(publish).toHaveBeenCalledTimes(3);
-    // One claim per batch, tip-descending.
-    expect(publishedTips()).toEqual([[3_000_000n], [2_000_000n], [1_000_000n]]);
-
-    // Checkpoint persists only after every publish's confirmation resolves.
-    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
-    confirmedResolvers.forEach(r => r.resolve());
-    await builder.stop();
-    expect(setLastProcessedCheckpoint).toHaveBeenCalledTimes(1);
-    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
-  });
-
   it('stops the loop when the remainder is unprofitable, still persisting the checkpoint', async () => {
     const claims = [makeClaim(10_000_000n, 1), makeClaim(100n, 2)];
-    const builder = build(claims, { maxItemsPerBatch: 1 }, 50_000n);
+    // The gas cap fits one claim per batch, so the low-tip claim is left as its own remainder batch.
+    const builder = build(claims, 50_000n, undefined, new Set(), new Set(), { batchGasLimit: 50_000n });
 
     await builder.onRange(range);
 
@@ -181,7 +167,7 @@ describe('ProverClaimBatchBuilder', () => {
     claimed.mockImplementation((_portal: EthAddress, _epoch: EpochNumber, leafId: bigint) =>
       Promise.resolve(leafId === 1n),
     );
-    const builder = build(claims, {}, 50_000n);
+    const builder = build(claims, 50_000n);
 
     await builder.onRange(range);
 
@@ -196,7 +182,7 @@ describe('ProverClaimBatchBuilder', () => {
   it('excludes a claim the adaptor reports as cut off, still persisting the checkpoint', async () => {
     const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
     // The block-1 claim is cut off by a freeze; only the block-2 claim reaches the batch.
-    const builder = build(claims, {}, 50_000n, undefined, new Set([1]));
+    const builder = build(claims, 50_000n, undefined, new Set([1]));
 
     await builder.onRange(range);
 
@@ -211,7 +197,7 @@ describe('ProverClaimBatchBuilder', () => {
   it('excludes a claim the adaptor throws on, still publishing its same-portal siblings', async () => {
     const claims = [makeClaim(3_000_000n, 1), makeClaim(2_000_000n, 2)];
     // Anyone can publish a withdrawal log the signer refuses to sign; that claim must not abort the portal batch.
-    const builder = build(claims, {}, 50_000n, undefined, new Set(), new Set([1]));
+    const builder = build(claims, 50_000n, undefined, new Set(), new Set([1]));
 
     await builder.onRange(range);
 
@@ -225,7 +211,7 @@ describe('ProverClaimBatchBuilder', () => {
 
   it('returns from onRange before confirmations and defers the checkpoint until they resolve', async () => {
     const claims = [makeClaim(3_000_000n, 1)];
-    const builder = build(claims, {}, 50_000n);
+    const builder = build(claims, 50_000n);
 
     await builder.onRange(range); // returns at submission, before confirmations
     await new Promise(setImmediate);
@@ -238,7 +224,7 @@ describe('ProverClaimBatchBuilder', () => {
 
   it('pipelines two ranges and persists their checkpoints in range order', async () => {
     const claims = [makeClaim(3_000_000n, 1)];
-    const builder = build(claims, {}, 50_000n);
+    const builder = build(claims, 50_000n);
     const range2: CapturedRange = {
       epoch: EpochNumber(1),
       rangeStartCheckpoint: CheckpointNumber(3),
@@ -287,8 +273,6 @@ describe('ProverClaimBatchBuilder', () => {
       ({
         context: ctx,
         adaptor,
-        subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
-        policy: {},
       }) as any;
 
     const pool = {
@@ -301,6 +285,7 @@ describe('ProverClaimBatchBuilder', () => {
               ? Promise.reject(new Error('WrongPortal'))
               : Promise.resolve(50_000n),
         },
+        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
       }),
     } as any;
 
@@ -313,8 +298,9 @@ describe('ProverClaimBatchBuilder', () => {
       discoverer: { discover: () => Promise.resolve([claimA, claimB]) } as any,
       publisher: { publish } as any,
       store: { setLastProcessedCheckpoint } as any,
-      defaultClaimPolicy: zeroPolicy,
+      minBatchProfit: 0n,
       batchGasLimit: 10_000_000n,
+      maxClaimGasPriceWei: maxUint256,
       senderAddress: EthAddress.random(),
     });
 
@@ -328,10 +314,50 @@ describe('ProverClaimBatchBuilder', () => {
     expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
   });
 
+  it('waits to discover, publish, or persist until the gas price drops below the ceiling', async () => {
+    const claims = [makeClaim(3_000_000n, 1)];
+    let price = 100n;
+    const builder = build(claims, 50_000n, undefined, new Set(), new Set(), {
+      maxClaimGasPriceWei: 10n,
+      gasPricePollIntervalMs: 1,
+      getEffectiveGasPriceWei: () => Promise.resolve(price),
+    });
+
+    const pending = builder.onRange(range);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(publish).not.toHaveBeenCalled();
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+
+    price = 10n;
+    await pending;
+    expect(publishedTips()).toEqual([[3_000_000n]]);
+
+    confirmedResolvers.forEach(r => r.resolve());
+    await builder.stop();
+    expect(setLastProcessedCheckpoint).toHaveBeenCalledWith(lastCheckpoint);
+  });
+
+  it('rejects onRange when stopped while waiting for affordable gas, persisting nothing', async () => {
+    const claims = [makeClaim(3_000_000n, 1)];
+    const builder = build(claims, 50_000n, undefined, new Set(), new Set(), {
+      maxClaimGasPriceWei: 10n,
+      gasPricePollIntervalMs: 60_000,
+      getEffectiveGasPriceWei: () => Promise.resolve(100n),
+    });
+
+    const pending = builder.onRange(range);
+    await new Promise(setImmediate);
+    await builder.stop();
+
+    await expect(pending).rejects.toThrow(/stopped while waiting/);
+    expect(publish).not.toHaveBeenCalled();
+    expect(setLastProcessedCheckpoint).not.toHaveBeenCalled();
+  });
+
   it('goes fatal on a rejected confirmation: onFatal once, no persist, next onRange rejects', async () => {
     const onFatal = jest.fn();
     const claims = [makeClaim(3_000_000n, 1)];
-    const builder = build(claims, {}, 50_000n, onFatal);
+    const builder = build(claims, 50_000n, onFatal);
 
     await builder.onRange(range);
     confirmedResolvers[0].reject(new Error('reorged out or reverted'));

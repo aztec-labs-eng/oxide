@@ -5,14 +5,10 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { L1_TRANSACTION_GAS_CAP, portalId } from '../types.js';
-import {
-  EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS,
-  EARLY_SUBMIT__CLAIM_PER_ITEM_GAS,
-  ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
-} from './config.js';
+import { portalId } from '../types.js';
+import { ROLLUP__SUBMIT_EPOCH_PROOF_GAS } from './config.js';
 import { EpochProfitTracker, EpochProfitTrackerOptions } from './epoch_profit_tracker.js';
-import { DiscoveredClaim, ProverPortalConfig } from './types.js';
+import { DiscoveredClaim, EarlySubmitPortalConfig } from './types.js';
 
 describe('EpochProfitTracker', () => {
   const l1Portal = EthAddress.random();
@@ -42,11 +38,17 @@ describe('EpochProfitTracker', () => {
       (_, i) => ({ number: CheckpointNumber(i + 1), archive: { root: `0x${fork}${i + 1}` } }) as unknown as Checkpoint,
     );
 
+  /** Every claim count the tracker asked the flat-subsidy quote for, in call order. */
+  let quotedClaimCounts: bigint[];
+
   const portal = {
     context: { l1Portal, token, l2Portal: undefined, subsidyManager: EthAddress.random() },
     adaptor: {},
-    subsidyModel: { quoteBatch: () => Promise.resolve({ subsidy: 0n }) },
-  } as unknown as ProverPortalConfig;
+    quoteProverSubsidy: (numClaims: bigint) => {
+      quotedClaimCounts.push(numClaims);
+      return Promise.resolve(0n);
+    },
+  } as unknown as EarlySubmitPortalConfig;
 
   // Mainnet-scale pricing: 1 gwei of L1 gas and 2_000 USD per ETH.
   const GAS_PRICE_WEI = 10n ** 9n;
@@ -63,19 +65,18 @@ describe('EpochProfitTracker', () => {
 
   const getEffectiveGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
 
-  // The gas an epoch with one claim pays for: the claim batch (base + one item) plus the proof submission.
-  const CLAIM_BATCH_GAS = EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS;
-  const EPOCH_GAS = CLAIM_BATCH_GAS + ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
+  // The gas an epoch pays for is the proof submission alone; the claim batch's gas is not part of the cost.
+  const EPOCH_GAS = ROLLUP__SUBMIT_EPOCH_PROOF_GAS;
 
-  // The same gas, priced through the rates above: 840_000 gas at 1 gwei is 0.00084 ETH, or 1.68 USD at 2_000 USD
+  // The same gas, priced through the rates above: 640_000 gas at 1 gwei is 0.00064 ETH, or 1.28 USD at 2_000 USD
   // per ETH.
-  const EPOCH_GAS_COST = usd(1n, 68n);
+  const EPOCH_GAS_COST = usd(1n, 28n);
   // The tip on the discovered withdrawal, the only income. It is far above the gas to capture it, so the prefix
   // is profitable until an off-chain proving cost is charged.
   const REWARD = usd(100n);
-  // 100.00 reward − 1.68 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
+  // 100.00 reward − 1.28 gas. The proving cost is not subtracted yet: it is off-chain and configured, not derived
   // from the chain, and each test sets its own.
-  const PROFIT_BEFORE_PROVING = usd(98n, 32n);
+  const PROFIT_BEFORE_PROVING = usd(98n, 72n);
 
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
@@ -97,14 +98,7 @@ describe('EpochProfitTracker', () => {
       portals: [portal],
       priceOracle,
       getEffectiveGasPriceWei,
-      defaultClaimPolicy: {
-        minClaimProfit: 0n,
-        minClaimProfitMarginBps: 0n,
-        minBatchProfit: 0n,
-        minBatchProfitMarginBps: 0n,
-      },
       rollupSubmitEpochProofGas: ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
-      batchGasLimit: L1_TRANSACTION_GAS_CAP,
       minEpochProfit: 0n,
       minEpochProfitMarginBps: 0n,
       provingCostPerCheckpoint,
@@ -112,6 +106,7 @@ describe('EpochProfitTracker', () => {
 
   beforeEach(() => {
     covered = new Map();
+    quotedClaimCounts = [];
     discover = jest.fn(() => Promise.resolve([claim(REWARD)]));
   });
 
@@ -120,35 +115,35 @@ describe('EpochProfitTracker', () => {
     expect(decision.submit).toBe(true);
     expect(decision.details?.provingCostValue).toBe(0n);
     expect(decision.details?.profit).toBe(PROFIT_BEFORE_PROVING);
+    // The manager is asked for its flat quote for the one discovered claim.
+    expect(quotedClaimCounts).toEqual([1n]);
   });
 
-  it('charges the epoch for the proof gas on top of the claim batch', async () => {
+  it('charges the epoch for the proof submission gas only', async () => {
     const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
-    // The claim batch alone is 200_000 gas, or 0.40 USD. The epoch pays for the proof submission too, priced at
-    // the same gas price and through the same oracle.
     expect(decision.details?.totalGas).toBe(EPOCH_GAS);
     expect(decision.details?.totalGasCostValue).toBe(EPOCH_GAS_COST);
   });
 
   it('rejects the same prefix once the proving cost outweighs the profit', async () => {
-    // 110.00 to prove one checkpoint against 98.32 of profit leaves the epoch 11.68 short.
+    // 110.00 to prove one checkpoint against 98.72 of profit leaves the epoch 11.28 short.
     const decision = await makeTracker(usd(110n)).evaluate(EpochNumber(1), checkpoints(1));
     expect(decision.submit).toBe(false);
     expect(decision.details?.provingCostValue).toBe(usd(110n));
-    expect(decision.details?.profit).toBe(-usd(11n, 68n));
+    expect(decision.details?.profit).toBe(-usd(11n, 28n));
   });
 
   it('scales the proving cost with prefix length, rejecting a longer prefix with no extra claims', async () => {
-    // 40.00 per checkpoint: a 2-checkpoint prefix still clears (98.32 − 80.00), a 3-checkpoint one does not.
+    // 40.00 per checkpoint: a 2-checkpoint prefix still clears (98.72 − 80.00), a 3-checkpoint one does not.
     const short = await makeTracker(usd(40n)).evaluate(EpochNumber(1), checkpoints(2));
     expect(short.submit).toBe(true);
     expect(short.details?.provingCostValue).toBe(usd(80n));
-    expect(short.details?.profit).toBe(usd(18n, 32n));
+    expect(short.details?.profit).toBe(usd(18n, 72n));
 
     const long = await makeTracker(usd(40n)).evaluate(EpochNumber(2), checkpoints(3));
     expect(long.submit).toBe(false);
     expect(long.details?.provingCostValue).toBe(usd(120n));
-    expect(long.details?.profit).toBe(-usd(21n, 68n));
+    expect(long.details?.profit).toBe(-usd(21n, 28n));
   });
 
   it('declines a prefix with no tipped withdrawals without pricing it', async () => {
@@ -187,8 +182,8 @@ describe('EpochProfitTracker', () => {
 
     expect(discover).toHaveBeenCalledTimes(2);
     expect((discover.mock.calls[1] as unknown[])[1]).toHaveLength(2); // both checkpoints rediscovered
-    // 50.00 reward − 1.68 gas: the stale 100.00 claim is gone from the estimate.
-    expect(afterReorg.details?.profit).toBe(usd(48n, 32n));
+    // 50.00 reward − 1.28 gas: the stale 100.00 claim is gone from the estimate.
+    expect(afterReorg.details?.profit).toBe(usd(48n, 72n));
   });
 
   it('re-includes the claim once a reorg drops the first-prover coverage', async () => {
@@ -210,15 +205,14 @@ describe('EpochProfitTracker', () => {
   });
 
   it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
-    const makePortal = (quoteBatch: () => Promise<{ subsidy: bigint }>): ProverPortalConfig =>
+    const makePortal = (quoteProverSubsidy: () => Promise<bigint>): EarlySubmitPortalConfig =>
       ({
         context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, subsidyManager: EthAddress.random() },
         adaptor: {},
-        subsidyModel: { quoteBatch },
-        policy: {},
-      }) as unknown as ProverPortalConfig;
+        quoteProverSubsidy,
+      }) as unknown as EarlySubmitPortalConfig;
 
-    const claimFor = (p: ProverPortalConfig, tip: bigint): DiscoveredClaim =>
+    const claimFor = (p: EarlySubmitPortalConfig, tip: bigint): DiscoveredClaim =>
       ({
         portalId: portalId(p.context.l1Portal),
         checkpointNumber: CheckpointNumber(1),
@@ -228,7 +222,7 @@ describe('EpochProfitTracker', () => {
         leafId: 1n,
       }) as DiscoveredClaim;
 
-    const healthy = makePortal(() => Promise.resolve({ subsidy: 0n }));
+    const healthy = makePortal(() => Promise.resolve(0n));
     const broken = makePortal(() => Promise.reject(new Error('WrongPortal')));
     const claims = [claimFor(healthy, REWARD), claimFor(broken, REWARD)];
 
@@ -238,14 +232,7 @@ describe('EpochProfitTracker', () => {
       portals: [healthy, broken],
       priceOracle,
       getEffectiveGasPriceWei,
-      defaultClaimPolicy: {
-        minClaimProfit: 0n,
-        minClaimProfitMarginBps: 0n,
-        minBatchProfit: 0n,
-        minBatchProfitMarginBps: 0n,
-      },
       rollupSubmitEpochProofGas: ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
-      batchGasLimit: L1_TRANSACTION_GAS_CAP,
       minEpochProfit: 0n,
       minEpochProfitMarginBps: 0n,
       provingCostPerCheckpoint: 0n,

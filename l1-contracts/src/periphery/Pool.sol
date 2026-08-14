@@ -36,7 +36,7 @@ IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
  *
  *         One Portal per underlying ERC20 — governance registers each Portal before deposits,
  *         processors, or provers can target it, and the Pool refuses double-registration so two
- *         Portals can't claim the same token's escrow rail.
+ *         Portals can't claim the same token's escrow.
  *
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
@@ -88,25 +88,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   ///         for the earliest checkpoint covering a message may claim its prover reward.
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
-  event PortalRegistered(address indexed portal, address indexed token);
-  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the subsidy manager.
-  event WithdrawalsProcessed(
-    address indexed portal,
-    address indexed subsidyManager,
-    address indexed processor,
-    uint256 successCount,
-    uint256 totalProcessorTip,
-    uint256 totalProcessorSubsidy
-  );
-  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the subsidy manager.
-  event ProverClaimsProcessed(
-    address indexed portal,
-    address indexed subsidyManager,
-    address indexed prover,
-    uint256 successCount,
-    uint256 totalProverTip,
-    uint256 totalProverSubsidy
-  );
+  /// @notice The capture is the only on-chain record of who proved a checkpoint first, so off-chain provers index this
+  ///         event to find the block their capture landed in.
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct ProcessWithdrawalRequest {
@@ -124,6 +107,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 tip;
     uint256 subsidy;
     uint256 successCount;
+    uint256 totalPathLength;
+    uint256 startGas;
+    uint256 failedAttemptGas;
   }
 
   constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
@@ -158,8 +144,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
     // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
     token.forceApprove(address(_portal), type(uint256).max);
-
-    emit PortalRegistered(address(_portal), address(token));
   }
 
   // ─── deposit flow ───
@@ -295,91 +279,70 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   // ─── processor flow ───
 
+  /// @dev we return results and totalSubsidy as there is no way to get events or balance deltas from `eth_call`.
   function processWithdrawals(
     address _portal,
     IWithdrawalSubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals
-  ) external returns (ProcessResult[] memory results) {
-    IERC20 token = $tokenOf[ITippedPortal(_portal)];
-    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+  ) external returns (ProcessResult[] memory results, uint256 totalSubsidy) {
+    BatchTotals memory t;
+    t.startGas = gasleft();
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     results = new ProcessResult[](_withdrawals.length);
-    BatchTotals memory t;
-    ITippedPortal.RewardContext[] memory successContextsWithGaps =
-      new ITippedPortal.RewardContext[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
-      ProcessWithdrawalRequest calldata w = _withdrawals[i];
-
-      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, t.subsidy);
-
+      uint256 before = gasleft();
       try ITippedPortal(_portal)
-        .processWithdrawal(w.processData) returns (ITippedPortal.RewardContext memory portalContext) {
-        _assertContextsMatch(portalContext, w.subsidyContext);
+        .processWithdrawal(_withdrawals[i].processData) returns (ITippedPortal.RewardContext memory portalContext) {
+        _assertContextsMatch(portalContext, _withdrawals[i].subsidyContext);
         results[i].success = true;
-        successContextsWithGaps[t.successCount] = portalContext;
         t.successCount++;
         t.tip += portalContext.tip;
-        t.subsidy += subsidy;
+        t.totalPathLength += portalContext.pathLength;
       } catch {
-        // skip, leave results[i].success = false
+        // We don't subsidize gas of reverted withdrawals to prevent subsidy griefing
+        t.failedAttemptGas += before - gasleft();
       }
     }
 
     if (t.successCount > 0) {
-      ITippedPortal.RewardContext[] memory successContexts = _truncate(successContextsWithGaps, t.successCount);
-      t.subsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, successContexts, msg.sender);
+      t.subsidy = _subsidyManager.batchWithdrawalSubsidy(
+        _portal, t.successCount, t.totalPathLength, (t.startGas - gasleft()) - t.failedAttemptGas
+      );
     }
 
-    _settleTo(ITippedPortal(_portal), _subsidyManager, token, msg.sender, t.tip, t.subsidy);
-    emit WithdrawalsProcessed(_portal, address(_subsidyManager), msg.sender, t.successCount, t.tip, t.subsidy);
+    _settleTo(ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, t.tip, t.subsidy);
+    return (results, t.subsidy);
   }
 
   // ─── prover flow ───
 
-  /**
-   * @notice Batch of prover claims against `_portal`. `msg.sender` must be the prover.
-   * @param _portal Portal whose escrow holds the prover tips. Must be registered.
-   * @param _subsidyManager Caller-selected subsidy manager to draw subsidy from for this batch.
-   * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
-   *        context (operation selector, per-epoch anchor, advertised prover tip).
-   */
   function processProverClaims(
     ITippedPortal _portal,
     IWithdrawalSubsidyManager _subsidyManager,
     ProverClaimLib.ProverClaim[] calldata _claims
-  ) external {
+  ) external returns (uint256 totalSubsidy) {
+    uint256 totalTip;
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
-    uint256 totalProverTip = 0;
-    uint256 totalProverSubsidy = 0;
-    ITippedPortal.RewardContext[] memory contexts = new ITippedPortal.RewardContext[](_claims.length);
+    ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
 
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
-
       ITippedPortal.RewardContext memory portalContext =
-        ProverClaimLib.verify(_portal, msg.sender, c, _chainEnv(), $claimed, $firstProver);
+        ProverClaimLib.verify(_portal, msg.sender, c, chainEnv, $claimed, $firstProver);
       _assertContextsMatch(portalContext, c.subsidyContext);
 
-      totalProverTip += portalContext.tip;
-      totalProverSubsidy += subsidy;
-      contexts[i] = portalContext;
+      totalTip += portalContext.tip;
     }
 
-    if (_claims.length > 0) {
-      totalProverSubsidy += _subsidyManager.batchProverSubsidy(address(_portal), contexts, msg.sender);
-    }
+    totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
 
-    _settleTo(_portal, _subsidyManager, token, msg.sender, totalProverTip, totalProverSubsidy);
-    emit ProverClaimsProcessed(
-      address(_portal), address(_subsidyManager), msg.sender, _claims.length, totalProverTip, totalProverSubsidy
-    );
+    _settleTo(_portal, _subsidyManager, token, msg.sender, totalTip, totalSubsidy);
   }
 
   // ─── first-prover capture ───
@@ -469,19 +432,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     if (_totalSubsidy > 0) {
       _subsidyManager.release(_token, _totalSubsidy, _recipient);
     }
-  }
-
-  /// @dev Shrink `_padded` to `_length` entries in-place by overwriting its length prefix.
-  function _truncate(ITippedPortal.RewardContext[] memory _padded, uint256 _length)
-    internal
-    pure
-    returns (ITippedPortal.RewardContext[] memory)
-  {
-    require(_length <= _padded.length, Errors.Pool__TruncateLengthTooLarge());
-    assembly {
-      mstore(_padded, _length)
-    }
-    return _padded;
   }
 
   function _assertContextsMatch(ITippedPortal.RewardContext memory _a, ITippedPortal.RewardContext calldata _b)

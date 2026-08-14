@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
-
 import {Pool} from "@periphery/Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {OxidePortal} from "@core/OxidePortal.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -39,7 +34,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
     assertEq(results.length, 2);
     assertTrue(results[0].success);
@@ -50,21 +45,6 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     // Processor tips drained; prover tip of B remains in escrow (A has zero prover tip).
     assertEq(underlying.balanceOf(PROCESSOR), 15 ether);
     assertEq(underlying.balanceOf(address(portal)), 3 ether);
-  }
-
-  function test_GivenUnregisteredPortal_WhenProcess_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-unreg")
-  {
-    // Build a sibling Pool that never registered the default portal. Calling its
-    // processWithdrawals must reject.
-    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
-
-    vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
-    vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
   }
 
   function test_GivenMissingSubsidyManager_WhenProcess_ThenReverts()
@@ -92,7 +72,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
     assertEq(results.length, 0);
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
@@ -118,11 +98,14 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    (Pool.ProcessResult[] memory results, uint256 totalSubsidy) =
+      pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
     assertEq(results.length, 2);
     assertTrue(results[0].success);
     assertFalse(results[1].success);
+    // The manager is unconfigured, so it quotes nothing.
+    assertEq(totalSubsidy, 0);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -145,7 +128,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xB1B)), 2);
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
 
     assertEq(results.length, 2);
     assertFalse(results[0].success);
@@ -185,53 +168,5 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
     assertEq(underlying.balanceOf(PROCESSOR), 0);
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
-  }
-
-  /// Build a `Pool.ProcessWithdrawalRequest` for the default test portal: encodes a `withdraw`
-  /// `processData` blob the Pool will forward to `OxidePortal.processWithdrawal`, and a matching
-  /// `RewardContext` so the Pool's context-match check passes.
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = _recipient;
-    p.amount = _amount;
-    p.processorTip = _processorTip;
-    p.proverTip = _proverTip;
-    p.withdrawalId = _withdrawalId;
-    p.randomness = _seed;
-
-    bytes32[] memory path = _dummyPath();
-    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
-      content: _content(p),
-      epochNumber: p.epochNumber,
-      numCheckpointsInEpoch: 1,
-      leafIndex: p.leafIndex,
-      path: path,
-      checkpointNumber: p.checkpointNumber,
-      withdrawalId: p.withdrawalId,
-      teeSignature: _signTee(teePk, _finalDigest(p))
-    });
-
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: p.epochNumber,
-        messageLeafIndex: p.leafIndex,
-        pathLength: path.length,
-        tip: p.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: p.recipient, recipientAmount: p.amount - p.processorTip - p.proverTip
-          })
-        )
-      })
-    });
   }
 }

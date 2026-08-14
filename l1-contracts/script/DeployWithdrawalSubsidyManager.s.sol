@@ -7,76 +7,41 @@ import {console} from "forge-std/console.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {GasModelConfig} from "./GasModelConfig.sol";
 
 /**
  * @title DeployWithdrawalSubsidyManager
- * @notice Deploy a `WithdrawalSubsidyManager` for a portal and load its config from two
- *         sources: the measured gas model comes from the committed simplified config
- *         `config/oxide_subsidy_gas_model.json`. The business params (owner, per-op profit target +
- *         subsidy cap, gas-price ceiling) come from env, since they are governance choices the
- *         measurement can't produce. The ETH→token rate is priced live from the Chainlink ETH/USD
- *         feed at `OXIDE_PRICE_FEED`.
+ * @notice Deploy a `WithdrawalSubsidyManager` for a portal and set its pricing from env. Everything is a
+ *         governance choice: the gas price at which each operation type starts drawing subsidy and how much any one
+ *         operation may cost the manager. The ETH→token rate is priced live from the Chainlink ETH/USD feed at
+ *         `OXIDE_PRICE_FEED`.
  *
- * @dev Regenerate the model file after any change that moves gas:
- *        ./bootstrap.sh gas-model   # measures to generated/, folds to config/oxide_subsidy_gas_model.json
- *
- *      Deploy:
+ * @dev    Deploy:
  *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
- *        OXIDE_PROCESSOR_FIXED_PROFIT=.. OXIDE_PROCESSOR_MAX_SUBSIDY=.. \
- *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
- *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. \
- *        forge script
- *
- *      Per-selector overrides: OXIDE_FIXED_PROFIT_<suffix> / OXIDE_MAX_SUBSIDY_<suffix> / OXIDE_MIN_TIP_<suffix>
- *      (the model-file suffixes, e.g. OXIDE_MAX_SUBSIDY_refundFrozenNotes) override the rail-wide values for
- *      one selector. The min tip defaults to the selector's resolved fixed profit — the farm-safe floor.
- * script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
+ *        OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI=.. OXIDE_REFUND_SUBSIDY_START_PRICE_WEI=.. \
+ *        OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL=.. OXIDE_MAX_SUBSIDY_PER_REFUND=.. \
+ *        OXIDE_SUBSIDY_PER_PROVER_CLAIM=.. \
+ *        forge script script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
+ *
+ *      An unset cap deploys the manager switched off for the operation types it covers: they quote zero until
+ *      the owner sets one. The same applies to an unset per-claim prover subsidy.
  */
 contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
     address owner;
     address portal;
-    uint256 processorFixedProfit;
-    uint256 processorMaxSubsidy;
-    uint256 proverFixedProfit;
-    uint256 proverMaxSubsidy;
-    uint256 gasPriceCeilingWei;
-    uint256 maxPriorityFeeWei;
     address priceFeed;
-  }
-
-  /// @dev The four processor operation selectors the manager prices, with the suffix each uses in
-  ///      the model file's `opGas_<suffix>` key.
-  function _processorSelectors() internal pure returns (bytes4[4] memory sels, string[4] memory suffixes) {
-    sels = [
-      IOxidePortal.withdraw.selector,
-      IOxidePortal.refundFrozenNotes.selector,
-      IOxidePortal.refundFrozenDeposit.selector,
-      IOxidePortal.refundUnprocessedDeposit.selector
-    ];
-    suffixes = ["withdraw", "refundFrozenNotes", "refundFrozenDeposit", "refundUnprocessedDeposit"];
-  }
-
-  /// @dev The single selector that generates a prover claim, with its model-file key suffix.
-  function _proverSelectors() internal pure returns (bytes4[1] memory sels, string[1] memory suffixes) {
-    sels = [IOxidePortal.withdraw.selector];
-    suffixes = ["proverWithdraw"];
+    WithdrawalSubsidyManager.Pricing pricing;
   }
 
   function run() external returns (WithdrawalSubsidyManager manager) {
-    string memory cfg = vm.readFile(vm.envOr("OXIDE_SUBSIDY_GAS_CONFIG", string(GasModelConfig.GAS_MODEL_PATH)));
-
     vm.startBroadcast();
 
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
     manager = new WithdrawalSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
-    manager.setGasModels(_buildGasModels(cfg));
-    manager.setPricing(_buildPricing(p));
+    manager.setPricing(p.pricing);
 
     if (p.owner != deployer) {
       Ownable(address(manager)).transferOwnership(p.owner);
@@ -101,71 +66,17 @@ contract DeployWithdrawalSubsidyManager is Script {
     vm.writeJson(json, manifestPath);
   }
 
-  /// @dev Assemble the folded gas model (per-rail + per-selector) from the committed simplified config.
-  function _buildGasModels(string memory _cfg) internal pure returns (WithdrawalSubsidyManager.GasModels memory) {
-    (bytes4[4] memory procSels, string[4] memory procSuffixes) = _processorSelectors();
-    WithdrawalSubsidyManager.SelectorGasModel[] memory proc =
-      new WithdrawalSubsidyManager.SelectorGasModel[](procSels.length);
-    for (uint256 i = 0; i < procSels.length; i++) {
-      proc[i] =
-        WithdrawalSubsidyManager.SelectorGasModel(procSels[i], GasModelConfig.operationGasModel(_cfg, procSuffixes[i]));
-    }
-    (bytes4[1] memory provSels, string[1] memory provSuffixes) = _proverSelectors();
-    WithdrawalSubsidyManager.SelectorGasModel[] memory prov =
-      new WithdrawalSubsidyManager.SelectorGasModel[](provSels.length);
-    for (uint256 i = 0; i < provSels.length; i++) {
-      prov[i] =
-        WithdrawalSubsidyManager.SelectorGasModel(provSels[i], GasModelConfig.operationGasModel(_cfg, provSuffixes[i]));
-    }
-    return WithdrawalSubsidyManager.GasModels({gasModel: GasModelConfig.gasModel(_cfg), processor: proc, prover: prov});
-  }
-
-  /// @dev Assemble the pricing / economics: gas-to-token knobs (from env) plus per-selector profit config,
-  ///      rail-wide values overridable per selector via OXIDE_FIXED_PROFIT_<suffix> / OXIDE_MAX_SUBSIDY_<suffix>.
-  function _buildPricing(BusinessParams memory _p) internal view returns (WithdrawalSubsidyManager.Pricing memory) {
-    (bytes4[4] memory procSels, string[4] memory procSuffixes) = _processorSelectors();
-    WithdrawalSubsidyManager.SelectorConfig[] memory proc =
-      new WithdrawalSubsidyManager.SelectorConfig[](procSels.length);
-    for (uint256 i = 0; i < procSels.length; i++) {
-      proc[i] = WithdrawalSubsidyManager.SelectorConfig(
-        procSels[i], _opConfig(procSuffixes[i], _p.processorFixedProfit, _p.processorMaxSubsidy)
-      );
-    }
-    (bytes4[1] memory provSels, string[1] memory provSuffixes) = _proverSelectors();
-    WithdrawalSubsidyManager.SelectorConfig[] memory prov =
-      new WithdrawalSubsidyManager.SelectorConfig[](provSels.length);
-    for (uint256 i = 0; i < provSels.length; i++) {
-      prov[i] = WithdrawalSubsidyManager.SelectorConfig(
-        provSels[i], _opConfig(provSuffixes[i], _p.proverFixedProfit, _p.proverMaxSubsidy)
-      );
-    }
-    return WithdrawalSubsidyManager.Pricing({
-      gasPriceCeilingWei: _p.gasPriceCeilingWei, maxPriorityFeeWei: _p.maxPriorityFeeWei, processor: proc, prover: prov
-    });
-  }
-
-  function _opConfig(string memory _suffix, uint256 _defaultProfit, uint256 _defaultMax)
-    internal
-    view
-    returns (WithdrawalSubsidyManager.OperationConfig memory)
-  {
-    uint256 profit = vm.envOr(string.concat("OXIDE_FIXED_PROFIT_", _suffix), _defaultProfit);
-    return WithdrawalSubsidyManager.OperationConfig({
-      fixedProfitToken: profit,
-      maxSubsidyToken: vm.envOr(string.concat("OXIDE_MAX_SUBSIDY_", _suffix), _defaultMax),
-      minTipToken: vm.envOr(string.concat("OXIDE_MIN_TIP_", _suffix), profit)
-    });
-  }
-
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
     p.owner = vm.envOr("OXIDE_OWNER", _deployer);
     p.portal = vm.envAddress("OXIDE_PORTAL");
-    p.processorFixedProfit = vm.envOr("OXIDE_PROCESSOR_FIXED_PROFIT", uint256(0));
-    p.processorMaxSubsidy = vm.envOr("OXIDE_PROCESSOR_MAX_SUBSIDY", uint256(0));
-    p.proverFixedProfit = vm.envOr("OXIDE_PROVER_FIXED_PROFIT", uint256(0));
-    p.proverMaxSubsidy = vm.envOr("OXIDE_PROVER_MAX_SUBSIDY", uint256(0));
-    p.gasPriceCeilingWei = vm.envOr("OXIDE_GAS_PRICE_CEILING_WEI", uint256(10 gwei));
-    p.maxPriorityFeeWei = vm.envOr("OXIDE_MAX_PRIORITY_FEE_WEI", uint256(2 gwei));
     p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
+
+    p.pricing = WithdrawalSubsidyManager.Pricing({
+      withdrawalSubsidyStartPriceWei: vm.envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      refundSubsidyStartPriceWei: vm.envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      maxSubsidyPerWithdrawal: vm.envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0)),
+      maxSubsidyPerRefund: vm.envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0)),
+      subsidyPerProverClaim: vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0))
+    });
   }
 }
