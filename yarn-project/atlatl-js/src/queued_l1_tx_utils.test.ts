@@ -15,9 +15,9 @@ describe('QueuedL1TxUtils enqueueSend', () => {
 
   const receipt = { status: 'success' } as unknown as TransactionReceipt;
 
-  function makeWrapper(store?: unknown): QueuedL1TxUtils {
+  function makeWrapper(): QueuedL1TxUtils {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    return new QueuedL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false, store as any);
+    return new QueuedL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false);
   }
 
   /** The queue advances only when the sent tx is terminal, so every send stub needs a monitor stub as well. */
@@ -150,7 +150,7 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     const wrapper = makeWrapper();
 
     const { state, settled } = await wrapper.sendTransaction(request);
-    // A later internal join (rehydration, another send path) returns the same promise the send handed out.
+    // A later internal join (another send path) returns the same promise the send handed out.
     const joined = (wrapper as any).monitorTransaction(state);
     expect(joined).toBe(settled);
     // One base loop total: the queue starts it, `settled` and the join share it.
@@ -181,31 +181,6 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     await (wrapper as any).attemptTxCancellation(state);
 
     expect(state.status).toBe(TxUtilsState.NOT_MINED);
-  });
-
-  it('holds the first fresh send until rehydrated in-flight txs settle', async () => {
-    let releaseMonitor: (r: TransactionReceipt) => void;
-    const monitorGate = new Promise<TransactionReceipt>(resolve => (releaseMonitor = resolve));
-    jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any).mockReturnValue(monitorGate as never);
-    const rehydrated = { id: 1, nonce: 0, status: TxUtilsState.SENT, txHashes: ['0x1' as Hex] } as L1TxState;
-    const store = { loadStates: jest.fn(() => Promise.resolve([rehydrated])) };
-    const wrapper = makeWrapper(store);
-
-    await wrapper.loadStateAndResumeMonitoring();
-
-    const sendSpy = jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() =>
-      Promise.resolve({
-        txHash: '0x2' as Hex,
-        state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState,
-      }),
-    );
-    const send = wrapper.sendTransaction(request);
-    await sleep(0);
-    expect(sendSpy).not.toHaveBeenCalled();
-
-    releaseMonitor!(receipt);
-    await send;
-    expect(sendSpy).toHaveBeenCalledTimes(1);
   });
 
   it('scopes the gas-price override to a single sendTransactionWithGasPrice call', async () => {

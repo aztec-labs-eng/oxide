@@ -1,7 +1,7 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import { sleep } from '@aztec/foundation/sleep';
 
 import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -49,11 +49,9 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const revertProtectedRpc = signer
       ? resolveRevertProtectedRpc(config.l1RpcUrl, chainId, config.flashbotsBlockRange)
       : undefined;
-    const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
       ? createQueuedL1TxUtils(
           createExtendedL1Client([revertProtectedRpc?.l1RpcUrl ?? config.l1RpcUrl], signer.account, publicClient.chain),
-          l1TxStore,
           {
             ...RELAYER_V1_L1_TX_UTILS_CONFIG,
             ...(revertProtectedRpc && {
@@ -63,8 +61,12 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           },
         )
       : undefined;
-    if (l1TxUtils) {
-      await l1TxUtils.loadStateAndResumeMonitoring();
+    if (l1TxUtils && revertProtectedRpc) {
+      // A restart loses sight of txs in the relay's private mempool: they do not show in the pending nonce
+      // until the relay includes or drops them. Wait one full drop window so every pre-restart tx is terminal
+      // before the first new send; each poll loop then re-reads its outcome from the chain.
+      console.log(`waiting ${revertProtectedRpc.txTimeoutMs}ms for pre-restart L1 txs to become terminal`);
+      await sleep(revertProtectedRpc.txTimeoutMs);
     }
     const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, { chainId });
     console.log(
@@ -88,21 +90,11 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
 
     const deposits = config.modes.includes('deposits')
-      ? await startDepositRelayer(
-          config,
-          manifest.publicConfig,
-          state,
-          node,
-          publicClient,
-          chainId,
-          l1TxUtils,
-          l1TxStore,
-          priceOracle,
-        )
+      ? await startDepositRelayer(config, manifest.publicConfig, state, node, publicClient, chainId, l1TxUtils, priceOracle)
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, l1TxStore, priceOracle)
+      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, priceOracle)
       : undefined;
 
     const withdrawals =
@@ -198,7 +190,6 @@ async function startDepositRelayer(
   publicClient: ViemPublicClient,
   chainId: bigint,
   l1TxUtils: QueuedL1TxUtils | undefined,
-  l1TxStore: IL1TxStore | undefined,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
@@ -208,7 +199,6 @@ async function startDepositRelayer(
     node,
     publicClient,
     l1TxUtils,
-    l1TxStore,
     store: state,
     registry,
     sipaBroadcaster,
@@ -234,7 +224,6 @@ function startL1OperationRelayer(
   state: StateStore,
   node: AztecNode,
   l1TxUtils: QueuedL1TxUtils | undefined,
-  l1TxStore: IL1TxStore | undefined,
   priceOracle: ChainlinkPriceOracle,
 ): L1OperationRelayer {
   const relayer = L1OperationRelayer.create({
@@ -245,7 +234,6 @@ function startL1OperationRelayer(
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
-    l1TxStore,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
     pollIntervalMs: config.l1OperationsPollIntervalMs,

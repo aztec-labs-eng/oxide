@@ -1,6 +1,5 @@
 import {
   type GasPrice,
-  type IL1TxStore,
   type L1BlobInputs,
   type L1TxConfig,
   type L1TxRequest,
@@ -36,7 +35,7 @@ export interface SentL1Tx {
  *   instead of stranding a gap that blocks every queued tx behind it.
  * - A send can pin an exact gas price instead of taking the network estimate.
  * - Monitoring is intrinsic, not caller-initiated: every send returns `settled` for the loop the queue already
- *   runs (memoized per state, shared with startup rehydration).
+ *   runs (memoized per state).
  * - Cancellations are never sent (see `attemptTxCancellation`): they always cost gas, while through a
  *   revert-protected relay an expired tx already died for free.
  *
@@ -89,9 +88,9 @@ export class QueuedL1TxUtils extends L1TxUtils {
   }
 
   /**
-   * Memoizes the base monitor loop per state: the queue, `settled` consumers, and `loadStateAndResumeMonitoring`
-   * all join a single loop (the base class has no guard against two concurrent loops on one state). An already
-   * terminal state settles immediately with the live loop's contract, which covers late joins.
+   * Memoizes the base monitor loop per state: the queue and `settled` consumers all join a single loop (the base
+   * class has no guard against two concurrent loops on one state). An already terminal state settles immediately
+   * with the live loop's contract, which covers late joins.
    */
   protected override monitorTransaction(state: L1TxState): Promise<TransactionReceipt> {
     const existing = this.monitors.get(state);
@@ -113,8 +112,7 @@ export class QueuedL1TxUtils extends L1TxUtils {
   /**
    * Never sends a cancellation. Per-tx `txConfigOverrides` can re-enable `cancelTxOnTimeout` past the instance
    * config, so this override is the guarantee. The base timeout path delegates the NOT_MINED transition to the
-   * cancellation flow, so it must happen here. A legacy CANCELLED state rehydrated from the store is only watched
-   * (the monitor loop re-broadcasts nothing while `maxSpeedUpAttempts` is 0).
+   * cancellation flow, so it must happen here.
    */
   protected override async attemptTxCancellation(state: L1TxState): Promise<void> {
     this.logger.warn(`Not cancelling timed out L1 transaction with nonce ${state.nonce}: cancellations are disabled`, {
@@ -122,21 +120,6 @@ export class QueuedL1TxUtils extends L1TxUtils {
       txHashes: state.txHashes,
     });
     await this.updateState(state, TxUtilsState.NOT_MINED);
-  }
-
-  /**
-   * Rehydrated in-flight txs also hold the queue: the first fresh send after a restart waits for them to settle
-   * and reuses a freed nonce instead of stacking behind a stale one. `monitorTransaction` here joins the
-   * (memoized) loops the base class already started via virtual dispatch.
-   */
-  public override async loadStateAndResumeMonitoring(): Promise<void> {
-    await super.loadStateAndResumeMonitoring();
-    const pending = this.txs
-      .filter(state => !TerminalTxUtilsState.includes(state.status))
-      .map(state => this.monitorTransaction(state));
-    if (pending.length > 0) {
-      this.sendQueue = this.sendQueue.then(() => Promise.allSettled(pending)).then(() => undefined);
-    }
   }
 
   private enqueueSend(fn: () => Promise<{ txHash: Hex; state: L1TxState }>): Promise<SentL1Tx> {
@@ -158,11 +141,10 @@ export class QueuedL1TxUtils extends L1TxUtils {
 
 export function createQueuedL1TxUtils(
   wallet: ExtendedViemWalletClient,
-  store?: IL1TxStore,
   config?: Partial<L1TxUtilsConfig>,
 ): QueuedL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
   // This class never sends cancellations; force the config off regardless of what the caller supplies.
   const mergedConfig = { ...config, cancelTxOnTimeout: false };
-  return new QueuedL1TxUtils(client, address, signingCallback, undefined, undefined, mergedConfig, false, store);
+  return new QueuedL1TxUtils(client, address, signingCallback, undefined, undefined, mergedConfig, false);
 }
