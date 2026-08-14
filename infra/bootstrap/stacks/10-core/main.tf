@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.14.0, < 1.15.0"
+  required_version = ">= 1.15.0, < 1.16.0"
 
   required_providers {
     aws = {
@@ -35,9 +35,10 @@ locals {
 }
 
 module "app_kms" {
-  source      = "../../../modules/kms-key"
-  description = "Customer-managed KMS key for oxide ${var.deployment_env_name} workloads (S3, ECR, Secrets Manager, EBS)."
-  alias       = local.app_kms_alias
+  source                  = "../../../modules/kms-key"
+  description             = "Customer-managed KMS key for oxide ${var.deployment_env_name} workloads (S3, ECR, Secrets Manager, EBS)."
+  deletion_window_in_days = var.ephemeral ? 7 : 30
+  alias                   = local.app_kms_alias
 }
 
 data "aws_iam_openid_connect_provider" "github" {
@@ -178,6 +179,11 @@ variable "deployment_env_name" {
     condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.deployment_env_name))
     error_message = "deployment_env_name must be 2-31 lowercase letters, digits, or hyphens."
   }
+}
+
+variable "ephemeral" {
+  type    = bool
+  default = false
 }
 
 variable "region" {

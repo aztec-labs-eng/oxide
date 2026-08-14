@@ -17,3 +17,13 @@ variable "policy_json" {
   type        = string
   default     = null
 }
+
+variable "deletion_window_in_days" {
+  description = "Waiting period before KMS permanently deletes a destroyed key. Use 7 only for disposable environments."
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.deletion_window_in_days >= 7 && var.deletion_window_in_days <= 30
+    error_message = "deletion_window_in_days must be between 7 and 30."
+  }
+}

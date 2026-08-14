@@ -77,6 +77,12 @@ variable "container_insights" {
   default     = false
 }
 
+variable "force_destroy_bucket" {
+  description = "Delete all EIF object versions during destroy. Enable only for disposable environments."
+  type        = bool
+  default     = false
+}
+
 variable "registrar_eth_low_threshold" {
   description = "RegistrarEthBalance alarm threshold, in ETH."
   type        = number

@@ -28,6 +28,7 @@ module "bucket" {
   name            = var.bucket_name
   kms_key_arn     = var.kms_key_arn
   log_bucket_name = var.log_bucket_name
+  force_destroy   = var.force_destroy_bucket
   tags            = merge(var.tags, { "oxide:purpose" = var.purpose })
 }
 

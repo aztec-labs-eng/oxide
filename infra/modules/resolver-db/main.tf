@@ -36,7 +36,7 @@ resource "aws_secretsmanager_secret" "master" {
   description = "resolver store master credential ({username, password} JSON). Consumed by RDS Proxy and by the composed connection URL. No rotation schedule — see modules/resolver-db/README.md."
   kms_key_id  = var.kms_key_arn
 
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.ephemeral ? 0 : 7
   tags                    = var.tags
 }
 
@@ -132,7 +132,7 @@ resource "aws_vpc_security_group_egress_rule" "proxy_to_db" {
 
 resource "aws_db_instance" "this" {
   # checkov:skip=CKV_AWS_157:Single-AZ by design — the store holds ≤1 day of re-derivable resolution state and a failover replica doubles the fixed monthly cost.
-  # checkov:skip=CKV_AWS_293:Deletion protection IS enabled (deletion_protection = true below); checkov misreads the attribute on some versions.
+  # checkov:skip=CKV_AWS_293:Deletion protection is enabled for durable environments; only explicit ephemeral environments disable it.
   # checkov:skip=CKV_AWS_353:Performance Insights adds cost for a t4g.micro whose query set is four statements; CloudWatch metrics suffice.
   # checkov:skip=CKV_AWS_354:Performance Insights is off, so its KMS key is moot.
   identifier     = "oxide-${var.name}"
@@ -157,9 +157,9 @@ resource "aws_db_instance" "this" {
 
   backup_retention_period   = var.backup_retention_days
   copy_tags_to_snapshot     = true
-  deletion_protection       = true
-  skip_final_snapshot       = false
-  final_snapshot_identifier = "oxide-${var.name}-final"
+  deletion_protection       = !var.ephemeral
+  skip_final_snapshot       = var.ephemeral
+  final_snapshot_identifier = var.ephemeral ? null : "oxide-${var.name}-final"
 
   auto_minor_version_upgrade      = true
   performance_insights_enabled    = false

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 #
-# Plan or apply one root in the split oxide-infra bootstrap.
+# Plan, apply, or destroy one root in the split oxide-infra bootstrap.
 #
 # Usage:
 #   scripts/terraform-stack.sh plan  <stack>
 #   scripts/terraform-stack.sh apply <stack> [--yes]
+#   scripts/terraform-stack.sh destroy-plan <stack>
+#   scripts/terraform-stack.sh destroy      <stack> [--yes]
 #
-# Direct applies require a typed deployment-env confirmation unless --yes is
-# supplied. bootstrap.sh supplies --yes only after confirming the complete wave.
+# Direct apply/destroy operations require a typed deployment-env confirmation
+# unless --yes is supplied. bootstrap.sh supplies --yes only after confirming
+# the complete wave.
 
 set -euo pipefail
 
@@ -51,8 +54,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$ACTION" in
-  plan|apply) ;;
-  *) die "action must be 'plan' or 'apply' (got '${ACTION}')." ;;
+  plan|apply|destroy-plan|destroy) ;;
+  *) die "action must be 'plan', 'apply', 'destroy-plan', or 'destroy' (got '${ACTION}')." ;;
 esac
 
 case "$STACK" in
@@ -69,6 +72,7 @@ esac
 TFVARS="$BOOTSTRAP_DIR/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 STACK_DIR="$STACKS_DIR/$STACK"
 PLAN_FILE="$STACK_DIR/tfplan"
+DESTROY_PLAN_FILE="$STACK_DIR/tfplan.destroy"
 
 tfvar() {
   sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$TFVARS" \
@@ -83,10 +87,16 @@ command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
 ACCOUNT_ID="$(tfvar account_id)"
 REGION="$(tfvar region)"
 EC2_KEY="$(tfvar ec2_key_name)"
+EPHEMERAL="$(tfvar ephemeral)"
 
 [ -n "$ACCOUNT_ID" ] || die "could not read account_id from $TFVARS"
 [ -n "$REGION" ] || die "could not read region from $TFVARS"
 [ -n "$EC2_KEY" ] || die "could not read ec2_key_name from $TFVARS"
+
+if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
+  && [ "$EPHEMERAL" != "true" ]; then
+  die "automated destroy is limited to tfvars with ephemeral = true."
+fi
 
 export AWS_REGION="$REGION"
 
@@ -119,14 +129,21 @@ init_remote() {
   )
 }
 
-confirm_direct_apply() {
+confirm_direct_action() {
+  local verb="$1"
+
   if [ "$AUTO_YES" = true ]; then
     return
   fi
 
   local reply
-  read -r -p "Apply ${STACK} to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
-  [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] || die "aborted (got '${reply}')."
+  if [ "$verb" = "destroy" ]; then
+    read -r -p "Destroy ${STACK} in account ${ACTUAL_ACCOUNT}? Type 'destroy ${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+    [ "$reply" = "destroy ${DEPLOYMENT_ENV_NAME}" ] || die "aborted (got '${reply}')."
+  else
+    read -r -p "Apply ${STACK} to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+    [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] || die "aborted (got '${reply}')."
+  fi
 }
 
 ensure_ec2_key_pair() {
@@ -147,9 +164,42 @@ ensure_ec2_key_pair() {
     || die "key pair ${EC2_KEY} is missing in AWS but ${pem} already exists locally; resolve by hand to avoid clobbering it."
 
   mkdir -p "$HOME/.ssh"
-  aws ec2 create-key-pair --key-name "$EC2_KEY" --query KeyMaterial --output text > "$pem"
+  aws ec2 create-key-pair \
+    --key-name "$EC2_KEY" \
+    --tag-specifications "ResourceType=key-pair,Tags=[{Key=oxide:bootstrap-owned,Value=true},{Key=oxide:deployment-env,Value=${DEPLOYMENT_ENV_NAME}}]" \
+    --query KeyMaterial \
+    --output text > "$pem"
   chmod 600 "$pem"
   echo "[$STACK] key pair ${EC2_KEY}: created, private key at ${pem}"
+}
+
+remove_owned_ec2_key_pair() {
+  [ "$STACK" = "20-platform" ] || return 0
+
+  local owned_count
+  owned_count="$(aws ec2 describe-key-pairs \
+    --key-names "$EC2_KEY" \
+    --filters \
+      "Name=tag:oxide:bootstrap-owned,Values=true" \
+      "Name=tag:oxide:deployment-env,Values=${DEPLOYMENT_ENV_NAME}" \
+    --query 'length(KeyPairs)' \
+    --output text 2>/dev/null || true)"
+
+  if [ "$owned_count" != "1" ]; then
+    echo "[$STACK] key pair ${EC2_KEY}: absent or not bootstrap-owned; preserving"
+    return 0
+  fi
+
+  aws ec2 delete-key-pair --key-name "$EC2_KEY"
+  echo "[$STACK] key pair ${EC2_KEY}: deleted"
+
+  local pem="$HOME/.ssh/${EC2_KEY}.pem"
+  if [ -f "$pem" ]; then
+    local backup
+    backup="${pem}.destroyed.$(date -u +%Y%m%dT%H%M%SZ)"
+    mv "$pem" "$backup"
+    echo "[$STACK] local private key retained at ${backup}"
+  fi
 }
 
 case "$ACTION" in
@@ -175,7 +225,7 @@ case "$ACTION" in
   apply)
     [ -f "$PLAN_FILE" ] || die "saved plan not found for $STACK; run plan first."
 
-    confirm_direct_apply
+    confirm_direct_action apply
     ensure_ec2_key_pair
 
     echo "[$STACK] apply (parallelism ${TF_PARALLELISM})"
@@ -191,5 +241,46 @@ case "$ACTION" in
     fi
 
     rm -f "$PLAN_FILE"
+    ;;
+
+  destroy-plan)
+    rm -f "$DESTROY_PLAN_FILE"
+    echo "[$STACK] init (${STATE_KEY})"
+    init_remote
+    echo "[$STACK] destroy plan (parallelism ${TF_PARALLELISM})"
+    if ! (
+      cd "$STACK_DIR"
+      terraform plan \
+        -destroy \
+        -input=false \
+        -parallelism="$TF_PARALLELISM" \
+        -var-file="$TFVARS" \
+        -out="$DESTROY_PLAN_FILE"
+    ); then
+      rm -f "$DESTROY_PLAN_FILE"
+      die "destroy plan failed for $STACK."
+    fi
+    ;;
+
+  destroy)
+    [ -f "$DESTROY_PLAN_FILE" ] \
+      || die "saved destroy plan not found for $STACK; run destroy-plan first."
+
+    confirm_direct_action destroy
+
+    echo "[$STACK] destroy (parallelism ${TF_PARALLELISM})"
+    if ! (
+      cd "$STACK_DIR"
+      terraform apply \
+        -input=false \
+        -parallelism="$TF_PARALLELISM" \
+        "$DESTROY_PLAN_FILE"
+    ); then
+      rm -f "$DESTROY_PLAN_FILE"
+      die "destroy failed for $STACK; state may have changed, so a fresh destroy plan is required."
+    fi
+
+    remove_owned_ec2_key_pair
+    rm -f "$DESTROY_PLAN_FILE"
     ;;
 esac

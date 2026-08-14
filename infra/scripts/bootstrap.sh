@@ -9,10 +9,11 @@
 # producers exist.
 #
 # Usage:
-#   scripts/bootstrap.sh [--yes]
+#   scripts/bootstrap.sh [apply] [--yes]
+#   scripts/bootstrap.sh destroy [--yes]
 #
 # Environment overrides:
-#   DEPLOYMENT_ENV_NAME  deployment env to apply (default: dev)
+#   DEPLOYMENT_ENV_NAME  deployment env to operate on (default: dev)
 #   AWS_PROFILE          AWS profile / SSO session (default: inherited)
 #   TF_PARALLELISM       Terraform graph concurrency per state (default: 8)
 #   TF_STATE_CONCURRENCY number of state operations run together (default: 4)
@@ -28,6 +29,7 @@ DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
+BOOTSTRAP_ACTION=apply
 
 usage() {
   sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
@@ -40,6 +42,7 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    apply|destroy) BOOTSTRAP_ACTION="$1" ;;
     --yes) AUTO_YES=true ;;
     -h|--help)
       usage
@@ -77,10 +80,15 @@ command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
 ACCOUNT_ID="$(tfvar account_id)"
 REGION="$(tfvar region)"
 EC2_KEY="$(tfvar ec2_key_name)"
+EPHEMERAL="$(tfvar ephemeral)"
 
 [ -n "$ACCOUNT_ID" ] || die "could not read account_id from $TFVARS"
 [ -n "$REGION" ] || die "could not read region from $TFVARS"
 [ -n "$EC2_KEY" ] || die "could not read ec2_key_name from $TFVARS"
+
+if [ "$BOOTSTRAP_ACTION" = "destroy" ] && [ "$EPHEMERAL" != "true" ]; then
+  die "automated destroy is limited to tfvars with ephemeral = true."
+fi
 
 export AWS_REGION="$REGION"
 export TF_PARALLELISM
@@ -105,6 +113,8 @@ ensure_state_bucket() {
   if aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
     echo "state bucket ${STATE_BUCKET}: exists"
   else
+    [ "$BOOTSTRAP_ACTION" != "destroy" ] \
+      || die "state bucket ${STATE_BUCKET} is missing; there is no remote state to destroy."
     echo "state bucket ${STATE_BUCKET}: creating"
     if [ "$REGION" = "us-east-1" ]; then
       aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null
@@ -114,6 +124,10 @@ ensure_state_bucket() {
         --region "$REGION" \
         --create-bucket-configuration "LocationConstraint=${REGION}" >/dev/null
     fi
+  fi
+
+  if [ "$BOOTSTRAP_ACTION" = "destroy" ]; then
+    return 0
   fi
 
   aws s3api put-public-access-block \
@@ -141,6 +155,7 @@ ensure_state_bucket
 cat <<EOF
 
 oxide-infra split bootstrap
+  action                : ${BOOTSTRAP_ACTION}
   env                   : ${DEPLOYMENT_ENV_NAME}
   account               : ${ACTUAL_ACCOUNT}
   region                : ${REGION}
@@ -174,8 +189,8 @@ run_bounded() {
   local -a pids=()
 
   for stack in "$@"; do
-    if [ "$action" = "apply" ]; then
-      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" apply "$stack" --yes &
+    if [ "$action" = "apply" ] || [ "$action" = "destroy" ]; then
+      DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" --yes &
     else
       DEPLOYMENT_ENV_NAME="$DEPLOYMENT_ENV_NAME" "$STACK_TOOL" "$action" "$stack" &
     fi
@@ -195,6 +210,8 @@ run_bounded() {
 }
 
 confirm_wave() {
+  local action="$1"
+  shift
   local wave_name="$1"
   shift
 
@@ -205,12 +222,18 @@ confirm_wave() {
   local reply
   echo
   echo "Plans are ready for ${wave_name}: $*"
-  read -r -p "Apply this wave to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
-  [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] \
-    || die "aborted before ${wave_name} (got '${reply}'). Earlier waves, if any, remain applied."
+  if [ "$action" = "destroy" ]; then
+    read -r -p "Destroy this wave in account ${ACTUAL_ACCOUNT}? Type 'destroy ${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+    [ "$reply" = "destroy ${DEPLOYMENT_ENV_NAME}" ] \
+      || die "aborted before ${wave_name} (got '${reply}'). Earlier destroy waves, if any, remain destroyed."
+  else
+    read -r -p "Apply this wave to account ${ACTUAL_ACCOUNT}? Type '${DEPLOYMENT_ENV_NAME}' to proceed: " reply
+    [ "$reply" = "$DEPLOYMENT_ENV_NAME" ] \
+      || die "aborted before ${wave_name} (got '${reply}'). Earlier waves, if any, remain applied."
+  fi
 }
 
-run_wave() {
+run_apply_wave() {
   local wave_name="$1"
   shift
   local -a stacks=("$@")
@@ -220,7 +243,7 @@ run_wave() {
   run_bounded plan "${stacks[@]}" \
     || die "${wave_name} planning failed; no state in this wave was applied."
 
-  confirm_wave "$wave_name" "${stacks[@]}"
+  confirm_wave apply "$wave_name" "${stacks[@]}"
 
   echo
   echo "== ${wave_name}: apply =="
@@ -228,27 +251,46 @@ run_wave() {
     || die "${wave_name} apply failed. Some independent states in the wave may have completed; inspect them before retrying."
 }
 
-# The bucket already exists, so this root starts directly on remote state and
-# creates only the plan-only CI identity.
-run_wave "wave 00 (backend access)" \
-  00-backend
+run_destroy_wave() {
+  local wave_name="$1"
+  shift
+  local -a stacks=("$@")
 
-run_wave "wave 10 (shared core)" \
-  10-core
+  echo
+  echo "== ${wave_name}: destroy plan =="
+  run_bounded destroy-plan "${stacks[@]}" \
+    || die "${wave_name} destroy planning failed; no state in this wave was destroyed."
 
-# These roots consume core through data sources but have no links to one another.
-run_wave "wave 20 (independent platform branches)" \
-  20-platform \
-  20-tee-fleet \
-  20-tee-ami \
-  20-resolver
+  confirm_wave destroy "$wave_name" "${stacks[@]}"
 
-# Both tails depend on wave 20, but neither depends on the other.
-run_wave "wave 30 (observability and access)" \
-  30-observability \
-  30-access
+  echo
+  echo "== ${wave_name}: destroy =="
+  run_bounded destroy "${stacks[@]}" \
+    || die "${wave_name} destroy failed. Some independent states in the wave may have completed; inspect them before retrying."
+}
 
-cat <<EOF
+if [ "$BOOTSTRAP_ACTION" = "apply" ]; then
+  # The bucket already exists, so this root starts directly on remote state and
+  # creates only the plan-only CI identity.
+  run_apply_wave "wave 00 (backend access)" \
+    00-backend
+
+  run_apply_wave "wave 10 (shared core)" \
+    10-core
+
+  # These roots consume core through data sources but have no links to one another.
+  run_apply_wave "wave 20 (independent platform branches)" \
+    20-platform \
+    20-tee-fleet \
+    20-tee-ami \
+    20-resolver
+
+  # Both tails depend on wave 20, but neither depends on the other.
+  run_apply_wave "wave 30 (observability and access)" \
+    30-observability \
+    30-access
+
+  cat <<EOF
 
 Bootstrap apply complete for '${DEPLOYMENT_ENV_NAME}'.
 
@@ -258,3 +300,30 @@ Every stack now has an independent backend key under:
 Secret values and the deployment-env manifest remain operator-owned and must be
 seeded out of band as documented in infra/bootstrap/README.md.
 EOF
+else
+  # Consumers must disappear before their producers so every destroy plan can
+  # still resolve its cross-state AWS/SSM data sources.
+  run_destroy_wave "wave 30 (observability and access)" \
+    30-observability \
+    30-access
+
+  run_destroy_wave "wave 20 (independent platform branches)" \
+    20-platform \
+    20-tee-fleet \
+    20-tee-ami \
+    20-resolver
+
+  run_destroy_wave "wave 10 (shared core)" \
+    10-core
+
+  run_destroy_wave "wave 00 (backend access)" \
+    00-backend
+
+  cat <<EOF
+
+Bootstrap destroy complete for '${DEPLOYMENT_ENV_NAME}'.
+
+The state bucket and empty per-stack state records were intentionally retained:
+  s3://oxide-infra-tfstate-${ACCOUNT_ID}/oxide-infra/${DEPLOYMENT_ENV_NAME}/
+EOF
+fi

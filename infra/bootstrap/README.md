@@ -55,7 +55,7 @@ sources. No root reads another Terraform state.
 
 ## Apply
 
-Prerequisites are an AdministratorAccess SSO session, Terraform 1.14.x, the
+Prerequisites are an AdministratorAccess SSO session, Terraform 1.15.x, the
 account's GitHub Actions OIDC provider, and an environment file under
 `deployment-envs/`.
 
@@ -81,6 +81,24 @@ infra/scripts/terraform-stack.sh plan 20-resolver
 infra/scripts/terraform-stack.sh apply 20-resolver
 ```
 
+## Destroying a disposable environment
+
+Automated destruction is intentionally limited to environment files containing
+`ephemeral = true`. It plans and destroys the dependency waves in reverse order
+so every consumer can still resolve its producer data sources:
+
+```bash
+export AWS_PROFILE=oxide
+export DEPLOYMENT_ENV_NAME=sandbox
+infra/scripts/bootstrap.sh destroy
+```
+
+The state bucket is retained. Ephemeral environments delete versioned site/EIF
+objects, ECR images, secrets without a recovery wait, and the resolver database
+without a final snapshot. KMS deletion is scheduled with AWS's minimum seven-day
+waiting period. An EC2 key pair created by the bootstrap is tagged as owned and
+deleted; its local PEM is renamed with a `.destroyed.<timestamp>` suffix.
+
 Every root, including `00-backend`, starts directly on S3. The state bucket is
 intentionally outside Terraform because it must predate every Terraform state
 and must survive the destruction of all roots. This layout assumes clean,
@@ -94,5 +112,7 @@ seed the deployment-env secrets and initial manifest object out of band after a
 fresh bootstrap. Runtime deploys retain ownership of version-scoped SSM values;
 Terraform must not manage those values or it will fight the deploy workflow.
 
-The plan workflow runs every root independently with `-refresh=false` and
-`-lock=false` under `oxide-ci-readonly`. It never applies.
+The plan workflow uses one matrix per dependency wave, joined with `needs` in
+the same `00 -> 10 -> 20 -> 30` order as the local coordinator. Wave 20 runs up
+to four Linux jobs concurrently. Plans use `-refresh=false` and `-lock=false`
+under `oxide-ci-readonly`; CI never applies.

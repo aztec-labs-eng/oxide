@@ -8,12 +8,13 @@ on:
       - "infra/scripts/bootstrap.sh"
       - "infra/scripts/terraform-stack.sh"
       - ".github/workflows/infra-bootstrap.yml"
+      - ".github/workflows/infra-bootstrap-plan-stack.yml"
   workflow_dispatch:
     inputs:
       deployment_env:
         description: Target deployment env.
         type: choice
-        options: [dev, staging]
+        options: [dev, staging, sandbox]
         default: dev
 
 permissions:
@@ -24,89 +25,54 @@ concurrency:
   group: infra-bootstrap-plan-${{ github.event.inputs.deployment_env || 'dev' }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  TF_VERSION: "1.14.9"
-  AWS_REGION: us-east-1
-  TF_DEPLOYMENT_ENV: ${{ github.event.inputs.deployment_env || 'dev' }}
-  TF_PARALLELISM: "8"
-
 jobs:
-  plan:
-    name: plan ${{ matrix.stack }}
-    runs-on: ubuntu-latest
+  plan-wave-00:
+    name: wave 00 / ${{ matrix.stack }}
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        stack:
-          - 00-backend
-          - 10-core
-          - 20-platform
-          - 20-tee-fleet
-          - 20-tee-ami
-          - 20-resolver
-          - 30-observability
-          - 30-access
+        stack: [00-backend]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      deployment_env: ${{ github.event.inputs.deployment_env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-    steps:
-      - uses: actions/checkout@v4
+  plan-wave-10:
+    name: wave 10 / ${{ matrix.stack }}
+    needs: plan-wave-00
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [10-core]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      deployment_env: ${{ github.event.inputs.deployment_env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
+  plan-wave-20:
+    name: wave 20 / ${{ matrix.stack }}
+    needs: plan-wave-10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [20-platform, 20-tee-fleet, 20-tee-ami, 20-resolver]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      deployment_env: ${{ github.event.inputs.deployment_env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      - name: terraform fmt
-        run: terraform fmt -check -recursive infra
-
-      - name: Resolve deployment env account
-        id: env-config
-        working-directory: infra/bootstrap
-        run: |
-          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars")"
-          [ -n "$account_id" ] || { echo "no account_id in deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" >&2; exit 1; }
-          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: terraform init
-        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
-            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/${{ matrix.stack }}.tfstate" \
-            -backend-config="region=${AWS_REGION}" \
-            -backend-config="encrypt=true" \
-            -backend-config="use_lockfile=true"
-
-      - name: terraform validate
-        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
-        run: terraform validate
-
-      - name: terraform plan
-        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
-        run: |
-          terraform plan -input=false -lock=false -refresh=false \
-            -parallelism="${TF_PARALLELISM}" \
-            -var-file="../../deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" \
-            -out=tfplan
-
-      - name: Render plan to job summary
-        working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
-        run: |
-          {
-            echo "## \`${{ matrix.stack }}\` (\`${TF_DEPLOYMENT_ENV}\`)"
-            echo '```'
-            terraform show -no-color tfplan
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload plan
-        uses: actions/upload-artifact@v4
-        with:
-          name: tfplan-${{ env.TF_DEPLOYMENT_ENV }}-${{ matrix.stack }}
-          path: infra/bootstrap/stacks/${{ matrix.stack }}/tfplan
-          retention-days: 5
+  plan-wave-30:
+    name: wave 30 / ${{ matrix.stack }}
+    needs: plan-wave-20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [30-observability, 30-access]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      deployment_env: ${{ github.event.inputs.deployment_env || 'dev' }}
+      stack: ${{ matrix.stack }}

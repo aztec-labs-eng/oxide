@@ -9,11 +9,12 @@ data "aws_kms_alias" "app" { name = "alias/oxide-${var.deployment_env_name}" }
 data "aws_vpc" "default" { default = true }
 
 module "resolver_circuit_key" {
-  source              = "../../../modules/secrets"
-  name                = "${local.secrets_prefix}/resolver-circuit-key"
-  description         = "Resolver circuit private key. Populated out of band."
-  kms_key_arn         = data.aws_kms_alias.app.target_key_arn
-  allowed_reader_arns = [local.deploy_role_arn]
+  source                  = "../../../modules/secrets"
+  name                    = "${local.secrets_prefix}/resolver-circuit-key"
+  description             = "Resolver circuit private key. Populated out of band."
+  kms_key_arn             = data.aws_kms_alias.app.target_key_arn
+  allowed_reader_arns     = [local.deploy_role_arn]
+  recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
 module "resolver_vpc" {
@@ -47,14 +48,14 @@ resource "aws_secretsmanager_secret" "resolver_db_url" {
   name                    = "${local.secrets_prefix}/resolver-db-url"
   description             = "Postgres URL for the resolver store."
   kms_key_id              = data.aws_kms_alias.app.target_key_arn
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.ephemeral ? 0 : 7
 }
 
 resource "aws_secretsmanager_secret" "resolver_redis_url" {
   name                    = "${local.secrets_prefix}/resolver-redis-url"
   description             = "Redis URL for the resolver rate limiter."
   kms_key_id              = data.aws_kms_alias.app.target_key_arn
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.ephemeral ? 0 : 7
 }
 
 resource "aws_sns_topic" "resolver_budget" {
@@ -138,6 +139,7 @@ module "resolver_db" {
   peer_cidr_block           = data.aws_vpc.default.cidr_block
   kms_key_arn               = data.aws_kms_alias.app.target_key_arn
   credential_secret_name    = "${local.secrets_prefix}/resolver-db-master"
+  ephemeral                 = var.ephemeral
 }
 
 module "resolver_cache" {

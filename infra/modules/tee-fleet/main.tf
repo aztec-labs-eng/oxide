@@ -138,9 +138,10 @@ resource "aws_vpc_endpoint" "s3" {
 # hardware), measures PCR0 locally, and uploads the artifact here; every fleet host downloads the
 # exact same bytes at boot. Content is reproducible from the repo, so no access logging.
 module "eif_bucket" {
-  source      = "../secure-bucket"
-  name        = "oxide-tee-eif-${var.deployment_env_name}-${var.account_id}"
-  kms_key_arn = var.kms_key_arn
+  source        = "../secure-bucket"
+  name          = "oxide-tee-eif-${var.deployment_env_name}-${var.account_id}"
+  kms_key_arn   = var.kms_key_arn
+  force_destroy = var.force_destroy_bucket
 }
 
 # ---------- ECS cluster (router services) ----------

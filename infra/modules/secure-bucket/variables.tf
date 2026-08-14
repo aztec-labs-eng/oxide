@@ -28,6 +28,12 @@ variable "log_prefix" {
   default     = ""
 }
 
+variable "force_destroy" {
+  description = "Delete all object versions when the bucket is destroyed. Enable only for disposable environments."
+  type        = bool
+  default     = false
+}
+
 variable "tags" {
   description = "Additional tags to apply to the bucket. The provider-level default_tags are merged in by AWS."
   type        = map(string)

@@ -91,6 +91,12 @@ variable "log_bucket_name" {
   default     = ""
 }
 
+variable "force_destroy_bucket" {
+  description = "Delete all site object versions during destroy. Enable only for disposable environments."
+  type        = bool
+  default     = false
+}
+
 variable "tags" {
   description = "Tags applied to both the bucket and the distribution."
   type        = map(string)

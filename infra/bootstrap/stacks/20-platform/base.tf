@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.14.0, < 1.15.0"
+  required_version = ">= 1.15.0, < 1.16.0"
   required_providers {
     aws = { source = "hashicorp/aws", version = ">= 5.40, < 7.0" }
   }
@@ -31,4 +31,8 @@ variable "tee_fleet_container_insights" {
 variable "geo_blocked_countries" {
   type    = list(string)
   default = []
+}
+variable "ephemeral" {
+  type    = bool
+  default = false
 }

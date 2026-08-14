@@ -1,0 +1,91 @@
+name: infra-bootstrap-plan-stack
+
+on:
+  workflow_call:
+    inputs:
+      deployment_env:
+        description: Target deployment environment.
+        required: true
+        type: string
+      stack:
+        description: Split Terraform root to plan.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_VERSION: "1.15.6"
+  AWS_REGION: us-east-1
+  TF_DEPLOYMENT_ENV: ${{ inputs.deployment_env }}
+  TF_PARALLELISM: "8"
+
+jobs:
+  plan:
+    name: plan ${{ inputs.stack }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+
+      - name: Resolve deployment env account
+        id: env-config
+        working-directory: infra/bootstrap
+        run: |
+          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars")"
+          [ -n "$account_id" ] || { echo "no account_id in deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" >&2; exit 1; }
+          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        working-directory: infra/bootstrap/stacks/${{ inputs.stack }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
+            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/${{ inputs.stack }}.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      - name: terraform validate
+        working-directory: infra/bootstrap/stacks/${{ inputs.stack }}
+        run: terraform validate
+
+      - name: terraform plan
+        working-directory: infra/bootstrap/stacks/${{ inputs.stack }}
+        run: |
+          terraform plan -input=false -lock=false -refresh=false \
+            -parallelism="${TF_PARALLELISM}" \
+            -var-file="../../deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" \
+            -out=tfplan
+
+      - name: Render plan to job summary
+        working-directory: infra/bootstrap/stacks/${{ inputs.stack }}
+        run: |
+          {
+            echo "## \`${{ inputs.stack }}\` (\`${TF_DEPLOYMENT_ENV}\`)"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.deployment_env }}-${{ inputs.stack }}
+          path: infra/bootstrap/stacks/${{ inputs.stack }}/tfplan
+          retention-days: 5

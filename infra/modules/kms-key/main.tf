@@ -8,7 +8,7 @@ terraform {
   }
 }
 
-# Customer-managed KMS key + alias, with a 30-day deletion window and rotation
+# Customer-managed KMS key + alias, with a configurable deletion window and rotation
 # on. The key policy is the caller's concern, because the two keys this repo
 # creates attach it differently:
 #   - Pass `policy_json` to set the policy inline (the simple root-only case,
@@ -20,7 +20,7 @@ terraform {
 #     create-time cycle.
 resource "aws_kms_key" "this" {
   description             = var.description
-  deletion_window_in_days = 30
+  deletion_window_in_days = var.deletion_window_in_days
   enable_key_rotation     = true
   policy                  = var.policy_json
 }

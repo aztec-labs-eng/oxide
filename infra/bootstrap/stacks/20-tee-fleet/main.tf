@@ -21,6 +21,7 @@ module "tee_fleet" {
   deploy_role_arn       = local.deploy_role_arn
   container_insights    = var.tee_fleet_container_insights
   geo_blocked_countries = var.geo_blocked_countries
+  force_destroy_bucket  = var.ephemeral
 }
 
 module "shared_config" {

@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.14.0, < 1.15.0"
+  required_version = ">= 1.15.0, < 1.16.0"
 
   required_providers {
     aws = {
@@ -72,6 +72,11 @@ variable "deployment_env_name" {
     condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.deployment_env_name))
     error_message = "deployment_env_name must be 2-31 lowercase letters, digits, or hyphens."
   }
+}
+
+variable "ephemeral" {
+  type    = bool
+  default = false
 }
 
 variable "region" { type = string }

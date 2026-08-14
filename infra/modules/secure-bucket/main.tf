@@ -20,17 +20,9 @@ terraform {
 # bucket itself stays private.
 
 resource "aws_s3_bucket" "this" {
-  bucket = var.name
-  tags   = var.tags
-
-  lifecycle {
-    # Every secure bucket holds durable state a stray `terraform destroy` should
-    # not take out — Terraform state, the deployment env registry, built UI assets — and S3
-    # bucket names are non-recyclable for 24h after deletion. Decommissioning one
-    # is deliberate: remove this guard, then destroy. prevent_destroy can't be
-    # variable-driven, so it's uniform across every consumer.
-    prevent_destroy = true
-  }
+  bucket        = var.name
+  force_destroy = var.force_destroy
+  tags          = var.tags
 }
 
 resource "aws_s3_bucket_versioning" "this" {

@@ -25,29 +25,32 @@ module "ecr" {
   repositories = {
     for name, description in local.repositories : name => { description = description }
   }
-  kms_key_arn = data.aws_kms_alias.app.target_key_arn
+  kms_key_arn  = data.aws_kms_alias.app.target_key_arn
+  force_delete = var.ephemeral
 }
 
 module "deployment_env_manifest_bucket" {
-  source              = "../../../modules/static-site"
-  deployment_env_name = var.deployment_env_name
-  purpose             = "deployment-env-manifest"
-  bucket_name         = "oxide-deployment-env-manifest-${var.deployment_env_name}"
-  kms_key_arn         = data.aws_kms_alias.app.target_key_arn
-  writer_role_arn     = local.deploy_role_arn
-  spa_fallback        = false
-  default_root_object = ""
-  allow_writer_delete = false
-  cors                = true
+  source               = "../../../modules/static-site"
+  deployment_env_name  = var.deployment_env_name
+  purpose              = "deployment-env-manifest"
+  bucket_name          = "oxide-deployment-env-manifest-${var.deployment_env_name}"
+  kms_key_arn          = data.aws_kms_alias.app.target_key_arn
+  writer_role_arn      = local.deploy_role_arn
+  spa_fallback         = false
+  default_root_object  = ""
+  allow_writer_delete  = false
+  cors                 = true
+  force_destroy_bucket = var.ephemeral
 }
 
 module "registration_ui" {
-  source              = "../../../modules/static-site"
-  deployment_env_name = var.deployment_env_name
-  purpose             = "registration-ui"
-  bucket_name         = "oxide-registration-ui-${var.deployment_env_name}"
-  kms_key_arn         = data.aws_kms_alias.app.target_key_arn
-  writer_role_arn     = local.deploy_role_arn
+  source               = "../../../modules/static-site"
+  deployment_env_name  = var.deployment_env_name
+  purpose              = "registration-ui"
+  bucket_name          = "oxide-registration-ui-${var.deployment_env_name}"
+  kms_key_arn          = data.aws_kms_alias.app.target_key_arn
+  writer_role_arn      = local.deploy_role_arn
+  force_destroy_bucket = var.ephemeral
 }
 
 data "aws_iam_policy_document" "app_kms" {
@@ -94,11 +97,12 @@ module "secrets" {
     resolver-record-owner-key     = "Resolver record owner key."
     prover-node-url               = "Optional ProverNode RPC endpoint."
   }
-  source              = "../../../modules/secrets"
-  name                = "${local.secrets_prefix}/${each.key}"
-  description         = each.value
-  kms_key_arn         = data.aws_kms_alias.app.target_key_arn
-  allowed_reader_arns = [local.deploy_role_arn]
+  source                  = "../../../modules/secrets"
+  name                    = "${local.secrets_prefix}/${each.key}"
+  description             = each.value
+  kms_key_arn             = data.aws_kms_alias.app.target_key_arn
+  allowed_reader_arns     = [local.deploy_role_arn]
+  recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
 resource "aws_eip" "svc_host" {

@@ -26,10 +26,8 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 `noir-projects/`, `yarn-project/`), built by the repo-root `bootstrap.sh`.
 
 ```
-bootstrap/                 # the account bootstrap (Terraform root)
-  *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
-                           #   static sites, secrets, host role, tee-fleet substrate, shared SSM
-  backend.s3.tf.disabled   # S3 backend, activated after the first local apply
+bootstrap/                 # the split account bootstrap (eight Terraform roots)
+  stacks/<wave-root>/      # independent S3 state per dependency-ordered root
   deployment-envs/<deployment-env>.tfvars        # per-deployment-env inputs (account id, key pair name)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
@@ -42,7 +40,7 @@ modules/                   # reusable modules (most copied from oxide/terraform)
                            #   forwards OTLP metrics to CloudWatch (awsemf), missing-heartbeat alarm
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
-  bootstrap.sh             # hand-run the account bootstrap (plan + apply + state migration)
+  bootstrap.sh             # hand-run apply/destroy coordinator (dependency waves)
   seed-secrets.sh          # seed the out-of-band secret values + deployment-env manifest object
   shared-l1.sh             # hand-run the shared L1 deploy (broadcast + verify + SSM)
 ```
@@ -67,6 +65,6 @@ The bootstrap mints a GitHub OIDC provider and two roles, both non-admin:
 
 Per account, in order:
 
-1. **Account bootstrap** — first-time bring-up, state migration, secret seeding, and plan-only CI setup are in [`bootstrap/README.md`](bootstrap/README.md).
+1. **Account bootstrap** — first-time bring-up, split-state orchestration, secret seeding, and plan-only CI setup are in [`bootstrap/README.md`](bootstrap/README.md).
 2. **Shared L1 deploy** — stand up the version-independent L1 contracts and publish their SSM handles; see the header of [`scripts/shared-l1.sh`](scripts/shared-l1.sh).
 3. **Per-version deploy** — run via `deploy/deploy` from a version branch; it reads the shared handles from SSM and deploys its own `(portal, L2 token, enclave)` tuple.

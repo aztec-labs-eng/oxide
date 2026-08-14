@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.14.0, < 1.15.0"
+  required_version = ">= 1.15.0, < 1.16.0"
   required_providers {
     aws    = { source = "hashicorp/aws", version = ">= 5.40, < 7.0" }
     random = { source = "hashicorp/random", version = ">= 3.6, < 4.0" }
@@ -30,25 +30,45 @@ variable "geo_blocked_countries" {
   type    = list(string)
   default = []
 }
+variable "ephemeral" {
+  type    = bool
+  default = false
+}
 variable "vpc_cidr" {
   type    = string
-  default = "10.42.0.0/16"
+  default = "10.20.0.0/16"
 }
 variable "resolver_gateway_reserved_concurrency" {
   type    = number
-  default = 4
+  default = 60
+  validation {
+    condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
+    error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
+  }
 }
 variable "resolver_api_throttle_rate" {
   type    = number
-  default = 0.5
+  default = 2
+  validation {
+    condition     = var.resolver_api_throttle_rate > 0
+    error_message = "resolver_api_throttle_rate must be positive."
+  }
 }
 variable "resolver_api_throttle_burst" {
   type    = number
-  default = 1
+  default = 50
+  validation {
+    condition     = var.resolver_api_throttle_burst >= 1
+    error_message = "resolver_api_throttle_burst must be at least 1."
+  }
 }
 variable "budget_limit_usd" {
   type    = number
-  default = 250
+  default = 500
+  validation {
+    condition     = var.budget_limit_usd > 0
+    error_message = "budget_limit_usd must be positive."
+  }
 }
 variable "budget_alert_email" {
   type    = string

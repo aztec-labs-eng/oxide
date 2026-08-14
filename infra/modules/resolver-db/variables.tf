@@ -46,6 +46,12 @@ variable "credential_secret_name" {
   type        = string
 }
 
+variable "ephemeral" {
+  description = "Allow immediate credential and database deletion without a final snapshot."
+  type        = bool
+  default     = false
+}
+
 variable "master_username" {
   description = "Master role name. Shared by the gateway fleet and the watcher — see README on why there is no per-app role."
   type        = string
