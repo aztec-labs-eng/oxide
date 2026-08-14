@@ -7,6 +7,7 @@ import { type Command, InvalidArgumentError } from 'commander';
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../revert_protected_rpc.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
@@ -20,6 +21,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_VERSION',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
+  'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'OXIDE_RELAYER_PROVER_NODE_URL',
@@ -83,6 +85,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
   { flags: '--l1-rpc <url>', description: 'L1 RPC URL', env: 'L1_RPC_URL', fallback: ['ETHEREUM_HOST'] },
+  {
+    flags: '--flashbots-block-range <blocks>',
+    description: 'Flashbots Protect drop window in blocks of 12s; applied on mainnet submission only',
+    env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
+    defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+    parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
+  },
   {
     flags: '--aztec-node <url>',
     description: 'Aztec node URL',

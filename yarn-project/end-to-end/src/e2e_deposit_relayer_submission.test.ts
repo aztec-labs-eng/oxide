@@ -26,7 +26,7 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -142,6 +142,7 @@ describe('e2e_deposit_relayer_submission', () => {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
           l1RpcUrl,
+          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
           modes: ['deposits'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },

@@ -17,6 +17,7 @@ import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
+import { resolveRevertProtectedRpc } from './revert_protected_rpc.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
@@ -42,12 +43,24 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
+    // Mainnet submission requires a known revert-protecting private relay; the configured drop window is
+    // applied to the relay URL and the tx timeouts follow it. Read-only relayers never broadcast and skip
+    // the check.
+    const revertProtectedRpc = signer
+      ? resolveRevertProtectedRpc(config.l1RpcUrl, chainId, config.flashbotsBlockRange)
+      : undefined;
     const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
       ? createQueuedL1TxUtils(
-          createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
+          createExtendedL1Client([revertProtectedRpc?.l1RpcUrl ?? config.l1RpcUrl], signer.account, publicClient.chain),
           l1TxStore,
-          RELAYER_V1_L1_TX_UTILS_CONFIG,
+          {
+            ...RELAYER_V1_L1_TX_UTILS_CONFIG,
+            ...(revertProtectedRpc && {
+              txTimeoutMs: revertProtectedRpc.txTimeoutMs,
+              stallTimeMs: revertProtectedRpc.stallTimeMs,
+            }),
+          },
         )
       : undefined;
     if (l1TxUtils) {

@@ -59,6 +59,8 @@ export interface RunConfig {
   deploymentEnvManifestUrl: string;
   version: string;
   l1RpcUrl: string;
+  /** Flashbots Protect drop window in blocks of 12s; applied to the L1 RPC URL on mainnet submission only. */
+  flashbotsBlockRange: number;
   aztecNodeUrl: string;
   /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
@@ -121,6 +123,7 @@ export interface CommanderRunOptions {
   deploymentEnvManifest?: string;
   version?: string;
   l1Rpc?: string;
+  flashbotsBlockRange?: number;
   aztecNode?: string;
   proverNodeUrl?: string;
   earlyProofMinProfit?: string;

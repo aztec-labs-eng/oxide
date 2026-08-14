@@ -62,9 +62,6 @@ interface FakeClientOpts {
   rollupVersion?: number;
   depositFee?: bigint;
   depositSubsidy?: bigint;
-  /** Account nonces for the NOT_MINED mempool check; defaults model a genuinely dropped tx (nonce free). */
-  latestNonce?: number;
-  pendingNonce?: number;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -98,9 +95,6 @@ function fakeClient(opts: FakeClientOpts = {}) {
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
-    getTransactionCount: jest.fn((args: { blockTag: string }) =>
-      Promise.resolve(args.blockTag === 'pending' ? (opts.pendingNonce ?? 0) : (opts.latestNonce ?? 0)),
-    ),
   } as any;
 }
 
@@ -146,12 +140,10 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
         blobInputs: undefined,
       };
       states.set(id, state);
-      return Promise.resolve({ txHash, state });
+      // `settled` never resolves; tests externally advance the L1TxState status instead.
+      return Promise.resolve({ txHash, state, settled: new Promise<never>(() => undefined) });
     },
   );
-
-  // doesn't resolve; tests externally advance the L1TxState status
-  const monitor = jest.fn(() => new Promise<never>(() => undefined));
 
   const estimateGas = jest.fn((_account: string, _req: L1TxRequest) => {
     if (opts.estimateGas instanceof Error) {
@@ -165,7 +157,6 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
   const l1TxUtils = {
     sendTransaction: sendTransactionWithGasPrice,
     sendTransactionWithGasPrice,
-    monitor,
     estimateGas,
     getGasPrice,
     getSenderAddress: () => SENDER,
@@ -557,7 +548,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('does not resubmit while a same-nonce cancellation of the previous tx is in flight', async () => {
+  it('does not resubmit while a legacy non-terminal state from the store is still monitored', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const dateProvider = new ManualDateProvider(NOW.getTime());
@@ -567,7 +558,8 @@ describe('DepositSweepSubmitter', () => {
       await submitter.runOnce();
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
 
-      // The tx timed out and L1TxUtils is now monitoring a same-nonce cancellation: still non-terminal.
+      // The relayer no longer produces CANCELLED states, but one persisted by an older version rehydrates as
+      // non-terminal and is watched to completion; the link must hold until then.
       l1.setStateOutcome(0, TxUtilsState.CANCELLED);
       dateProvider.advanceTimeMs(31_000);
       await submitter.runOnce();
@@ -577,7 +569,9 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('pipelines multiple due targets with sequential nonces', async () => {
+  it('submits every due target in one pass', async () => {
+    // The fake resolves each send at broadcast; the real QueuedL1TxUtils serializes the broadcasts so the second
+    // one waits until the first tx is terminal, but the submitter itself fires every due target in one runOnce.
     await withStore(async store => {
       const other = EthAddress.random();
       await store.upsertKnownSIPA(KNOWN_SIPA);
@@ -657,29 +651,6 @@ describe('DepositSweepSubmitter', () => {
 
       await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
-    });
-  });
-
-  it('holds the link while a NOT_MINED tx still occupies its nonce in the mempool', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const dateProvider = new ManualDateProvider(NOW.getTime());
-      // Nonce 0 is unconsumed on-chain but a tx for it is still pending.
-      const client = fakeClient({ latestNonce: 0, pendingNonce: 1 });
-      const l1 = fakeL1TxUtilsAndStore();
-      const submitter = makeSubmitter(store, { client, l1, dateProvider });
-
-      await submitter.runOnce();
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-
-      // A cancellation that failed to send records NOT_MINED while the original is still live; resubmitting
-      // now would stack a duplicate sweep at the next nonce.
-      l1.setStateOutcome(0, TxUtilsState.NOT_MINED);
-      dateProvider.advanceTimeMs(31_000);
-      await submitter.runOnce();
-
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 

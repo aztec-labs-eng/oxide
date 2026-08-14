@@ -303,7 +303,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
       const recipient = profitProcessorAddress.toString() as Hex;
 
-      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendAndMonitorTransactionWithGasPrice');
+      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendTransactionWithGasPrice');
 
       const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
       const ethBefore = await l1Client.getBalance({ address: recipient });

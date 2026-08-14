@@ -10,7 +10,6 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
-import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -40,9 +39,12 @@ export interface L1OperationRunSummary {
  *
  * An `eth_call` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields right
  * now. The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is
- * sent with, converted into the payout token through the price oracle — so it reverts instead of executing at a
- * loss when raced or when the payout shrinks. Pointing the relayer's L1 RPC at a private mempool (e.g. Flashbots
+ * sent with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss
+ * when raced or when the payout shrinks. Pointing the relayer's L1 RPC at a private mempool (e.g. Flashbots
  * Protect) makes those reverts free.
+ *
+ * TODO(benesjan): the profit gate assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
+ * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
  */
 export class L1OperationSubmitter {
   private readonly log: Logger;
@@ -101,7 +103,7 @@ export class L1OperationSubmitter {
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
       if (!this.deps.allowUnprofitable) {
-        // Break-even for the exact tx being sent, in payout-token units.
+        // Break-even for the exact tx being sent, in DAI units (see the DAI-only assumption in the class doc).
         minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
       }
     } catch (err) {
@@ -140,7 +142,7 @@ export class L1OperationSubmitter {
   ): Promise<void> {
     const l1TxUtils = this.deps.l1TxUtils;
     try {
-      const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+      const { txHash, state, settled } = await l1TxUtils.sendTransactionWithGasPrice(
         { to: this.deps.executor.toString(), data },
         { gasLimit },
         gasPrice,
@@ -160,7 +162,8 @@ export class L1OperationSubmitter {
         gasLimit: gasLimit.toString(),
         ...operationLogFields(operation),
       });
-      void l1TxUtils.monitor(state).catch(err =>
+      // The outcome is reconciled from the store on a later poll; this only adds logging when the tx fails.
+      void settled.catch(err =>
         this.log.error('L1 tx monitor failed', err, {
           event: 'l1_operation_monitor_error',
           txHash,
@@ -205,12 +208,6 @@ export class L1OperationSubmitter {
         status: state.status,
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary, { countDeferred: false });
-      return true;
-    }
-
-    // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
-    if (await txStillOccupiesNonce(this.deps.l1TxUtils.client, link.account, state)) {
       await this.defer(operation, undefined, summary, { countDeferred: false });
       return true;
     }

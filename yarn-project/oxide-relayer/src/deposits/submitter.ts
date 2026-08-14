@@ -11,7 +11,6 @@ import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
-import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
 import { isContractDeployed } from './multicall.js';
 import {
   type ProfitEvaluation,
@@ -316,7 +315,7 @@ export class DepositSweepSubmitter {
   ): Promise<void> {
     const l1TxUtils = this.deps.l1TxUtils;
     try {
-      const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+      const { txHash, state, settled } = await l1TxUtils.sendTransactionWithGasPrice(
         { to: call.to, data: call.data },
         { gasLimit },
         gasPrice,
@@ -339,7 +338,8 @@ export class DepositSweepSubmitter {
         l1To: call.to.toLowerCase(),
         ...sweepLogFields(target),
       });
-      void l1TxUtils.monitor(state).catch(err =>
+      // The outcome is reconciled from the store on a later poll; this only adds logging when the tx fails.
+      void settled.catch(err =>
         this.log.error('L1 tx monitor failed', err, {
           event: 'deposit_sweep_monitor_error',
           txHash,
@@ -388,12 +388,6 @@ export class DepositSweepSubmitter {
         status: state.status,
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary, { countDeferred: false });
-      return true;
-    }
-
-    // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
-    if (await txStillOccupiesNonce(this.deps.publicClient, link.account, state)) {
       await this.defer(target, undefined, summary, { countDeferred: false });
       return true;
     }
@@ -546,9 +540,6 @@ function isMinedSuccess(state: L1TxState): boolean {
   }
   // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (retry) to be
   // safe -- a real success leaves the balance at zero and the next poll cleans the target up.
-  // A same-nonce cancellation (a plain self-transfer) also mines successfully without sweeping anything; the
-  // balance check in `reconcile` still sees a nonzero balance for that case and defers to re-sweep instead of
-  // deleting the target.
   return state.receipt?.status === 'success';
 }
 

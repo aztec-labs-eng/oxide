@@ -288,6 +288,23 @@ describe('createCliProgram', () => {
     ).rejects.toThrow(/predicate-api-key/);
   });
 
+  it('defaults the Flashbots block range and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.flashbotsBlockRange).toBe(5);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '10'], {});
+    expect(fromFlag.flashbotsBlockRange).toBe(10);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE: '25' });
+    expect(fromEnv.flashbotsBlockRange).toBe(25);
+  });
+
+  it('rejects a non-positive Flashbots block range', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '0'], {})).rejects.toThrow(
+      /positive integer/,
+    );
+  });
+
   it('defaults the deposit poll interval and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(defaults.depositPollIntervalMs).toBe(10_000);
