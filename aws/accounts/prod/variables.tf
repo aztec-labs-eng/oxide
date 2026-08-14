@@ -21,18 +21,19 @@ variable "domain_name" {
   default     = "oxide.zk.money"
 }
 
-# Off until `dig +short NS oxide.zk.money` resolves: ACM validation needs the delegation from
-# zk.money, and otherwise parks the apply for 75 minutes.
 variable "enable_certificate" {
   description = "Request and validate the wildcard cert. Requires the delegation from zk.money to be live."
   type        = bool
-  default     = false
+  default     = true
 }
 
-# Empty until aws/accounts/staging is applied. A delegation to nameservers that do not serve the zone
-# is lame — resolvers get SERVFAIL rather than NXDOMAIN — so no record is better than a placeholder.
 variable "staging_name_servers" {
   description = "NS set from aws/accounts/staging's name_servers output. Empty creates no delegation."
   type        = list(string)
-  default     = []
+  default = [
+    "ns-344.awsdns-43.com.",
+    "ns-1355.awsdns-41.org.",
+    "ns-576.awsdns-08.net.",
+    "ns-1720.awsdns-23.co.uk.",
+  ]
 }
