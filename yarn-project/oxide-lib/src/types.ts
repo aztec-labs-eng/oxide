@@ -494,7 +494,7 @@ export interface FrozenNotesRefundFinalizationInput {
   l1Recipient: EthAddress;
   processorTip: bigint;
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  tpkMs: PublicKey[];
+  fbpkMs: PublicKey[];
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
@@ -511,7 +511,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
       MAX_FROZEN_NOTES_PER_REFUND,
       'lowNullifierMembershipWitnesses',
     ),
-    tpkMs: boundedArray(GrumpkinPoint.schema, MAX_FROZEN_NOTES_PER_REFUND, 'tpkMs'),
+    fbpkMs: boundedArray(GrumpkinPoint.schema, MAX_FROZEN_NOTES_PER_REFUND, 'fbpkMs'),
     authSignatures: boundedArray(GrumpkinPoseidonSignatureSchema, MAX_FROZEN_NOTES_PER_REFUND, 'authSignatures'),
   }),
 );
@@ -546,7 +546,7 @@ export interface FrozenDepositRefundFinalizationInput {
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientTpkM: PublicKey;
+  l2RecipientFbpkM: PublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierMembershipWitness: NullifierMembershipWitness;
@@ -564,7 +564,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
-    l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientFbpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
     lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
@@ -602,7 +602,7 @@ export interface UnprocessedDepositRefundFinalizationInput {
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientTpkM: PublicKey;
+  l2RecipientFbpkM: PublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
   authSignature: GrumpkinPoseidonSignature;
@@ -619,7 +619,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientAddressPreimage: completeAddressSchema,
-    l2RecipientTpkM: GrumpkinPoint.schema,
+    l2RecipientFbpkM: GrumpkinPoint.schema,
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
     authSignature: GrumpkinPoseidonSignatureSchema,

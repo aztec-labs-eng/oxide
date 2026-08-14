@@ -59,7 +59,7 @@ async function main() {
 
   const recipient = accounts[alias].address;
   const stored = loadAccount(alias);
-  const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
+  const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
   // Same discovery path as the deposit sync: the AccountRegistry record (keyed by the account's L1 smart
   // account) names the resolver whose L2 account published the SIPA notes; each note's shared_secret_salt
@@ -155,7 +155,7 @@ async function main() {
             sharedSecretSalt,
             l2Recipient: recipient,
             l2RecipientAddressPreimage: addressPreimage,
-            l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+            l2RecipientMasterFallbackSecretKey: masterFallbackSecretKey,
             l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
             messageKey: Fr.fromHexString(log.args.key!),
             messageLeafIndex: leafIndex,

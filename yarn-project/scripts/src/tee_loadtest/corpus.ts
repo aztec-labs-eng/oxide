@@ -60,8 +60,8 @@ const SpendableNoteSchema = z.object({
   uniqueNoteHash: schemas.Fr,
   ownerAddressPreimage: completeAddressSchema,
   masterNullifierHidingKey: GrumpkinScalar.schema,
-  taggingSecretKey: GrumpkinScalar.schema,
-  tpkM: Point.schema,
+  fallbackSecretKey: GrumpkinScalar.schema,
+  fbpkM: Point.schema,
   signature: K1NoteSignatureSchema,
 });
 
@@ -74,8 +74,8 @@ const FabricatedWithdrawalSchema = z.object({
 const SyntheticOwnerSchema = z.object({
   completeAddress: completeAddressSchema,
   masterNullifierHidingKey: GrumpkinScalar.schema,
-  taggingSecretKey: GrumpkinScalar.schema,
-  tpkM: Point.schema,
+  fallbackSecretKey: GrumpkinScalar.schema,
+  fbpkM: Point.schema,
 });
 
 /** Frozen-tip artifacts shared by every refund flow. */

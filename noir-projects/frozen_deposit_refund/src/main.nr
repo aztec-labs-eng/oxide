@@ -49,14 +49,14 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    l2_recipient_tpk_m: EmbeddedCurvePoint,
+    l2_recipient_fbpk_m: EmbeddedCurvePoint,
     l2_recipient_nhk_m: Scalar,
     message_leaf_index: Field,
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-    // Signature constructed over the message and `l1_recipient` using `l2_recipient`'s `tsk` (usage of `tsk` is
-    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
+    // Signature constructed over the message and `l1_recipient` using `l2_recipient`'s `fbsk_m`, the master
+    // fallback key: the one address-preimage key whose secret the key store and the TEE never hold.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
@@ -132,7 +132,7 @@ fn main(
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
-    // 2.2 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    // 2.2 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
     //     `message_hash`, `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different
     //     destination nor repackaged with an inflated tip.
     let auth_message = poseidon2_hash_with_separator(
@@ -140,11 +140,11 @@ fn main(
         DOM_SEP__FROZEN_DEPOSIT_AUTH,
     );
     assert_eq(
-        hash_public_key(l2_recipient_tpk_m),
-        l2_recipient_public_keys.tpk_m_hash,
-        "l2_recipient_tpk_m does not match l2_recipient's tpk_m_hash",
+        hash_public_key(l2_recipient_fbpk_m),
+        l2_recipient_public_keys.fbpk_m_hash,
+        "l2_recipient_fbpk_m does not match l2_recipient's fbpk_m_hash",
     );
-    assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
+    assert_valid_signature(l2_recipient_fbpk_m, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED DEPOSIT NULLIFIER
 

@@ -22,7 +22,7 @@ use oxide_token_lib::deposit_message_hashing::{
 };
 use refund_lib::assert_is_frozen_tip;
 
-// Domain separator for the per-deposit authorization signature under `tpk_m`.
+// Domain separator for the per-deposit authorization signature under `fbpk_m`.
 use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
 
 fn main(
@@ -48,9 +48,9 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    l2_recipient_tpk_m: EmbeddedCurvePoint,
+    l2_recipient_fbpk_m: EmbeddedCurvePoint,
     l2_recipient_nhk_m: Scalar,
-    // Signature over the message, recipient, and tip under `l2_recipient`'s tagging secret.
+    // Signature over the message, recipient, and tip under `l2_recipient`'s fallback secret.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
@@ -95,7 +95,7 @@ fn main(
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
-    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    // 2.3 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
     //    `message_hash`, `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different
     //    destination nor repackaged with an inflated tip.
     let auth_message = poseidon2_hash_with_separator(
@@ -103,11 +103,11 @@ fn main(
         DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
     );
     assert_eq(
-        hash_public_key(l2_recipient_tpk_m),
-        l2_recipient_public_keys.tpk_m_hash,
-        "l2_recipient_tpk_m does not match l2_recipient's tpk_m_hash",
+        hash_public_key(l2_recipient_fbpk_m),
+        l2_recipient_public_keys.fbpk_m_hash,
+        "l2_recipient_fbpk_m does not match l2_recipient's fbpk_m_hash",
     );
-    assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
+    assert_valid_signature(l2_recipient_fbpk_m, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED DEPOSIT-MESSAGE NULLIFIER
     //

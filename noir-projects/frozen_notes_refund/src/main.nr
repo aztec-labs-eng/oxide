@@ -42,9 +42,9 @@ pub struct InputNote {
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
-    pub owner_tpk_m: EmbeddedCurvePoint,
-    // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
-    // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a
+    pub owner_fbpk_m: EmbeddedCurvePoint,
+    // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `fbsk_m`, the master
+    // fallback key: the one address-preimage key whose secret the key store and the TEE never hold. Acts as a
     // second authorization factor alongside `nhk_m`.
     pub auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 }
@@ -112,7 +112,7 @@ fn main(
             nullifier_merkle_hash,
         );
 
-        // The note owner signed the auth message with its own `tsk_m`. The auth message commits to
+        // The note owner signed the auth message with its own `fbsk_m`. The auth message commits to
         // `unique_note_hash` (which bakes in amount, owner, randomness, storage slot, note nonce, and `l2_token`),
         // `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different destination nor
         // repackaged with an inflated tip.
@@ -131,14 +131,14 @@ fn main(
                 "nhk_m does not match owner's npk_m",
             );
             assert_eq(
-                hash_public_key(n.owner_tpk_m),
-                n.public_keys.tpk_m_hash,
-                "owner_tpk_m does not match owner's tpk_m_hash",
+                hash_public_key(n.owner_fbpk_m),
+                n.public_keys.fbpk_m_hash,
+                "owner_fbpk_m does not match owner's fbpk_m_hash",
             );
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
             assert(nullifier_not_in_tree, "nullifier already exists in nullifier tree");
-            assert_valid_signature(n.owner_tpk_m, n.auth_signature, auth_message);
+            assert_valid_signature(n.owner_fbpk_m, n.auth_signature, auth_message);
         }
 
         // 2.7 Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout).

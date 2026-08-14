@@ -38,7 +38,7 @@ export interface FrozenDepositRefundProofInput {
   messageMembershipSiblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
-  l2RecipientTpkM: PublicKey;
+  l2RecipientFbpkM: PublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   authSignature: GrumpkinPoseidonSignature;
 }

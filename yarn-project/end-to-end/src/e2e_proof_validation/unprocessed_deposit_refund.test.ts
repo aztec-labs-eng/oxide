@@ -20,7 +20,7 @@ import type { Abi } from 'viem';
 
 import type { Portal } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
-import { maybeExportFixture, recipientPreimageAndTsk, verifyDirectly } from '../test_utils/proof_validation.js';
+import { maybeExportFixture, recipientPreimageAndFbsk, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
 // Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
@@ -84,7 +84,7 @@ describe('proof_validation unprocessed-deposit refund', () => {
     'UnprocessedDepositRefundVerifier accepts a real proof',
     async () => {
       const frozenArchive = await portal.getFrozenArchive();
-      const { addressPreimage, masterTaggingSecretKey, masterNullifierHidingKey } = await recipientPreimageAndTsk(
+      const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientPreimageAndFbsk(
         rollupSetup,
         bob,
       );
@@ -100,7 +100,7 @@ describe('proof_validation unprocessed-deposit refund', () => {
         sharedSecretSalt: depositSecret,
         l2Recipient: bob,
         l2RecipientAddressPreimage: addressPreimage,
-        l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: masterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
         messageLeafIndex: depositHandle.event!.leafIndex,
       });

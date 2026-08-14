@@ -170,14 +170,16 @@ export async function buildFrozenNotesRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${frozenArchiveRoot}`);
   }
 
-  // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `tpkMHash`, so
-  // derive each owner's full `tpk_m` point from its tagging secret to sign with and pass along.
-  const tpkMs = await Promise.all(spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterTaggingSecretKey)));
+  // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `fbpkMHash`, so
+  // derive each owner's full `fbpk_m` point from its fallback secret to sign with and pass along.
+  const fbpkMs = await Promise.all(
+    spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterFallbackSecretKey)),
+  );
   const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
-        spendMetadata[i]!.masterTaggingSecretKey,
-        tpkMs[i]!,
+        spendMetadata[i]!.masterFallbackSecretKey,
+        fbpkMs[i]!,
         note.provenNoteHash,
         args.l1Recipient,
         args.processorTip,
@@ -193,7 +195,7 @@ export async function buildFrozenNotesRefundProof(
     frozenTip,
     frozenTipMembershipWitness,
     lowNullifierMembershipWitnesses,
-    tpkMs,
+    fbpkMs,
     authSignatures,
   });
 
@@ -203,7 +205,7 @@ export async function buildFrozenNotesRefundProof(
     spentNotes,
     lowNullifierMembershipWitnesses,
     frozenTipHash,
-    tpkMs,
+    fbpkMs,
     authSignatures,
   );
 
@@ -235,7 +237,7 @@ async function buildProofInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   frozenTipHash: BlockHash,
-  tpkMs: PublicKey[],
+  fbpkMs: PublicKey[],
   authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
@@ -256,7 +258,7 @@ async function buildProofInputNotes(
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
         spend.masterNullifierHidingKey,
-        tpkMs[i]!,
+        fbpkMs[i]!,
         authSignatures[i]!,
       );
     }),

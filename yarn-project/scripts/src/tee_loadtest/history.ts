@@ -53,9 +53,9 @@ export interface SpendableNote {
   uniqueNoteHash: Fr;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  /** Tagging secret of the note's owner — signs refund auth messages. */
-  taggingSecretKey: GrumpkinScalar;
-  tpkM: Point;
+  /** Fallback secret of the note's owner — signs refund auth messages. */
+  fallbackSecretKey: GrumpkinScalar;
+  fbpkM: Point;
   signature: K1NoteSignature;
 }
 
@@ -100,7 +100,7 @@ export interface DepositHistory extends FrozenTip {
   portalContext: PortalContext;
   anchorBlockHeader: BlockHeader;
   deposits: SpentDeposit[];
-  /** Recipients in deposit order — refunds need their tagging secrets to sign the auth message. */
+  /** Recipients in deposit order — refunds need their fallback secrets to sign the auth message. */
   recipients: SyntheticOwner[];
   /** First message index the fabricated tree has not filled: an unprocessed-deposit refund must sit at or above it. */
   unprocessedLeafIndexBase: number;
@@ -216,8 +216,8 @@ export async function buildSpendHistory(args: {
         uniqueNoteHash: note.uniqueNoteHash,
         ownerAddressPreimage: note.owner.completeAddress,
         masterNullifierHidingKey: note.owner.masterNullifierHidingKey,
-        taggingSecretKey: note.owner.taggingSecretKey,
-        tpkM: note.owner.tpkM,
+        fallbackSecretKey: note.owner.fallbackSecretKey,
+        fbpkM: note.owner.fbpkM,
         signature: note.signature,
       })),
     );

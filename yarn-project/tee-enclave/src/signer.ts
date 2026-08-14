@@ -176,12 +176,12 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  // Checks the tpkM is committed to in the address preimage.
-  private async validateTpkM(tpkM: PublicKey, ownerAddressPreimage: CompleteAddress): Promise<void> {
-    const expectedTpkMHash = ownerAddressPreimage.publicKeys.tpkMHash;
-    const actualTpkMHash = await hashPublicKey(tpkM);
-    if (!actualTpkMHash.equals(expectedTpkMHash)) {
-      throw new Error(`tpk_m does not hash to its address-bound tpk_m_hash`);
+  // Checks the fbpkM is committed to in the address preimage.
+  private async validateFbpkM(fbpkM: PublicKey, ownerAddressPreimage: CompleteAddress): Promise<void> {
+    const expectedFbpkMHash = ownerAddressPreimage.publicKeys.fbpkMHash;
+    const actualFbpkMHash = await hashPublicKey(fbpkM);
+    if (!actualFbpkMHash.equals(expectedFbpkMHash)) {
+      throw new Error(`fbpk_m does not hash to its address-bound fbpk_m_hash`);
     }
   }
 
@@ -690,21 +690,21 @@ export class LocalTeeSigner implements TeeSigner {
         `Frozen-notes refund expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
       );
     }
-    if (input.tpkMs.length !== input.notes.length) {
-      throw new Error(`Frozen-notes refund expected ${input.notes.length} tpkMs, got ${input.tpkMs.length}`);
+    if (input.fbpkMs.length !== input.notes.length) {
+      throw new Error(`Frozen-notes refund expected ${input.notes.length} fbpkMs, got ${input.fbpkMs.length}`);
     }
     for (let i = 0; i < input.notes.length; i++) {
-      const tpkM = input.tpkMs[i]!;
+      const fbpkM = input.fbpkMs[i]!;
       const noteSpend = input.notes[i]!;
-      await this.validateTpkM(tpkM, noteSpend.ownerAddressPreimage);
+      await this.validateFbpkM(fbpkM, noteSpend.ownerAddressPreimage);
       const authMessage = await computeFrozenNotesRefundAuthMessage(
         uniqueNoteHashes[i]!,
         input.l1Recipient,
         input.processorTip,
       );
-      if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
+      if (!(await verifyGrumpkinPoseidonSignature(fbpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
-          `Frozen-notes refund auth signature ${i} does not verify under tpk_m for ${noteSpend.note.owner}`,
+          `Frozen-notes refund auth signature ${i} does not verify under fbpk_m for ${noteSpend.note.owner}`,
         );
       }
     }
@@ -764,10 +764,10 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
-    await this.validateTpkM(input.l2RecipientTpkM, input.l2RecipientAddressPreimage);
+    await this.validateFbpkM(input.l2RecipientFbpkM, input.l2RecipientAddressPreimage);
     const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
-    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientTpkM, input.authSignature, authMessage))) {
-      throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
+    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientFbpkM, input.authSignature, authMessage))) {
+      throw new Error(`Frozen-message refund auth signature does not verify under fbpk_m for ${input.l2Recipient}`);
     }
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
@@ -832,17 +832,19 @@ export class LocalTeeSigner implements TeeSigner {
     // 2.2 Constrain that the provided public keys + partial address correspond to `l2Recipient`.
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
 
-    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    // 2.3 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
     // `messageHash`, `l1Recipient`, and `processorTip` so the signature cannot be replayed nor repackaged with an
     // inflated tip.
-    await this.validateTpkM(input.l2RecipientTpkM, input.l2RecipientAddressPreimage);
+    await this.validateFbpkM(input.l2RecipientFbpkM, input.l2RecipientAddressPreimage);
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(
       messageHash,
       input.l1Recipient,
       input.processorTip,
     );
-    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientTpkM, input.authSignature, authMessage))) {
-      throw new Error(`Unprocessed-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
+    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientFbpkM, input.authSignature, authMessage))) {
+      throw new Error(
+        `Unprocessed-message refund auth signature does not verify under fbpk_m for ${input.l2Recipient}`,
+      );
     }
 
     // 3. CONSTRUCT TEE SIGNATURE

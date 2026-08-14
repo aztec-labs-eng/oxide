@@ -134,7 +134,7 @@ export async function buildFrozenNotesRefund(
         variant.l1Recipient,
         PROCESSOR_TIP,
       );
-      return await signGrumpkinPoseidon(note.taggingSecretKey, authMessage);
+      return await signGrumpkinPoseidon(note.fallbackSecretKey, authMessage);
     }),
   );
 
@@ -146,7 +146,7 @@ export async function buildFrozenNotesRefund(
     l1Recipient: variant.l1Recipient,
     processorTip: PROCESSOR_TIP,
     lowNullifierMembershipWitnesses: spent.map(() => history.absentNullifierWitness),
-    tpkMs: spent.map(note => note.tpkM),
+    fbpkMs: spent.map(note => note.fbpkM),
     authSignatures,
   };
 }
@@ -177,11 +177,11 @@ export async function buildFrozenDepositRefund(
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
     l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
-    l2RecipientTpkM: recipient.tpkM,
+    l2RecipientFbpkM: recipient.fbpkM,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageMembershipWitness: history.depositMessageWitnesses[index],
     lowNullifierMembershipWitness: history.absentNullifierWitness,
-    authSignature: await signGrumpkinPoseidon(recipient.taggingSecretKey, authMessage),
+    authSignature: await signGrumpkinPoseidon(recipient.fallbackSecretKey, authMessage),
   };
 }
 
@@ -212,10 +212,10 @@ export async function buildUnprocessedDepositRefund(
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
     l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
-    l2RecipientTpkM: recipient.tpkM,
+    l2RecipientFbpkM: recipient.fbpkM,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageLeafIndex,
-    authSignature: await signGrumpkinPoseidon(recipient.taggingSecretKey, authMessage),
+    authSignature: await signGrumpkinPoseidon(recipient.fallbackSecretKey, authMessage),
   };
 }
 

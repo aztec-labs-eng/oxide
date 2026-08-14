@@ -362,7 +362,7 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-Each refund requires a second authorization factor on top of the proof of stuck funds: a signature under the owner's `tpk_m` over the message, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+Each refund requires a second authorization factor on top of the proof of stuck funds: a signature under the owner's `fbpk_m` (the master fallback key) over the message, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
 
 #### 1. Unprocessed Deposit Refund
 
@@ -440,11 +440,11 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
           publicKeys
              ┌┴────────┐
              ▼         ▼
-         npkMHash   tpkMHash
+         npkMHash   fbpkMHash
              ▲         ║
-             ║         ║  H(TPK)
+             ║         ║  H(FBPK)
    H(derive(NHK))      ▼
-             ║        TPK
+             ║        FBPK
             NHK        │
                        │  verifies
                        ▼
@@ -456,7 +456,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The key branches tie the L2 `recipient` opened from the message preimage to both `TPK` (verifying the authorization signature, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
+The key branches tie the L2 `recipient` opened from the message preimage to both `FBPK` (verifying the authorization signature, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
 
 #### 2. Frozen Deposit Refund
 
@@ -530,11 +530,11 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
               publicKeys
                  ┌┴────────┐
                  ▼         ▼
-             npkMHash   tpkMHash
+             npkMHash   fbpkMHash
                  ▲         ║
-                 ║         ║  H(TPK)
+                 ║         ║  H(FBPK)
        H(derive(NHK))      ▼
-                 ║        TPK
+                 ║        FBPK
                 NHK        │
                            │  verifies
                            ▼
@@ -614,11 +614,11 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
              publicKeys         ║
              ┌────┴────┐        ║
              ▼         ▼        ║
-         npkMHash   tpkMHash    ║
+         npkMHash   fbpkMHash    ║
              ▲         ║        ║
-             ║         ║   H(TPK)
+             ║         ║   H(FBPK)
    H(derive(NHK))      ▼        ║
-             ║        TPK       ║
+             ║        FBPK       ║
             NHK ═══════╪════════╝
                        │
                        │  verifies
@@ -631,7 +631,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `FBPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
 
 ### Reading the frozen chain
 

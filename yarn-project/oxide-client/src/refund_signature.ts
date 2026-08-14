@@ -27,10 +27,10 @@ const TWO_POW_128 = 1n << 128n;
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 
 /**
- * Sign a frozen-notes per-note authorization message with the owner's master tagging secret key.
+ * Sign a frozen-notes per-note authorization message with the owner's master fallback secret key.
  *
- * @param privateKey - The owner's master tagging secret key (`tsk_m`).
- * @param publicKey  - The owner's master tagging public key (`tpk_m`), used in the challenge hash.
+ * @param privateKey - The owner's master fallback secret key (`fbsk_m`).
+ * @param publicKey  - The owner's master fallback public key (`fbpk_m`), used in the challenge hash.
  * @param uniqueNoteHash - The note's unique note hash (== `provenNoteHash` for settled notes).
  * @param l1Recipient - The L1 address the refund will pay out to.
  * @param processorTip - The tip the refund will pay the processor.
@@ -47,11 +47,11 @@ export async function signFrozenNotesRefundAuth(
 }
 
 /**
- * Sign a frozen-deposit per-deposit authorization message with the L2 recipient's master tagging
+ * Sign a frozen-deposit per-deposit authorization message with the L2 recipient's master fallback
  * secret key.
  *
- * @param privateKey - The L2 recipient's master tagging secret key (`tsk_m`).
- * @param publicKey  - The L2 recipient's master tagging public key (`tpk_m`), used in the challenge hash.
+ * @param privateKey - The L2 recipient's master fallback secret key (`fbsk_m`).
+ * @param publicKey  - The L2 recipient's master fallback public key (`fbpk_m`), used in the challenge hash.
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
  * @param processorTip - The tip the refund will pay the processor.
@@ -69,10 +69,10 @@ export async function signFrozenDepositRefundAuth(
 
 /**
  * Sign an unprocessed-deposit per-deposit authorization message with the L2 recipient's master
- * tagging secret key.
+ * fallback secret key.
  *
- * @param privateKey - The L2 recipient's master tagging secret key (`tsk_m`).
- * @param publicKey  - The L2 recipient's master tagging public key (`tpk_m`), used in the challenge hash.
+ * @param privateKey - The L2 recipient's master fallback secret key (`fbsk_m`).
+ * @param publicKey  - The L2 recipient's master fallback public key (`fbpk_m`), used in the challenge hash.
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
  * @param processorTip - The tip the refund will pay the processor.
