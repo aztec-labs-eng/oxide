@@ -196,7 +196,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     if (balance === 0n) {
       throw new Error(`deployer ${ks.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`);
     }
-    console.error(`Ready to deploy the '${version}' L1 tuple: deployer/owner=${ks.address} (balance ${balance} wei)`);
+    // Both forge scripts read OXIDE_POST_DEPLOY_OWNER from the inherited env; name it here so the operator sees
+    // where the subsidy managers land before signing, and sees that they stay put when the var is unset.
+    const postDeployOwner = process.env.OXIDE_POST_DEPLOY_OWNER;
+    console.error(
+      `Ready to deploy the '${version}' L1 tuple: deployer/owner=${ks.address} (balance ${balance} wei); ` +
+        `subsidy managers end up owned by ${postDeployOwner ?? `${forgeEnv.OXIDE_OWNER} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
+    );
 
     if (!autoYes && process.stdin.isTTY) {
       const rl = createInterface({ input: process.stdin, output: process.stderr });

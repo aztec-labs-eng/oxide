@@ -15,8 +15,11 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
  *         operation may cost the manager. The ETH→token rate is priced live from the Chainlink ETH/USD feed at
  *         `OXIDE_PRICE_FEED`.
  *
+ *         The manager is deployed owned by the deployer so the pricing call passes, then moved to
+ *         `OXIDE_POST_DEPLOY_OWNER` (falling back to `OXIDE_OWNER`, then the deployer).
+ *
  * @dev    Deploy:
- *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
+ *        OXIDE_POST_DEPLOY_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
  *        OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI=.. OXIDE_REFUND_SUBSIDY_START_PRICE_WEI=.. \
  *        OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL=.. OXIDE_MAX_SUBSIDY_PER_REFUND=.. \
  *        OXIDE_SUBSIDY_PER_PROVER_CLAIM=.. \
@@ -28,7 +31,7 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
  */
 contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
-    address owner;
+    address postDeployOwner;
     address portal;
     address priceFeed;
     WithdrawalSubsidyManager.Pricing pricing;
@@ -43,15 +46,16 @@ contract DeployWithdrawalSubsidyManager is Script {
     manager = new WithdrawalSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
     manager.setPricing(p.pricing);
 
-    if (p.owner != deployer) {
-      Ownable(address(manager)).transferOwnership(p.owner);
+    // Pricing first: `setPricing` is owner-only, so the manager can only move after it is configured.
+    if (p.postDeployOwner != deployer) {
+      Ownable(address(manager)).transferOwnership(p.postDeployOwner);
     }
 
     vm.stopBroadcast();
 
     console.log("WithdrawalSubsidyManager ", address(manager));
     console.log("  portal                           ", p.portal);
-    console.log("  owner                            ", p.owner);
+    console.log("  owner                            ", p.postDeployOwner);
 
     _writeManifest(address(manager));
   }
@@ -67,7 +71,10 @@ contract DeployWithdrawalSubsidyManager is Script {
   }
 
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
-    p.owner = vm.envOr("OXIDE_OWNER", _deployer);
+    // Account the manager moves to once this script sets its pricing: the long-term owner, which can retune the
+    // pricing and defund the manager. `OXIDE_OWNER` is the fallback, and the deployer the last resort — with neither
+    // var set the manager stays where the deploy left it.
+    p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
     p.portal = vm.envAddress("OXIDE_PORTAL");
     p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
 
