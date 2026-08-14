@@ -192,8 +192,8 @@ output "signing_keys" {
 }
 
 output "signing_key_ci_role_arns" {
-  description = "CI roles created for keys carrying a github block. Empty on prod by design — prod deploys run from a laptop."
-  value       = { for id, a in module.signing_access : id => a.github_role_arn if a.github_role_arn != null }
+  description = "CI roles per key carrying a github block, keyed by role name. Empty on prod by design — prod deploys run from a laptop."
+  value       = { for id, a in module.signing_access : id => a.github_role_arns if length(a.github_role_arns) > 0 }
 }
 
 output "key_inventory" {

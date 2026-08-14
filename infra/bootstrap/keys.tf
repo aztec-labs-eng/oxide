@@ -53,6 +53,15 @@ resource "terraform_data" "signing_key_inputs" {
       condition     = length(try(trimspace(var.key_provisioning_role_arn), "")) > 0 && length(var.key_admin_role_arns) > 0
       error_message = "keys/${var.env_name}.keys.yaml provisions keys, so key_provisioning_role_arn and key_admin_role_arns must be set in envs/${var.env_name}.tfvars."
     }
+
+    # A key with no CI block and no workload role signs through the human path or not at all.
+    precondition {
+      condition = alltrue([
+        for id, k in local.signing_keys :
+        length(local.key_github_blocks[id]) > 0 || length(try(k.workload_role_arns, [])) > 0
+      ]) || length(var.human_signer_role_arns) > 0
+      error_message = "keys/${var.env_name}.keys.yaml provisions a key with no CI block and no workload_role_arns, so human_signer_role_arns must be set in envs/${var.env_name}.tfvars — without it the key has no signing path."
+    }
   }
 }
 
@@ -107,7 +116,9 @@ module "signing_access" {
   key_arn  = module.signing_key[each.key].key_arn
   key_name = each.value.name
 
-  github = length(local.key_github_blocks[each.key]) == 0 ? null : [
+  # Always a list — the module's validations iterate it, so null fails the plan on any key with
+  # no CI block, which on prod is every key.
+  github = [
     for g in local.key_github_blocks[each.key] : {
       repo              = g.repo
       subjects          = g.subjects
@@ -140,18 +151,20 @@ module "signing_key_ssm" {
   source = "../modules/ssm-params"
   env    = var.env_name
 
+  # Keyed off the manifest, not the module outputs: a for_each key that waits on the created
+  # key's derived address is unknown on the first plan and fails it.
   parameters = merge(
     {
-      for id, k in module.signing_key : "keys/${id}/arn" => {
+      for id, k in local.signing_keys : "keys/${id}/arn" => {
         description = "KMS signing key ARN for '${id}'. Set AWS_KMS_KEY_ID to this for forge --aws."
-        value       = k.key_arn
+        value       = module.signing_key[id].key_arn
       }
     },
     {
-      for id, k in module.signing_key : "keys/${id}/address" => {
+      for id, k in local.signing_keys : "keys/${id}/address" => {
         description = "Ethereum address derived from the '${id}' KMS public key."
-        value       = k.ethereum_address
-      } if try(k.ethereum_address, null) != null
+        value       = module.signing_key[id].ethereum_address
+      } if try(k.derive_address, true)
     },
   )
 }
