@@ -53,6 +53,15 @@ resource "terraform_data" "signing_key_inputs" {
       condition     = length(try(trimspace(var.key_provisioning_role_arn), "")) > 0 && length(var.key_admin_role_arns) > 0
       error_message = "keys/${var.env_name}.keys.yaml provisions keys, so key_provisioning_role_arn and key_admin_role_arns must be set in envs/${var.env_name}.tfvars."
     }
+
+    # A key with no CI block and no workload role signs through the human path or not at all.
+    precondition {
+      condition = alltrue([
+        for id, k in local.signing_keys :
+        length(local.key_github_blocks[id]) > 0 || length(try(k.workload_role_arns, [])) > 0
+      ]) || length(var.human_signer_role_arns) > 0
+      error_message = "keys/${var.env_name}.keys.yaml provisions a key with no CI block and no workload_role_arns, so human_signer_role_arns must be set in envs/${var.env_name}.tfvars — without it the key has no signing path."
+    }
   }
 }
 
@@ -107,7 +116,9 @@ module "signing_access" {
   key_arn  = module.signing_key[each.key].key_arn
   key_name = each.value.name
 
-  github = length(local.key_github_blocks[each.key]) == 0 ? null : [
+  # Always a list — the module's validations iterate it, so null fails the plan on any key with
+  # no CI block, which on prod is every key.
+  github = [
     for g in local.key_github_blocks[each.key] : {
       repo              = g.repo
       subjects          = g.subjects
