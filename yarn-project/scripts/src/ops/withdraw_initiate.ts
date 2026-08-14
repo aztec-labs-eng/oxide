@@ -40,7 +40,7 @@ async function main() {
   );
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
-  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
+  const { receipt } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip, proverTip }],

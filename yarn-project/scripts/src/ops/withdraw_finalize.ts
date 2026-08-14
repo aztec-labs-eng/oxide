@@ -50,7 +50,7 @@ async function main() {
 
   console.log(`Submitting portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(
-    { portal, node, signer: teeSigner, l2Token: l2Token.address },
+    { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     { txHash: burnTxHash, archiveRoot, withdrawalIndex },
     { waitForReceipt: true },
   );

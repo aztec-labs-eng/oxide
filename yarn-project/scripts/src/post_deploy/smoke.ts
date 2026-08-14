@@ -182,7 +182,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
 
   console.log('  Transferring on L2 (real proof, spending deposit)...');
-  const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node }, operator.address, {
+  const { receipt: transferReceipt } = await l2Ops.submit({ wallet, chain: node }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount: creditedAmount }],

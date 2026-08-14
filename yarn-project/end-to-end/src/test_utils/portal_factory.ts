@@ -4,7 +4,6 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
-import * as subsidyGasModel from '@oxide/atlatl-oxide/oxide_subsidy_gas_model.js';
 import {
   OxidePortalContract,
   PoolContract,
@@ -19,7 +18,6 @@ import {
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { PROCESSOR_SELECTORS, PROVER_SELECTORS } from '@oxide/oxide-client/selectors.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -76,32 +74,21 @@ async function deployTestToken(
   return token;
 }
 
-/**
- * Configure a freshly-deployed `WithdrawalSubsidyManager` to pay a fixed per-op profit, loading the
- * same measured gas / calldata model the real deploy uses so its quote tracks the actual tx. The model is
- * assembled from the committed config the way `GasModelConfig.sol` does — Pool + subsidy-manager sums for the
- * batch-base / per-item fields, Portal / subsidy-manager values for the rest. With a non-zero
- * `gasPriceCeilingWei` the subsidy reimburses gas — valued through the suite's ETH/USD feed — on top of
- * `fixedProfitToken` (so a settled op nets `fixedProfitToken` after tx cost); left at 0 the gas term drops out
- * (subsidy = `fixedProfitToken − tip`). `maxSubsidyToken` caps the per-op subsidy; `subsidyBudget` funds the manager.
- */
+export interface SubsidyPricing {
+  withdrawalSubsidyStartPriceWei?: bigint;
+  refundSubsidyStartPriceWei?: bigint;
+  maxSubsidyPerWithdrawal?: bigint;
+  maxSubsidyPerRefund?: bigint;
+  subsidyPerProverClaim?: bigint;
+}
+
 async function configureWithdrawalSubsidyManager(
   l1Client: ExtendedViemWalletClient,
   managerAddress: EthAddress,
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  {
-    fixedProfitToken,
-    maxSubsidyToken,
-    subsidyBudget,
-    gasPriceCeilingWei,
-    logger,
-  }: {
-    fixedProfitToken: bigint;
-    maxSubsidyToken: bigint;
-    subsidyBudget: bigint;
-    gasPriceCeilingWei: bigint;
-    logger?: Logger;
-  },
+  pricing: SubsidyPricing,
+  budget: bigint,
+  logger?: Logger,
 ): Promise<void> {
   const manager = getContract({
     address: managerAddress.toString() as Hex,
@@ -111,42 +98,20 @@ async function configureWithdrawalSubsidyManager(
   const send = async (hash: Promise<Hex>): Promise<void> => {
     await l1Client.waitForTransactionReceipt({ hash: await hash });
   };
-  const gm = subsidyGasModel as unknown as Record<string, bigint>;
 
-  const perSelectorGasModel = ([selector, suffix]: readonly [Hex, string]) => ({
-    selector,
-    baseGas: gm[`opGas_${suffix}`],
-  });
-  await send(
-    manager.write.setGasModels([
-      {
-        gasModel: {
-          processor: {
-            batchBaseGas: subsidyGasModel.processorBatchBaseGas,
-            perItemGas: subsidyGasModel.processorPerItemGas,
-          },
-          prover: { batchBaseGas: subsidyGasModel.proverBatchBaseGas, perItemGas: subsidyGasModel.proverPerItemGas },
-        },
-        processor: PROCESSOR_SELECTORS.map(perSelectorGasModel),
-        prover: PROVER_SELECTORS.map(perSelectorGasModel),
-      },
-    ]),
-  );
-
-  const opConfig = { fixedProfitToken, maxSubsidyToken, minTipToken: fixedProfitToken };
   await send(
     manager.write.setPricing([
       {
-        gasPriceCeilingWei,
-        // maxPriorityFee == ceiling, so basefee + cap >= ceiling and pricing stays min(tx.gasprice, ceiling).
-        maxPriorityFeeWei: gasPriceCeilingWei,
-        processor: PROCESSOR_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
-        prover: PROVER_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
+        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
+        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
+        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
+        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
+        subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
       },
     ]),
   );
-  logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${subsidyBudget}`);
-  await send(token.write.mint([managerAddress.toString(), subsidyBudget]));
+  logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${budget}`);
+  await send(token.write.mint([managerAddress.toString(), budget]));
 }
 
 export interface DeployedPortalL1Contracts {
@@ -214,10 +179,8 @@ export class PortalFactory {
     token: existingToken,
     signer: existingSigner,
     pool: existingPool,
-    fixedProfitToken = 0n,
-    maxSubsidyToken = 0n,
+    subsidyPricing,
     subsidyBudget = 0n,
-    gasPriceCeilingWei = 0n,
     fpcFundingCut = 0n,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
@@ -246,18 +209,12 @@ export class PortalFactory {
      */
     pool?: PoolContract;
     /**
-     * The withdrawal subsidy manager's per-op profit target. Left at 0 the manager quotes no subsidy; when > 0
-     * it is loaded with the measured gas model + funded on every selector. Combined with `gasPriceCeilingWei` it
-     * reimburses gas on top of this profit, so a settled op nets `fixedProfitToken` after tx cost; with the
-     * ceiling left at 0 the gas term drops out and the subsidy is `fixedProfitToken − tip`.
+     * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
+     * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
      */
-    fixedProfitToken?: bigint;
-    /** The per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
-    maxSubsidyToken?: bigint;
+    subsidyPricing?: SubsidyPricing;
     /** Underlying tokens minted to the withdrawal subsidy manager so it can pay out. */
     subsidyBudget?: bigint;
-    /** Gas-price ceiling. > 0 turns on gas-cost reimbursement in the subsidy. */
-    gasPriceCeilingWei?: bigint;
     /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
     fpcFundingCut?: bigint;
   } = {}): Promise<Portal> {
@@ -341,14 +298,15 @@ export class PortalFactory {
       this.rollupSetup.priceFeed,
     );
 
-    if (fixedProfitToken > 0n) {
-      await configureWithdrawalSubsidyManager(l1Client, withdrawalSubsidyManagerAddress, token, {
-        fixedProfitToken,
-        maxSubsidyToken,
+    if (subsidyPricing) {
+      await configureWithdrawalSubsidyManager(
+        l1Client,
+        withdrawalSubsidyManagerAddress,
+        token,
+        subsidyPricing,
         subsidyBudget,
-        gasPriceCeilingWei,
         logger,
-      });
+      );
     }
 
     await pool.registerPortal(portal.address, { waitForReceipt: true });

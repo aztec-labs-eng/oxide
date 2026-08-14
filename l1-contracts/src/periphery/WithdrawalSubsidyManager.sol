@@ -12,79 +12,25 @@ import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/**
- * @title WithdrawalSubsidyManager
- * @notice Subsidy policy that targets a fixed token profit per operation on top of the batch's gas cost.
- *
- *         The subsidy is computed per operation and summed:
- *
- *           gasPrice   = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
- *           tokenWeiPerEth = usdPerEth * 10**tokenDecimals / 10**feedDecimals;
- *           opGasCost  = (opGas + perItemGas + batchBaseGas / batchSize) * gasPrice * tokenWeiPerEth / 1e18;
- *           required   = $fixedProfit + opGasCost;
- *           subsidy    = Σ min(max(0, required - tip), $maxSubsidy);
- *
- *         Ops tipped below their selector's `minTipToken` are excluded from the quote entirely to avoid the
- *         subsidy manager being farmed; `minTipToken` is farm-safe while it is at least `fixedProfitToken`.
- *
- *         The gas model is the batch's measured gas (Pool + Portal + this manager, including calldata).
- *         Basefee is reimbursed in full; `$maxPriorityFeeWei` caps the submitter-controlled tip so an
- *         inflated tip can't drain the reserve, and `$gasPriceCeilingWei` is an absolute backstop against
- *         basefee spikes. The ETH→token rate is priced live from a Chainlink ETH/USD feed (the token is
- *         treated as USD-pegged).
- *
- *         Governance configures:
- *           per selector: fixedProfitToken, maxSubsidyToken, minTipToken
- *           global: gasPriceCeilingWei, maxPriorityFeeWei
- */
+/// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
+/// proofs.
+///
+/// @dev For withdrawals and refunds the subsidy computes gas cost of submitting, and then computes how much to
+///      subsidize based on the min tip of 0.1 USD - it tries to keep relaying profitable even at gas prices above
+///      this threshold. Then we take this value and we cap it to a per-operation configured maxima.
+///      Prover claims are not gas-modeled: they pay a flat configured amount per claim (see `batchProverSubsidy`).
 contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
-  /// @notice Selector-specific subsidy economics: the fixed token profit target, per-op subsidy cap, and the
-  ///         tip floor below which an op gets no subsidy.
-  struct OperationConfig {
-    uint256 fixedProfitToken;
-    uint256 maxSubsidyToken;
-    uint256 minTipToken;
-  }
-
-  struct RailGasModel {
-    uint256 batchBaseGas;
-    uint256 perItemGas;
-  }
-
-  struct GasModel {
-    RailGasModel processor;
-    RailGasModel prover;
-  }
-
-  struct SelectorGasModel {
-    bytes4 selector;
-    uint256 baseGas;
-  }
-
-  struct SelectorConfig {
-    bytes4 selector;
-    OperationConfig config;
-  }
-
-  struct GasModels {
-    GasModel gasModel;
-    SelectorGasModel[] processor;
-    SelectorGasModel[] prover;
-  }
-
   struct Pricing {
-    uint256 gasPriceCeilingWei;
-    uint256 maxPriorityFeeWei;
-    SelectorConfig[] processor;
-    SelectorConfig[] prover;
-  }
-
-  struct PricingScalars {
-    uint256 gasPriceCeilingWei;
-    uint256 maxPriorityFeeWei;
-    uint256 tokenWeiPerEth;
+    // At which gas price the subsidy starts kicking in
+    uint256 withdrawalSubsidyStartPriceWei;
+    uint256 refundSubsidyStartPriceWei;
+    // Max subsidy per op type
+    uint256 maxSubsidyPerWithdrawal;
+    uint256 maxSubsidyPerRefund;
+    // Flat subsidy paid per prover claim
+    uint256 subsidyPerProverClaim;
   }
 
   address public immutable PORTAL;
@@ -92,37 +38,29 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
-  /// @notice Chainlink ETH/USD feed used to price the ETH gas cost in the (USD-pegged) token.
+  // Chainlink ETH/USD feed used to price the ETH gas cost in the (USD-pegged) token.
   AggregatorV3Interface public immutable PRICE_FEED;
-
-  /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
+  // Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
-  mapping(bytes4 selector => uint256 baseGas) public $processorOpGas;
-  mapping(bytes4 selector => uint256 baseGas) public $proverOpGas;
-  mapping(bytes4 selector => OperationConfig config) public $processorConfig;
-  mapping(bytes4 selector => OperationConfig config) public $proverConfig;
+  // Cap on the relayer-chosen priority fee
+  uint256 public constant MAX_PRIORITY_FEE_WEI = 0.1 gwei;
 
-  /// @dev Internal (not an auto-getter): the nested-struct return would overflow the ABI decoder's stack in
-  ///      on-chain callers. `getGasModel` returns it as a single memory struct.
-  GasModel internal $gasModel;
+  // The intrinsic tx overhead gas that `gasleft()` doesn't see
+  uint256 public constant TX_OVERHEAD_GAS = 58_000;
+  // Calldata gas of one withdrawal operation, without its Merkle path (priced separately).
+  uint256 public constant WITHDRAWAL_OP_BASE_GAS = 6000;
+  // Calldata gas of one refund operation (a refund carries a ~7.8KB Honk proof in calldata).
+  uint256 public constant REFUND_OP_BASE_GAS = 110_000;
 
-  function getGasModel() external view returns (GasModel memory) {
-    return $gasModel;
-  }
+  // Calldata gas of one step of an operation's Merkle path.
+  uint256 public constant PER_PATH_STEP_GAS = 512;
 
-  /// @notice Absolute ceiling on `tx.gasprice` used to price gas — a backstop against basefee spikes.
-  uint256 internal $gasPriceCeilingWei;
-  /// @notice Ceiling on the priority fee (`tx.gasprice − block.basefee`) reimbursed when pricing gas. Basefee
-  ///         is passed through in full, so this bounds only the submitter-controlled tip: an inflated tip
-  ///         can't drain subsidy, while a legitimate basefee spike is still reimbursed (up to the ceiling).
-  uint256 internal $maxPriorityFeeWei;
-
-  function getPricing() external view returns (PricingScalars memory) {
-    return PricingScalars($gasPriceCeilingWei, $maxPriorityFeeWei, _tokenWeiPerEth());
-  }
-
-  event PricingSet(Pricing pricing);
+  uint256 public $withdrawalSubsidyStartPriceWei;
+  uint256 public $refundSubsidyStartPriceWei;
+  uint256 public $maxSubsidyPerWithdrawal;
+  uint256 public $maxSubsidyPerRefund;
+  uint256 public $subsidyPerProverClaim;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
@@ -135,109 +73,69 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  /// @notice Set the measured gas model: the per-rail batch base + per-item and the per-selector operation gas
-  ///         for both rails.
-  function setGasModels(GasModels calldata _m) external onlyOwner {
-    $gasModel = _m.gasModel;
-    for (uint256 i = 0; i < _m.processor.length; i++) {
-      $processorOpGas[_m.processor[i].selector] = _m.processor[i].baseGas;
-    }
-    for (uint256 i = 0; i < _m.prover.length; i++) {
-      $proverOpGas[_m.prover[i].selector] = _m.prover[i].baseGas;
-    }
-  }
-
-  /// @notice Set the pricing / economics: the gas-to-token conversion knobs and the per-selector fixed-profit
-  ///         targets + subsidy caps for both rails.
   function setPricing(Pricing calldata _p) external onlyOwner {
-    $gasPriceCeilingWei = _p.gasPriceCeilingWei;
-    $maxPriorityFeeWei = _p.maxPriorityFeeWei;
-    for (uint256 i = 0; i < _p.processor.length; i++) {
-      $processorConfig[_p.processor[i].selector] = _p.processor[i].config;
+    $withdrawalSubsidyStartPriceWei = _p.withdrawalSubsidyStartPriceWei;
+    $refundSubsidyStartPriceWei = _p.refundSubsidyStartPriceWei;
+    $maxSubsidyPerWithdrawal = _p.maxSubsidyPerWithdrawal;
+    $maxSubsidyPerRefund = _p.maxSubsidyPerRefund;
+    $subsidyPerProverClaim = _p.subsidyPerProverClaim;
+  }
+
+  /// @dev The quote pays the modeled gas of the batch and the subsidy kicks in at a gas price at which the minimum tip
+  /// of 0.1 USD no longer covers the gas cost. Anything above that minimum tip is relayer profit.
+  function batchWithdrawalSubsidy(
+    address _portal,
+    uint256 _numNonRevertedOperations,
+    uint256 _totalPathLength,
+    uint256 _measuredGasUsed
+  ) external view override returns (uint256) {
+    require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
+    if (_numNonRevertedOperations == 0) {
+      return 0;
     }
-    for (uint256 i = 0; i < _p.prover.length; i++) {
-      $proverConfig[_p.prover[i].selector] = _p.prover[i].config;
+
+    uint256 startPriceWei;
+    uint256 maxSubsidyPerOperation;
+    uint256 perOpBaseGas;
+    if (ITippedPortal(PORTAL).$frozen()) {
+      // Here can be plain withdrawals that got into the Outbox before the rollup got frozen and they will be priced
+      // as refunds - this is a farm vector but we don't care as there shouldn't be many of these withdrawals and
+      // threading that info here individually would clutter it all.
+      (startPriceWei, maxSubsidyPerOperation, perOpBaseGas) =
+        ($refundSubsidyStartPriceWei, $maxSubsidyPerRefund, REFUND_OP_BASE_GAS);
+    } else {
+      (startPriceWei, maxSubsidyPerOperation, perOpBaseGas) =
+        ($withdrawalSubsidyStartPriceWei, $maxSubsidyPerWithdrawal, WITHDRAWAL_OP_BASE_GAS);
     }
-    emit PricingSet(_p);
+
+    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
+    if (gasPrice <= startPriceWei) {
+      // Gas price is below the need of subsidy. The 0.1 USD min tip covers the cost.
+      return 0;
+    }
+
+    uint256 totalGas =
+      _measuredGasUsed + TX_OVERHEAD_GAS + _numNonRevertedOperations * perOpBaseGas + PER_PATH_STEP_GAS
+      * _totalPathLength;
+
+    // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
+    uint256 quoted = Math.mulDiv(totalGas * (gasPrice - startPriceWei), _tokenWeiPerEth(), 1e18);
+    quoted = Math.min(quoted, _numNonRevertedOperations * maxSubsidyPerOperation);
+    return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
-  function withdrawalSubsidy(address, ITippedPortal.RewardContext calldata, uint256)
-    external
-    pure
-    override
-    returns (uint256)
-  {
-    return 0;
-  }
-
-  function proverSubsidy(address, ITippedPortal.RewardContext calldata, uint256)
-    external
-    pure
-    override
-    returns (uint256)
-  {
-    return 0;
-  }
-
-  function batchWithdrawalSubsidy(address _portal, ITippedPortal.RewardContext[] memory _contexts, address)
-    external
-    view
-    override
-    returns (uint256)
-  {
-    return _quoteBatch(_portal, $gasModel.processor, $processorOpGas, $processorConfig, _contexts);
-  }
-
-  function batchProverSubsidy(address _portal, ITippedPortal.RewardContext[] memory _contexts, address)
-    external
-    view
-    override
-    returns (uint256)
-  {
-    return _quoteBatch(_portal, $gasModel.prover, $proverOpGas, $proverConfig, _contexts);
+  /// @notice Quote the subsidy for a batch of prover claims: a flat configured amount per claim.
+  /// @dev Prover claims do not use the gas-cost model as the prover claim submitter waits for a low gas price, where
+  ///      a claim batch costs almost nothing. The flat amount is the incentive solely for early proof submission.
+  function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
+    uint256 quoted = _numClaims * $subsidyPerProverClaim;
+    return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
     require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
-  }
-
-  function _quoteBatch(
-    address _portal,
-    RailGasModel memory _rail,
-    mapping(bytes4 => uint256) storage _opGas,
-    mapping(bytes4 => OperationConfig) storage _configs,
-    ITippedPortal.RewardContext[] memory _contexts
-  ) internal view returns (uint256) {
-    require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
-    if (_contexts.length == 0) {
-      return 0;
-    }
-
-    uint256 baseShareGas = _rail.batchBaseGas / _contexts.length;
-    uint256 gasPrice = Math.min(tx.gasprice, Math.min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
-    uint256 tokenRate = _tokenWeiPerEth();
-
-    uint256 quoted = 0;
-    for (uint256 i = 0; i < _contexts.length; i++) {
-      ITippedPortal.RewardContext memory ctx = _contexts[i];
-      OperationConfig storage cfg = _configs[ctx.operationSelector];
-      // Avoid farming; farm-safe while minTipToken >= fixedProfitToken.
-      if (ctx.tip < cfg.minTipToken) {
-        continue;
-      }
-      uint256 opGasUnits = _rail.perItemGas + _opGas[ctx.operationSelector] + baseShareGas;
-      uint256 required = cfg.fixedProfitToken + Math.mulDiv(opGasUnits * gasPrice, tokenRate, 1e18);
-      if (required > ctx.tip) {
-        quoted += Math.min(required - ctx.tip, cfg.maxSubsidyToken);
-      }
-    }
-
-    if (TOKEN.balanceOf(address(this)) < quoted) {
-      return 0;
-    }
-    return quoted;
   }
 
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).

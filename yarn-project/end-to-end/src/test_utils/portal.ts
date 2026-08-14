@@ -12,7 +12,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type OxidePortalContract, PoolAbi, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
+import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -426,16 +426,16 @@ export class Portal {
       { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
     );
     const processed = receipt!.logs
-      .filter(log => log.address.toLowerCase() === this.pool.address.toString().toLowerCase())
+      .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
       .flatMap(log => {
         try {
-          const event = decodeEventLog({ abi: PoolAbi, data: log.data, topics: log.topics });
-          return event.eventName === 'WithdrawalsProcessed' ? [event.args] : [];
+          const event = decodeEventLog({ abi: OxidePortalAbi, data: log.data, topics: log.topics });
+          return event.eventName === 'WithdrawFromAztec' ? [event.args] : [];
         } catch {
           return [];
         }
       });
-    if (processed.length !== 1 || processed[0].successCount !== 1n) {
+    if (processed.length !== 1) {
       throw new Error(`Pool skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
     }
   }
@@ -497,14 +497,14 @@ export class Portal {
   /** L2SubmitContext shape oxide-client `l2Ops.submit` expects. */
   private subCtx(): l2Ops.L2SubmitContext {
     const { wallet, aztecNode } = this.rollupSetup.context;
-    return { wallet, node: aztecNode };
+    return { wallet, chain: aztecNode };
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
   private l1Ctx(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
-      node: this.rollupSetup.context.aztecNode,
+      chain: this.rollupSetup.context.aztecNode,
       signer,
       l2Token: this.contract.address,
     };

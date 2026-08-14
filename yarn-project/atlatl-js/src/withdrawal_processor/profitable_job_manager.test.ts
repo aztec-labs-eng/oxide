@@ -19,8 +19,9 @@ describe('ProfitableJobManager', () => {
   let context: PortalContext;
   let networkGasPriceWei: bigint;
   let estimateGas: jest.Mock<() => Promise<bigint>>;
-  let simulateProcessWithdrawals: jest.Mock<(args: any) => Promise<{ result: { success: boolean }[] }>>;
-  let quoteBatch: jest.Mock<(...args: any[]) => Promise<{ subsidy: bigint }>>;
+  let simulateProcessWithdrawals: jest.Mock<(args: any, options?: any) => Promise<{ result: any }>>;
+  /** Subsidy the mini-Pool quotes for a batch. The manager reads it out of the simulated Pool call. */
+  let simulatedSubsidy: bigint;
   let getEffectiveGasPriceWei: jest.Mock<() => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
@@ -34,6 +35,25 @@ describe('ProfitableJobManager', () => {
     minBatchProfit: 0n,
     minBatchProfitMarginBps: 0n,
   };
+
+  /**
+   * A mini-Pool `processWithdrawals` simulation: `succeeds` decides each entry's fate, and the call returns the
+   * Pool's `(results, totalSubsidy)` pair. Only the subsidy word is read as a quote.
+   */
+  const poolSimulation =
+    (succeeds: (tip: bigint) => boolean) =>
+    (args: any): Promise<{ result: any }> => {
+      const [, , withdrawals] = args;
+      const results = withdrawals.map((w: any) => ({ success: succeeds(BigInt(w.subsidyContext.tip)) }));
+      return Promise.resolve({ result: [results, simulatedSubsidy] });
+    };
+
+  /** The gas price the last quoting simulation ran at, or undefined if none quoted. */
+  const lastQuotedGasPrice = (): bigint | undefined =>
+    simulateProcessWithdrawals.mock.calls
+      .map(call => (call[1] as any)?.gasPrice)
+      .filter((price): price is bigint => price !== undefined)
+      .at(-1);
 
   const provenJob = (id: string, opts: { tip?: bigint; leafId?: bigint } = {}): ProvenWithdrawalJob => ({
     status: 'proven',
@@ -66,9 +86,6 @@ describe('ProfitableJobManager', () => {
   const portalConfig = (policy: Partial<BatchingPolicy> = {}): PortalConfig => ({
     context,
     adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
-    subsidyModel: {
-      quoteBatch: (...args: any[]) => quoteBatch(...args),
-    },
     policy,
   });
 
@@ -82,7 +99,7 @@ describe('ProfitableJobManager', () => {
       pool: {
         getContract: () => ({
           estimateGas: { processWithdrawals: estimateGas },
-          simulate: { processWithdrawals: simulateProcessWithdrawals },
+          simulate: { processWithdrawals: (...args: any[]) => (simulateProcessWithdrawals as any)(...args) },
         }),
       } as any,
       senderAddress: EthAddress.random(),
@@ -145,12 +162,9 @@ describe('ProfitableJobManager', () => {
     };
     networkGasPriceWei = 1n;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
+    simulatedSubsidy = 0n;
     // Mini-Pool: every entry's Portal call succeeds unless a test overrides this.
-    simulateProcessWithdrawals = jest.fn((args: any) => {
-      const [, , withdrawals] = args;
-      return Promise.resolve({ result: withdrawals.map(() => ({ success: true })) });
-    });
-    quoteBatch = jest.fn(() => Promise.resolve({ subsidy: 0n }));
+    simulateProcessWithdrawals = jest.fn(poolSimulation(() => true));
     getEffectiveGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
     weiToUSD = jest.fn((wei: bigint) => Promise.resolve(wei));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
@@ -165,7 +179,7 @@ describe('ProfitableJobManager', () => {
 
       await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
-      expect(quoteBatch).toHaveBeenCalledWith(expect.anything(), { effectiveGasPriceWei: 10n });
+      expect(lastQuotedGasPrice()).toBe(10n);
       expect(weiToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
     });
 
@@ -183,19 +197,20 @@ describe('ProfitableJobManager', () => {
       const { batch } = await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a')]);
 
       expect(batch).toHaveLength(1);
-      expect(quoteBatch).not.toHaveBeenCalled();
+      expect(lastQuotedGasPrice()).toBeUndefined();
       expect(getEffectiveGasPriceWei).not.toHaveBeenCalled();
     });
 
     it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {
       const manager = makeManager();
       // A lone 150k tip cannot cover the 200k gas cost without a subsidy.
-      quoteBatch.mockResolvedValue({ subsidy: 0n });
+      simulatedSubsidy = 0n;
       const { batch } = await (manager as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 150_000n })]);
 
       expect(batch).toHaveLength(0);
-      // The pre-screen simulation always runs, to catch Portal-call reverts.
-      expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
+      // The pre-screen simulation always runs, to catch Portal-call reverts. It runs first and without a gas
+      // price; the quoting simulations that follow pin one.
+      expect((simulateProcessWithdrawals.mock.calls[0][1] as any)?.gasPrice).toBeUndefined();
     });
 
     it('treats explicitly-undefined policy fields as unset, falling back to the defaults', async () => {
@@ -281,13 +296,8 @@ describe('ProfitableJobManager', () => {
       const manager = makeManager(undefined, { allowUnprofitable: true });
       const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
-      // Mini-Pool where the 200k-tip entry's Portal call reverts: skipped despite clearing the (zero) floor.
-      simulateProcessWithdrawals.mockImplementation((args: any) => {
-        const [, , withdrawals] = args;
-        return Promise.resolve({
-          result: withdrawals.map((w: any) => ({ success: BigInt(w.subsidyContext.tip) !== 200_000n })),
-        });
-      });
+      // Mini-Pool where the 200k-tip entry's Portal call reverts.
+      simulateProcessWithdrawals.mockImplementation(poolSimulation(tip => tip !== 200_000n));
 
       await (manager as any).evaluatePortal(portalConfig(), [healthy, reverting]);
 
@@ -304,7 +314,7 @@ describe('ProfitableJobManager', () => {
     it('tombstones a Portal-reverting withdrawal once its retry budget is exhausted', async () => {
       const manager = makeManager(undefined, { maxRetries: 0, allowUnprofitable: true });
       const reverting = await seed('proven', { leafId: 1n, tip: 200_000n });
-      simulateProcessWithdrawals.mockResolvedValue({ result: [{ success: false }] });
+      simulateProcessWithdrawals.mockResolvedValue({ result: [[{ success: false }], 0n] });
 
       await (manager as any).evaluatePortal(portalConfig(), [reverting]);
 
@@ -320,12 +330,7 @@ describe('ProfitableJobManager', () => {
       networkGasPriceWei = 100n;
       const unprofitable = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
-      simulateProcessWithdrawals.mockImplementation((args: any) => {
-        const [, , withdrawals] = args;
-        return Promise.resolve({
-          result: withdrawals.map((w: any) => ({ success: BigInt(w.subsidyContext.tip) !== 200_000n })),
-        });
-      });
+      simulateProcessWithdrawals.mockImplementation(poolSimulation(tip => tip !== 200_000n));
 
       await (manager as any).evaluatePortal(portalConfig(), [unprofitable, reverting]);
 

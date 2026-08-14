@@ -24,17 +24,17 @@ const TIMEOUT = 600_000;
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 1_000n * 10n ** 18n;
 const PROCESSOR_TIP = 0n;
-// Break-even for the epoch is (640k proof + 100k base + 100k/claim) gas at the live anvil price, valued through
-// the feed: ~$1.70 for a single claim at 1 gwei / $2000. The tip clears that by ~9x, so the epoch stays
-// profitable even if the chain's price climbs — this suite is about discovery → early submission, not about the
-// margin.
+// Break-even for the epoch is the 640k proof-submission gas at the live anvil price, valued through the feed:
+// ~$1.28 at 1 gwei / $2000. The tip clears that by ~10x, so the epoch stays profitable even if the chain's
+// price climbs — this suite is about discovery → early submission, not about the margin.
 const PROVER_TIP = 15n * 10n ** 18n;
-// The manager's gas leg is off (`gasPriceCeilingWei` defaults to 0) and the factory pins
-// `minTipToken = fixedProfitToken`, so `required == fixedProfitToken <= tip` and the quoted subsidy is
-// identically zero. These fund a manager that quotes nothing; the reward is the prover tip alone. The starter
-// still exercises the quoting path.
-const FIXED_PROFIT_TOKEN = 50n;
-const MAX_SUBSIDY_TOKEN = 1_000n;
+// The manager is configured and funded but the per-claim prover subsidy is zero, so the quoted subsidy is
+// identically zero and the reward is the prover tip alone. The starter still exercises the quoting path.
+const SUBSIDY_PRICING = {
+  withdrawalSubsidyStartPriceWei: 1_000n * 10n ** 9n,
+  maxSubsidyPerWithdrawal: 1_000n,
+  subsidyPerProverClaim: 0n,
+};
 const SUBSIDY_BUDGET = 1_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -64,8 +64,7 @@ describe('e2e_prover_early_submit', () => {
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      fixedProfitToken: FIXED_PROFIT_TOKEN,
-      maxSubsidyToken: MAX_SUBSIDY_TOKEN,
+      subsidyPricing: SUBSIDY_PRICING,
       subsidyBudget: SUBSIDY_BUDGET,
     });
 
@@ -103,7 +102,7 @@ describe('e2e_prover_early_submit', () => {
     await new Promise<void>(resolve => httpServer.listen(0, resolve));
     const nodeUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
-    starter = await ProfitablePartialEpochProofStarter.createWithWithdrawalSubsidyManager({
+    starter = await ProfitablePartialEpochProofStarter.create({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,

@@ -2,9 +2,10 @@ import { RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { selectProfitableBatch } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { ClaimPolicy, ProverPortalConfig } from './types.js';
 
-const BPS_DENOMINATOR = 10_000n;
+// Start the quote well under the tx gas cap so the trim loop rarely runs; the gas cap alone bounds the tx.
+// TODO(benesjan): Smarter estimation of batch size post v1.
+const MAX_CLAIMS_PER_BATCH = 100;
 
 export interface CandidateClaim {
   rewardContext: RewardContext;
@@ -15,49 +16,30 @@ export interface CandidateClaim {
  * then drop the lowest-tip claim until the batch fits the gas limit and clears the batch profit floor.
  */
 export async function estimateBatchProfit<T extends CandidateClaim>({
-  portal,
   claims,
   priceOracle,
   effectiveGasPriceWei,
-  policy: { maxItemsPerBatch, minBatchProfit, minBatchProfitMarginBps },
+  minBatchProfit,
   batchGasLimit,
-  estimateGas,
+  quote,
 }: {
-  portal: ProverPortalConfig;
   claims: T[];
   priceOracle: ChainlinkPriceOracle;
   /** The L1 gas price the batch is quoted and checked at. */
   effectiveGasPriceWei: bigint;
-  policy: ClaimPolicy;
+  minBatchProfit: bigint;
   batchGasLimit: bigint;
-  estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
+  quote: (claims: readonly T[]) => Promise<{ totalGas: bigint; subsidy: bigint }>;
 }): Promise<{ rewardValue: bigint; batchGas: bigint; candidates: T[] }> {
-  const { subsidyModel } = portal;
-
-  const quote = async (subset: readonly T[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
-    if (subset.length === 0) {
-      return { totalGas: 0n, subsidy: 0n };
-    }
-    const contexts = subset.map(c => c.rewardContext);
-    const { subsidy } = await subsidyModel.quoteBatch(contexts, { effectiveGasPriceWei });
-    const totalGas = await estimateGas(contexts, [...subset]);
-    return { totalGas, subsidy };
-  };
-
   // Rewards are in the 18-decimal USD-pegged Portal underlying, so they are already on the oracle's quote scale.
   const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
     const gasCostValue = await priceOracle.weiToUSD(gas * effectiveGasPriceWei);
-    return isProfitable({
-      profit: reward - gasCostValue,
-      rewardValue: reward,
-      minProfit: minBatchProfit,
-      minProfitMarginBps: minBatchProfitMarginBps,
-    });
+    return reward - gasCostValue >= minBatchProfit;
   };
 
   const { batch: candidates, quote: finalQuote } = await selectProfitableBatch(claims, quote, {
     tipOf: c => c.rewardContext.tip,
-    maxItemsPerBatch,
+    maxItemsPerBatch: MAX_CLAIMS_PER_BATCH,
     maxBatchGas: batchGasLimit,
     isBatchProfitable,
   });
@@ -69,18 +51,4 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   const { totalGas, subsidy } = finalQuote;
   const totalTip = candidates.reduce((sum, c) => sum + c.rewardContext.tip, 0n);
   return { rewardValue: totalTip + subsidy, batchGas: totalGas, candidates };
-}
-
-function isProfitable({
-  profit,
-  rewardValue,
-  minProfit,
-  minProfitMarginBps,
-}: {
-  profit: bigint;
-  rewardValue: bigint;
-  minProfit: bigint;
-  minProfitMarginBps: bigint;
-}): boolean {
-  return profit >= minProfit && profit * BPS_DENOMINATOR >= rewardValue * minProfitMarginBps;
 }

@@ -41,6 +41,7 @@
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",
     "@oxide/resolver-service": "workspace:^",
+    "@oxide/snapshot-service": "workspace:^",
     "@oxide/tee-enclave": "workspace:^"
   },
   "devDependencies": {

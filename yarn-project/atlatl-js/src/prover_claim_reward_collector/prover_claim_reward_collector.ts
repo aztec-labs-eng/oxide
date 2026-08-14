@@ -33,7 +33,15 @@ export interface ProverClaimRewardCollectorCreateOptions {
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
+  /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx.
+   *  Defaults to PROVER_CLAIM__MIN_BATCH_PROFIT. */
+  minBatchProfit?: bigint;
   batchGasLimit?: bigint;
+  /** Gas price ceiling for claiming: the collector waits while the network price is above it. Defaults to
+   *  PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI; pass a very large value to claim at any price. */
+  maxClaimGasPriceWei?: bigint;
+  /** How often the waiting collector re-reads the gas price. */
+  gasPricePollIntervalMs?: number;
   /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
   startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
@@ -79,13 +87,10 @@ export class ProverClaimRewardCollector {
       publisher: this.publisher,
       store,
       senderAddress: options.l1TxUtils.getSenderAddress(),
-      defaultClaimPolicy: {
-        minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
-        minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
-        minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
-        minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-      },
+      minBatchProfit: options.minBatchProfit ?? config.PROVER_CLAIM__MIN_BATCH_PROFIT,
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
+      maxClaimGasPriceWei: options.maxClaimGasPriceWei ?? config.PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI,
+      gasPricePollIntervalMs: options.gasPricePollIntervalMs,
       // A background persist failure is unrecoverable: stop so an un-persisted range re-emits on restart.
       onFatal: err => {
         this.log.error(`Prover claim checkpoint persist failed: ${err}`);

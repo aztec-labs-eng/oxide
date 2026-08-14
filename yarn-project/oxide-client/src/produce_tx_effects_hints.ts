@@ -4,35 +4,35 @@ import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import { BlockHash, L2Block } from '@aztec/stdlib/block';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import type { ArchivedTxEffectsHints, TxBlockAnchorRelation, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
  *
- * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
+ * @param chain - The chain data to query for blocks, effects, and membership witnesses.
  * @param txHash - Hash of the transaction whose effects we want to prove.
  * @param anchorBlockHash - Hash of the anchor block (the target block must be strictly before this one).
  * @returns The tx effects and the hints needed to verify ancestry.
  */
 export async function produceTxEffectsAtAnchorHints(
-  node: AztecNode,
+  chain: ChainDataSource,
   txHash: TxHash,
   anchorBlockHash: BlockHash,
 ): Promise<{ effects: TxEffect; hints: TxEffectsAtAnchorHints }> {
   // 1. Look up the tx effect
-  const indexedTxEffect = await node.getTxEffect(txHash);
+  const indexedTxEffect = await chain.getTxEffect(txHash);
   if (!indexedTxEffect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
   // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
-  const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
+  const txBlockResp = await chain.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
   if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
@@ -44,7 +44,7 @@ export async function produceTxEffectsAtAnchorHints(
   if (txBlockHash.equals(anchorBlockHash)) {
     anchorRelation = { kind: 'txBlockIsAnchor' };
   } else {
-    const archiveMembershipWitness = await node.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
+    const archiveMembershipWitness = await chain.getBlockHashMembershipWitness(anchorBlockHash, txBlockHash);
     if (!archiveMembershipWitness) {
       throw new Error(
         `Tx block ${txBlock.number} is not an ancestor of anchor block (hash ${anchorBlockHash}). ` +
@@ -56,7 +56,7 @@ export async function produceTxEffectsAtAnchorHints(
 
   // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
   const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
-    await computePreviousBlockHints(node, txBlock, anchorBlockHash);
+    await computePreviousBlockHints(chain, txBlock, anchorBlockHash);
 
   return {
     effects: indexedTxEffect.data,
@@ -76,21 +76,21 @@ export async function produceTxEffectsAtAnchorHints(
 
 /**
  * Produces hints that prove the effects of the tx with hash `txHash` belong to a block whose hash is in the given
- * `archive`. The witnesses are obtained from the provided Aztec `node`.
+ * `archive`. The witnesses are obtained from the provided `chain`.
  */
 export async function produceArchivedTxEffectsHints(
-  node: AztecNode,
+  chain: ChainDataSource,
   txHash: TxHash,
   archive: ArchiveRef,
 ): Promise<ArchivedTxEffectsHints> {
   // 1. Look up the tx effect
-  const indexedTxEffect = await node.getTxEffect(txHash);
+  const indexedTxEffect = await chain.getTxEffect(txHash);
   if (!indexedTxEffect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
   // 2. Fetch the tx's block (including body so we can read tx effects + blob data)
-  const txBlockResp = await node.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
+  const txBlockResp = await chain.getBlock(indexedTxEffect.l2BlockNumber, { includeTransactions: true });
   if (!txBlockResp) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
   }
@@ -98,7 +98,7 @@ export async function produceArchivedTxEffectsHints(
 
   // 3. Get archive membership witness proving txBlock is in the archive.
   const txBlockHash = await txBlock.hash();
-  const archiveMembershipWitness = await node.getBlockHashMembershipWitness(
+  const archiveMembershipWitness = await chain.getBlockHashMembershipWitness(
     archive.witnessReferenceBlockNumber,
     txBlockHash,
   );
@@ -108,7 +108,7 @@ export async function produceArchivedTxEffectsHints(
 
   // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
   const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
-    await computePreviousBlockHints(node, txBlock, archive.witnessReferenceBlockNumber);
+    await computePreviousBlockHints(chain, txBlock, archive.witnessReferenceBlockNumber);
 
   return {
     archiveMembershipWitness,
@@ -128,7 +128,7 @@ export async function produceArchivedTxEffectsHints(
  * header + archive membership witness (so the checker can authenticate the sponge).
  */
 async function computePreviousBlockHints(
-  node: AztecNode,
+  chain: ChainDataSource,
   txBlock: L2Block,
   archiveReferenceBlock: BlockNumber | BlockHash,
 ): Promise<{
@@ -145,7 +145,7 @@ async function computePreviousBlockHints(
   if (txBlock.indexWithinCheckpoint > 0) {
     // Target is not first in its checkpoint → replay the sponge through all prior blocks in the same checkpoint
     const firstBlockInCheckpoint = BlockNumber(txBlock.number - txBlock.indexWithinCheckpoint);
-    const previousBlocks = await node.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint, {
+    const previousBlocks = await chain.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint, {
       includeTransactions: true,
     });
     if (previousBlocks.length !== txBlock.indexWithinCheckpoint) {
@@ -162,13 +162,13 @@ async function computePreviousBlockHints(
   // This is needed to authenticate the sponge (via slot comparison + squeeze-against-spongeBlobHash) or,
   // for cross-checkpoint boundaries, to prove that target is genuinely first-in-checkpoint.
   const prevBlockNumber = BlockNumber(txBlock.number - 1);
-  const previousBlockData = await node.getBlockData(prevBlockNumber);
+  const previousBlockData = await chain.getBlockData(prevBlockNumber);
   if (!previousBlockData) {
     throw new Error(`Previous block ${prevBlockNumber} header not found`);
   }
   const previousBlockHeader = previousBlockData.header;
   const previousBlockHash = previousBlockData.blockHash;
-  const previousBlockArchiveMembershipWitness = await node.getBlockHashMembershipWitness(
+  const previousBlockArchiveMembershipWitness = await chain.getBlockHashMembershipWitness(
     archiveReferenceBlock,
     previousBlockHash,
   );

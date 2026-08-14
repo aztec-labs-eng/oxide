@@ -2,7 +2,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
@@ -23,10 +23,10 @@ export async function buildProcessWithdrawalRequest(
   ctx: L1SubmitContext,
   args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
 ): Promise<ProcessWithdrawalRequest> {
-  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex, ctx.l2Token);
-  const archive = await resolveArchive(ctx.node, args.archiveRoot);
+  const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
+  const archive = await resolveArchive(ctx.chain, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
-    node: ctx.node,
+    chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
     l1Recipient: inputs.l1Recipient,

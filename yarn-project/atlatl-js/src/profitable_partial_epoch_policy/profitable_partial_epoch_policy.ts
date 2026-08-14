@@ -7,24 +7,23 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
-import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
+import { Binding } from '../types.js';
 import * as config from './config.js';
 import { EpochProfitTracker } from './epoch_profit_tracker.js';
 import {
   EarlySubmitPolicy,
+  EarlySubmitPortalConfig,
   PartialProofDecision,
   PartialProofPolicy,
   PartialProofPolicyInput,
-  ProverPortalConfig,
 } from './types.js';
 
 export interface ProfitablePartialEpochPolicyCreateOptions {
   pool?: PoolContract;
   poolAddress?: EthAddress;
-  portals: ProverPortalConfig[];
+  portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1Client?: ViemClient;
-  batchGasLimit?: bigint;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   rollupSubmitEpochProofGas?: bigint;
 }
@@ -53,13 +52,6 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       portals: options.portals,
       priceOracle: options.priceOracle,
       getEffectiveGasPriceWei: () => options.pool.client.getGasPrice(),
-      defaultClaimPolicy: {
-        minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
-        minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
-        minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
-        minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-      },
-      batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,

@@ -134,7 +134,7 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
         : proofLength;
     const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
     const proverClaim = await buildProverClaim(
-      { ...this.deps, l2Token: portal.l2Portal },
+      { ...this.deps, chain: this.deps.node, l2Token: portal.l2Portal },
       { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
     );
     return { status: 'success', proverClaim };

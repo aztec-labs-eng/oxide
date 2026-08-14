@@ -11,10 +11,8 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
-import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
-import { createAlignedWithdrawalSubsidyModels } from '../subsidy_managers/index.js';
 import { ProverClaimAdaptor } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
@@ -25,16 +23,19 @@ export interface OxideProverClaimRewardCollectorConfig {
   portalAddresses: EthAddress[];
   /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
   subsidyManagerAddresses: EthAddress[];
-  /** Subsidy economics the estimator prices prover claims against, one per portal, aligned with `portalAddresses`. */
-  subsidyModels: SubsidyModel[];
   l1Signer: L1SignerSource;
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
   priceOracle: ChainlinkPriceOracle;
-  /** Per-portal claim thresholds, aligned with `portalAddresses`. */
-  claimPolicies?: Partial<ClaimPolicy>[];
+  /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
+  minBatchProfit?: bigint;
   batchGasLimit?: bigint;
+  /** Gas price ceiling for claiming: the collector waits while the network price is above it. Defaults to
+   *  PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI; pass a very large value to claim at any price. */
+  maxClaimGasPriceWei?: bigint;
+  /** How often the waiting collector re-reads the gas price. */
+  gasPricePollIntervalMs?: number;
   /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
   startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
@@ -48,30 +49,9 @@ export class OxideProverClaimRewardCollector {
     private readonly adaptors: ProverClaimAdaptor[],
   ) {}
 
-  /**
-   * Build a collector whose subsidy is priced by the deployed `WithdrawalSubsidyManager`s at
-   * `subsidyManagerAddresses`, each validated against its paired portal.
-   */
-  static async createWithWithdrawalSubsidyManager(
-    config: Omit<OxideProverClaimRewardCollectorConfig, 'subsidyModels'>,
-  ): Promise<OxideProverClaimRewardCollector> {
-    const l1Client = createL1TxUtils(config.l1Signer).client;
-    const subsidyModels = await createAlignedWithdrawalSubsidyModels(
-      l1Client,
-      config.portalAddresses,
-      config.subsidyManagerAddresses,
-      'prover',
-      config.proverId,
-    );
-    return this.create({ ...config, subsidyModels });
-  }
-
   static async create(config: OxideProverClaimRewardCollectorConfig): Promise<OxideProverClaimRewardCollector> {
-    if (
-      config.subsidyManagerAddresses.length !== config.portalAddresses.length ||
-      config.subsidyModels.length !== config.portalAddresses.length
-    ) {
-      throw new Error('subsidyManagerAddresses and subsidyModels must align with portalAddresses');
+    if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
+      throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
     const l1Client = createL1TxUtils(config.l1Signer).client;
     const node = createAztecNodeClient(config.nodeUrl);
@@ -84,8 +64,6 @@ export class OxideProverClaimRewardCollector {
         return createClaimPortalConfig({
           portal,
           subsidyManager: config.subsidyManagerAddresses[i],
-          subsidyModel: config.subsidyModels[i],
-          policy: config.claimPolicies?.[i],
           adaptorDeps: { node, portal, rollup, signer: config.signer },
         });
       }),
@@ -99,7 +77,10 @@ export class OxideProverClaimRewardCollector {
       node,
       portals,
       priceOracle: config.priceOracle,
+      minBatchProfit: config.minBatchProfit,
       batchGasLimit: config.batchGasLimit,
+      maxClaimGasPriceWei: config.maxClaimGasPriceWei,
+      gasPricePollIntervalMs: config.gasPricePollIntervalMs,
       startCheckpoint: config.startCheckpoint,
       trackerOptions: config.trackerOptions,
       store: config.store,

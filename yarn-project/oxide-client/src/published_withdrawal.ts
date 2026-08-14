@@ -3,7 +3,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
 import { FieldReader } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { SiloedTag, Tag } from '@aztec/stdlib/logs';
 import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
@@ -11,6 +10,7 @@ import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
+import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 
 const TAG_INDEX = 0;
@@ -70,11 +70,11 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
  * they want to finalize.
  */
 export async function fetchPublishedWithdrawals(
-  node: AztecNode,
+  chain: ChainDataSource,
   txHash: TxHash,
   l2Portal: AztecAddress,
 ): Promise<{ withdrawals: PublishedWithdrawal[]; anchorBlockHash: BlockHash }> {
-  const indexedTxEffect = await node.getTxEffect(txHash);
+  const indexedTxEffect = await chain.getTxEffect(txHash);
   if (!indexedTxEffect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
