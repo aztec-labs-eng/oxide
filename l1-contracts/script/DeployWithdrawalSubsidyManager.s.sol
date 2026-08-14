@@ -14,16 +14,19 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  * @title DeployWithdrawalSubsidyManager
  * @notice Deploy a `WithdrawalSubsidyManager` for a portal and load its config from two
  *         sources: the measured gas model comes from the committed simplified config
- *         `config/oxide_subsidy_gas_model.json`. The business params (owner, per-op profit target +
+ *         `config/oxide_subsidy_gas_model.json`. The business params (post-deploy owner, per-op profit target +
  *         subsidy cap, gas-price ceiling) come from env, since they are governance choices the
  *         measurement can't produce. The ETH→token rate is priced live from the Chainlink ETH/USD
  *         feed at `OXIDE_PRICE_FEED`.
+ *
+ *         The manager is deployed owned by the deployer so the config calls pass, then moved to
+ *         `OXIDE_POST_DEPLOY_OWNER` (falling back to `OXIDE_OWNER`, then the deployer).
  *
  * @dev Regenerate the model file after any change that moves gas:
  *        ./bootstrap.sh gas-model   # measures to generated/, folds to config/oxide_subsidy_gas_model.json
  *
  *      Deploy:
- *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
+ *        OXIDE_POST_DEPLOY_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
  *        OXIDE_PROCESSOR_FIXED_PROFIT=.. OXIDE_PROCESSOR_MAX_SUBSIDY=.. \
  *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
  *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. \
@@ -37,7 +40,7 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  */
 contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
-    address owner;
+    address postDeployOwner;
     address portal;
     uint256 processorFixedProfit;
     uint256 processorMaxSubsidy;
@@ -78,15 +81,16 @@ contract DeployWithdrawalSubsidyManager is Script {
     manager.setGasModels(_buildGasModels(cfg));
     manager.setPricing(_buildPricing(p));
 
-    if (p.owner != deployer) {
-      Ownable(address(manager)).transferOwnership(p.owner);
+    // Config first: the setters above are owner-only, so the manager can only move after it is configured.
+    if (p.postDeployOwner != deployer) {
+      Ownable(address(manager)).transferOwnership(p.postDeployOwner);
     }
 
     vm.stopBroadcast();
 
     console.log("WithdrawalSubsidyManager ", address(manager));
     console.log("  portal                           ", p.portal);
-    console.log("  owner                            ", p.owner);
+    console.log("  owner                            ", p.postDeployOwner);
 
     _writeManifest(address(manager));
   }
@@ -158,7 +162,10 @@ contract DeployWithdrawalSubsidyManager is Script {
   }
 
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
-    p.owner = vm.envOr("OXIDE_OWNER", _deployer);
+    // Account the manager moves to once this script loads its config: the long-term owner, which can retune the gas
+    // models and pricing and defund the manager. `OXIDE_OWNER` is the fallback, and the deployer the last resort —
+    // with neither var set the manager stays where the deploy left it.
+    p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
     p.portal = vm.envAddress("OXIDE_PORTAL");
     p.processorFixedProfit = vm.envOr("OXIDE_PROCESSOR_FIXED_PROFIT", uint256(0));
     p.processorMaxSubsidy = vm.envOr("OXIDE_PROCESSOR_MAX_SUBSIDY", uint256(0));

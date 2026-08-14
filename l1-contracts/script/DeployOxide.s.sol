@@ -59,6 +59,7 @@ contract DeployOxide is Script {
 
   struct PortalInputs {
     address owner;
+    address postDeployOwner;
     IERC20 token;
     ICertManager certManager;
     INitroValidator nitroValidator;
@@ -75,6 +76,10 @@ contract DeployOxide is Script {
   function _readInputs() internal view returns (PortalInputs memory i) {
     // Owner must be non-zero (OZ Ownable rejects the zero owner).
     i.owner = vm.envOr("OXIDE_OWNER", address(0xA11CE));
+    // Account the DepositSubsidyManager moves to once this script loads its config: the long-term owner, which can
+    // retune the deposit config and defund the manager. Defaults to `OXIDE_OWNER`, which keeps the manager where the
+    // deploy left it.
+    i.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
@@ -153,14 +158,21 @@ contract DeployOxide is Script {
         // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
+      // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
+      if (i.postDeployOwner != i.owner) {
+        depositSubsidyManagerContract.transferOwnership(i.postDeployOwner);
+      }
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
 
     poolContract.registerPortal(ITippedPortal(d.portal));
+    // We currently only support one portal, so we can renounce ownership after setting it up.
+    poolContract.renounceOwnership();
 
     vm.stopBroadcast();
 
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
+    console.log("  owner                          ", i.postDeployOwner);
     console.log("Pool                             ", d.pool);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);

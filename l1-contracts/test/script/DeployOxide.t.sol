@@ -7,6 +7,8 @@ import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {Pool} from "@periphery/Pool.sol";
+import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -15,10 +17,11 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
 
 /// Runs the deploy script's entrypoints against the mock Aztec fixtures, pinning the env-var
-/// wiring, the token gate, and the deposit config.
+/// wiring, the token gate, the deposit config, and the portal registration the Pool renounce closes.
 contract DeployOxideTest is OxidePortalBase {
-  function test_runSetsDepositConfig() public {
-    // Owner must match the broadcast sender (forge's default here) for the owner-only setDepositConfig call.
+  /// Env wiring and rollup fixtures every `run()` needs. Returns the fee asset the FPCFunder binds to.
+  function _prepareRun() internal returns (TestERC20 feeAsset) {
+    // Owner must match the broadcast sender (forge's default here) for the owner-only calls the script makes.
     vm.setEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
     vm.setEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
     vm.setEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
@@ -30,9 +33,13 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
     // A real token: the funder's constructor approves the fee juice portal on it.
-    TestERC20 feeAsset = new TestERC20("Fee", "FEE", address(this));
+    feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
+  }
+
+  function test_runSetsDepositConfig() public {
+    TestERC20 feeAsset = _prepareRun();
 
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
@@ -50,6 +57,39 @@ contract DeployOxideTest is OxidePortalBase {
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).POOL()), d.pool);
+  }
+
+  /// `OXIDE_POST_DEPLOY_OWNER` hands the configured DepositSubsidyManager to another account; without it the manager
+  /// stays with the deploy-time owner. Both directions share one test on purpose: `vm.setEnv` writes the process
+  /// environment, and forge runs the tests in a suite concurrently, so two tests over one key would race.
+  function test_runMovesDepositSubsidyManagerToPostDeployOwner() public {
+    _prepareRun();
+
+    // An empty value reads as unset, and is set here rather than assumed so an exported var cannot skew the test.
+    vm.setEnv("OXIDE_POST_DEPLOY_OWNER", "");
+    DeployOxide.Deployment memory kept = new DeployOxide().run();
+    assertEq(DepositSubsidyManager(kept.depositSubsidyManager).owner(), DEFAULT_SENDER);
+
+    address postDeployOwner = address(0xB0B);
+    vm.setEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(postDeployOwner));
+    DeployOxide.Deployment memory moved = new DeployOxide().run();
+
+    DepositSubsidyManager manager = DepositSubsidyManager(moved.depositSubsidyManager);
+    assertEq(manager.owner(), postDeployOwner);
+    (uint128 approximateMinProfit,,) = manager.$depositConfig();
+    assertEq(approximateMinProfit, 0.1e18); // configured before the handover
+  }
+
+  /// The Portal must be registered before the script gives up the Pool ownership that registration needs.
+  function test_runRegistersPortalThenRenouncesPoolOwnership() public {
+    _prepareRun();
+
+    DeployOxide.Deployment memory d = new DeployOxide().run();
+
+    Pool pool = Pool(d.pool);
+    assertEq(address(pool.$portalFor(IERC20(address(underlying)))), d.portal);
+    assertEq(address(pool.$tokenOf(ITippedPortal(d.portal))), address(underlying));
+    assertEq(pool.owner(), address(0));
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

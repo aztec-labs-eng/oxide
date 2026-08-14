@@ -30,7 +30,8 @@ const FPC_SWAP_POLL_MS = 10_000;
  * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Also tops the FPCFunder up to
  * {@link FPC_FUNDER_TOKENS} tokens, waits until a relayer swaps them into fee juice, and claims the
  * resulting deposit on L2 for the funder's beneficiary (the operator account sends the claim) — this part
- * runs on every invocation, since a swapped funder is empty again. Test deployment envs only — the
+ * runs on every invocation, since a swapped funder is empty again. Set OXIDE_SKIP_FPC_CLAIM=true to stop
+ * after the swap; the deposit stays claimable and a later claim takes it. Test deployment envs only — the
  * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
  *
  *   --deployment-env dev --version v4 [--plan]
@@ -39,6 +40,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const plan = opts?.plan ?? process.argv.includes('--plan');
+  const skipFpcClaim = process.env.OXIDE_SKIP_FPC_CLAIM === 'true';
 
   if (!version) {
     throw new Error(
@@ -102,8 +104,11 @@ export async function run(opts?: StepOpts): Promise<void> {
       console.log(`--plan: would mint ${formatUnits(amount, decimals)} tokens to the ${label} (${address}).`);
     }
     console.log(
-      '--plan: would wait until a relayer swaps the FPCFunder balance into fee juice, then claim the ' +
-        'deposit on L2 for the beneficiary.',
+      skipFpcClaim
+        ? '--plan: would wait until a relayer swaps the FPCFunder balance into fee juice, then stop ' +
+            '(OXIDE_SKIP_FPC_CLAIM is set).'
+        : '--plan: would wait until a relayer swaps the FPCFunder balance into fee juice, then claim the ' +
+            'deposit on L2 for the beneficiary.',
     );
     return;
   }
@@ -129,6 +134,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   const deposit = await waitForFpcSwap(publicClient, fpcFunder as Address, startBlock);
+
+  if (skipFpcClaim) {
+    console.error(`OXIDE_SKIP_FPC_CLAIM is set; the deposit at leaf ${deposit.index} stays claimable.`);
+    return;
+  }
 
   // Claim the deposit on L2 for the funder's beneficiary; the version's operator account sends the claim.
   const l2Beneficiary = AztecAddress.fromStringUnsafe(
