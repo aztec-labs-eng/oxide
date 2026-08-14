@@ -64,6 +64,9 @@ export interface ResolverStore {
 
   getBroadcastedResolutions(): Promise<ResolutionRecord[]>;
 
+  /** Counts resolutions per lifecycle state; states with no rows are absent. Feeds the resolutions gauge. */
+  countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>>;
+
   setLastScannedBlock(block: bigint, hash: Hex): Promise<void>;
 
   /** The scan cursor, or undefined before the first completed poll. */

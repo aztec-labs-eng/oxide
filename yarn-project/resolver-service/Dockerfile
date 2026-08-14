@@ -63,6 +63,7 @@ COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
+COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
@@ -79,6 +80,7 @@ COPY noir-projects /repo/noir-projects
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
 RUN cd yarn-project && \
     yarn install --immutable && \
+    yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build && \
     yarn workspace @oxide/refund-proof build && \

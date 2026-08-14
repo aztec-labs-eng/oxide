@@ -105,6 +105,41 @@ export const RELAYER_JOB_STATUS = defineAttribute({
   privacy: 'A fixed status enum; job and transaction identifiers are excluded.',
 });
 
+export const RESOLVER_OUTCOME = defineAttribute({
+  name: 'oxide.resolver.outcome',
+  description: 'Normalized outcome of one CCIP resolve request.',
+  valueType: 'string',
+  allowedValues: [
+    'success',
+    'invalid_request',
+    'rate_limited',
+    'limiter_unavailable',
+    'watcher_uninitialized',
+    'unknown_name',
+    'nonce_exhausted',
+    'proof_error',
+    'store_error',
+    'internal_error',
+  ] as const,
+  privacy: 'A fixed operational enum; names, addresses, IPs, and error messages are excluded.',
+});
+
+export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
+  name: 'oxide.resolver.broadcast_outcome',
+  description: 'Outcome of one SIPA broadcast attempt on L2.',
+  valueType: 'string',
+  allowedValues: ['sent', 'failed', 'dropped'] as const,
+  privacy: 'A fixed operational enum; SIPA addresses and tx hashes are excluded.',
+});
+
+export const RESOLVER_SIPA_STATE = defineAttribute({
+  name: 'oxide.resolver.sipa_state',
+  description: 'Lifecycle state of a resolution in the resolver store.',
+  valueType: 'string',
+  allowedValues: ['unfunded', 'funded', 'broadcasted'] as const,
+  privacy: 'A fixed state enum; resolution identifiers are excluded.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -117,4 +152,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_DEFER_REASON,
   RELAYER_STREAM,
   RELAYER_JOB_STATUS,
+  RESOLVER_OUTCOME,
+  RESOLVER_BROADCAST_OUTCOME,
+  RESOLVER_SIPA_STATE,
 ] as const;

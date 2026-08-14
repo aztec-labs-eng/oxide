@@ -1,6 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { type AztecNode, createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { createLogger } from '@aztec/foundation/log';
 import type { TxHash } from '@aztec/stdlib/tx';
@@ -20,6 +21,7 @@ export class SipaBroadcaster {
   private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
   private wallet?: EmbeddedWallet;
   private account?: AccountManager;
+  private node?: AztecNode;
   private initPromise?: Promise<void>;
 
   constructor(private readonly config: SipaBroadcasterConfig) {}
@@ -52,10 +54,17 @@ export class SipaBroadcaster {
 
     this.wallet = wallet;
     this.account = account;
+    this.node = node;
   }
 
   private ensureInit(): Promise<void> {
     return (this.initPromise ??= this.init());
+  }
+
+  /** Fee-juice balance of the broadcast account, in base units. Initializes the wallet on first call. */
+  async feeJuiceBalance(): Promise<bigint> {
+    await this.ensureInit();
+    return getFeeJuiceBalance(this.account!.address, this.node!);
   }
 
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */

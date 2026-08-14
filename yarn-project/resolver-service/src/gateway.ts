@@ -27,6 +27,7 @@ import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
 import type { ResolverStore } from './resolver_store.js';
+import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
@@ -45,15 +46,55 @@ export type GatewayDeps = {
    * instance never needs to re-check.
    */
   cursorSeen: boolean;
+  telemetry?: ResolverTelemetry;
 };
 
-class GatewayError extends Error {
+export class GatewayError extends Error {
   constructor(
     readonly status: number,
     message: string,
   ) {
     super(message);
   }
+}
+
+/** Tags which resolve stage failed for outcome classification; keeps the cause's message and status semantics. */
+export class ResolveStageError extends Error {
+  constructor(
+    readonly stage: 'proof' | 'store',
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+/** Maps a resolve failure onto the bounded oxide.resolver.outcome enum. */
+export function classifyResolveError(err: unknown): ResolveOutcome {
+  if (err instanceof GatewayError) {
+    if (err.status === 429) {
+      return 'rate_limited';
+    }
+    if (err.message === 'rate limiter unavailable') {
+      return 'limiter_unavailable';
+    }
+    if (err.message === 'watcher not initialized') {
+      return 'watcher_uninitialized';
+    }
+    if (err.status < 500) {
+      return 'invalid_request';
+    }
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith('name not registered')) {
+    return 'unknown_name';
+  }
+  if (message.startsWith('nonce space exhausted') || message.includes('nonce out of range')) {
+    return 'nonce_exhausted';
+  }
+  if (err instanceof ResolveStageError) {
+    return err.stage === 'proof' ? 'proof_error' : 'store_error';
+  }
+  return 'internal_error';
 }
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
@@ -84,7 +125,9 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   ]);
 
   const day = dayFromTimestamp(block.timestamp);
-  const nonce = await store.nextNonce(userAddress, day);
+  const nonce = await store.nextNonce(userAddress, day).catch(err => {
+    throw new ResolveStageError('store', err);
+  });
 
   const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
@@ -94,18 +137,28 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
+  const proofStart = performance.now();
+  const proofPromise = generateResolutionProof(
+    {
+      day,
+      nonce,
+      userPublicKey,
+      resolverPublicKey: config.resolverPublicKey,
+      userL2Address,
+      resolverPrivateKey: config.resolverPrivateKey,
+    },
+    { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
+  ).then(
+    result => {
+      deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);
+      return result;
+    },
+    err => {
+      throw new ResolveStageError('proof', err);
+    },
+  );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
-    generateResolutionProof(
-      {
-        day,
-        nonce,
-        userPublicKey,
-        resolverPublicKey: config.resolverPublicKey,
-        userL2Address,
-        resolverPrivateKey: config.resolverPrivateKey,
-      },
-      { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
-    ),
+    proofPromise,
     predictSIPA(
       publicClient,
       config.accountRegistryAddress.toString(),
@@ -118,18 +171,22 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     ),
   ]);
 
-  await store.putResolution({
-    recipientCommitment,
-    sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
-    recoveryAddress,
-    recipientL2Address: user.l2Address,
-    rollupVersion: user.rollupVersion,
-    depositPool: EthAddress.fromString(resolver.depositPool),
-    depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
-    sipa: EthAddress.fromString(sipa),
-    day,
-    nonce,
-  });
+  await store
+    .putResolution({
+      recipientCommitment,
+      sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
+      recoveryAddress,
+      recipientL2Address: user.l2Address,
+      rollupVersion: user.rollupVersion,
+      depositPool: EthAddress.fromString(resolver.depositPool),
+      depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+      sipa: EthAddress.fromString(sipa),
+      day,
+      nonce,
+    })
+    .catch(err => {
+      throw new ResolveStageError('store', err);
+    });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
@@ -241,6 +298,10 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   if (req.method === 'GET' && req.url === '/health') {
     return sendJson(res, 200, { status: 'ok' });
   }
+  const startedAt = performance.now();
+  let status: number;
+  let body: unknown;
+  let outcome: ResolveOutcome;
   try {
     const { sender, data } = await parseRequest(req);
     if (!isAddressEqual(sender, deps.config.accountRegistryAddress.toString())) {
@@ -251,14 +312,22 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     await checkWatcherInitialized(deps);
     const response = await deps.resolve(deps, nameHash);
-    sendJson(res, 200, { data: response });
+    status = 200;
+    body = { data: response };
+    outcome = 'success';
   } catch (err) {
-    const status = err instanceof GatewayError ? err.status : 500;
+    status = err instanceof GatewayError ? err.status : 500;
+    outcome = classifyResolveError(err);
     if (status >= 500) {
       deps.log.error(`gateway error: ${(err as Error).message}`);
     }
-    sendJson(res, status, { message: (err as Error).message });
+    body = { message: (err as Error).message };
   }
+  deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
+  // Flush before responding: on Lambda the runtime freezes once the response is out, so the periodic
+  // exporter cannot be trusted to fire (see flushBounded).
+  await deps.telemetry?.flushBounded();
+  sendJson(res, status, body);
 }
 
 export type RunningGateway = {
@@ -273,7 +342,7 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen' | 'telemetry'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.

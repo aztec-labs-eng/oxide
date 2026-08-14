@@ -12,6 +12,7 @@ import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import { EXPIRATION_TIME_DAYS } from './resolver_store.js';
 import type { ResolverStore } from './resolver_store.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
 
 /** Reconcile BROADCASTED resolutions against L2 once every this many polls. */
@@ -29,6 +30,7 @@ export type WatcherDeps = {
   transferIngester: TransferIngester;
   /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
   getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
+  telemetry?: ResolverTelemetry;
   log: ReturnType<typeof createLogger>;
 };
 
@@ -67,9 +69,13 @@ export class SIPAWatcher {
    * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.
    */
   async pollOnce(): Promise<void> {
-    const { store, publicClient, transferStore, transferIngester, config, log } = this.deps;
+    const { store, publicClient, transferStore, transferIngester, config, telemetry, log } = this.deps;
 
     const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock();
+    const cursor = await store.getLastScannedBlock();
+    if (cursor !== undefined) {
+      telemetry?.scanLag(chainTip! > cursor.block ? chainTip! - cursor.block : 0n);
+    }
     await transferIngester.ingestUpTo(chainTip!, chainTipHash!);
 
     const unfunded = await store.getUnfundedSIPAs();
@@ -78,6 +84,7 @@ export class SIPAWatcher {
       if (funded.length > 0) {
         await store.flipToFunded(funded);
         funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
+        telemetry?.sipasFunded(funded.length);
       }
     }
 
@@ -91,6 +98,7 @@ export class SIPAWatcher {
     }
     this.pollCount++;
     await this.#broadcastFunded();
+    telemetry?.watcherPolled();
   }
 
   /** Reconcile BROADCASTED resolutions against L2: drop finalized, revert dropped to FUNDED for re-broadcast. */
@@ -106,6 +114,7 @@ export class SIPAWatcher {
         await store.pruneFinalized(record.sipa);
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
+        this.deps.telemetry?.broadcastOutcome('dropped');
         log.warn(`SIPA ${record.sipa} broadcast tx dropped, reverting to funded for re-broadcast`);
       }
     }
@@ -116,6 +125,7 @@ export class SIPAWatcher {
     const { store, transferStore, log } = this.deps;
     const nonces = await store.pruneNonces(currentDay);
     const resolutions = await store.pruneExpired(currentDay);
+    this.deps.telemetry?.sipasExpired(resolutions);
     const transferCutoff = new Date(Date.now() - EXPIRATION_TIME_DAYS * 24 * 60 * 60 * 1000);
     const transfers = await transferStore.pruneObservedBefore(transferCutoff);
     if (nonces > 0 || resolutions > 0 || transfers > 0) {
@@ -131,7 +141,9 @@ export class SIPAWatcher {
       try {
         const broadcastTxHash = await broadcaster.broadcast(record);
         await store.flipToBroadcasted(record.sipa, broadcastTxHash);
+        this.deps.telemetry?.broadcastOutcome('sent');
       } catch (err) {
+        this.deps.telemetry?.broadcastOutcome('failed');
         log.error(`broadcast failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
       }
     }
@@ -141,6 +153,7 @@ export class SIPAWatcher {
     if (this.runner) {
       return;
     }
+    this.deps.telemetry?.watcherStarted();
     this.runner = new RunningPromise(() => this.pollOnce(), this.deps.log, this.deps.config.pollIntervalMs);
     this.runner.start();
   }

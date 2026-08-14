@@ -664,6 +664,8 @@ module "service_host" {
   name     = local.svc_host_name
   key_name = var.ec2_key_name
 
+  deployment_env_name = var.deployment_env_name
+
   instance_type = var.svc_host_instance_type
 
   vpc_id = data.aws_vpc.default.id
@@ -770,6 +772,15 @@ resource "aws_route" "resolver_to_default" {
 
 resource "aws_route" "default_to_resolver" {
   route_table_id            = data.aws_vpc.default.main_route_table_id
+  destination_cidr_block    = module.resolver_vpc.cidr_block
+  vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
+}
+
+# The OTel collector's ENIs sit in the fleet's private tier, whose route table is separate from the
+# default VPC's main table. Without this return route the collector's replies to the peered resolver
+# VPC (the gateway Lambda's OTLP exports) would egress via the NAT and never arrive.
+resource "aws_route" "fleet_private_to_resolver" {
+  route_table_id            = module.tee_fleet.private_route_table_id
   destination_cidr_block    = module.resolver_vpc.cidr_block
   vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
 }
@@ -906,6 +917,8 @@ module "resolver_gateway" {
   name       = local.resolver_gateway_name
   account_id = var.account_id
   region     = var.region
+
+  deployment_env_name = var.deployment_env_name
 
   vpc_id      = module.resolver_vpc.vpc_id
   kms_key_arn = module.app_kms.arn

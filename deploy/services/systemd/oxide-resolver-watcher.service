@@ -14,7 +14,9 @@ Type=simple
 # serves /health only — this half runs no CCIP gateway.
 EnvironmentFile=/etc/default/oxide-resolver-watcher.run
 ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-watcher
-ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher \
+# $LOG_OPTS (unbraced: word-split) carries the awslogs shipping flags host_stage derived; empty
+# keeps the default json-file driver. Dual logging keeps `docker logs` working either way.
+ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher $LOG_OPTS \
   -p ${HTTP_PORT}:${HTTP_PORT} \
   --env-file /etc/default/oxide-resolver-watcher \
   -v ${DATA_DIR}:${DATA_DIR} \

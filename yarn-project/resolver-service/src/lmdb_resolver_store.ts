@@ -144,6 +144,14 @@ export class LmdbResolverStore implements ResolverStore {
     return (await this.#resolutionsInState(SIPAState.UNFUNDED)).map(r => r.sipa);
   }
 
+  async countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>> {
+    const counts: Partial<Record<SIPAState, number>> = {};
+    for await (const stored of this.resolutions.valuesAsync()) {
+      counts[stored.sipaState as SIPAState] = (counts[stored.sipaState as SIPAState] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   getFundedResolutions(): Promise<ResolutionRecord[]> {
     return this.#resolutionsInState(SIPAState.FUNDED);
   }

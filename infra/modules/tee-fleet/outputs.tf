@@ -102,3 +102,8 @@ output "web_acl_arn" {
   description = "Regional WAF Web ACL ARN. The per-version deploy associates it with the ALB it creates."
   value       = aws_wafv2_web_acl.tee_fleet.arn
 }
+
+output "private_route_table_id" {
+  description = "Route table of the fleet's private tier; the bootstrap adds the resolver-VPC peering return route so the collector can answer peered producers."
+  value       = aws_route_table.private.id
+}

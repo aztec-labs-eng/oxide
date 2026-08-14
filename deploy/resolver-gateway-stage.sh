@@ -85,7 +85,9 @@ lambda_env="$(jq -n \
   --arg db_secret "$SECRET_ID_DB_URL" \
   --arg redis_secret "$SECRET_ID_REDIS_URL" \
   --arg threads "$PROVER_THREADS" \
-  '{Variables: {
+  --arg otel_endpoint "${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}" \
+  --arg otel_attrs "${OTEL_RESOURCE_ATTRIBUTES:-}" \
+  '{Variables: ({
       OXIDE_RESOLVER_MODE: "gateway",
       OXIDE_RESOLVER_HTTP_HOST: "127.0.0.1",
       OXIDE_RESOLVER_HTTP_PORT: "8081",
@@ -97,7 +99,9 @@ lambda_env="$(jq -n \
       OXIDE_RESOLVER_DB_URL_SECRET_ID: $db_secret,
       OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret,
       OXIDE_RESOLVER_PROVER_THREADS: $threads
-   }}')"
+   }
+   + (if $otel_endpoint != "" then {OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: $otel_endpoint} else {} end)
+   + (if $otel_attrs != "" then {OTEL_RESOURCE_ATTRIBUTES: $otel_attrs} else {} end))}')"
 
 vpc_config="SubnetIds=${SUBNET_IDS},SecurityGroupIds=${SECURITY_GROUP_ID}"
 

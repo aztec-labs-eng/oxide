@@ -14,6 +14,7 @@ import { type RunningGateway, startGateway } from './gateway.js';
 import { type RunningHealthServer, startHealthServer } from './health_server.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 import { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 
@@ -31,7 +32,7 @@ export class ResolverService {
     private readonly rateLimiter?: RedisRateLimiter,
   ) {}
 
-  static async create(config: ResolverConfig): Promise<ResolverService> {
+  static async create(config: ResolverConfig, telemetry?: ResolverTelemetry): Promise<ResolverService> {
     if (config.mode === 'gateway') {
       throw new Error('gateway mode runs via gateway_runner, not ResolverService');
     }
@@ -68,8 +69,13 @@ export class ResolverService {
       transferStore,
       transferIngester,
       getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
+      telemetry,
       log: createLogger('oxide:resolver:watcher'),
     });
+    // Store-backed gauges live on the watcher process; the gateway fleet's single-connection pools
+    // must not spend their capacity on periodic counts.
+    telemetry?.observeResolutions(() => store.countResolutionsByState());
+    telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());
 
     try {
       await store.assertDepositTokensUnchanged(config.depositTokens);
@@ -83,7 +89,7 @@ export class ResolverService {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
       const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
-      const gateway = await startGateway(config, store, rateLimiter, publicClient);
+      const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
       return new ResolverService(store, transferStore, gateway, watcher, rateLimiter);
     } catch (err) {
       await transferStore.close();

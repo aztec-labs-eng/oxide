@@ -6457,6 +6457,7 @@ __metadata:
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/resolver-lib": "workspace:^"
     "@oxide/resolver-proof": "workspace:^"
+    "@oxide/telemetry": "workspace:^"
     "@oxide/watcher-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

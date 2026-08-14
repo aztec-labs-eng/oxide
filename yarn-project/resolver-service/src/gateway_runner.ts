@@ -4,6 +4,7 @@ import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 
 /**
  * Gateway-mode entry: the stateless CCIP gateway on the shared SQL store + Redis limiter, and nothing else. Its own
@@ -14,7 +15,10 @@ export type RunningGatewayService = {
   stop: () => Promise<void>;
 };
 
-export async function runGateway(config: ResolverConfig): Promise<RunningGatewayService> {
+export async function runGateway(
+  config: ResolverConfig,
+  telemetry?: ResolverTelemetry,
+): Promise<RunningGatewayService> {
   if (!config.redisUrl) {
     throw new Error('gateway mode requires a shared rate-limiter store');
   }
@@ -22,7 +26,7 @@ export async function runGateway(config: ResolverConfig): Promise<RunningGateway
   const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
   const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
 
-  const gateway = await startGateway(config, store, rateLimiter, publicClient);
+  const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
   return {
     gateway,
     stop: async () => {

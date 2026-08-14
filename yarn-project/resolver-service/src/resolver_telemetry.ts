@@ -1,0 +1,119 @@
+// Owns every resolver OTel instrument (the per-component metrics-class pattern), so gateway and watcher
+// code record through a handful of methods and never touch OTel or registry types. All methods are
+// fire-and-forget: @oxide/telemetry contains failures, and without a configured endpoint every
+// instrument is a no-op.
+import { Attributes, type Counter, type Histogram, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
+
+export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_value']>;
+export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
+export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
+
+/** Bounds the pre-response flush so an unreachable collector cannot slow a resolve down. */
+const FLUSH_TIMEOUT_MS = 500;
+
+export class ResolverTelemetry {
+  private readonly meter: Meter;
+  private readonly resolveCount: Counter<typeof Metrics.RESOLVER_RESOLVE_COUNT>;
+  private readonly resolveDuration: Histogram<typeof Metrics.RESOLVER_RESOLVE_DURATION>;
+  private readonly proofDurationHistogram: Histogram<typeof Metrics.RESOLVER_PROOF_DURATION>;
+  private readonly sipaFunded: Counter<typeof Metrics.RESOLVER_SIPA_FUNDED>;
+  private readonly broadcastCount: Counter<typeof Metrics.RESOLVER_BROADCAST_COUNT>;
+  private readonly sipaExpired: Counter<typeof Metrics.RESOLVER_SIPA_EXPIRED>;
+  /** Epoch ms of the last successful watcher poll; the age gauge reads it at every export. */
+  private lastPollAt?: number;
+  /** Blocks between tip and cursor at the start of the latest poll. */
+  private lastScanLag?: number;
+
+  constructor(
+    private readonly client: TelemetryClient,
+    private readonly clock: () => number = Date.now,
+  ) {
+    this.meter = client.getMeter('oxide-resolver');
+    this.resolveCount = this.meter.createCounter(Metrics.RESOLVER_RESOLVE_COUNT);
+    this.resolveDuration = this.meter.createHistogram(Metrics.RESOLVER_RESOLVE_DURATION);
+    this.proofDurationHistogram = this.meter.createHistogram(Metrics.RESOLVER_PROOF_DURATION);
+    this.sipaFunded = this.meter.createCounter(Metrics.RESOLVER_SIPA_FUNDED);
+    this.broadcastCount = this.meter.createCounter(Metrics.RESOLVER_BROADCAST_COUNT);
+    this.sipaExpired = this.meter.createCounter(Metrics.RESOLVER_SIPA_EXPIRED);
+  }
+
+  // ── Gateway ─────────────────────────────────────────────────────────────────
+
+  resolveCompleted(outcome: ResolveOutcome, durationSeconds: number): void {
+    const attributes = { [Attributes.RESOLVER_OUTCOME.name]: outcome };
+    this.resolveCount.add(1, attributes);
+    this.resolveDuration.record(durationSeconds, attributes);
+  }
+
+  proofGenerated(durationSeconds: number): void {
+    this.proofDurationHistogram.record(durationSeconds);
+  }
+
+  /**
+   * Best-effort export before the HTTP response. The gateway runs on Lambda, which freezes the runtime
+   * between invocations, so the periodic exporter cannot be trusted to fire; a bounded flush per request
+   * is the only guaranteed delivery point.
+   */
+  async flushBounded(): Promise<void> {
+    await Promise.race([
+      this.client.flush(),
+      new Promise<void>(resolve => setTimeout(resolve, FLUSH_TIMEOUT_MS).unref()),
+    ]);
+  }
+
+  // ── Watcher ─────────────────────────────────────────────────────────────────
+
+  /** Seed with the process start so a watcher that never completes a poll still exports a growing age. */
+  watcherStarted(): void {
+    this.lastPollAt ??= this.clock();
+    this.meter.createObservableGauge(Metrics.RESOLVER_WATCHER_AGE, result => {
+      if (this.lastPollAt !== undefined) {
+        result.observe((this.clock() - this.lastPollAt) / 1000);
+      }
+    });
+    this.meter.createObservableGauge(Metrics.RESOLVER_SCAN_LAG, result => {
+      if (this.lastScanLag !== undefined) {
+        result.observe(this.lastScanLag);
+      }
+    });
+  }
+
+  watcherPolled(): void {
+    this.lastPollAt = this.clock();
+  }
+
+  scanLag(blocks: bigint): void {
+    this.lastScanLag = Number(blocks);
+  }
+
+  sipasFunded(count: number): void {
+    if (count > 0) {
+      this.sipaFunded.add(count);
+    }
+  }
+
+  broadcastOutcome(outcome: BroadcastOutcome): void {
+    this.broadcastCount.add(1, { [Attributes.RESOLVER_BROADCAST_OUTCOME.name]: outcome });
+  }
+
+  sipasExpired(count: number): void {
+    if (count > 0) {
+      this.sipaExpired.add(count);
+    }
+  }
+
+  observeResolutions(countByState: () => Promise<Partial<Record<SipaStateAttribute, number>>>): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_RESOLUTIONS, async result => {
+      const counts = await countByState();
+      for (const state of ['unfunded', 'funded', 'broadcasted'] as const) {
+        result.observe(counts[state] ?? 0, { [Attributes.RESOLVER_SIPA_STATE.name]: state });
+      }
+    });
+  }
+
+  observeFeeJuice(readBalance: () => Promise<bigint>): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_FEE_JUICE_BALANCE, async result => {
+      result.observe(Number(await readBalance()) / 1e18);
+    });
+  }
+}

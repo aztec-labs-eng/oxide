@@ -14,18 +14,22 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * Resolves the substrate handles + resolver env `resolver-gateway-stage.sh` needs and runs it, creating or updating
  * the gateway function. Secret names are passed, never values — the function resolves them at cold start.
  */
-export async function stageResolverGateway(state: DeploymentEnvState, opts: { force: boolean }): Promise<void> {
+export async function stageResolverGateway(
+  state: DeploymentEnvState,
+  opts: { force: boolean; serviceVersion?: string },
+): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
-  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn] = await Promise.all([
+  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn, otelEndpoint] = await Promise.all([
     state.ecrResolverServiceUri(),
     state.resolverGatewaySubstrate(),
     state.l1RpcUrl(),
     state.token(),
     state.chainId(),
     state.kmsKeyArn(),
+    state.getOtelCollectorEndpoint(),
   ]);
   const secretIds = state.resolverGatewaySecretIds();
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
@@ -50,6 +54,16 @@ export async function stageResolverGateway(state: DeploymentEnvState, opts: { fo
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
   };
+  // Metrics flow through the env's private OTel collector; without the endpoint the gateway runs with
+  // telemetry as a no-op, so a pre-collector env still deploys.
+  if (otelEndpoint) {
+    env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
+    if (opts.serviceVersion) {
+      env.OTEL_RESOURCE_ATTRIBUTES = `service.version=${opts.serviceVersion}`;
+    }
+  } else {
+    console.error(`WARNING: no shared otel/collector-endpoint param — the resolver gateway will export no metrics.`);
+  }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'resolver-gateway-stage.sh')], { stdio: 'inherit', env });
   if (result.status !== 0) {
