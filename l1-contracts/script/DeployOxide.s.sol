@@ -82,9 +82,9 @@ contract DeployOxide is Script {
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
     i.accountRegistry = vm.envAddress("OXIDE_ACCOUNT_REGISTRY");
-    // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
-    i.rate = vm.envOr("OXIDE_RATE", uint256(0));
-    i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
+    // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
+    i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
+    i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
     // No placeholder: the FPCFunder rejects a zero beneficiary.
