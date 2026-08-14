@@ -104,6 +104,21 @@ data "aws_iam_policy_document" "boundary" {
     resources = ["*"]
   }
 
+  dynamic "statement" {
+    for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
+    iterator = fleet_zone
+
+    content {
+      sid    = "FleetDnsRecords"
+      effect = "Allow"
+      actions = [
+        "route53:ChangeResourceRecordSets",
+        "route53:ListResourceRecordSets",
+      ]
+      resources = [fleet_zone.value]
+    }
+  }
+
   # Floor: no IAM mutation, no org/account control — ever. This is the invariant
   # that keeps a deploy from minting or widening a role.
   statement {
@@ -570,6 +585,21 @@ data "aws_iam_policy_document" "fleet" {
       "route53:DeleteHealthCheck",
     ]
     resources = ["*"]
+  }
+
+  dynamic "statement" {
+    for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
+    iterator = fleet_zone
+
+    content {
+      sid    = "FleetDnsRecords"
+      effect = "Allow"
+      actions = [
+        "route53:ChangeResourceRecordSets",
+        "route53:ListResourceRecordSets",
+      ]
+      resources = [fleet_zone.value]
+    }
   }
 
   statement {
