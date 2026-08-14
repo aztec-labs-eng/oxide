@@ -4,6 +4,7 @@ import { selectProfitableBatch } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 
 // Start the quote well under the tx gas cap so the trim loop rarely runs; the gas cap alone bounds the tx.
+// TODO(benesjan): Smarter estimation of batch size post v1.
 const MAX_CLAIMS_PER_BATCH = 100;
 
 export interface CandidateClaim {
