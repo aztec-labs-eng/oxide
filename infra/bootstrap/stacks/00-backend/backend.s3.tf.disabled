@@ -1,6 +1,0 @@
-# This stack creates the backend it will eventually use. The bootstrap runner
-# enables this file after the first local apply and migrates this stack to:
-# oxide-infra/<deployment-env>/00-backend.tfstate.
-terraform {
-  backend "s3" {}
-}

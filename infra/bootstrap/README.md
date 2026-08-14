@@ -32,12 +32,14 @@ Each root uses its own backend key:
 oxide-infra/<deployment-env>/<stack>.tfstate
 ```
 
-All roots share the account's `oxide-infra-tfstate-<account-id>` bucket, the
-`oxide-infra-tfstate-locks` table, and `alias/oxide-infra-tfstate` key.
+All roots share the account's `oxide-infra-tfstate-<account-id>` bucket and use
+S3-native lockfiles. The wrapper creates the bucket if absent before Terraform
+initializes, enables versioning and SSE-S3 encryption, enforces bucket-owner
+ownership, and blocks all public access.
 
 ## State ownership
 
-- `00-backend`: backend KMS key, S3 bucket, lock table, plan-only CI role.
+- `00-backend`: plan-only CI role and backend access identity.
 - `10-core`: app KMS key, deploy role shell and permissions boundary, core SSM.
 - `20-platform`: ECR, static sites, general secret slots, service/relayer hosts.
 - `20-tee-fleet`: TEE host identity, networking, fleet IAM/ECS/WAF/storage.
@@ -63,9 +65,10 @@ export DEPLOYMENT_ENV_NAME=dev
 infra/scripts/bootstrap.sh
 ```
 
-The runner verifies the account, plans and confirms one wave at a time, and
-applies independent roots concurrently. Defaults can be tuned while preserving
-an aggregate concurrency budget:
+The runner verifies the account, creates and hardens the state bucket if it does
+not exist, then plans and confirms one wave at a time and applies independent
+roots concurrently. Defaults can be tuned while preserving an aggregate
+concurrency budget:
 
 ```bash
 TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 infra/scripts/bootstrap.sh
@@ -78,10 +81,10 @@ infra/scripts/terraform-stack.sh plan 20-resolver
 infra/scripts/terraform-stack.sh apply 20-resolver
 ```
 
-The `00-backend` root is special: on a clean account it applies with local
-state, backs that state up, then migrates itself to its remote backend key. All
-other roots start directly on S3. This layout intentionally assumes clean,
-disposable environments and contains no historical `moved` blocks or live-state
+Every root, including `00-backend`, starts directly on S3. The state bucket is
+intentionally outside Terraform because it must predate every Terraform state
+and must survive the destruction of all roots. This layout assumes clean,
+disposable environments and contains no historical `moved` blocks or state
 migration machinery.
 
 ## Runtime-owned values

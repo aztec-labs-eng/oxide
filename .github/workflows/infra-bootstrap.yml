@@ -72,11 +72,6 @@ jobs:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Enable backend for backend stack
-        if: matrix.stack == '00-backend'
-        working-directory: infra/bootstrap/stacks/00-backend
-        run: cp backend.s3.tf.disabled backend.s3.tf
-
       - name: terraform init
         working-directory: infra/bootstrap/stacks/${{ matrix.stack }}
         run: |
@@ -84,9 +79,8 @@ jobs:
             -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
             -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/${{ matrix.stack }}.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=oxide-infra-tfstate-locks" \
             -backend-config="encrypt=true" \
-            -backend-config="kms_key_id=alias/oxide-infra-tfstate"
+            -backend-config="use_lockfile=true"
 
       - name: terraform validate
         working-directory: infra/bootstrap/stacks/${{ matrix.stack }}

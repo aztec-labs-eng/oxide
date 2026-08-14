@@ -96,6 +96,48 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 # performs the same guard when invoked directly.
 export OXIDE_VERIFIED_ACCOUNT="$ACTUAL_ACCOUNT"
 
+STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
+
+# The backend must exist before Terraform can initialize. Keep this deliberately
+# small and out of Terraform: create it once, then converge the safety settings
+# on every bootstrap invocation. All Terraform roots use S3-native lockfiles.
+ensure_state_bucket() {
+  if aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
+    echo "state bucket ${STATE_BUCKET}: exists"
+  else
+    echo "state bucket ${STATE_BUCKET}: creating"
+    if [ "$REGION" = "us-east-1" ]; then
+      aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null
+    else
+      aws s3api create-bucket \
+        --bucket "$STATE_BUCKET" \
+        --region "$REGION" \
+        --create-bucket-configuration "LocationConstraint=${REGION}" >/dev/null
+    fi
+  fi
+
+  aws s3api put-public-access-block \
+    --bucket "$STATE_BUCKET" \
+    --region "$REGION" \
+    --public-access-block-configuration \
+      'BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'
+  aws s3api put-bucket-ownership-controls \
+    --bucket "$STATE_BUCKET" \
+    --region "$REGION" \
+    --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
+  aws s3api put-bucket-versioning \
+    --bucket "$STATE_BUCKET" \
+    --region "$REGION" \
+    --versioning-configuration 'Status=Enabled'
+  aws s3api put-bucket-encryption \
+    --bucket "$STATE_BUCKET" \
+    --region "$REGION" \
+    --server-side-encryption-configuration \
+      '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+}
+
+ensure_state_bucket
+
 cat <<EOF
 
 oxide-infra split bootstrap
@@ -186,9 +228,9 @@ run_wave() {
     || die "${wave_name} apply failed. Some independent states in the wave may have completed; inspect them before retrying."
 }
 
-# 00-backend is the only root that can start on local state. Its helper migrates
-# that local state to the unique remote key after the first successful apply.
-run_wave "wave 00 (state backend)" \
+# The bucket already exists, so this root starts directly on remote state and
+# creates only the plan-only CI identity.
+run_wave "wave 00 (backend access)" \
   00-backend
 
 run_wave "wave 10 (shared core)" \

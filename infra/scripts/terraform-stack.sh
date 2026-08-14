@@ -69,7 +69,6 @@ esac
 TFVARS="$BOOTSTRAP_DIR/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 STACK_DIR="$STACKS_DIR/$STACK"
 PLAN_FILE="$STACK_DIR/tfplan"
-MODE_FILE="$STACK_DIR/.tfplan-backend-mode"
 
 tfvar() {
   sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$TFVARS" \
@@ -102,53 +101,22 @@ fi
 
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
 STATE_KEY="oxide-infra/${DEPLOYMENT_ENV_NAME}/${STACK}.tfstate"
-BACKEND_FILE="$STACK_DIR/backend.s3.tf"
-LOCK_TABLE_NAME="${TF_LOCK_TABLE_NAME:-oxide-infra-tfstate-locks}"
-STATE_KMS_KEY_ID="${TF_STATE_KMS_KEY_ID:-alias/oxide-infra-tfstate}"
-BACKEND_TEMPLATE="$STACK_DIR/backend.s3.tf.disabled"
-
-if [ "$STACK" = "00-backend" ]; then
-  [ -f "$BACKEND_TEMPLATE" ] \
-    || die "backend template not found for $STACK: $BACKEND_TEMPLATE"
-fi
 
 BACKEND_ARGS=(
   -backend-config="bucket=${STATE_BUCKET}"
   -backend-config="key=${STATE_KEY}"
   -backend-config="region=${REGION}"
-  -backend-config="dynamodb_table=${LOCK_TABLE_NAME}"
   -backend-config="encrypt=true"
-  -backend-config="kms_key_id=${STATE_KMS_KEY_ID}"
+  -backend-config="use_lockfile=true"
 )
 
-remote_state_exists() {
-  aws s3api head-object --bucket "$STATE_BUCKET" --key "$STATE_KEY" >/dev/null 2>&1
-}
-
 init_remote() {
-  # Only 00-backend has to hide its backend block for the first local apply.
-  # Every downstream root declares an empty S3 backend in its committed main.tf.
-  if [ "$STACK" = "00-backend" ]; then
-    cp "$BACKEND_TEMPLATE" "$BACKEND_FILE"
-  fi
+  aws s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1 \
+    || die "state bucket ${STATE_BUCKET} does not exist or is not accessible; run infra/scripts/bootstrap.sh first."
   (
     cd "$STACK_DIR"
     terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null
   )
-}
-
-init_backend_for_plan() {
-  if [ "$STACK" = "00-backend" ] && ! remote_state_exists; then
-    rm -f "$BACKEND_FILE"
-    (
-      cd "$STACK_DIR"
-      terraform init -input=false -reconfigure >/dev/null
-    )
-    echo local > "$MODE_FILE"
-  else
-    init_remote
-    echo remote > "$MODE_FILE"
-  fi
 }
 
 confirm_direct_apply() {
@@ -165,7 +133,9 @@ ensure_ec2_key_pair() {
   # Only the platform state creates launch templates that directly reference the
   # operator-managed EC2 key pair. Keep the old bootstrap behavior at its apply
   # boundary so planning remains read-only.
-  [ "$STACK" = "20-platform" ] || return
+  if [ "$STACK" != "20-platform" ]; then
+    return 0
+  fi
 
   if aws ec2 describe-key-pairs --key-names "$EC2_KEY" >/dev/null 2>&1; then
     echo "[$STACK] key pair ${EC2_KEY}: exists"
@@ -182,41 +152,12 @@ ensure_ec2_key_pair() {
   echo "[$STACK] key pair ${EC2_KEY}: created, private key at ${pem}"
 }
 
-migrate_backend_state() {
-  local backup
-  backup="$HOME/oxide-infra-bootstrap-${DEPLOYMENT_ENV_NAME}-${STACK}-$(date -u +%Y%m%dT%H%M%SZ).tfstate.bak"
-
-  [ -f "$STACK_DIR/terraform.tfstate" ] \
-    || die "local backend apply completed but no terraform.tfstate exists for migration."
-  cp "$STACK_DIR/terraform.tfstate" "$backup"
-  echo "[$STACK] local state backed up to ${backup}"
-
-  cp "$BACKEND_TEMPLATE" "$BACKEND_FILE"
-  (
-    cd "$STACK_DIR"
-    terraform init -migrate-state -force-copy -input=false "${BACKEND_ARGS[@]}"
-
-    echo "[$STACK] verify migrated state (expect no changes)"
-    local rc=0
-    terraform plan \
-      -input=false \
-      -parallelism="$TF_PARALLELISM" \
-      -detailed-exitcode \
-      -var-file="$TFVARS" >/dev/null || rc=$?
-    case "$rc" in
-      0) echo "[$STACK] migrated state is clean." ;;
-      2) die "post-migration plan shows drift; backup is ${backup}." ;;
-      *) die "post-migration verification errored with exit ${rc}; backup is ${backup}." ;;
-    esac
-  )
-}
-
 case "$ACTION" in
   plan)
     # A failed re-plan must never leave an older saved plan eligible for apply.
-    rm -f "$PLAN_FILE" "$MODE_FILE"
+    rm -f "$PLAN_FILE"
     echo "[$STACK] init (${STATE_KEY})"
-    init_backend_for_plan
+    init_remote
     echo "[$STACK] plan (parallelism ${TF_PARALLELISM})"
     if ! (
       cd "$STACK_DIR"
@@ -226,23 +167,16 @@ case "$ACTION" in
         -var-file="$TFVARS" \
         -out="$PLAN_FILE"
     ); then
-      rm -f "$PLAN_FILE" "$MODE_FILE"
+      rm -f "$PLAN_FILE"
       die "plan failed for $STACK."
     fi
     ;;
 
   apply)
     [ -f "$PLAN_FILE" ] || die "saved plan not found for $STACK; run plan first."
-    [ -f "$MODE_FILE" ] || die "backend mode not found for $STACK; run plan first."
 
     confirm_direct_apply
     ensure_ec2_key_pair
-
-    BACKEND_MODE="$(sed -n '1p' "$MODE_FILE")"
-    case "$BACKEND_MODE" in
-      local|remote) ;;
-      *) die "invalid saved backend mode '${BACKEND_MODE}' for $STACK; re-plan." ;;
-    esac
 
     echo "[$STACK] apply (parallelism ${TF_PARALLELISM})"
     if ! (
@@ -252,18 +186,10 @@ case "$ACTION" in
         -parallelism="$TF_PARALLELISM" \
         "$PLAN_FILE"
     ); then
-      rm -f "$PLAN_FILE" "$MODE_FILE"
+      rm -f "$PLAN_FILE"
       die "apply failed for $STACK; state may have changed, so a fresh plan is required."
     fi
 
-    if [ "$STACK" = "00-backend" ] && [ "$BACKEND_MODE" = local ]; then
-      echo "[$STACK] migrate local state to s3://${STATE_BUCKET}/${STATE_KEY}"
-      if ! migrate_backend_state; then
-        rm -f "$PLAN_FILE" "$MODE_FILE"
-        die "backend migration or verification failed for $STACK; inspect the local backup before retrying."
-      fi
-    fi
-
-    rm -f "$PLAN_FILE" "$MODE_FILE"
+    rm -f "$PLAN_FILE"
     ;;
 esac
