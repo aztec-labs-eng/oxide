@@ -5,7 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
-import {FPCFunderBOLD} from "@periphery/fpc_funder/FPCFunderBOLD.sol";
+import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
@@ -173,12 +173,12 @@ contract DeployOxide is Script {
     _writeManifest(d);
   }
 
-  /// @dev Mainnet gets the fully code-fixed BOLD route (`FPCFunderBOLD`); every other chain gets the single-pool
+  /// @dev Mainnet gets the fully code-fixed DAI route (`FPCFunderDAI`); every other chain gets the single-pool
   ///      `FPCFunderTestnet` from the portal underlying to the fee asset, with the router and pool key hardcoded
   ///      in the contract.
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
     if (block.chainid == 1) {
-      return address(new FPCFunderBOLD(i.registry, i.rollupVersion, i.fpcBeneficiary));
+      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary));
     }
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }

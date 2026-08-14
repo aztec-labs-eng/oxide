@@ -11,16 +11,15 @@ import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.s
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {UniversalRouterLib} from "./UniversalRouterLib.sol";
-import {ICurveStableSwapNg} from "../interfaces/ICurveStableSwapNg.sol";
 import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Receives the Portal's FPC funding cuts, converts them into fee juice and deposits the fee juice into the
 ///         FPC that all the users share.
-///         Mainnet route, BOLD to AZTEC via: BOLD -> USDC on Curve, then USDC -> WETH on Uniswap v3, eth unwrap,
+///         Mainnet route, DAI to AZTEC via: DAI -> USDC -> WETH as one multihop swap on Uniswap v3, eth unwrap,
 ///         and native ETH -> AZTEC
-contract FPCFunderBOLD is IFPCFunder {
+contract FPCFunderDAI is IFPCFunder {
   using SafeERC20 for IERC20;
 
   uint256 internal constant BPS_DENOMINATOR = 10_000;
@@ -35,15 +34,12 @@ contract FPCFunderBOLD is IFPCFunder {
     IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
 
   // Tokens
-  IERC20 internal constant BOLD = IERC20(0x6440f144b7e50D6a8439336510312d2F54beB01D);
+  IERC20 internal constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
   IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
 
-  // BOLD/USDC pool
-  ICurveStableSwapNg internal constant CURVE_BOLD_USDC_POOL =
-    ICurveStableSwapNg(0xEFc6516323FbD28e80B85A497B65A86243a54B3E);
-  int128 internal constant CURVE_BOLD_IDX = 0;
-  int128 internal constant CURVE_USDC_IDX = 1;
+  // DAI/USDC pool
+  uint24 internal constant DAI_USDC_POOL_FEE = 100;
 
   // USDC/WETH pool
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
@@ -71,8 +67,6 @@ contract FPCFunderBOLD is IFPCFunder {
     $lastFundedAt = block.timestamp;
 
     FEE_ASSET.forceApprove(address(FEE_JUICE_PORTAL), type(uint256).max);
-    // The Curve pool is pinned; approve once instead of per swap.
-    BOLD.forceApprove(address(CURVE_BOLD_USDC_POOL), type(uint256).max);
   }
 
   /**
@@ -93,18 +87,18 @@ contract FPCFunderBOLD is IFPCFunder {
       FEE_JUICE_PORTAL.depositToAztecPublic(L2_BENEFICIARY, amount, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
 
     emit Funded(amount, bounty, key, index);
-    BOLD.safeTransfer(msg.sender, bounty);
+    DAI.safeTransfer(msg.sender, bounty);
   }
 
   /// @notice The route's input token; the bounty is paid in it.
   function inputToken() public pure override returns (IERC20) {
-    return BOLD;
+    return DAI;
   }
 
   /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
   ///         zero when the balance is below the fundable minimum.
   function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
-    balance = BOLD.balanceOf(address(this));
+    balance = DAI.balanceOf(address(this));
     if (balance < MIN_FUNDABLE_BALANCE) {
       return (balance, 0);
     }
@@ -121,24 +115,20 @@ contract FPCFunderBOLD is IFPCFunder {
     return MIN_BOUNTY_BPS + ((MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) * elapsed) / BOUNTY_RAMP_DURATION;
   }
 
-  /// @dev Swaps `_amountIn` BOLD along the pinned route into `FEE_ASSET`.
+  /// @dev Swaps `_amountIn` DAI along the pinned route into `FEE_ASSET`.
   ///      We do not care about pool manipulation as the amounts swapped are not sandwich-worthy.
   function _swapToFeeAsset(uint256 _amountIn) private {
-    // The Curve pool pays the router directly; the v3 leg then spends from the router's balance.
-    uint256 usdcOut = CURVE_BOLD_USDC_POOL.exchange(
-      CURVE_BOLD_IDX,
-      CURVE_USDC_IDX,
-      _amountIn,
-      0, /* minDy */
-      address(UNISWAP_UNIVERSAL_ROUTER)
-    );
+    // The v3 leg spends from the router's balance (the lib sets payerIsUser to false), so a plain transfer funds it.
+    DAI.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), _amountIn);
 
     bytes memory commands =
       abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH), uint8(Commands.V4_SWAP));
     bytes[] memory inputs = new bytes[](3);
     // The WETH out stays in the router; the unwrap then leaves its ETH there for the v4 settle.
     inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-      ActionConstants.ADDRESS_THIS, usdcOut, abi.encodePacked(address(USDC), USDC_WETH_POOL_FEE, WETH)
+      ActionConstants.ADDRESS_THIS,
+      _amountIn,
+      abi.encodePacked(address(DAI), DAI_USDC_POOL_FEE, address(USDC), USDC_WETH_POOL_FEE, WETH)
     );
     inputs[1] = UniversalRouterLib.unwrapWethInput(ActionConstants.ADDRESS_THIS);
     inputs[2] = UniversalRouterLib.v4SwapAllInput(

@@ -78,7 +78,7 @@ contract PoolDepositTest is OxidePortalBase {
     fee = feeStore.depositFee(IERC20(address(underlying)));
   }
 
-  function test_depositFeeIsFlatQuarterOfBold() external view {
+  function test_depositFeeIsFlatQuarterOfDai() external view {
     assertEq(feeStore.depositFee(IERC20(address(underlying))), 25e16);
   }
 

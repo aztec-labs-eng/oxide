@@ -192,7 +192,7 @@ export {
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
-  MAINNET_BOLD,
+  MAINNET_DAI,
   MAINNET_CHAIN_ID,
   MAINNET_DEPOSIT_TOKENS,
   MAINNET_USDC,

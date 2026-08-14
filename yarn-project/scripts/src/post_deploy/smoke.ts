@@ -123,7 +123,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       }),
     });
   } else {
-    // A seeded underlying (e.g. BOLD) is not mintable — the deployer must be funded out of band.
+    // A seeded underlying (e.g. DAI) is not mintable — the deployer must be funded out of band.
     const held = (await l1Client.readContract({
       address: tokenAddr,
       abi: TestERC20Abi,

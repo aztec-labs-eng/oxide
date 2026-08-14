@@ -8,7 +8,7 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {Pool, BOLD, USDC, USDT} from "@periphery/Pool.sol";
+import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPA} from "@periphery/SIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -25,7 +25,7 @@ import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 ///         intrinsic tx gas amortizes away and every slot is warm. Each route runs a warm-up sweep, then re-funded
 ///         re-sweeps of the same resweepable SIPA contract.
 ///
-///         A swap-route sweep is a direct BOLD sweep plus the Curve swap. This harness runs against mocks (MockInbox
+///         A swap-route sweep is a direct DAI sweep plus the 3pool swap. This harness runs against mocks (MockInbox
 ///         insert, mock rollup reads), so the sweeps it measures don't cost what real ones do — the real base cost is
 ///         `CHEAPEST_SIPA_SWEEP_GAS`, measured e2e against the real portal. Only the same-harness difference is
 ///         trusted: `swap route - direct route` cancels the mock overhead (identical in both routes) and leaves the
@@ -38,15 +38,15 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 205_000;
-  uint256 internal constant SWEEP_GAS_USDT = 253_000;
+  uint256 internal constant SWEEP_GAS_USDC = 211_000;
+  uint256 internal constant SWEEP_GAS_USDT = 210_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
 
   address internal relayer = makeAddr("relayer");
 
-  OxidePortal internal boldPortal;
+  OxidePortal internal daiPortal;
   DepositSubsidyManager internal sm;
   DepositFeeStore internal feeStore;
   SIPA internal sipa;
@@ -55,13 +55,13 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
-    boldPortal = new OxidePortal(
+    daiPortal = new OxidePortal(
       OWNER,
       address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
-      BOLD,
+      DAI,
       IRegistry(address(registry)),
       ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
@@ -73,17 +73,17 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
       GLOBAL_LIMIT
     );
     vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(boldPortal)));
-    boldPortal.initialize(L2_PORTAL);
+    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
     feeStore = new DepositFeeStore();
-    uint128 fee = uint128(feeStore.depositFee(BOLD));
+    uint128 fee = uint128(feeStore.depositFee(DAI));
 
-    sm = new DepositSubsidyManager(OWNER, address(boldPortal), ETH_USD_FEED);
+    sm = new DepositSubsidyManager(OWNER, address(daiPortal), ETH_USD_FEED);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, type(uint128).max, fee);
-    deal(address(BOLD), address(sm), 10_000e18);
+    deal(address(DAI), address(sm), 10_000e18);
 
     // High basefee so every quote clears the fee and the subsidy `release` leg is part of each measured sweep.
     vm.fee(50 gwei);
@@ -95,18 +95,19 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     );
     // Fund in setUp (a separate tx) so the SIPA balance slots' EIP-2200 original values are non-zero in the test
     // tx, as they are for a farmer whose SIPAs were funded before the batch.
-    deal(address(BOLD), address(sipa), AMOUNT_18DEC);
+    deal(address(DAI), address(sipa), AMOUNT_18DEC);
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
     deal(address(USDT), address(sipa), AMOUNT_6DEC);
   }
 
   function test_MeasureSwapSweepGas() external {
-    uint256 direct = _steadySweepNet(BOLD, AMOUNT_18DEC, "direct BOLD");
+    uint256 direct = _steadySweepNet(DAI, AMOUNT_18DEC, "direct DAI");
     uint256 viaUsdc = _steadySweepNet(USDC, AMOUNT_6DEC, "via USDC");
     uint256 viaUsdt = _steadySweepNet(USDT, AMOUNT_6DEC, "via USDT");
 
+    // Both stables take the same single 3pool hop, so no USDC-vs-USDT ordering holds; only direct-vs-swap does.
     assertLt(direct, viaUsdc, "USDC route must carry swap gas over direct");
-    assertLt(viaUsdc, viaUsdt, "USDT route must carry the extra 3pool hop");
+    assertLt(direct, viaUsdt, "USDT route must carry swap gas over direct");
 
     uint256 measuredUsdc = OxideConstants.CHEAPEST_SIPA_SWEEP_GAS + viaUsdc - direct;
     uint256 measuredUsdt = OxideConstants.CHEAPEST_SIPA_SWEEP_GAS + viaUsdt - direct;
@@ -126,9 +127,9 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   ///      `deal`s the setUp amount back so each measured sweep clears the balance slot to its tx-start original,
   ///      reproducing the batched farmer's refund pattern.
   function _steadySweepNet(IERC20 _token, uint256 _amount, string memory _label) internal returns (uint256) {
-    uint256 smBefore = BOLD.balanceOf(address(sm));
+    uint256 smBefore = DAI.balanceOf(address(sm));
     _sweepNet(_token, _amount);
-    require(BOLD.balanceOf(address(sm)) < smBefore, "subsidy leg did not fire");
+    require(DAI.balanceOf(address(sm)) < smBefore, "subsidy leg did not fire");
 
     uint256 a = _sweepNet(_token, _amount);
     uint256 b = _sweepNet(_token, _amount);

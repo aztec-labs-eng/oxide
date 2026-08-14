@@ -2,7 +2,7 @@
 
 The purpose of oxide relayer is to finish actions on L1 on behalf of users without them needing to own ETH for gas.
 
-Users pay the relayer in USD (BOLD stablecoin).
+Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
 The relayer is a single long-running process.
@@ -84,7 +84,7 @@ See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
 ## Economic model
 
-The relayer pays for gas in ETH and gets paid in BOLD, a USD-pegged 18-decimal token.
+The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal token.
 
 ### Deposits, Withdrawals, L1 Operations
 

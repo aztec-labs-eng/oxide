@@ -25,7 +25,7 @@ The `FPCFunder` contract holds the collected cut and converts it. It has no owne
 
 The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it.
 
-The swap route is fixed in code. There is no direct BOLD to AZTEC market, so the funder goes through the deepest pool at each step: BOLD to USDC on Curve, USDC to ETH on Uniswap v3, and ETH to AZTEC on Uniswap v4. The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
+The swap route is fixed in code. There is no direct DAI to AZTEC market, so the funder goes through the deepest pool at each step: DAI to USDC and USDC to ETH as one multihop swap on Uniswap v3, and ETH to AZTEC on Uniswap v4. The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
 
 ## The caller bounty
 

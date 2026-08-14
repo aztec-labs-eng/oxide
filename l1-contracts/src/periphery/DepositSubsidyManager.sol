@@ -62,10 +62,10 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
-  /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the swap-route marginal measured
-  ///      in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
-  uint256 internal constant SWEEP_GAS_USDC = 205_000;
-  uint256 internal constant SWEEP_GAS_USDT = 253_000;
+  /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the marginal of the single
+  ///      3pool hop into DAI, measured in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
+  uint256 internal constant SWEEP_GAS_USDC = 211_000;
+  uint256 internal constant SWEEP_GAS_USDT = 210_000;
 
   Config public $depositConfig;
 

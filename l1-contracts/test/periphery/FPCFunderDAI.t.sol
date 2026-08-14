@@ -7,7 +7,7 @@ import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
-import {FPCFunderBOLD} from "@periphery/fpc_funder/FPCFunderBOLD.sol";
+import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
@@ -43,22 +43,6 @@ contract MintableToken {
     balanceOf[_from] -= _amount;
     balanceOf[_to] += _amount;
     return true;
-  }
-}
-
-contract MockCurvePool {
-  IERC20 public immutable TOKEN_IN;
-  address public immutable TOKEN_OUT;
-
-  constructor(IERC20 _tokenIn, address _tokenOut) {
-    TOKEN_IN = _tokenIn;
-    TOKEN_OUT = _tokenOut;
-  }
-
-  function exchange(int128, int128, uint256 _dx, uint256, address _receiver) external returns (uint256) {
-    TOKEN_IN.transferFrom(msg.sender, address(this), _dx);
-    IMintable(TOKEN_OUT).mint(_receiver, _dx);
-    return _dx;
   }
 }
 
@@ -180,12 +164,11 @@ abstract contract FPCFunderBase is Test {
   }
 }
 
-contract FPCFunderBOLDTest is FPCFunderBase {
-  // Mirrors of FPCFunderBOLD's pinned route constants; mocks are `vm.etch`ed at these addresses.
-  address internal constant BOLD = 0x6440f144b7e50D6a8439336510312d2F54beB01D;
+contract FPCFunderDAITest is FPCFunderBase {
+  // Mirrors of FPCFunderDAI's pinned route constants; mocks are `vm.etch`ed at these addresses.
+  address internal constant DAI = 0x6B175474E89094C44Da98b954EedeAC495271d0F;
   address internal constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-  address internal constant BOLD_USDC_POOL = 0xEFc6516323FbD28e80B85A497B65A86243a54B3E;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
 
   // The pinned ETH/AZTEC pool key.
@@ -194,26 +177,24 @@ contract FPCFunderBOLDTest is FPCFunderBase {
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
 
   MockUniversalRouter internal universalRouter;
-  FPCFunderBOLD internal funder;
+  FPCFunderDAI internal funder;
 
   function setUp() public override {
     super.setUp();
 
-    vm.etch(BOLD, address(new MintableToken()).code);
-    vm.etch(USDC, address(new MintableToken()).code);
-    vm.etch(BOLD_USDC_POOL, address(new MockCurvePool(IERC20(BOLD), USDC)).code);
-    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(USDC, FEE_ASSET)).code);
+    vm.etch(DAI, address(new MintableToken()).code);
+    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(DAI, FEE_ASSET)).code);
     universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
 
-    funder = new FPCFunderBOLD(IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY);
+    funder = new FPCFunderDAI(IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY);
   }
 
-  function test_GivenBoldBalance_WhenSwapAndDepositIsCalled() external {
+  function test_GivenDaiBalance_WhenSwapAndDepositIsCalled() external {
     uint256 amount = 200e18;
     // Call in the deployment block: the ramp is at its start, so the bounty is the minimum share.
     uint256 bounty = (amount * MIN_BOUNTY_BPS) / 10_000;
     uint256 swapped = amount - bounty;
-    MintableToken(BOLD).mint(address(funder), amount);
+    MintableToken(DAI).mint(address(funder), amount);
 
     vm.expectEmit(true, true, true, true, address(funder));
     emit Funded(swapped, bounty, bytes32(uint256(0xAB)), 7);
@@ -223,10 +204,10 @@ contract FPCFunderBOLDTest is FPCFunderBase {
     assertEq(feeAsset.balanceOf(address(feeJuicePortal)), swapped);
     assertEq(feeJuicePortal.lastTo(), BENEFICIARY);
     assertEq(feeJuicePortal.lastSecretHash(), OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
-    assertEq(MintableToken(BOLD).balanceOf(address(funder)), 0);
-    assertEq(MintableToken(BOLD).balanceOf(address(this)), bounty);
-    // The curve output is pre-transferred to the router; the whole v3 -> unwrap -> v4 chain is one execute call.
-    assertEq(MintableToken(USDC).balanceOf(address(universalRouter)), swapped);
+    assertEq(MintableToken(DAI).balanceOf(address(funder)), 0);
+    assertEq(MintableToken(DAI).balanceOf(address(this)), bounty);
+    // The DAI is pre-transferred to the router; the whole v3 -> unwrap -> v4 chain is one execute call.
+    assertEq(MintableToken(DAI).balanceOf(address(universalRouter)), swapped);
     assertEq(universalRouter.lastValue(), 0);
     assertEq(universalRouter.lastCommands(), abi.encodePacked(uint8(0x00), uint8(0x0c), uint8(0x10)));
 
@@ -235,7 +216,7 @@ contract FPCFunderBOLDTest is FPCFunderBase {
     assertEq(v3Recipient, address(2)); // maps to the router, so the WETH feeds the unwrap
     assertEq(amountIn, swapped);
     assertEq(minOut, 0);
-    assertEq(path, abi.encodePacked(USDC, uint24(500), WETH));
+    assertEq(path, abi.encodePacked(DAI, uint24(100), USDC, uint24(500), WETH));
     assertFalse(payerIsUser);
 
     (address unwrapRecipient, uint256 unwrapMin) = abi.decode(universalRouter.inputAt(1), (address, uint256));
@@ -254,7 +235,7 @@ contract FPCFunderBOLDTest is FPCFunderBase {
 
   function test_GivenZeroBeneficiary_WhenConstructed() external {
     vm.expectRevert(Errors.FPCFunder__ZeroBeneficiary.selector);
-    new FPCFunderBOLD(IRegistry(address(registry)), ROLLUP_VERSION, bytes32(0));
+    new FPCFunderDAI(IRegistry(address(registry)), ROLLUP_VERSION, bytes32(0));
   }
 
   function test_ConstructorResolvesFeeAssetFromRollup() external view {
@@ -264,7 +245,7 @@ contract FPCFunderBOLDTest is FPCFunderBase {
   }
 
   function test_GivenBalanceBelowMinimum_WhenSwapAndDepositIsCalled() external {
-    MintableToken(BOLD).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
+    MintableToken(DAI).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
     vm.expectRevert(
       abi.encodeWithSelector(
         Errors.FPCFunder__BalanceBelowMinimum.selector, MIN_FUNDABLE_BALANCE - 1, MIN_FUNDABLE_BALANCE
@@ -275,55 +256,55 @@ contract FPCFunderBOLDTest is FPCFunderBase {
 
   function test_GivenElapsedRamp_WhenSwapAndDepositIsCalled() external {
     uint256 amount = 200e18;
-    MintableToken(BOLD).mint(address(funder), amount);
+    MintableToken(DAI).mint(address(funder), amount);
     // Past the end of the ramp the bounty stays capped at the maximum share.
     vm.warp(block.timestamp + 2 * BOUNTY_RAMP_DURATION);
 
     funder.swapAndDepositAsFeeJuice();
 
-    assertEq(MintableToken(BOLD).balanceOf(address(this)), (amount * MAX_BOUNTY_BPS) / 10_000);
+    assertEq(MintableToken(DAI).balanceOf(address(this)), (amount * MAX_BOUNTY_BPS) / 10_000);
   }
 
   function test_GivenHalfRamp_WhenSwapAndDepositIsCalled() external {
     uint256 amount = 200e18;
-    MintableToken(BOLD).mint(address(funder), amount);
+    MintableToken(DAI).mint(address(funder), amount);
     vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
 
     funder.swapAndDepositAsFeeJuice();
 
     uint256 halfRampBps = MIN_BOUNTY_BPS + (MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) / 2;
-    assertEq(MintableToken(BOLD).balanceOf(address(this)), (amount * halfRampBps) / 10_000);
+    assertEq(MintableToken(DAI).balanceOf(address(this)), (amount * halfRampBps) / 10_000);
   }
 
   function test_GivenPreviousSwapAndDeposit_WhenSwapAndDepositIsCalledAgain() external {
     uint256 amount = 200e18;
-    MintableToken(BOLD).mint(address(funder), amount);
+    MintableToken(DAI).mint(address(funder), amount);
     vm.warp(block.timestamp + BOUNTY_RAMP_DURATION);
     funder.swapAndDepositAsFeeJuice();
-    uint256 paidAtMax = MintableToken(BOLD).balanceOf(address(this));
+    uint256 paidAtMax = MintableToken(DAI).balanceOf(address(this));
 
     // The first call resets the ramp: a call in the same block pays the minimum share again.
-    MintableToken(BOLD).mint(address(funder), amount);
+    MintableToken(DAI).mint(address(funder), amount);
     funder.swapAndDepositAsFeeJuice();
 
-    assertEq(MintableToken(BOLD).balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
+    assertEq(MintableToken(DAI).balanceOf(address(this)) - paidAtMax, (amount * MIN_BOUNTY_BPS) / 10_000);
   }
 
   function test_QuoteBalanceAndBountyMatchesThePaidBounty() external {
-    assertEq(address(funder.inputToken()), BOLD);
+    assertEq(address(funder.inputToken()), DAI);
 
-    MintableToken(BOLD).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
+    MintableToken(DAI).mint(address(funder), MIN_FUNDABLE_BALANCE - 1);
     (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, MIN_FUNDABLE_BALANCE - 1);
     // Below the minimum the call reverts, so the quote is zero.
     assertEq(bounty, 0);
 
-    MintableToken(BOLD).mint(address(funder), 1 + 100e18);
+    MintableToken(DAI).mint(address(funder), 1 + 100e18);
     vm.warp(block.timestamp + BOUNTY_RAMP_DURATION / 2);
     (balance, bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, MIN_FUNDABLE_BALANCE + 100e18);
 
     funder.swapAndDepositAsFeeJuice();
-    assertEq(MintableToken(BOLD).balanceOf(address(this)), bounty);
+    assertEq(MintableToken(DAI).balanceOf(address(this)), bounty);
   }
 }
