@@ -8,11 +8,11 @@ variable "account_id" {
 }
 
 variable "deployment_env_name" {
-  description = "Logical env name, one of dev | staging | prod. Used in tags and resource names."
+  description = "Logical env name, one of dev | staging | sandbox | prod. Used in tags and resource names."
   type        = string
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.deployment_env_name)
-    error_message = "deployment_env_name must be one of dev, staging, prod."
+    condition     = contains(["dev", "staging", "sandbox", "prod"], var.deployment_env_name)
+    error_message = "deployment_env_name must be one of dev, staging, sandbox, prod."
   }
 }
 

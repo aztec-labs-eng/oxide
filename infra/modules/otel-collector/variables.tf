@@ -1,5 +1,5 @@
 variable "env_name" {
-  description = "Environment name (dev/staging/prod)."
+  description = "Environment name (dev/staging/sandbox/prod)."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.env_name))
