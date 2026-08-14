@@ -1,0 +1,221 @@
+import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { SiloedTag } from '@aztec/stdlib/logs';
+import { MerkleTreeId } from '@aztec/stdlib/trees';
+import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+
+import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
+
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+
+import { SnapshotReader } from './snapshot_reader.js';
+import { type SnapshotServer, SnapshotServiceApiSchema, startSnapshotServer } from './snapshot_server.js';
+import { type SnapshotService, createSnapshotClient } from './snapshot_service.js';
+import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
+
+/**
+ * A snapshot stands in wherever the oxide flows take a chain data source, which is what makes the whole package
+ * worth having. The compiler is what checks it: if a method of `ChainDataSource` left the snapshot subset, or its
+ * signature drifted, this line stops compiling.
+ */
+const _servesTheOxideFlows: ChainDataSource = {} as SnapshotService;
+
+/** One call, made twice: once over the wire and once in process. */
+interface WireCase {
+  method: keyof SnapshotService;
+  /** Named so a failure says which call disagreed rather than which index. */
+  name: string;
+  args: unknown[];
+}
+
+describe('startSnapshotServer', () => {
+  let fixture: TestSnapshot;
+  let snapshot: SnapshotReader;
+  let server: SnapshotServer;
+  let client: SnapshotService;
+  let cases: WireCase[];
+
+  beforeAll(async () => {
+    fixture = await makeTestSnapshot({ checkpointCount: 2 });
+    snapshot = await SnapshotReader.open({ dataDir: fixture.dataDir });
+    server = await startSnapshotServer(snapshot);
+    client = createSnapshotClient(server.url);
+    cases = await makeWireCases(fixture);
+  });
+
+  afterAll(async () => {
+    await server?.stop();
+    await snapshot?.close();
+    await fixture?.cleanup();
+  });
+
+  it('serves the chain reads over the node protocol', async () => {
+    const block = fixture.blocks[1];
+    expect(await client.getBlockNumber()).toEqual(fixture.meta.pinnedBlockNumber);
+    expect((await client.getBlock(block.number))!.hash).toEqual(await block.hash());
+    expect((await client.getBlock(block.number, { includeTransactions: true }))!.body.txEffects).toHaveLength(
+      block.body.txEffects.length,
+    );
+    expect((await client.getNodeInfo()).l1ChainId).toEqual(fixture.meta.nodeInfo.l1ChainId);
+  });
+
+  it('serves the witness reads over the node protocol', async () => {
+    const block = fixture.blocks[1];
+    const noteHash = block.body.txEffects[0].noteHashes[0];
+    expect(await client.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
+    const [found] = await client.findLeavesIndexes(block.number, MerkleTreeId.NOTE_HASH_TREE, [noteHash]);
+    expect(found!.l2BlockNumber).toEqual(block.number);
+    expect(await client.getL1ToL2MessageCheckpoint(fixture.messages.get(2)![0])).toBe(2);
+    expect(await client.getL2ToL1Messages(EpochNumber(0))).toHaveLength(2);
+  });
+
+  it('reports an unknown tx dropped across the wire', async () => {
+    const receipt = await client.getTxReceipt(TxHash.random());
+    expect(receipt.status).toBe(TxStatus.DROPPED);
+  });
+
+  it('rejects a read above the pinned block', async () => {
+    await expect(
+      client.getNoteHashMembershipWitness(BlockNumber(Number(fixture.meta.pinnedBlockNumber) + 1), Fr.ONE),
+    ).rejects.toThrow('above the snapshot');
+  });
+
+  it('answers a method outside the snapshot subset with a method-not-found error', async () => {
+    const response = await fetch(`${server.url}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'aztec_sendTx', params: [] }),
+    });
+    expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/not found/i);
+  });
+
+  describe('the wire format carries every answer unchanged', () => {
+    it('covers every method the server registers', () => {
+      // A method added to `SnapshotService` and left out of the cases below would otherwise be served untested, and
+      // a schema that drops a field of it would only be found by whoever depends on that field.
+      const covered = new Set(cases.map(wireCase => wireCase.method));
+      expect(Object.keys(SnapshotServiceApiSchema).filter(method => !covered.has(method as never))).toEqual([]);
+    });
+
+    it('answers the same in process and over JSON-RPC', async () => {
+      for (const { method, name, args } of cases) {
+        const call = (service: SnapshotService) =>
+          (service[method] as (...params: unknown[]) => Promise<unknown>).apply(service, args);
+        const [overTheWire, inProcess] = await Promise.all([call(client), call(snapshot)]);
+        expect({ name, value: withoutMemos(overTheWire) }).toEqual({ name, value: withoutMemos(inProcess) });
+      }
+    });
+  });
+});
+
+/**
+ * Clears the memoized values aztec's structs keep beside their fields, such as a header's cached hash. Whether one
+ * is filled in depends on what happened to touch the object, not on what the answer says, and a client that parsed
+ * a header fills in a different set from a reader that read one. The classes and every real field are left as they
+ * are, so the comparison still fails if the wire format changed any of them.
+ */
+function withoutMemos<T>(value: T, seen = new Set<unknown>()): T {
+  if (value === null || typeof value !== 'object' || seen.has(value)) {
+    return value;
+  }
+  seen.add(value);
+  for (const key of Object.keys(value)) {
+    if (key.startsWith('_cached')) {
+      (value as Record<string, unknown>)[key] = undefined;
+    } else {
+      withoutMemos((value as Record<string, unknown>)[key], seen);
+    }
+  }
+  return value;
+}
+
+/**
+ * One call per method, chosen so the answer is a value rather than `undefined` wherever a value exists: an absent
+ * answer is the same on both sides no matter what the schema does to it, so it proves nothing about the wire format.
+ */
+async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
+  const block = fixture.blocks[1];
+  const earlier = fixture.blocks[0];
+  const txEffect = block.body.txEffects[0];
+  const tag = new SiloedTag(txEffect.privateLogs[0].fields[0]);
+  const message = fixture.messages.get(2)![0];
+  const { slot } = fixture.meta.genesis.publicData[0];
+
+  return [
+    { method: 'getNodeInfo', name: 'node info', args: [] },
+    { method: 'getBlockNumber', name: 'proposed block number', args: [] },
+    { method: 'getBlockNumber', name: 'checkpointed block number', args: ['checkpointed'] },
+    { method: 'getBlock', name: 'block metadata', args: [block.number] },
+    { method: 'getBlock', name: 'block with body', args: [block.number, { includeTransactions: true }] },
+    {
+      method: 'getBlock',
+      name: 'block with L1 publish info and attestations',
+      args: [block.number, { includeL1PublishInfo: true, includeAttestations: true }],
+    },
+    // The wire form of a tag is the bare string; the object form carries only the tags a chain resolves directly.
+    { method: 'getBlock', name: 'block at the latest tag', args: ['latest'] },
+    { method: 'getBlock', name: 'block at the proven tag', args: [{ tag: 'proven' }] },
+    { method: 'getBlockData', name: 'block data by hash', args: [{ hash: await block.hash() }] },
+    { method: 'getBlockData', name: 'genesis block data', args: [BlockNumber.ZERO] },
+    { method: 'getBlocks', name: 'blocks with bodies', args: [BlockNumber(1), 10, { includeTransactions: true }] },
+    {
+      method: 'getBlocks',
+      name: 'blocks with checkpoint context',
+      args: [BlockNumber(1), 10, { includeL1PublishInfo: true, includeAttestations: true }],
+    },
+    { method: 'getCheckpointsData', name: 'checkpoints by range', args: [{ from: CheckpointNumber(1), limit: 10 }] },
+    { method: 'getCheckpointsData', name: 'checkpoints by epoch', args: [{ epoch: EpochNumber(0) }] },
+    {
+      method: 'getCheckpointsData',
+      name: 'checkpoints anchored at a slot, in reverse',
+      args: [{ fromSlot: SlotNumber(Number(block.header.globalVariables.slotNumber)), limit: 10, reverse: true }],
+    },
+    { method: 'getTxEffect', name: 'indexed tx effect', args: [txEffect.txHash] },
+    { method: 'getTxReceipt', name: 'mined tx receipt', args: [txEffect.txHash] },
+    {
+      method: 'getTxReceipt',
+      name: 'mined tx receipt with effect',
+      args: [txEffect.txHash, { includeTxEffect: true }],
+    },
+    { method: 'getTxReceipt', name: 'dropped tx receipt', args: [TxHash.random()] },
+    { method: 'getPrivateLogsByTags', name: 'private logs by tag', args: [{ tags: [tag] }] },
+    {
+      method: 'getPrivateLogsByTags',
+      name: 'private logs with tx effects attached',
+      args: [{ tags: [tag], includeEffects: true }],
+    },
+    {
+      method: 'getBlockHashMembershipWitness',
+      name: 'archive membership witness',
+      args: [block.number, await earlier.hash()],
+    },
+    { method: 'getPublicDataWitness', name: 'public data witness', args: [block.number, slot] },
+    {
+      method: 'getNoteHashMembershipWitness',
+      name: 'note hash membership witness',
+      args: [block.number, txEffect.noteHashes[0]],
+    },
+    {
+      method: 'getLowNullifierMembershipWitness',
+      name: 'low nullifier membership witness',
+      args: [block.number, new Fr(999_983)],
+    },
+    {
+      method: 'getL1ToL2MessageMembershipWitness',
+      name: 'L1 to L2 message membership witness',
+      args: [block.number, message],
+    },
+    { method: 'getL1ToL2MessageCheckpoint', name: 'L1 to L2 message checkpoint', args: [message] },
+    { method: 'getL2ToL1Messages', name: 'L2 to L1 messages of an epoch', args: [EpochNumber(0)] },
+    {
+      method: 'getL2ToL1MembershipWitness',
+      name: 'L2 to L1 membership witness',
+      args: [txEffect.txHash, txEffect.l2ToL1Msgs[0]],
+    },
+    {
+      method: 'findLeavesIndexes',
+      name: 'leaf indexes, found and missing',
+      args: [block.number, MerkleTreeId.NOTE_HASH_TREE, [txEffect.noteHashes[0], Fr.random()]],
+    },
+  ];
+}

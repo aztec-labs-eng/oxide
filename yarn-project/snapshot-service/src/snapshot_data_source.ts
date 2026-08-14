@@ -1,0 +1,138 @@
+import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec/archiver';
+import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
+import type { Fr } from '@aztec/foundation/curves/bn254';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { L2Tips } from '@aztec/stdlib/block';
+import { type L1RollupConstants, getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
+import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
+import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+
+import type { SnapshotMeta, SnapshotMetaStore } from './snapshot_meta.js';
+
+/**
+ * Serves the archiver's read side from the captured stores, with no L1 and no sync behind it.
+ *
+ * `ArchiverDataSourceBase` answers every block, checkpoint, tx-effect, log and L1-to-L2 message read from the stores
+ * on its own. What is left are the answers a live archiver reads off L1: the rollup addresses and constants, the
+ * genesis values, the chain tips, and the L2-to-L1 witnesses. Those come from the captured meta, and the tips from
+ * the stores.
+ */
+export class SnapshotDataSource extends ArchiverDataSourceBase {
+  constructor(
+    stores: ArchiverDataStores,
+    private readonly meta: SnapshotMeta,
+    private readonly metaStore: SnapshotMetaStore,
+    initialHeader: BlockHeader,
+  ) {
+    super(stores, meta.l1Constants, initialHeader, meta.genesisBlockHash, meta.genesisArchiveRoot);
+  }
+
+  getRollupAddress(): Promise<EthAddress> {
+    return Promise.resolve(this.meta.nodeInfo.l1ContractAddresses.rollupAddress);
+  }
+
+  getRegistryAddress(): Promise<EthAddress> {
+    return Promise.resolve(this.meta.nodeInfo.l1ContractAddresses.registryAddress);
+  }
+
+  getL1Constants(): Promise<L1RollupConstants> {
+    return Promise.resolve(this.meta.l1Constants);
+  }
+
+  getGenesisValues(): Promise<{ genesisArchiveRoot: Fr }> {
+    return Promise.resolve({ genesisArchiveRoot: this.meta.genesisArchiveRoot });
+  }
+
+  /** Read from the stores, so no tip can point above the pinned block. */
+  getL2Tips(): Promise<L2Tips> {
+    return this.stores.blocks.getL2TipsData(this.meta.genesisBlockHash);
+  }
+
+  /**
+   * Builds the witness for an L2-to-L1 message against the L1 Outbox roots the capture recorded for the tx's epoch.
+   *
+   * Mirrors the archiver's outbox resolver, except that the roots come from the meta instead of a live L1 read.
+   */
+  async getL2ToL1MembershipWitness(
+    txHash: TxHash,
+    message: Fr,
+    messageIndexInTx?: number,
+  ): Promise<L2ToL1MembershipWitness | undefined> {
+    const indexed = await this.getTxEffect(txHash);
+    if (!indexed) {
+      return undefined;
+    }
+    const epochNumber = getEpochAtSlot(indexed.slotNumber, this.meta.l1Constants);
+    const roots = await this.metaStore.getOutboxRoots(epochNumber);
+    if (!roots) {
+      // This is a deliberate deviation from node behavior: if the snapshot has never captured the roots for an epoch,
+      // this throws an error, whereas the node returns undefined. For the node, undefined means "not synced yet, try
+      // again later." However, a snapshot can never sync past the pinned block, so returning undefined here would cause
+      // a caller to retry forever.
+      throw new Error(
+        `Snapshot holds no L1 Outbox roots for epoch ${epochNumber}; an L2-to-L1 witness cannot be built.`,
+      );
+    }
+    const receipt = {
+      txHash,
+      epochNumber,
+      blockNumber: indexed.l2BlockNumber,
+      txIndexInBlock: indexed.txIndexInBlock,
+    };
+    return computeL2ToL1MembershipWitness(
+      {
+        getL2ToL1Messages: (epoch: EpochNumber) => this.getL2ToL1Messages(epoch),
+        getBlock: ((param: BlockNumber) => this.getBlock({ number: param })) as Parameters<
+          typeof computeL2ToL1MembershipWitness
+        >[0]['getBlock'],
+        getCheckpointsData: (query: { epoch: EpochNumber }) => this.getCheckpointsData(query),
+        getTxReceipt: (() => {
+          throw new Error('The witness is always built from a resolved receipt; getTxReceipt must not be called');
+        }) as Parameters<typeof computeL2ToL1MembershipWitness>[0]['getTxReceipt'],
+      },
+      roots,
+      message,
+      receipt,
+      messageIndexInTx,
+    );
+  }
+
+  /**
+   * The L2-to-L1 messages of an epoch as checkpoints, blocks, txs, messages: the shape the outbox tree is built from.
+   */
+  async getL2ToL1Messages(epoch: EpochNumber): Promise<Fr[][][][]> {
+    const checkpoints = await this.getCheckpointsData({ epoch });
+    const messages: Fr[][][][] = [];
+    for (const checkpoint of checkpoints) {
+      const blocks = await this.stores.blocks.getBlocksForCheckpoint(checkpoint.checkpointNumber);
+      messages.push((blocks ?? []).map(block => block.body.txEffects.map(txEffect => txEffect.l2ToL1Msgs)));
+    }
+    return messages;
+  }
+
+  getL1Timestamp(): Promise<bigint | undefined> {
+    return Promise.reject(notUsedBySnapshot('getL1Timestamp'));
+  }
+
+  getSyncedL2SlotNumber(): Promise<SlotNumber | undefined> {
+    return Promise.reject(notUsedBySnapshot('getSyncedL2SlotNumber'));
+  }
+
+  getSyncedL2EpochNumber(): Promise<EpochNumber | undefined> {
+    return Promise.reject(notUsedBySnapshot('getSyncedL2EpochNumber'));
+  }
+
+  isEpochComplete(): Promise<boolean> {
+    return Promise.reject(notUsedBySnapshot('isEpochComplete'));
+  }
+
+  syncImmediate(): Promise<void> {
+    return Promise.reject(notUsedBySnapshot('syncImmediate'));
+  }
+}
+
+function notUsedBySnapshot(method: string): Error {
+  return new Error(
+    `${method} is not used by any snapshot read path; implement it from the captured meta if a new one needs it.`,
+  );
+}
