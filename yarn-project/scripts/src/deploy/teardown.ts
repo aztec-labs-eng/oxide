@@ -62,11 +62,16 @@ export async function teardown(args: readonly string[]): Promise<void> {
   // Fleet resources first: the ASG force-delete terminates its own instances; the tag-based
   // terminate below only catches strays (or pre-fleet hosts).
   if (fleet) {
+    const shared = await state.fleetShared();
+    const hostedZoneId = fleet.dnsHostedZoneId ?? shared.hostedZoneId;
+    const hostname =
+      fleet.dnsHostname ?? (shared.hostedZoneId && shared.domainName ? `${a.version}.${shared.domainName}` : undefined);
     await deleteFleet(
       fleetClients(DEFAULT_REGION),
       state.deploymentEnv,
       a.version,
-      await state.fleetShared(),
+      shared,
+      hostedZoneId && hostname ? { hostedZoneId, hostname } : undefined,
       console.log,
     );
   }

@@ -68,6 +68,12 @@ export interface FleetShared {
   subnetIds: string[];
   /** Private subnets (no public IPs, NAT egress): the fleet hosts and the registrar Lambda. */
   privateSubnetIds: string[];
+  /** Wildcard certificate covering <version>.<domainName>. */
+  certificateArn?: string;
+  /** Public hosted zone where per-version fleet records live. */
+  hostedZoneId?: string;
+  /** Apex domain beneath which per-version fleet records are created. */
+  domainName?: string;
 }
 
 /** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
@@ -84,6 +90,9 @@ export interface FleetOutputs {
   eifS3Key: string;
   eifSha256: string;
   tag: string;
+  /** Persisted so teardown can remove DNS even if the shared account handles later disappear. */
+  dnsHostname?: string;
+  dnsHostedZoneId?: string;
 }
 
 /**
@@ -414,6 +423,9 @@ export class VersionState {
       webAclArn,
       subnetIds,
       privateSubnetIds,
+      certificateArn,
+      hostedZoneId,
+      domainName,
     ] = await Promise.all([
       this.getRequiredShared(this.sharedParam('fleet/eif-bucket')),
       this.getRequiredShared(this.sharedParam('fleet/ecs-cluster')),
@@ -431,6 +443,9 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
+      this.getOptional(this.sharedParam('fleet/acm-certificate-arn')),
+      this.getOptional(this.sharedParam('fleet/route53-zone-id')),
+      this.getOptional(this.sharedParam('fleet/domain-name')),
     ]);
     return {
       eifBucket,
@@ -449,6 +464,9 @@ export class VersionState {
       webAclArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
+      certificateArn,
+      hostedZoneId,
+      domainName,
     };
   }
 

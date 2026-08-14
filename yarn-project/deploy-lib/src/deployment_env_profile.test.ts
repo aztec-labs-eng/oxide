@@ -24,6 +24,7 @@ describe('profileFor', () => {
         requiresRelayer: true,
         fpcFundingCut: '250000000000000000',
         teeFleet: {
+          httpsRequired: deploymentEnv === 'staging',
           instanceType: 'c5.xlarge',
           minCapacity: 1,
           maxSize: expect.any(Number),
@@ -46,6 +47,7 @@ describe('profileFor', () => {
       requiresRelayer: false,
       fpcFundingCut: '250000000000000000',
       teeFleet: {
+        httpsRequired: true,
         instanceType: 'c5.4xlarge',
         minCapacity: 2,
         maxSize: expect.any(Number),
