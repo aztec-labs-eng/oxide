@@ -88,7 +88,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -107,7 +107,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
@@ -149,7 +149,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
@@ -168,7 +168,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });

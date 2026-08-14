@@ -31,7 +31,7 @@ export async function buildUnprocessedDepositRefundProof(
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
   },
@@ -71,10 +71,10 @@ export async function buildUnprocessedDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
-  const l2RecipientTpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
+  const l2RecipientFbpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterFallbackSecretKey);
   const authSignature = await signUnprocessedDepositRefundAuth(
-    args.l2RecipientMasterTaggingSecretKey,
-    l2RecipientTpkM,
+    args.l2RecipientMasterFallbackSecretKey,
+    l2RecipientFbpkM,
     messageHash,
     args.l1Recipient,
     args.processorTip,
@@ -88,7 +88,7 @@ export async function buildUnprocessedDepositRefundProof(
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientTpkM,
+    l2RecipientFbpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     frozenTip,
@@ -114,7 +114,7 @@ export async function buildUnprocessedDepositRefundProof(
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      l2RecipientTpkM,
+      l2RecipientFbpkM,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       authSignature,
     },

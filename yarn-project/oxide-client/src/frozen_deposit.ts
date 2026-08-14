@@ -43,7 +43,7 @@ export async function buildFrozenDepositRefundProof(
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -119,14 +119,14 @@ export async function buildFrozenDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The TEE and the
+  // 4. Second-authorization-factor signature under the L2 recipient's `fbpk_m`. The TEE and the
   //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
-  //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
+  //    this signature. Without `fbsk_m`, knowledge of the deposit transcript alone is not enough to
   //    mint a refund proof.
-  const l2RecipientTpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
+  const l2RecipientFbpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterFallbackSecretKey);
   const authSignature = await signFrozenDepositRefundAuth(
-    args.l2RecipientMasterTaggingSecretKey,
-    l2RecipientTpkM,
+    args.l2RecipientMasterFallbackSecretKey,
+    l2RecipientFbpkM,
     messageHash,
     args.l1Recipient,
     args.processorTip,
@@ -142,7 +142,7 @@ export async function buildFrozenDepositRefundProof(
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientTpkM,
+    l2RecipientFbpkM,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     frozenTip,
     frozenTipMembershipWitness,
@@ -172,7 +172,7 @@ export async function buildFrozenDepositRefundProof(
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
-      l2RecipientTpkM,
+      l2RecipientFbpkM,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       authSignature,
     },

@@ -69,14 +69,14 @@ export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffe
   logger.info(`Wrote proof fixture ${file}`);
 }
 
-/** Resolve an L2 recipient's address preimage + master tagging secret key from the funded accounts,
- *  for the second-factor Schnorr signature the deposit-refund circuits verify under `tpk_m`. */
-export async function recipientPreimageAndTsk(
+/** Resolve an L2 recipient's address preimage + master fallback secret key from the funded accounts,
+ *  for the second-factor Schnorr signature the deposit-refund circuits verify under `fbpk_m`. */
+export async function recipientPreimageAndFbsk(
   rollupSetup: RollupSetup,
   l2Recipient: AztecAddress,
 ): Promise<{
   addressPreimage: CompleteAddress;
-  masterTaggingSecretKey: GrumpkinScalar;
+  masterFallbackSecretKey: GrumpkinScalar;
   masterNullifierHidingKey: GrumpkinScalar;
 }> {
   const entry = rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
@@ -95,7 +95,7 @@ export async function recipientPreimageAndTsk(
   });
   return {
     addressPreimage: meta.ownerAddressPreimage,
-    masterTaggingSecretKey: meta.masterTaggingSecretKey,
+    masterFallbackSecretKey: meta.masterFallbackSecretKey,
     masterNullifierHidingKey: meta.masterNullifierHidingKey,
   };
 }

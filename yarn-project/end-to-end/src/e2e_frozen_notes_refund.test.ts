@@ -430,18 +430,18 @@ describe('e2e_frozen_notes_refund', () => {
     );
 
     it(
-      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't derive a tpk_m that matches tpk_m_hash",
+      "TEE refuses to sign when the spend's masterFallbackSecretKey doesn't derive a fbpk_m that matches fbpk_m_hash",
       async () => {
         // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
-        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
-        // supplied `masterTaggingSecretKey` and threads it through to the TEE; tampering that
-        // scalar yields a `tpkM` that no longer hashes to `publicKeys.tpkMHash`, so the TEE's
+        // the owner's master fallback public key (`fbpk_m`). The client derives `fbpkM` from the
+        // supplied `masterFallbackSecretKey` and threads it through to the TEE; tampering that
+        // scalar yields a `fbpkM` that no longer hashes to `publicKeys.fbpkMHash`, so the TEE's
         // matching constraint rejects the refund before the signature verification step. A leak of
         // `nhk_m` alone is not enough to escape a note — the prover must additionally hold
-        // `tsk_m`.
+        // `fbsk_m`.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await portalA.resolveSpendMetadata(nullified);
-          return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
+          return { ...original, masterFallbackSecretKey: GrumpkinScalar.random() };
         };
 
         await expect(
@@ -450,7 +450,7 @@ describe('e2e_frozen_notes_refund', () => {
             notes: aliceNotesOnPortalA,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/tpk_m does not hash to its address-bound tpk_m_hash/);
+        ).rejects.toThrow(/fbpk_m does not hash to its address-bound fbpk_m_hash/);
       },
       TIMEOUT,
     );

@@ -33,13 +33,13 @@ export class RefundInputNote {
     /** This owner's master nullifier hiding key (`nhk_m`); the circuit derives `nhk_app` from it. */
     public readonly nhkM: GrumpkinScalar,
     /**
-     * Owner's master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
-     * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == publicKeys.tpkMHash` for active
+     * Owner's master fallback public key (`fbpk_m`) in raw point form. `PublicKeys` only carries
+     * `fbpkMHash`; the circuit verifies `hash_public_key(fbpkM) == publicKeys.fbpkMHash` for active
      * notes and uses this point as the schnorr verifying key for `signature` below.
      */
-    public readonly tpkM: PublicKey,
+    public readonly fbpkM: PublicKey,
     /**
-     * Grumpkin-Schnorr-Poseidon2 signature under the owner's `tpkM` over the per-note auth message
+     * Grumpkin-Schnorr-Poseidon2 signature under the owner's `fbpkM` over the per-note auth message
      * (see `signFrozenNotesRefundAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
      * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
      * there.

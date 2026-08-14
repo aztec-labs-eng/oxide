@@ -7,7 +7,7 @@ import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 
 export async function recipientKeysFor(stored: { secret: Fr; salt: Fr }): Promise<{
   addressPreimage: CompleteAddress;
-  masterTaggingSecretKey: GrumpkinScalar;
+  masterFallbackSecretKey: GrumpkinScalar;
   masterNullifierHidingKey: GrumpkinScalar;
 }> {
   const meta = await buildSpendMetadata({
@@ -18,7 +18,7 @@ export async function recipientKeysFor(stored: { secret: Fr; salt: Fr }): Promis
   });
   return {
     addressPreimage: meta.ownerAddressPreimage,
-    masterTaggingSecretKey: meta.masterTaggingSecretKey,
+    masterFallbackSecretKey: meta.masterFallbackSecretKey,
     masterNullifierHidingKey: meta.masterNullifierHidingKey,
   };
 }

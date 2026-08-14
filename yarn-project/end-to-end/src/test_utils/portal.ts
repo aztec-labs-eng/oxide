@@ -189,7 +189,7 @@ export class Portal {
       resolveSpendMetadata: this.resolveSpendMetadata,
       resolveDepositSpendMetadata: async recipient => {
         const { addressPreimage, masterNullifierHidingKey } =
-          await this.getFundedAccountsCompleteAddressAndTsk(recipient);
+          await this.getFundedAccountsCompleteAddressAndFbsk(recipient);
         return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
       },
     });
@@ -304,8 +304,8 @@ export class Portal {
    * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
    * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
-   * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
-   * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
+   * `l2Recipient`'s address preimage + master fallback secret key from `initialFundedAccounts` for
+   * the second-factor Schnorr signature the circuit verifies under `fbpk_m`.
    */
   async refundFrozenDeposit(args: {
     l1Recipient: EthAddress;
@@ -316,13 +316,13 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
     await l1Ops.refundFrozenDeposit(
       this.l1Ctx(),
       {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
-        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       },
       { waitForReceipt: true },
@@ -337,7 +337,7 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
     const inbox = this.inboxContract();
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
@@ -345,7 +345,7 @@ export class Portal {
       {
         ...args,
         l2RecipientAddressPreimage: recipient.addressPreimage,
-        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
         inboxSiblingPath,
       },
@@ -379,11 +379,11 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
     const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
     await this.dispatchSingleWithdrawal(request);
@@ -398,12 +398,12 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
     const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
     const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
@@ -452,9 +452,9 @@ export class Portal {
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
-  private async getFundedAccountsCompleteAddressAndTsk(l2Recipient: AztecAddress): Promise<{
+  private async getFundedAccountsCompleteAddressAndFbsk(l2Recipient: AztecAddress): Promise<{
     addressPreimage: CompleteAddress;
-    masterTaggingSecretKey: GrumpkinScalar;
+    masterFallbackSecretKey: GrumpkinScalar;
     masterNullifierHidingKey: GrumpkinScalar;
   }> {
     const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
@@ -470,7 +470,7 @@ export class Portal {
     });
     return {
       addressPreimage: meta.ownerAddressPreimage,
-      masterTaggingSecretKey: meta.masterTaggingSecretKey,
+      masterFallbackSecretKey: meta.masterFallbackSecretKey,
       masterNullifierHidingKey: meta.masterNullifierHidingKey,
     };
   }

@@ -27,7 +27,7 @@ export interface UnprocessedDepositRefundProofInput {
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientTpkM: PublicKey;
+  l2RecipientFbpkM: PublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   authSignature: GrumpkinPoseidonSignature;
 }
