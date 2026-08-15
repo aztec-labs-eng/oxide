@@ -6,7 +6,7 @@ Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
 The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`), keeps its cursors, pending work, and in-flight L1 transactions in SQLite (`--sqlite-path`), and resumes monitoring of unconfirmed transactions after a restart.
+It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`). In-flight L1 transactions are not persisted: on mainnet the relayer waits one relay drop window at startup, so every pre-restart transaction is terminal, and then reads each operation's outcome from the chain.
 
 Run `oxide-relayer run --help` for the full option list.
 

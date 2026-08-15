@@ -90,7 +90,16 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
 
     const deposits = config.modes.includes('deposits')
-      ? await startDepositRelayer(config, manifest.publicConfig, state, node, publicClient, chainId, l1TxUtils, priceOracle)
+      ? await startDepositRelayer(
+          config,
+          manifest.publicConfig,
+          state,
+          node,
+          publicClient,
+          chainId,
+          l1TxUtils,
+          priceOracle,
+        )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')

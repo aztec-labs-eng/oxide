@@ -3,7 +3,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import { TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
@@ -32,7 +31,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
+import { type Address, type Hex, createPublicClient, getContract, http, parseAbiItem } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -201,41 +200,23 @@ describe('e2e_deposit_relayer_submission', () => {
         const token = getContract({ address: l1.token, abi: TestERC20Abi, client: l1Client });
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
-        const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
-        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the SIPA.
+        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the
+        // SIPA. The relayer keeps no L1 tx state, so the sweep is found on chain: it is the tx behind a token
+        // Transfer out of the SIPA.
         const findSweepReceipt = async (expectedTo: string) => {
           assertRelayerHealthy(relayerError);
           const matches = (receipt: { status: string; to: Address | null }) =>
             receipt.status === 'success' && receipt.to?.toLowerCase() === expectedTo.toLowerCase();
-          const link = await store.getDepositTxLink(sweepTarget);
-          if (link) {
-            try {
-              const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
-              if (matches(pending)) {
-                return pending;
-              }
-            } catch {
-              // Not mined yet; fall through to the state scan.
-            }
-          }
-
-          for (const account of await store.getAllAccounts()) {
-            for (const state of await store.loadStates(account)) {
-              if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
-                continue;
-              }
-              const txHash = state.txHashes.at(-1);
-              if (!txHash) {
-                continue;
-              }
-              try {
-                const mined = await l1Client.getTransactionReceipt({ hash: txHash });
-                if (matches(mined)) {
-                  return mined;
-                }
-              } catch {
-                continue;
-              }
+          const transfers = await l1Client.getLogs({
+            address: l1.token,
+            event: parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)'),
+            args: { from: known.sipa.toString() },
+            fromBlock: 0n,
+          });
+          for (const log of transfers) {
+            const mined = await l1Client.getTransactionReceipt({ hash: log.transactionHash });
+            if (matches(mined)) {
+              return mined;
             }
           }
           return undefined;

@@ -1,5 +1,4 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
-import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
@@ -9,13 +8,12 @@ import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type Queue
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { L1OperationTxLink, PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
   l1TxUtils: QueuedL1TxUtils;
-  l1TxStore: IL1TxStore;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
@@ -42,6 +40,11 @@ export interface L1OperationRunSummary {
  * sent with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss
  * when raced or when the payout shrinks. Pointing the relayer's L1 RPC at a private mempool (e.g. Flashbots
  * Protect) makes those reverts free.
+ *
+ * A submitted operation is awaited to a terminal state before the poll continues, which can block the poll for
+ * up to the tx expiry window. Nothing is lost to that: the send queue serializes txs globally, so no other tx
+ * could go on the wire sooner. There is no persisted tx state; an operation whose process dies between mine and
+ * status write is later marked `dropped` (its re-quote reverts through the retry budget) instead of `executed`.
  *
  * TODO(benesjan): the profit gate assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
  * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
@@ -70,16 +73,6 @@ export class L1OperationSubmitter {
   }
 
   private async processOperation(operation: PendingL1Operation, summary: L1OperationRunSummary): Promise<void> {
-    // Reconcile an in-flight tx before considering a fresh send.
-    const link = await this.deps.store.getL1OperationTxLink(operation.operationId);
-    if (link) {
-      const handled = await this.reconcile(operation, link, summary);
-      if (handled) {
-        return;
-      }
-      // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
-    }
-
     let payout: bigint;
     try {
       payout = await this.quotePayout(operation);
@@ -140,40 +133,13 @@ export class L1OperationSubmitter {
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    const l1TxUtils = this.deps.l1TxUtils;
+    let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
     try {
-      const { txHash, state, settled } = await l1TxUtils.sendTransactionWithGasPrice(
+      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
         { to: this.deps.executor.toString(), data },
         { gasLimit },
         gasPrice,
       );
-      await this.deps.store.upsertL1OperationTxLink({
-        operationId: operation.operationId,
-        account: l1TxUtils.getSenderAddress().toString().toLowerCase(),
-        stateId: state.id,
-        txHash,
-        submittedAt: this.now(),
-      });
-      this.log.info('Submitted L1 operation', {
-        event: 'l1_operation_submitted',
-        txHash,
-        nonce: state.nonce,
-        payout: payout.toString(),
-        gasLimit: gasLimit.toString(),
-        ...operationLogFields(operation),
-      });
-      // The outcome is reconciled from the store on a later poll; this only adds logging when the tx fails.
-      void settled.catch(err =>
-        this.log.error('L1 tx monitor failed', err, {
-          event: 'l1_operation_monitor_error',
-          txHash,
-          nonce: state.nonce,
-          ...operationLogFields(operation),
-        }),
-      );
-      summary.submitted++;
-      // Back off so the tx has time to confirm before the next reconcile.
-      await this.defer(operation, undefined, summary, { countDeferred: false });
     } catch (err) {
       this.log.warn('L1 operation broadcast failed; deferring', {
         event: 'l1_operation_deferred',
@@ -182,60 +148,56 @@ export class L1OperationSubmitter {
         ...operationLogFields(operation),
       });
       await this.defer(operation, undefined, summary);
+      return;
     }
-  }
-
-  /**
-   * Reconcile an operation against its persisted L1TxState. Returns true when the operation was handled.
-   * Returns false when the link was cleared.
-   */
-  private async reconcile(
-    operation: PendingL1Operation,
-    link: L1OperationTxLink,
-    summary: L1OperationRunSummary,
-  ): Promise<boolean> {
-    const state = await this.deps.l1TxStore.loadState(link.account, link.stateId);
-    if (!state) {
-      await this.deps.store.deleteL1OperationTxLink(operation.operationId);
-      return false;
-    }
-
-    if (!TerminalTxUtilsState.includes(state.status)) {
-      this.log.info('L1 operation tx still pending', {
-        event: 'l1_operation_tx_pending',
-        txHash: link.txHash,
-        nonce: state.nonce,
-        status: state.status,
-        ...operationLogFields(operation),
-      });
-      await this.defer(operation, undefined, summary, { countDeferred: false });
-      return true;
-    }
-
-    await this.deps.store.deleteL1OperationTxLink(operation.operationId);
-
-    if (isMinedSuccess(state)) {
-      await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
-      summary.confirmed++;
-      this.log.info('L1 operation executed on L1', {
-        event: 'l1_operation_executed',
-        txHash: link.txHash,
-        nonce: state.nonce,
-        ...operationLogFields(operation),
-      });
-      return true;
-    }
-
-    // A dropped tx (private mempools drop reverting txs silently) or an on-chain revert: re-evaluate from scratch.
-    this.log.warn('L1 operation tx finished without success; will re-evaluate', {
-      event: 'l1_operation_tx_failed',
-      txHash: link.txHash,
+    const { txHash, state, settled } = sent;
+    this.log.info('Submitted L1 operation', {
+      event: 'l1_operation_submitted',
+      txHash,
       nonce: state.nonce,
-      status: state.status,
-      receiptStatus: state.receipt?.status,
+      payout: payout.toString(),
+      gasLimit: gasLimit.toString(),
       ...operationLogFields(operation),
     });
-    return false;
+    summary.submitted++;
+
+    let receipt: Awaited<typeof settled>;
+    try {
+      receipt = await settled;
+    } catch (err) {
+      // A dropped tx (private mempools drop reverting txs silently) or a monitor error: defer without charging
+      // an attempt. If someone else executed the operation, the next quote reverts and the retry budget drops it.
+      this.log.warn('L1 operation tx finished without success; will re-evaluate', {
+        event: 'l1_operation_tx_failed',
+        txHash,
+        nonce: state.nonce,
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, undefined, summary);
+      return;
+    }
+    if (receipt.status !== 'success') {
+      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      this.log.warn('L1 operation tx reverted; will re-evaluate', {
+        event: 'l1_operation_tx_failed',
+        txHash,
+        nonce: state.nonce,
+        receiptStatus: receipt.status,
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, undefined, summary);
+      return;
+    }
+
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
+    summary.confirmed++;
+    this.log.info('L1 operation executed on L1', {
+      event: 'l1_operation_executed',
+      txHash,
+      nonce: state.nonce,
+      ...operationLogFields(operation),
+    });
   }
 
   /**
@@ -303,7 +265,7 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     reason: PendingL1OperationReason | undefined,
     summary: L1OperationRunSummary,
-    opts: { countDeferred?: boolean; incrementAttempts?: boolean } = {},
+    opts: { incrementAttempts?: boolean } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
@@ -312,23 +274,12 @@ export class L1OperationSubmitter {
       lastReason: reason,
       incrementAttempts: opts.incrementAttempts,
     });
-    if (opts.countDeferred !== false) {
-      summary.deferred++;
-    }
+    summary.deferred++;
   }
 
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
-}
-
-function isMinedSuccess(state: L1TxState): boolean {
-  if (state.status !== TxUtilsState.MINED) {
-    return false;
-  }
-  // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (re-evaluate) to be safe --
-  // a real success makes the next quote revert and the operation is dropped through the retry budget.
-  return state.receipt?.status === 'success';
 }
 
 function errMessage(err: unknown): string {
