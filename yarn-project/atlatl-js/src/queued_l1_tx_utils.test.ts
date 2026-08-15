@@ -135,7 +135,7 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('memoizes monitoring so every consumer joins the single loop of a state', async () => {
+  it('starts exactly one monitor loop per send, shared with settled', async () => {
     let releaseMonitor: (r: TransactionReceipt) => void;
     const monitorGate = new Promise<TransactionReceipt>(resolve => (releaseMonitor = resolve));
     jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() =>
@@ -149,28 +149,12 @@ describe('QueuedL1TxUtils enqueueSend', () => {
       .mockReturnValue(monitorGate as never);
     const wrapper = makeWrapper();
 
-    const { state, settled } = await wrapper.sendTransaction(request);
-    // A later internal join (another send path) returns the same promise the send handed out.
-    const joined = (wrapper as any).monitorTransaction(state);
-    expect(joined).toBe(settled);
-    // One base loop total: the queue starts it, `settled` and the join share it.
+    const { settled } = await wrapper.sendTransaction(request);
+    // One base loop total: the queue's advance and `settled` share it.
     expect(monitorSpy).toHaveBeenCalledTimes(1);
 
     releaseMonitor!(receipt);
     await expect(settled).resolves.toBe(receipt);
-  });
-
-  it('short-circuits monitoring of an already terminal state', async () => {
-    const monitorSpy = stubBaseMonitorTransaction();
-    const wrapper = makeWrapper();
-
-    const mined = { nonce: 0, status: TxUtilsState.MINED, receipt } as unknown as L1TxState;
-    await expect((wrapper as any).monitorTransaction(mined)).resolves.toBe(receipt);
-
-    const expired = { nonce: 1, status: TxUtilsState.NOT_MINED } as L1TxState;
-    await expect((wrapper as any).monitorTransaction(expired)).rejects.toThrow(TimeoutError);
-
-    expect(monitorSpy).not.toHaveBeenCalled();
   });
 
   it('never sends a cancellation; it only records the tx as not mined', async () => {

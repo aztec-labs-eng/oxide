@@ -6,12 +6,10 @@ import {
   type L1TxState,
   L1TxUtils,
   type L1TxUtilsConfig,
-  TerminalTxUtilsState,
   TxUtilsState,
   resolveSignerSource,
 } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { TimeoutError } from '@aztec/foundation/error';
 
 import type { Hex, TransactionReceipt } from 'viem';
 
@@ -34,8 +32,8 @@ export interface SentL1Tx {
  *   is terminal (mined or expired). With at most one tx in flight, a drop frees its nonce for the next send
  *   instead of stranding a gap that blocks every queued tx behind it.
  * - A send can pin an exact gas price instead of taking the network estimate.
- * - Monitoring is intrinsic, not caller-initiated: every send returns `settled` for the loop the queue already
- *   runs (memoized per state).
+ * - Monitoring is intrinsic, not caller-initiated: every send starts the one monitor loop for its tx and returns
+ *   it as `settled`. Do not use `sendAndMonitorTransaction`: it would start a second loop on the same tx.
  * - Cancellations are never sent (see `attemptTxCancellation`): they always cost gas, while through a
  *   revert-protected relay an expired tx already died for free.
  *
@@ -44,8 +42,6 @@ export interface SentL1Tx {
 export class QueuedL1TxUtils extends L1TxUtils {
   private sendQueue: Promise<unknown> = Promise.resolve();
   private gasPriceOverride: GasPrice | undefined;
-  /** In-flight monitor loop per state, keyed by object identity so every consumer joins the same loop. */
-  private readonly monitors = new Map<L1TxState, Promise<TransactionReceipt>>();
 
   override getGasPrice(
     gasConfigOverrides?: L1TxUtilsConfig,
@@ -88,28 +84,6 @@ export class QueuedL1TxUtils extends L1TxUtils {
   }
 
   /**
-   * Memoizes the base monitor loop per state: the queue and `settled` consumers all join a single loop (the base
-   * class has no guard against two concurrent loops on one state). An already terminal state settles immediately
-   * with the live loop's contract, which covers late joins.
-   */
-  protected override monitorTransaction(state: L1TxState): Promise<TransactionReceipt> {
-    const existing = this.monitors.get(state);
-    if (existing) {
-      return existing;
-    }
-    if (TerminalTxUtilsState.includes(state.status)) {
-      return state.status === TxUtilsState.MINED && state.receipt
-        ? Promise.resolve(state.receipt)
-        : Promise.reject(new TimeoutError(`L1 transaction with nonce ${state.nonce} expired without a receipt`));
-    }
-    const monitor = super.monitorTransaction(state);
-    this.monitors.set(state, monitor);
-    // The finally-derived promise re-rejects when the monitor rejects, so it needs its own catch.
-    monitor.finally(() => this.monitors.delete(state)).catch(() => undefined);
-    return monitor;
-  }
-
-  /**
    * Never sends a cancellation. Per-tx `txConfigOverrides` can re-enable `cancelTxOnTimeout` past the instance
    * config, so this override is the guarantee. The base timeout path delegates the NOT_MINED transition to the
    * cancellation flow, so it must happen here.
@@ -123,19 +97,18 @@ export class QueuedL1TxUtils extends L1TxUtils {
   }
 
   private enqueueSend(fn: () => Promise<{ txHash: Hex; state: L1TxState }>): Promise<SentL1Tx> {
-    const run = this.sendQueue.then(fn, fn);
-    // Advance only when the sent tx is terminal. Monitoring starts here, so a tx is watched to completion even
-    // when no caller awaits `settled`. The trailing catch swallows send and monitor rejections alike (expiry is
-    // the normal drop outcome) and keeps the memoized monitor promise from going unhandled.
-    this.sendQueue = run.then(({ state }) => this.monitorTransaction(state)).catch(() => undefined);
-    // Registered after the queue tail's continuation, so `settled` joins the loop the queue already started.
-    // The no-op catch runs on a derived branch: it keeps an ignored `settled` from becoming an unhandled
-    // rejection (a terminal short-circuit returns a fresh rejection) without consuming what callers await.
-    return run.then(({ txHash, state }) => {
+    const sent = this.sendQueue.then(fn, fn).then(({ txHash, state }) => {
+      // The one monitor loop for the sent tx, shared by the queue and the caller's `settled`; the tx is watched
+      // to completion even when no caller awaits `settled`. The no-op catch runs on a derived branch: it keeps
+      // an ignored `settled` from becoming an unhandled rejection (expiry is the normal drop outcome) without
+      // consuming what callers await.
       const settled = this.monitorTransaction(state);
       settled.catch(() => undefined);
       return { txHash, state, settled };
     });
+    // Advance only when the sent tx is terminal; the catch swallows send and monitor rejections alike.
+    this.sendQueue = sent.then(({ settled }) => settled).catch(() => undefined);
+    return sent;
   }
 }
 
