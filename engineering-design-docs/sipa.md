@@ -230,7 +230,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 ### Pool
 
-A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
+A pool is a contract that coordinates tipped withdrawals and prover claims (see [`Pool.sol`](../l1-contracts/src/periphery/Pool.sol) and the [withdrawal section of the Oxide design](./oxide.md#withdrawal)) as well as incentivized deposits (incentivizes relayers to relay deposits).
 
 The pool is pinned to a single rollup version.
 
@@ -335,15 +335,29 @@ contract SIPA {
         emit Sweep(index, creditedAmount);
     }
 
-    function recover(bytes signature, address target, address token, bytes32 nonce) {
+    // Escape hatch for ERC20 funds that cannot be swept. The holder of the recovery key signs
+    // (this, chainId, target, token, nonce); the whole `token` balance goes to `target`.
+    function recoverERC20(bytes signature, address target, address token, bytes32 nonce) {
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
         assert(!usedNonces[nonce]);
 
-        assert(fetch_clone_args().recoveryAddress == recover_signer(signature, target, token, nonce));
+        assert(fetch_clone_args().recoveryAddress == recover_signer(signature, this, chainId, target, token, nonce));
         usedNonces[nonce] = true;
 
         token.transfer(target, balance);
+    }
+
+    // Same as recoverERC20, for ETH sent to the SIPA.
+    function recoverETH(bytes signature, address target, bytes32 nonce) {
+        uint256 balance = this.balance;
+        assert(balance > 0);
+        assert(!usedNonces[nonce]);
+
+        assert(fetch_clone_args().recoveryAddress == recover_signer(signature, this, chainId, target, nonce));
+        usedNonces[nonce] = true;
+
+        target.call{value: balance}("");
     }
 }
 
@@ -442,6 +456,6 @@ Recovery starts from whatever the recipient knows:
 - **Sender-assisted**: the sender knows the SIPA address it paid. Given that address (or its `recipientCommitment`), the recipient brute-forces `(day, nonce)` until the derived address matches — cheap when the deposit day is roughly known.
 - **Self-discovery**: with no sender input, the recipient enumerates `(day, nonce)` over the plausible date range, derives each candidate SIPA address, and checks L1 for balances or `Sweep` events. `MAX_NONCE` (~1M) keeps a full day scannable in well under a minute (see the side note below).
 
-Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_deposit` exactly as in deposit spending.
+Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recoverERC20` / `recoverETH`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_deposit` exactly as in deposit spending.
 
 > **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver's per-`(IP, name)` rate limiting).

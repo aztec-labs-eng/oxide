@@ -354,7 +354,7 @@ The archive root and these numbers are the only pinned state. This frozen archiv
 
 After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint settle through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
 
-Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
+Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. While the portal still has an owner, the owner can also force a freeze (for emergencies such as a mint/transfer vulnerability). Ownership is bootstrap-only: the deployment renounces it after the enclave measurements are approved (see [Setup — L1](#l1)), so after deployment no party holds a force-freeze power and the registry switch is the only freeze condition. Freeze is one-shot — there is no unfreeze.
 
 ### Recovering stuck funds
 
