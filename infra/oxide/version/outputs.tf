@@ -3,7 +3,7 @@
 
 output "enclave_url" {
   description = "Public RPC endpoint for the version's fleet, published to clients as the enclave URL."
-  value       = "http://${aws_lb.fleet.dns_name}/rpc"
+  value       = "${local.enclave_origin}/rpc"
 }
 
 output "asg_name" {

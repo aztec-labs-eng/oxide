@@ -22,6 +22,20 @@ locals {
   private_subnet_ids = split(",", data.aws_ssm_parameter.private_subnet_ids.insecure_value)
 }
 
+# Always present, empty on an env with no DNS root: the bootstrap publishes all three either way, so this
+# reads unconditionally rather than gating a `data` source on a parameter that may not exist.
+data "aws_ssm_parameter" "fleet_certificate_arn" {
+  name = "${local.ssm_prefix}/shared/fleet/certificate-arn"
+}
+
+data "aws_ssm_parameter" "fleet_hosted_zone_id" {
+  name = "${local.ssm_prefix}/shared/fleet/hosted-zone-id"
+}
+
+data "aws_ssm_parameter" "fleet_domain_name" {
+  name = "${local.ssm_prefix}/shared/fleet/domain-name"
+}
+
 data "aws_ssm_parameter" "eif_bucket" {
   name = "${local.ssm_prefix}/shared/fleet/eif-bucket"
 }

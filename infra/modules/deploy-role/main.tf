@@ -452,6 +452,24 @@ data "aws_iam_policy_document" "fleet" {
     resources = ["*"]
   }
 
+  # The per-version fleet A record, written by `infra/oxide/version` and removed by its destroy. Scoped to the
+  # one zone the env declares: empty leaves the statement out entirely rather than granting a wildcard.
+  dynamic "statement" {
+    for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
+    iterator = fleet_zone
+
+    content {
+      sid    = "FleetDnsRecords"
+      effect = "Allow"
+      actions = [
+        "route53:ChangeResourceRecordSets",
+        "route53:ListResourceRecordSets",
+        "route53:GetChange",
+      ]
+      resources = [fleet_zone.value]
+    }
+  }
+
   statement {
     effect = "Allow"
     actions = [

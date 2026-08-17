@@ -33,6 +33,27 @@ variable "geo_blocked_countries" {
   type    = list(string)
   default = []
 }
+# The fleet's HTTPS capability, as three handles the account's DNS root owns. Declared here and published
+# empty when the env has none, so the version root can read them unconditionally — a `data` source on an
+# absent parameter fails hard, and an env without DNS is the normal case rather than an error.
+variable "fleet_certificate_arn" {
+  description = "ACM certificate for *.<fleet_domain_name>, in this region. Empty leaves the fleet on HTTP."
+  type        = string
+  default     = ""
+}
+
+variable "fleet_hosted_zone_id" {
+  description = "Public hosted zone the per-version A records are written into. Empty leaves the fleet on HTTP."
+  type        = string
+  default     = ""
+}
+
+variable "fleet_domain_name" {
+  description = "Zone apex the per-version names hang off, e.g. `v4.<fleet_domain_name>`."
+  type        = string
+  default     = ""
+}
+
 variable "ephemeral" {
   type    = bool
   default = false

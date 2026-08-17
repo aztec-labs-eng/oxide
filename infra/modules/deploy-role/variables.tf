@@ -112,3 +112,14 @@ variable "state_key_prefix" {
     error_message = "state_key_prefix must have no leading or trailing slash."
   }
 }
+
+variable "fleet_route53_zone_arn" {
+  description = "Hosted zone the per-version fleet A records live in. Empty grants no Route 53 record writes."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.fleet_route53_zone_arn == "" || can(regex("^arn:aws:route53:::hostedzone/[A-Z0-9]+$", var.fleet_route53_zone_arn))
+    error_message = "fleet_route53_zone_arn must be empty or an AWS Route 53 hosted-zone ARN."
+  }
+}

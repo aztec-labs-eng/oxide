@@ -27,6 +27,15 @@ locals {
   drain_hook_name  = "oxide-drain"
 
   router_port = 8080
+
+  # HTTPS is all three handles or none of them: a certificate with nowhere to point a name at is not a
+  # capability. Where it is on, the version answers on its own name and plain HTTP stops being served.
+  fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
+  fleet_hosted_zone_id  = data.aws_ssm_parameter.fleet_hosted_zone_id.insecure_value
+  fleet_domain_name     = data.aws_ssm_parameter.fleet_domain_name.insecure_value
+  fleet_https           = local.fleet_certificate_arn != "" && local.fleet_hosted_zone_id != "" && local.fleet_domain_name != ""
+  fleet_hostname        = local.fleet_https ? "${var.version_name}.${local.fleet_domain_name}" : ""
+  enclave_origin        = local.fleet_https ? "https://${local.fleet_hostname}" : "http://${aws_lb.fleet.dns_name}"
 }
 
 # ELB names cap at 32 characters and AWS truncates nothing — it rejects the call. A plan-time failure
@@ -192,16 +201,63 @@ resource "aws_lb_target_group" "fleet" {
   }
 }
 
+# Port 80 forwards where there is no certificate, and refuses where there is. A redirect would be the usual
+# choice; this is an RPC endpoint, so a client that sent a sealed payload in clear should be told, not
+# quietly retried against a URL it did not choose.
 resource "aws_lb_listener" "fleet" {
-  # checkov:skip=CKV_AWS_2:The enclave URL published to clients is plain HTTP; the transport carries sealed payloads whose confidentiality comes from the enclave's key, not from TLS at the edge.
-  # checkov:skip=CKV_AWS_103:No TLS listener, so there is no TLS policy to set.
+  # checkov:skip=CKV_AWS_2:Plain HTTP only where the env has no certificate; the transport carries sealed payloads whose confidentiality comes from the enclave's key, not from TLS at the edge.
+  # checkov:skip=CKV_AWS_103:The TLS policy is set on the 443 listener below, which exists whenever a certificate does.
   load_balancer_arn = aws_lb.fleet.arn
   port              = 80
   protocol          = "HTTP"
 
+  dynamic "default_action" {
+    for_each = local.fleet_https ? [] : [1]
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.fleet.arn
+    }
+  }
+
+  dynamic "default_action" {
+    for_each = local.fleet_https ? [1] : []
+    content {
+      type = "fixed-response"
+      fixed_response {
+        content_type = "application/json"
+        message_body = jsonencode({ error = "https-required" })
+        status_code  = "421"
+      }
+    }
+  }
+}
+
+resource "aws_lb_listener" "fleet_https" {
+  count             = local.fleet_https ? 1 : 0
+  load_balancer_arn = aws_lb.fleet.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = local.fleet_certificate_arn
+
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.fleet.arn
+  }
+}
+
+# The name is the version's, so it is created and destroyed with the version — which is the whole reason this
+# is Terraform rather than a call in the deploy and a matching one in the teardown.
+resource "aws_route53_record" "fleet" {
+  count   = local.fleet_https ? 1 : 0
+  zone_id = local.fleet_hosted_zone_id
+  name    = local.fleet_hostname
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.fleet.dns_name
+    zone_id                = aws_lb.fleet.zone_id
+    evaluate_target_health = true
   }
 }
 
