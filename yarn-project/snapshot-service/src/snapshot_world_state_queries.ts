@@ -1,8 +1,8 @@
 /**
- * Vendored from `@aztec/aztec-node@5.2.0-nightly.20260814` (`src/modules/node_world_state_queries.ts`), which is not in that package's
- * exports map — and depending on `@aztec/aztec-node` would pull a p2p stack and a prover into a package that only
- * reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop around every query is gone;
- * what is left is the same tree reads a node serves, bounded by the pinned block.
+ * Vendored from `@aztec/aztec-node@5.2.0` (`src/modules/node_world_state_queries.ts`), which is not in that package's
+ * exports map — and depending on `@aztec/aztec-node` would pull a p2p stack and a prover into a package that only reads
+ * a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop around every query is gone; what is
+ * left is the same tree reads a node serves, bounded by the pinned block.
  */
 import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
