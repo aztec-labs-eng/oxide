@@ -1,8 +1,9 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
-import { signingAccount } from '@oxide/deploy-lib/deployer_account.js';
+import { signingAccount, signingAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
+import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import {
   readResolver,
@@ -27,6 +28,10 @@ import { run as ensureL2Account } from '../ensure_l2_account.js';
  *
  * It builds nothing and applies no Terraform: the images and the host are the bringup's, and this
  * step restages them with one version's config. Rolling back is the same command on the prior version.
+ *
+ * The record writes sign with `resolver-record-owner`, which is an A2 key whose policy admits a dedicated
+ * signer role rather than the operator's session. Nothing in the deploy assumes that role yet, so this step
+ * has never completed on any environment.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -39,7 +44,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Refused rather than ignored: a flag that silently does nothing is how an operator ends up
   // believing the cutover shipped new code.
   if (opts?.force ?? process.argv.includes('--force')) {
-    throw new Error('`cutover --force` is gone — it rebuilt images, which is `oxide resolver services`. Run that instead.');
+    throw new Error(
+      '`cutover --force` is gone — it rebuilt images, which is `oxide resolver services`. Run that instead.',
+    );
   }
   const resolverState = ResolverState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
@@ -157,6 +164,65 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   console.error(`Resolver cutover complete for '${version}'.`);
+}
+
+/**
+ * Everything the flip reads, checked before the L2 account is provisioned. Each was already checked inline,
+ * but three of them only after that provisioning write — so a missing handle cost an account and a fee.
+ */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const resolverState = ResolverState.forEnv(opts.env);
+  const versionState = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'account-registry-recorded',
+      check: async () =>
+        (await resolverState.getAccountRegistry())
+          ? undefined
+          : 'no AccountRegistry recorded — run `oxide resolver contracts` first.',
+    },
+    {
+      name: 'pool-recorded',
+      producedBy: '01-l1',
+      check: async () =>
+        (await versionState.getPool()) ? undefined : `no Pool for '${opts.version}' — run the 01-l1 step first.`,
+    },
+    {
+      name: 'sipa-broadcaster-recorded',
+      producedBy: '02-l2',
+      check: async () =>
+        (await versionState.getL2SipaBroadcaster())
+          ? undefined
+          : `no L2 SIPABroadcaster for '${opts.version}' — run the 02-l2 step first.`,
+    },
+    {
+      name: 'services-staged',
+      check: async () =>
+        (await resolverState.getStagedServices())
+          ? undefined
+          : 'no staged services recorded — run `oxide resolver services` for this env first.',
+    },
+    {
+      name: 'resolver-signed-up',
+      check: async () => {
+        const [registry, chainId, l1RpcUrl] = await Promise.all([
+          resolverState.getAccountRegistry(),
+          resolverState.chainId(),
+          resolverState.l1RpcUrl(),
+        ]);
+        if (!registry) {
+          return undefined; // account-registry-recorded already says so.
+        }
+        const owner = await signingAddress(resolverState, 'resolver-record-owner', () =>
+          resolverState.resolverRecordOwnerKey(),
+        );
+        const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+        const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+        const record = await readResolver(publicClient, registry as Address, owner as Address);
+        return record.url ? undefined : `no resolver record for ${owner} — run the 02-resolver-signup step first.`;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

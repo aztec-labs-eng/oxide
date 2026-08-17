@@ -1,15 +1,16 @@
-import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
-import { applyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { applyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
+import { preflight } from './preflight.js';
 import { run as ensStep } from './steps/ens.js';
 import { publishResolverEndpoints } from './steps/publish_manifest.js';
-import { run as resolverCutover } from './steps/resolver_cutover.js';
+import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
@@ -127,13 +128,28 @@ async function bringup(argv: readonly string[]): Promise<void> {
   log(`\nResolver bringup complete for '${env}'.`);
 }
 
-/** The go-live flip, per version. */
+/** The go-live flip, per version. The only user-visible state change in the estate. */
 async function cutover(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = requireVersionLabel(parseStringFlag(argv, 'version') ?? '');
+  const plan = argv.includes('--plan');
   log(`\noxide resolver cutover: env=${env} version=${version}`);
-  await resolverCutover({ env, version, force: argv.includes('--force'), plan: argv.includes('--plan') });
-  log(`\n'${version}' is live on '${env}'. Roll back by re-running the cutover on the prior version.`);
+
+  // Preflight first: it is the pass that proves state is reachable at all, so anything reading state runs after it.
+  const opts = { env, version, plan };
+  await preflight([{ step: 'cutover', preconditions: cutoverPreconditions(opts) }], ['cutover'], { plan, log });
+
+  const live = await ResolverState.forEnv(env).getLiveVersion();
+  log(`\n${live ?? '(nothing live)'} -> ${version}`);
+  if (live === version) {
+    log(`'${version}' is already live; the flip is idempotent, so this re-asserts the record.`);
+  }
+  await resolverCutover({ ...opts, force: argv.includes('--force') });
+  if (!plan) {
+    log(
+      `\n'${version}' is live on '${env}'. Roll back with: oxide resolver cutover --env ${env} --version ${live ?? '<prior>'}`,
+    );
+  }
 }
 
 async function main(): Promise<void> {
