@@ -5,11 +5,10 @@ import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { createPublicClient, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
-import { readDevL2AccountAddress } from './deployment_env.js';
-import { ethereumHost, l1PrivateKey, nodeUrl } from './env.js';
-import type { DeploymentEnv } from './state.js';
+import { readDevL2AccountAddress } from './env.js';
+import { ethereumHost, l1Account, nodeUrl } from './config.js';
+import type { Env } from './state.js';
 
 /**
  * Registration gas gauges, published at the start of each registrar run. The registrar key is
@@ -18,15 +17,15 @@ import type { DeploymentEnv } from './state.js';
  *
  * Record then flush, never stop(): the telemetry client must survive warm Lambda re-invocations.
  */
-export async function publishFleetBalanceMetrics(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
+export async function publishFleetBalanceMetrics(env: Env, version: string): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: 'oxide-tee-registrar', serviceVersion: version });
   const meter = telemetry.getMeter('oxide-tee-registrar');
 
   const l1 = createPublicClient({ transport: http(ethereumHost()) });
-  const wei = await l1.getBalance({ address: privateKeyToAccount(l1PrivateKey()).address });
+  const wei = await l1.getBalance({ address: (await l1Account()).address });
   meter.createGauge(Metrics.TEE_REGISTRAR_ETH_BALANCE).record(Number(wei) / 1e18);
 
-  const operator = await readDevL2AccountAddress(deploymentEnv, version, 'operator');
+  const operator = await readDevL2AccountAddress(env, version, 'operator');
   const feePayer = operator && AztecAddress.fromStringUnsafe(operator);
   if (feePayer) {
     const balance = await getFeeJuiceBalance(feePayer, createAztecNodeClient(nodeUrl()));

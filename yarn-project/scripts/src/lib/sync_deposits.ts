@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
@@ -32,15 +32,15 @@ import { deriveBootstrapKey, deriveUserKey } from './account_keys.js';
 export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<void> {
   const { secret, address: recipient } = accountStore.load(alias);
 
-  const l1RpcUrl = env.ethereumHost();
-  const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
+  const l1RpcUrl = config.ethereumHost();
+  const chain = createEthereumChain([l1RpcUrl], Number(config.requireEnvVar('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const registry = env.accountRegistryAddress();
+  const registry = config.accountRegistryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the AccountRegistry
   // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.
   const bootstrap = deriveBootstrapKey(secret).address;
-  const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
+  const l1Account = predictAccountAddressLocally(config.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
     console.log(`  [sync] ${alias} has no AccountRegistry record; skipping SIPA discovery.`);
@@ -50,10 +50,10 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
 
   // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
   // L2 publishing account to discover them. Overridable by env variable, for the cases where the resolver has moved on.
-  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolver.l2Address);
+  const sender = config.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolver.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
-  const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, config.sipaBroadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);
   if (notes.length === 0) {
     console.log(`  [sync] ${alias}: no SIPA notes.`);
@@ -63,11 +63,11 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   // The recovery address is the recipient's public key tweaked by the message secret — both known here.
   const userKey = deriveUserKey(secret);
   const publicKey = new Secp256k1Point(userKey.publicKey.x, userKey.publicKey.y);
-  const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
+  const rollupVersion = BigInt(config.requireEnvVar('ROLLUP_VERSION'));
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan each SIPA's Sweep over only the last N blocks.
   const head = await publicClient.getBlockNumber();
-  const lookback = env.logLookbackBlocks();
+  const lookback = config.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
   let recorded = 0;

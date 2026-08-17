@@ -3,9 +3,9 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { requireEnv } from '@oxide/deploy-lib/env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { requireEnvVar } from '@oxide/deploy-lib/config.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -25,8 +25,8 @@ import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
  *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
- *   --deployment-env dev --version v4 [--tee-url <url>]
- *       resolves the whole tuple + enclave URL from /oxide/<deployment-env>/versions/v4/* via hydrate;
+ *   --env dev --version v4 [--tee-url <url>]
+ *       resolves the whole tuple + enclave URL from /oxide/<env>/versions/v4/* via hydrate;
  *       --tee-url overrides the enclave URL (e.g. to probe one host).
  */
 
@@ -42,20 +42,20 @@ interface DeploymentTuple {
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
     throw new Error('Missing required --version flag (e.g. --version v4).');
   }
 
-  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' from SSM + Secrets Manager...`);
-  await hydrateProcessEnvFor(deploymentEnv, version);
+  console.log(`--env ${env}: hydrating version '${version}' from SSM + Secrets Manager...`);
+  await hydrateProcessEnvFor(env, version);
   // hydrate exported the version outputs + shared handles into process.env.
   const tuple: DeploymentTuple = {
-    portal: requireEnv('PORTAL_ADDRESS'),
-    l2Token: requireEnv('L2_TOKEN_ADDRESS'),
-    token: requireEnv('TOKEN_ADDRESS'),
-    nitroValidator: requireEnv('NITRO_VALIDATOR_ADDRESS'),
+    portal: requireEnvVar('PORTAL_ADDRESS'),
+    l2Token: requireEnvVar('L2_TOKEN_ADDRESS'),
+    token: requireEnvVar('TOKEN_ADDRESS'),
+    nitroValidator: requireEnvVar('NITRO_VALIDATOR_ADDRESS'),
   };
 
   console.log(`Resolved deployment tuple for ${version}:`);
@@ -71,7 +71,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const teeUrl = parseStringFlag(process.argv, 'tee-url') ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!teeUrl) {
     throw new Error(
-      'Missing TEE enclave URL. It comes from /oxide/<deployment-env>/versions/<version>/enclave-url; ' +
+      'Missing TEE enclave URL. It comes from /oxide/<env>/versions/<version>/enclave-url; ' +
         'pass --tee-url http://<host-ip>:8080/rpc to override.',
     );
   }
@@ -82,7 +82,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The L2 operator account is the same one `ensure_l2_account` pinned in version SSM. Mirror it
   // into .accounts/ so setupContext's standard load path picks it up. Idempotent.
-  const alias = await mirrorOperatorFromSsm(deploymentEnv, version);
+  const alias = await mirrorOperatorFromSsm(env, version);
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 1: /health 200
@@ -95,7 +95,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Set up context (loads operator, registers L2 contract, builds L1 client + portal handle, and
   // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
   // ──────────────────────────────────────────────────────────────────────
-  const profile = profileFor(deploymentEnv);
+  const profile = profileFor(env);
   const { node, wallet, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,

@@ -1,7 +1,8 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { ResolverState, type StagedServices } from '@oxide/deploy-lib/resolver_state.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
 import { spawnSync } from 'node:child_process';
@@ -11,8 +12,13 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
+/** The watcher's cache lives here, version-scoped so two versions' published-note state never mix. */
+export function resolverDataDir(version: string): string {
+  return `/var/lib/oxide-resolver-watcher/${version}`;
+}
+
 /**
- * The version-specific half that flips the resolver watcher from staged-disabled to running. The deployment env
+ * The version-specific half that flips the resolver watcher from staged-disabled to running. The env
  * deploy stages without it (service disabled); the per-version cutover supplies it.
  */
 export interface ResolverSipaBroadcasterBlock {
@@ -27,36 +33,51 @@ export interface ResolverSipaBroadcasterBlock {
 }
 
 /**
- * Resolve the addresses + secrets `deployment-env-services-stage.sh` needs from the deployment env state and
- * run it. With no `resolver` block the resolver watcher is staged disabled (the deployment env deploy); with one
- * it starts against that version's SIPABroadcaster config (the per-version cutover). account-service is
- * staged only on deployment envs that deploy the ERC-4337 stack. The relayer is not staged here — each
- * version runs its own relayer host (see steps/relayer.ts).
+ * Read back the block a live version's watcher runs with, without provisioning anything. The cutover
+ * builds the same block from an L2 account it may have to deploy first; a bringup re-run must not,
+ * so this fails rather than mints if the account the live version recorded has gone.
+ */
+export async function liveResolverBlock(env: ResolverState['env'], version: string): Promise<ResolverSipaBroadcasterBlock> {
+  const versionState = VersionState.forEnv(env, version);
+  const [aztecNodeUrl, sipaBroadcasterAddress, account] = await Promise.all([
+    versionState.aztecNodeUrl(),
+    versionState.getL2SipaBroadcaster(),
+    versionState.getL2AccountSecret('resolver'),
+  ]);
+  if (!sipaBroadcasterAddress || !account) {
+    throw new Error(
+      `'${version}' is recorded live but has no L2 SIPABroadcaster or no resolver L2 account — ` +
+        `re-run \`oxide resolver cutover --version ${version}\`.`,
+    );
+  }
+  return {
+    aztecNodeUrl,
+    sipaBroadcasterAddress,
+    l2AccountSecret: account.secret,
+    l2AccountSalt: account.salt,
+    dataDir: resolverDataDir(version),
+  };
+}
+
+/**
+ * Resolve the addresses + secrets `install/service-host.sh` needs from the env state and run it
+ * against the host and images the last apply recorded. With no `resolver` block the resolver watcher
+ * is staged disabled; with one it starts against that version's SIPABroadcaster config. account-service
+ * is staged only on envs that deploy the ERC-4337 stack, and `stageAccount: false` skips it on a
+ * cutover, whose config it does not depend on. The relayer is not staged here — each version runs its
+ * own relayer host (see steps/relayer.ts).
  */
 export async function stageServices(
-  state: DeploymentEnvState,
-  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
+  state: ResolverState,
+  staged: StagedServices,
+  opts: { resolver?: ResolverSipaBroadcasterBlock; stageAccount?: boolean } = {},
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
+    throw new Error('no env contracts recorded — run the env 01-contracts step first.');
   }
-  const stageAccount = profileFor(state.deploymentEnv).deploysAccountAbstraction;
-  const [
-    resolverUri,
-    launchTemplateId,
-    eipAllocationId,
-    l1RpcUrl,
-    portalToken,
-    resolverCircuitKey,
-    chainId,
-    redisUrl,
-    dbUrl,
-    otelEndpoint,
-  ] = await Promise.all([
-    state.ecrResolverServiceUri(),
-    state.svcHostLaunchTemplateId(),
-    state.svcHostEipAllocationId(),
+  const stageAccount = (opts.stageAccount ?? true) && profileFor(state.env).deploysAccountAbstraction;
+  const [l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl, dbUrl, otelEndpoint] = await Promise.all([
     state.l1RpcUrl(),
     state.token(),
     state.resolverCircuitKey(),
@@ -69,12 +90,10 @@ export async function stageServices(
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    DEPLOYMENT_ENV_NAME: state.deploymentEnv,
-    FORCE: opts.force ? 'true' : 'false',
+    ENV_NAME: state.env,
     STAGE_ACCOUNT: stageAccount ? 'true' : 'false',
-    RESOLVER_SERVICE_URI: resolverUri,
-    LAUNCH_TEMPLATE_ID: launchTemplateId,
-    EIP_ALLOCATION_ID: eipAllocationId,
+    INSTANCE_ID: staged.serviceHostInstanceId,
+    RESOLVER_SERVICE_IMAGE: staged.resolverImage,
     // resolver watcher env (version-independent half). Its resolution state lives in the shared SQL store, which
     // the CCIP gateway fleet reads too — hence the store URL on both halves.
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
@@ -85,13 +104,12 @@ export async function stageServices(
     OXIDE_RESOLVER_DB_URL: dbUrl,
   };
   if (stageAccount) {
-    const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
-      state.ecrAccountServiceUri(),
+    const [domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
       state.domainOwnerKey(),
       state.pimlicoApiKey(),
       state.pimlicoSponsorshipPolicyId(),
     ]);
-    env.ACCOUNT_SERVICE_URI = accountUri;
+    env.ACCOUNT_SERVICE_IMAGE = staged.accountImage;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
     env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
@@ -126,11 +144,11 @@ export async function stageServices(
     env.OXIDE_HOST_LOG_STREAM = opts.resolver.version;
   }
 
-  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'deployment-env-services-stage.sh')], {
+  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'install', 'service-host.sh')], {
     stdio: 'inherit',
     env,
   });
   if (result.status !== 0) {
-    throw new Error(`deployment-env-services-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+    throw new Error(`install/service-host.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
 }

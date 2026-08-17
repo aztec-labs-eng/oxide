@@ -1,6 +1,6 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { getSipaSweeps } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
@@ -27,8 +27,8 @@ async function main() {
   }
   const fromBlock = BigInt(fromBlockStr);
 
-  const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
-  const client = createPublicClient({ chain, transport: http(env.ethereumHost()) });
+  const chain = createEthereumChain([config.ethereumHost()], Number(config.requireEnvVar('L1_CHAIN_ID'))).chainInfo;
+  const client = createPublicClient({ chain, transport: http(config.ethereumHost()) });
 
   console.log(`Waiting for a relayer to sweep the SIPA ${sipa} (from L1 block ${fromBlock})...`);
   const deadline = Date.now() + SWEEP_TIMEOUT_MS;

@@ -1,12 +1,14 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { signingAccount } from '@oxide/deploy-lib/deployer_account.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import {
-  DeploymentEnvState,
+  ResolverState,
   PLACEHOLDER_DEPOSIT_POOL,
   PLACEHOLDER_RESOLVER_L2_ADDRESS,
   ccipGatewayUrl,
-} from '@oxide/deploy-lib/deployment_env_state.js';
+} from '@oxide/deploy-lib/resolver_state.js';
 import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -18,41 +20,41 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Creates the deployment env's single resolver record, owned by the resolver-record-owner key. The record's
+ * Creates the env's single resolver record, owned by the resolver-record-owner key. The record's
  * `depositPool` and `l2Address` are sentinel placeholders — `resolverSignup` only requires them
  * non-zero and never dereferences them before a version exists. Every version deploy re-points the
  * record to its real Pool and L2 publishing account at cutover (`updateResolverDepositPool` /
  * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
  *
- * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
+ * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
  * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
  * exists for the owner.
  *
- * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
- * `domain-owner-multisig` SSM param), the step then hands `AccountRegistry.domainOwner` from the hot
- * signing EOA to it. Idempotent on the current domainOwner.
+ * The step then settles domain ownership. Where the profile supplies the domain owner there is nothing to
+ * move — it only checks the chain against the recorded input. Where the env generates its own, a
+ * configured multisig (`--domain-owner-multisig 0x…` or the shared `domain-owner-multisig` SSM param)
+ * receives `AccountRegistry.domainOwner` from the hot signing EOA. Idempotent on the current domainOwner.
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
-  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const state = ResolverState.forEnv(env);
 
   const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
   if (!registry || !depositFeeStore) {
     throw new Error(
-      'no deployment-env AccountRegistry / DepositFeeStore recorded — run the deployment-env contracts step first.',
+      'no env AccountRegistry / DepositFeeStore recorded — run the env contracts step first.',
     );
   }
-  const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, serviceBase] = await Promise.all([
+  const [chainId, l1RpcUrl, owner, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
-    state.resolverRecordOwnerKey(),
+    signingAccount(state, 'resolver-record-owner', () => state.resolverRecordOwnerKey()),
     state.resolverCircuitKey(),
     state.resolverServiceUrl(),
   ]);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const owner = privateKeyToAccount(recordOwnerKey as Hex);
 
   const existing = await readResolver(publicClient, registry as Address, owner.address);
   if (existing.url && existing.url.length > 0) {
@@ -72,6 +74,21 @@ export async function run(opts?: StepOpts): Promise<void> {
       depositFeeStore: depositFeeStore as Address,
     });
     console.error('Resolver signup confirmed.');
+  }
+
+  // On a `supplied` env the registry was already deployed to its final owner and we hold no key that
+  // could move it; all that is left is to say whether the chain agrees with what we recorded.
+  if (profileFor(env).domainOwner === 'supplied') {
+    const [recorded, onChain] = await Promise.all([
+      state.getDomainOwner(),
+      readDomainOwner(publicClient, registry as Address),
+    ]);
+    if (recorded && recorded.toLowerCase() !== onChain.toLowerCase()) {
+      console.error(`  WARNING: AccountRegistry.domainOwner is ${onChain}, not the recorded input ${recorded}.`);
+    } else {
+      console.log(`AccountRegistry.domainOwner is the supplied ${onChain}; nothing to transfer.`);
+    }
+    return;
   }
 
   const multisig = parseStringFlag(process.argv, 'domain-owner-multisig') ?? (await state.getDomainOwnerMultisig());

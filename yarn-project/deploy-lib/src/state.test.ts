@@ -2,7 +2,8 @@ import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/clien
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
-import { DeploymentEnvState } from './deployment_env_state.js';
+import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_layer_config.js';
+import { ResolverState } from './resolver_state.js';
 import {
   HOST_OUTPUT_KEYS,
   L1_L2_OUTPUT_KEYS,
@@ -93,10 +94,10 @@ function newState(version = 'v9'): { st: VersionState; ssm: FakeSsm; secrets: Fa
   return { st, ssm, secrets };
 }
 
-function newDeploymentEnvState(): { st: DeploymentEnvState; ssm: FakeSsm; secrets: FakeSecrets } {
+function newResolverState(config?: ResolverLayerConfig): { st: ResolverState; ssm: FakeSsm; secrets: FakeSecrets } {
   const ssm = new FakeSsm();
   const secrets = new FakeSecrets();
-  const st = new DeploymentEnvState('dev', ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient);
+  const st = new ResolverState('dev', ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient, config);
   return { st, ssm, secrets };
 }
 
@@ -217,12 +218,12 @@ describe('VersionState shared L1 token + price feed', () => {
 
   it('points at the shared L1 deploy when the token is missing', async () => {
     const { st } = newState();
-    await expect(st.token()).rejects.toThrow(/shared-l1\.sh/);
+    await expect(st.token()).rejects.toThrow(/deploy\/contracts\.sh/);
   });
 
   it('reads the price feed and points at the shared L1 deploy when missing', async () => {
     const { st, ssm } = newState();
-    await expect(st.priceFeed()).rejects.toThrow(/shared-l1\.sh/);
+    await expect(st.priceFeed()).rejects.toThrow(/deploy\/contracts\.sh/);
     ssm.seed(st.l1Param('price-feed'), '0xfeed');
     expect(await st.priceFeed()).toBe('0xfeed');
   });
@@ -344,20 +345,132 @@ describe('VersionState secrets', () => {
   });
 });
 
-describe('DeploymentEnvState relayer secrets', () => {
+describe('ResolverState default paths', () => {
+  const hexKey = '0x' + 'a'.repeat(64);
+
+  it('writes the resolver-owned handles into the resolver’s own prefix', async () => {
+    const { st, ssm } = newResolverState();
+    await st.setEnsNode('0xnode');
+    await st.writeDomainOwner('0xowner');
+    await st.writeContracts({
+      accountRegistry: '0xreg',
+      paymaster: '0xpay',
+      accountFactory: '0xfac',
+      resolverProofVerifier: '0xver',
+      depositFeeStore: '0xfee',
+      entryPoint: '0xep',
+    });
+    expect(ssm.puts.map(p => p.name)).toEqual([
+      '/oxide/dev/resolver/ens-node',
+      '/oxide/dev/resolver/domain-owner',
+      '/oxide/dev/resolver/account-registry',
+      '/oxide/dev/resolver/paymaster',
+      '/oxide/dev/resolver/account-factory',
+      '/oxide/dev/resolver/proof-verifier',
+      '/oxide/dev/resolver/deposit-fee-store',
+      '/oxide/dev/resolver/entry-point',
+    ]);
+  });
+
+  it('names the relayer’s image repository in the relayer’s space, not the resolver’s', async () => {
+    const { st, ssm } = newResolverState();
+    ssm.seed('/oxide/dev/relayer/ecr/oxide-relayer-uri', '123.dkr.ecr.us-east-1.amazonaws.com/oxide-relayer');
+    expect(await st.ecrRelayerUri()).toBe('123.dkr.ecr.us-east-1.amazonaws.com/oxide-relayer');
+  });
+
+  it('reads the protocol inputs and the manifest handles from oxide, and its keys from its own space', async () => {
+    const { st, ssm, secrets } = newResolverState();
+    ssm.seed('/oxide/dev/l1/chain-id', '11155111');
+    ssm.seed('/oxide/dev/shared/env-manifest-bucket', 'oxide-dev-manifest');
+    ssm.seed('/oxide/dev/resolver/keys/resolver-record-owner/arn', 'arn:aws:kms:::key/1');
+    secrets.seed('oxide/dev/l1-rpc-url', 'https://node.example/key');
+    secrets.seed('oxide/dev/portal-deployer-key', hexKey);
+
+    expect(await st.chainId()).toBe('11155111');
+    expect(await st.envManifestBucket()).toBe('oxide-dev-manifest');
+    expect(await st.signingKeyArn('resolver-record-owner')).toBe('arn:aws:kms:::key/1');
+    expect(await st.l1RpcUrl()).toBe('https://node.example/key');
+    expect(await st.deployerKey()).toBe(hexKey);
+  });
+
+  it('reads the resolver-owned secrets from its own scope', async () => {
+    const { st, secrets } = newResolverState();
+    secrets.seed('oxide/dev/resolver/bundler-key', hexKey);
+    secrets.seed('oxide/dev/resolver/db-url', 'postgres://db/oxide');
+    expect(await st.bundlerKey()).toBe(hexKey);
+    expect(await st.resolverDbUrl()).toBe('postgres://db/oxide');
+  });
+});
+
+describe('ResolverState lifecycle record', () => {
+  it('has no live version and no staged services before the first bringup', async () => {
+    const { st } = newResolverState();
+    expect(await st.getLiveVersion()).toBeUndefined();
+    expect(await st.getStagedServices()).toBeUndefined();
+  });
+
+  it('round-trips the host and images a bringup staged, in the resolver’s own prefix', async () => {
+    const { st, ssm } = newResolverState();
+    const staged = { serviceHostInstanceId: 'i-abc', resolverImage: 'repo/resolver:dev-1', accountImage: '' };
+    await st.writeStagedServices(staged);
+    expect(ssm.puts.map(p => p.name)).toEqual([
+      '/oxide/dev/resolver/staged/svc-host-instance-id',
+      '/oxide/dev/resolver/staged/resolver-image',
+      '/oxide/dev/resolver/staged/account-image',
+    ]);
+    expect(await st.getStagedServices()).toEqual(staged);
+  });
+
+  // A half-written record must not read back as usable: the restage would then run against a host id
+  // with no image, or an image with no host.
+  it('treats a partial staged record as absent', async () => {
+    const { st, ssm } = newResolverState();
+    ssm.seed('/oxide/dev/resolver/staged/svc-host-instance-id', 'i-abc');
+    expect(await st.getStagedServices()).toBeUndefined();
+  });
+});
+
+describe('ResolverState configured paths', () => {
+  const hexKey = '0x' + 'b'.repeat(64);
+  const config: ResolverLayerConfig = resolverLayerConfigFor('dev', {
+    resolver: { paramPrefix: '/oxide-elsewhere/dev/shared', secretPrefix: 'oxide-elsewhere/dev' },
+  });
+
+  it('moves what the resolver owns and leaves oxide’s inputs where they are', async () => {
+    const { st, ssm, secrets } = newResolverState(config);
+    await st.setEnsNode('0xnode');
+    expect(ssm.puts.map(p => p.name)).toEqual(['/oxide-elsewhere/dev/shared/ens-node']);
+
+    secrets.seed('oxide-elsewhere/dev/record-owner-key', hexKey);
+    expect(await st.resolverRecordOwnerKey()).toBe(hexKey);
+
+    ssm.seed('/oxide/dev/l1/chain-id', '1');
+    secrets.seed('oxide/dev/l1-rpc-url', 'https://node.example/key');
+    expect(await st.chainId()).toBe('1');
+    expect(await st.l1RpcUrl()).toBe('https://node.example/key');
+  });
+
+  it('reports the moved paths in its errors, so a misconfigured prefix is visible', async () => {
+    const { st } = newResolverState(config);
+    await expect(st.resolverServiceUrl()).rejects.toThrow('/oxide-elsewhere/dev/shared/service-url');
+    await expect(st.bundlerKey()).rejects.toThrow('oxide-elsewhere/dev/bundler-key');
+  });
+});
+
+describe('ResolverState relayer secrets', () => {
   it('reads and validates the optional prover node URL', async () => {
-    const { st, secrets } = newDeploymentEnvState();
+    const { st, secrets } = newResolverState();
     secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');
     expect(await st.proverNodeUrl()).toBe('https://prover.example/rpc');
   });
 
   it('returns undefined when the optional prover node URL is absent', async () => {
-    const { st } = newDeploymentEnvState();
+    const { st } = newResolverState();
     expect(await st.proverNodeUrl()).toBeUndefined();
   });
 
   it('rejects a non-http prover node URL', async () => {
-    const { st, secrets } = newDeploymentEnvState();
+    const { st, secrets } = newResolverState();
     secrets.seed('oxide/dev/prover-node-url', 'ftp://nope');
     await expect(st.proverNodeUrl()).rejects.toThrow(/http/);
   });
@@ -386,7 +499,7 @@ describe('VersionState.readDeployment', () => {
   it('aggregates the per-version outputs into one tuple', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
-    ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
+    ssm.seed(st.relayerVersionParam('relayer-address'), '0xrelayer');
     ssm.seed(st.versionParam('operation-executor'), '0xexecutor');
     ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
     ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
@@ -413,16 +526,10 @@ describe('VersionState.readDeployment', () => {
     });
   });
 
-  it('surfaces a pointed error when the relayer key was never seeded', async () => {
+  it('omits relayerAddress when no relayer has been seeded for the version', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
-    await expect(st.readDeployment()).rejects.toThrow(/--relayer-key/);
-  });
-
-  it('omits relayerAddress when the deployment env profile has no relayer', async () => {
-    const { st, ssm } = newState('v9');
-    seedOutputs(st, ssm);
-    const tuple = await st.readDeployment({ requireRelayer: false });
+    const tuple = await st.readDeployment();
     expect(tuple.portal).toBe('0xportal');
     expect('relayerAddress' in tuple).toBe(false);
     expect('operationExecutor' in tuple).toBe(false);
@@ -438,15 +545,24 @@ describe('VersionState relayer key', () => {
     expect(await st.getRelayerAddress()).toBe('0xrelayer');
   });
 
+  it('keeps the version’s signer in the relayer’s space, not the protocol’s version space', async () => {
+    const { st, ssm } = newState('v9');
+    await st.writeRelayerKey('0x' + 'a'.repeat(64), '0xrelayer');
+    expect(ssm.puts.map(p => p.name)).toEqual([
+      '/oxide/dev/relayer/versions/v9/relayer-key',
+      '/oxide/dev/relayer/versions/v9/relayer-address',
+    ]);
+  });
+
   it('points at the seed command when the key is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getRelayerKey()).toBeUndefined();
-    await expect(st.relayerKey()).rejects.toThrow(/seed --deployment-env dev --version v9 --relayer-key/);
+    await expect(st.relayerKey()).rejects.toThrow(/seed --env dev --version v9 --relayer-key/);
   });
 
   it('rejects a malformed stored key', async () => {
     const { st, ssm } = newState('v9');
-    ssm.seed(st.versionParam('relayer-key'), '0xdead');
+    ssm.seed(st.relayerVersionParam('relayer-key'), '0xdead');
     await expect(st.getRelayerKey()).rejects.toThrow(/private key/);
   });
 });
@@ -463,7 +579,7 @@ describe('VersionState FPC beneficiary', () => {
   it('points at the seed command when the value is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiary()).toBeUndefined();
-    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --deployment-env dev --version v9 --fpc-beneficiary/);
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --env dev --version v9 --fpc-beneficiary/);
   });
 
   it('rejects a malformed stored value', async () => {

@@ -9,21 +9,21 @@
 # version's SSM state and the report records the host it ran against, so every number is attributable.
 #
 # Usage:
-#   ./tee_benchmark.sh --deployment-env dev --version load [--config F] [--out F] [--only CATEGORY] [--reuse-corpus]
+#   ./tee_benchmark.sh --env dev --version load [--config F] [--out F] [--only CATEGORY] [--reuse-corpus]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${SCRIPT_DIR}/tee_benchmark.json"
 OUT="${SCRIPT_DIR}/../tee-enclave/tee_benchmark.md"
 WORK="${SCRIPT_DIR}/tee-loadtest-files/bench"
-DEPLOYMENT_ENV_NAME=""
+ENV_NAME=""
 VERSION=""
 ONLY=""
 REUSE_CORPUS=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --deployment-env) DEPLOYMENT_ENV_NAME="$2"; shift 2 ;;
+    --env) ENV_NAME="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --config) CONFIG="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
@@ -35,11 +35,11 @@ done
 
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 test -f "$CONFIG" || { echo "config not found: $CONFIG" >&2; exit 1; }
-if [ -z "$DEPLOYMENT_ENV_NAME" ] || [ -z "$VERSION" ]; then
-  echo "need --deployment-env <dev|staging|prod> --version <v>" >&2
+if [ -z "$ENV_NAME" ] || [ -z "$VERSION" ]; then
+  echo "need --env <dev|staging|prod> --version <v>" >&2
   exit 1
 fi
-TARGET=(--deployment-env "$DEPLOYMENT_ENV_NAME" --version "$VERSION")
+TARGET=(--env "$ENV_NAME" --version "$VERSION")
 
 cd "$SCRIPT_DIR"
 echo "==> building" >&2
@@ -93,9 +93,9 @@ commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 dirty=""
 git diff --quiet HEAD 2>/dev/null || dirty=" (tree dirty)"
-host_line="${DEPLOYMENT_ENV_NAME}/${VERSION}"
+host_line="${ENV_NAME}/${VERSION}"
 instance="$(aws ec2 describe-instances \
-    --filters "Name=tag:Name,Values=oxide-tee-${DEPLOYMENT_ENV_NAME}-${VERSION}-host" "Name=instance-state-name,Values=running" \
+    --filters "Name=tag:Name,Values=oxide-tee-${ENV_NAME}-${VERSION}-host" "Name=instance-state-name,Values=running" \
     --query 'Reservations[].Instances[].[InstanceId,InstanceType]' --output text 2>/dev/null | head -1 | tr '\t' ' ' || true)"
 [ -n "$instance" ] && host_line="${host_line} — host ${instance}"
 

@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import type { DeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
+import type { Env } from '@oxide/deploy-lib/env.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
@@ -22,8 +22,8 @@ export const LOCAL_DEV_PORTAL_ENV = {
  * vars the enclave booted with so `portalContextFromEnv` works unchanged. Explicitly exported env vars win. Reads
  * only SSM parameters — never the deployer secret. AWS credentials themselves stay ambient (profile / SSO).
  */
-export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
-  const st = VersionState.forDeploymentEnv(deploymentEnv, version);
+export async function hydratePortalEnvFromAws(env: Env, version: string): Promise<void> {
+  const st = VersionState.forEnv(env, version);
   const [chainId, rollupVersion, portal, l2Token, enclaveUrl] = await Promise.all([
     st.chainId(),
     st.rollupVersionPin(),
@@ -33,7 +33,7 @@ export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, vers
   ]);
   if (!portal || !l2Token || !rollupVersion) {
     throw new Error(
-      `version ${deploymentEnv}/${version} is missing portal/l2-token/rollup-version in SSM — not fully deployed?`,
+      `version ${env}/${version} is missing portal/l2-token/rollup-version in SSM — not fully deployed?`,
     );
   }
   const setIfUnset = (name: string, value: string) => {

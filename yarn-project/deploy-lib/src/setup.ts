@@ -15,7 +15,7 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import oxideTokenJson from '../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
-import * as env from './env.js';
+import * as config from './config.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
 import { withResilientReads } from './resilient_node.js';
 import { loadTeeSigner } from './tee.js';
@@ -40,14 +40,14 @@ export interface SetupOptions {
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
-  /** Build a `OxidePortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
+  /** Build a `OxidePortalContract` handle from `config.portalAddress()`. Implies `l1: true`. */
   portal?: boolean;
   /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
-  const nodeUrl = env.nodeUrl();
+  const nodeUrl = config.nodeUrl();
   console.log(`Aztec node: ${nodeUrl}`);
   // Wrap the node so every downstream wait (the wallet's internal waitForTx,
   // waitForL1ToL2MessageReady) tolerates transient RPC blips against the public testnet.
@@ -89,15 +89,15 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
   // against the on-chain binding). Auto-imply rather than make callers thread three flags.
   if (opts.l1 || opts.portal || opts.tee) {
-    const ethHost = env.ethereumHost();
+    const ethHost = config.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
-    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
+    l1Client = createExtendedL1Client([ethHost], await config.l1Account(), chain.chainInfo);
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 
   let portal: OxidePortalContract | undefined;
   if (opts.portal || opts.tee) {
-    const portalAddr = env.portalAddress();
+    const portalAddr = config.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
   }
@@ -110,7 +110,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l2Token: Contract | undefined;
   if (opts.l2Token) {
-    const l2TokenAddress = env.l2TokenAddress();
+    const l2TokenAddress = config.l2TokenAddress();
     const l2TokenInstance = await node.getContract(l2TokenAddress);
     if (!l2TokenInstance) {
       throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);

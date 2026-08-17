@@ -6,7 +6,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { EnvManifestPublicConfig } from '../config/env_manifest.js';
 
 /**
  * Start the proof starter: it watches checkpoints and asks the prover node to prove the current epoch prefix
@@ -14,7 +14,7 @@ import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env
  */
 export async function startEarlyProofStarter(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   l1TxUtils: L1TxUtils,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<ProfitablePartialEpochProofStarter> {

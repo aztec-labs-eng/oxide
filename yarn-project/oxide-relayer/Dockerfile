@@ -3,7 +3,7 @@
 # PREREQUISITE: build from a bootstrapped tree (noir-projects refund circuit targets must exist;
 # they are compile-time JSON imports of @oxide/refund-proof).
 #
-# Public operator image: `docker run <image> run --deployment-env-manifest ... --read-l1-rpc ...` (see
+# Public operator image: `docker run <image> run --env-manifest ... --read-l1-rpc ...` (see
 # yarn-project/oxide-relayer/README.md). Relayer state defaults to /data/oxide-relayer.sqlite3;
 # operators mount /data to persist it.
 
@@ -64,7 +64,12 @@ COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.
 # Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern:
 # its prebuilt `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), so we just
 # tsc-compile them here.
-RUN cd yarn-project && \
+# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
+# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
+# rather than an ARG: an ARG lands in `docker history` and this is a credential.
+RUN --mount=type=secret,id=github_packages_token \
+    export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
+    cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib build && \

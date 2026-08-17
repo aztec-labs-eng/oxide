@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { spawnSync } from 'node:child_process';
@@ -12,38 +12,45 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { requireOutput, runTerraform } from '../terraform.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
+const IMAGE_SCRIPT = path.join(DEPLOY_DIR, 'build', 'relayer-image.sh');
+const INSTALL_SCRIPT = path.join(DEPLOY_DIR, 'install', 'relayer-host.sh');
 
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
- * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
- * deployment-env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
+ * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
+ * env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
  * WithdrawalSubsidyManager), signing with the version-scoped relayer key — so relayers for
  * two versions run side by side during a migration. The version teardown terminates the host; its
  * SQLite state dies with it.
  *
+ * The instance is `infra/relayer`, applied here: one owner, and a protocol deploy no longer creates
+ * an resolver host. The shell halves are handed the resulting instance id and never launch one —
+ * `build/relayer-image.sh` builds and pushes, `install/relayer-host.sh` stages what it pushed.
+ *
  * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
- * published in the deployment env manifest entry (`relayerAddress`) so operators can look it up. This step
+ * published in the env manifest entry (`relayerAddress`) so operators can look it up. This step
  * surfaces the current balance and warns when it is zero — the relayer starts either way and idles
  * until funded.
  *
- *   --deployment-env dev --version v4 [--force] [--plan]
+ *   --env dev --version v4 [--force] [--plan]
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
-  const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
-  const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const resolverState = ResolverState.forEnv(env);
+  const versionState = VersionState.forEnv(env, version);
 
   const [
     depositSubsidyManager,
@@ -76,9 +83,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
+  const tfVars = { env_name: env, version_name: version };
+
   if (plan) {
+    runTerraform({ root: 'relayer', env, version, action: 'plan', vars: tfVars });
     console.log(
-      `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
+      `--plan: would converge oxide-relayer-${env}-${version}-host (above) and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
         `signer=${relayerAddress}). No service changes.`,
@@ -86,18 +96,24 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [chainId, l1RpcUrl, deploymentEnvManifestUrl, relayerUri, launchTemplateId, proverNodeUrl, otelEndpoint] =
-    await Promise.all([
-      deploymentEnvState.chainId(),
-      deploymentEnvState.l1RpcUrl(),
-      deploymentEnvState.deploymentEnvManifestUrl(),
-      deploymentEnvState.ecrRelayerUri(),
-      deploymentEnvState.relayerHostLaunchTemplateId(),
-      deploymentEnvState.proverNodeUrl(),
-      deploymentEnvState.getOtelCollectorEndpoint(),
-    ]);
+  // Terraform owns the host; this step owns what runs on it. Converging first means the shell half is
+  // handed an instance id rather than discovering-or-launching one, so there is exactly one creator.
+  const instanceId = requireOutput<string>(
+    runTerraform({ root: 'relayer', env, version, vars: tfVars }),
+    'relayer_instance_id',
+    'relayer',
+  );
 
-  // Surface the signer's balance up front: it is funded by hand (the address is published in the deployment env
+  const [chainId, l1RpcUrl, envManifestUrl, relayerUri, proverNodeUrl, otelEndpoint] = await Promise.all([
+    resolverState.chainId(),
+    resolverState.l1RpcUrl(),
+    resolverState.envManifestUrl(),
+    resolverState.ecrRelayerUri(),
+    resolverState.proverNodeUrl(),
+    resolverState.getOtelCollectorEndpoint(),
+  ]);
+
+  // Surface the signer's balance up front: it is funded by hand (the address is published in the env
   // manifest), and an unfunded relayer starts but cannot submit.
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
@@ -110,17 +126,18 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
       `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
-      `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
+      `node=${aztecNodeUrl} manifest=${envManifestUrl}`,
   );
+  const relayerImage = buildRelayerImage({ env, version, relayerUri, force });
+
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    DEPLOYMENT_ENV_NAME: deploymentEnv,
+    ENV_NAME: env,
     VERSION: version,
-    FORCE: force ? 'true' : 'false',
-    RELAYER_SERVICE_URI: relayerUri,
-    LAUNCH_TEMPLATE_ID: launchTemplateId,
-    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: deploymentEnvManifestUrl,
-    READ_L1_RPC_URL: l1RpcUrl,
+    RELAYER_IMAGE: relayerImage,
+    INSTANCE_ID: instanceId,
+    OXIDE_ENV_MANIFEST_URL: envManifestUrl,
+    L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
     OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',
@@ -147,11 +164,39 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT && deploymentStartCheckpoint !== undefined) {
     shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT = String(deploymentStartCheckpoint);
   }
-  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
+  const result = spawnSync('bash', [INSTALL_SCRIPT], { stdio: 'inherit', env: shellEnv });
   if (result.status !== 0) {
-    throw new Error(`relayer-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+    throw new Error(`install/relayer-host.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
   console.error(`Relayer running for '${version}' (signer ${relayerAddress}).`);
+}
+
+/** Build and push the version's relayer image, returning the URI the install stages. */
+function buildRelayerImage(opts: { env: string; version: string; relayerUri: string; force: boolean }): string {
+  const result = spawnSync('bash', [IMAGE_SCRIPT], {
+    stdio: ['inherit', 'pipe', 'inherit'],
+    env: {
+      ...process.env,
+      ENV_NAME: opts.env,
+      VERSION: opts.version,
+      RELAYER_SERVICE_URI: opts.relayerUri,
+      FORCE: opts.force ? 'true' : 'false',
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`build/relayer-image.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+  }
+  const last = result.stdout.toString().split('\n').map(l => l.trim()).filter(Boolean).pop();
+  let parsed: { relayerImage?: string };
+  try {
+    parsed = JSON.parse(last ?? '') as { relayerImage?: string };
+  } catch {
+    throw new Error(`build/relayer-image.sh emitted no JSON result line (got: ${last?.slice(0, 200)})`);
+  }
+  if (!parsed.relayerImage) {
+    throw new Error('build/relayer-image.sh result missing relayerImage.');
+  }
+  return parsed.relayerImage;
 }
 
 runAsScript(import.meta.url, run);

@@ -8,9 +8,9 @@ terraform {
   }
 }
 
-# A small two-AZ VPC for the resolver's managed data stores and the gateway's Lambda ENIs. Public subnets carry the NAT
-# gateway; the private subnets hold RDS, RDS Proxy, ElastiCache, and the gateway ENIs, which reach Secrets Manager and
-# the L1 RPC through NAT.
+# A small two-AZ VPC for the resolver. The public subnets carry the NAT gateway and the service host; the private
+# subnets hold RDS, RDS Proxy, ElastiCache, and the gateway's Lambda ENIs, which reach Secrets Manager and the L1 RPC
+# through NAT.
 #
 # One NAT gateway (not one per AZ) is a deliberate cost/availability trade: an AZ outage taking the NAT with it stops
 # resolves, which is already a capped-availability service.

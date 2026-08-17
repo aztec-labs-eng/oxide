@@ -1,7 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { SeedArgs } from './cli_args.js';
-import { validateFpcBeneficiary, validateRelayerKey, validateSeedInputs } from './seed.js';
+import { validateFpcBeneficiary, validateSeedInputs } from './seed.js';
+import { validateRelayerKey } from './seed_relayer.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
   return { version: 'v4', plan: false, force: false, ...overrides };
@@ -43,21 +44,21 @@ describe('validateSeedInputs', () => {
 });
 
 describe('validateRelayerKey', () => {
-  it('is a no-op without --relayer-key', () => {
-    expect(validateRelayerKey(args({}))).toBeUndefined();
+  it('requires a key — the services unit only seeds one on purpose', () => {
+    expect(() => validateRelayerKey(undefined)).toThrow(/--relayer-key is required/);
   });
 
   it('derives the signer address from a valid key', () => {
     // Well-known anvil #0 key → its published address.
     const key = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-    expect(validateRelayerKey(args({ relayerKey: key }))).toEqual({
+    expect(validateRelayerKey(key)).toEqual({
       key,
       address: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
     });
   });
 
   it('rejects a malformed key', () => {
-    expect(() => validateRelayerKey(args({ relayerKey: '0xdead' }))).toThrow(/private key/);
+    expect(() => validateRelayerKey('0xdead')).toThrow(/private key/);
   });
 });
 

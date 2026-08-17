@@ -7,11 +7,6 @@ variable "name" {
   }
 }
 
-variable "key_name" {
-  description = "EC2 key pair name in this region. Created out-of-band."
-  type        = string
-}
-
 variable "instance_type" {
   description = "Instance type for a relayer host. The relayer is a small background worker; a burstable instance is plenty."
   type        = string
@@ -34,16 +29,6 @@ variable "associate_public_ip" {
   description = "Give the host a public IP so SSM + ECR are reachable without a NAT gateway. Set false for a fully-private posture (private subnets + NAT). The relayer has no inbound listener either way."
   type        = bool
   default     = true
-}
-
-variable "allowed_ssh_cidr" {
-  description = "CIDR allowed to SSH (port 22). Default open since SSH is key-only on AL2023; override to `<your-ip>/32` for prod-like envs."
-  type        = string
-  default     = "0.0.0.0/0"
-  validation {
-    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_ssh_cidr))
-    error_message = "allowed_ssh_cidr must be a CIDR like 0.0.0.0/0 or 10.0.0.0/16."
-  }
 }
 
 variable "root_volume_size_gb" {

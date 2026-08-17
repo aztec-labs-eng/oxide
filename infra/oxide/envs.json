@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "The account and region behind each env. One file so a root, a script, or a workflow",
+    "that needs to know where an env lives reads the same answer.",
+    "",
+    "Every root — bootstrap stacks included — reads it with jsondecode(file(...)) and takes only",
+    "env_name as an input. bootstrap/envs/*.tfvars carry the settings only the",
+    "bootstrap has (the L1 chain id, host sizing, resolver limits); account and region are here and",
+    "nowhere else, so there is nothing to drift."
+  ],
+  "dev": {
+    "account_id": "936303389581",
+    "region": "us-east-1"
+  },
+  "staging": {
+    "account_id": "469938015483",
+    "region": "us-east-1"
+  },
+  "prod": {
+    "account_id": "432342420910",
+    "region": "us-east-1"
+  }
+}

@@ -10,7 +10,7 @@ terraform {
 
 # Reusable substrate for the off-chain service host (account-service,
 # resolver-service). Plain AL2023, no Nitro — the version-independent pieces the
-# per-deployment-env service deploy instantiates:
+# per-env service deploy instantiates:
 #
 #   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command
 #     + ECR read for the image pull),
@@ -18,17 +18,12 @@ terraform {
 #     resolver-service port from CloudFront origin ranges only, plus SSH + egress),
 #   - a launch template (Docker + Node, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-deployment-env service deploy
-# (deploy/deployment-env-services-stage.sh) calls `ec2:RunInstances` against this template,
+# It does NOT run an instance. The per-env service deploy
+# (deploy/install/service-host.sh) calls `ec2:RunInstances` against this template,
 # so the deploy role needs only `RunInstances` + a scoped `iam:PassRole` on the
 # instance profile.
 
-# ---------- VPC + AMI lookups ----------
-
-data "aws_vpc" "default" {
-  count   = var.vpc_id == "" ? 1 : 0
-  default = true
-}
+# ---------- AMI lookup ----------
 
 data "aws_ssm_parameter" "al2023_ami" {
   count = var.ami_id == "" ? 1 : 0
@@ -36,7 +31,6 @@ data "aws_ssm_parameter" "al2023_ami" {
 }
 
 locals {
-  vpc_id = var.vpc_id != "" ? var.vpc_id : try(data.aws_vpc.default[0].id, "")
   ami_id = var.ami_id != "" ? var.ami_id : try(data.aws_ssm_parameter.al2023_ami[0].value, "")
 }
 
@@ -126,14 +120,14 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
 resource "aws_security_group" "this" {
   name        = "oxide-${var.name}-host"
   description = "oxide-${var.name}: account-service public, resolver-service from CloudFront, SSH."
-  vpc_id      = local.vpc_id
+  vpc_id      = var.vpc_id
   tags = merge(var.tags, {
     Name = "oxide-${var.name}-host"
   })
 }
 
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like deployment envs.
+  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like envs.
   security_group_id = aws_security_group.this.id
   description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
   ip_protocol       = "tcp"
@@ -214,9 +208,10 @@ resource "aws_launch_template" "this" {
   }
 
   network_interfaces {
-    # Launched into a public subnet so SSM + ECR are reachable and the EIP can attach. The SG
-    # gates the service ports (account public, resolver from CloudFront ranges only). Set
-    # associate_public_ip_address false + private subnets + NAT for a fully-private posture.
+    # The subnet is pinned here rather than at RunInstances: the caller launches from the template
+    # alone, and a template with no subnet only resolves against a default VPC. Public so SSM + ECR
+    # are reachable and the EIP can attach; the SG gates the service ports.
+    subnet_id                   = var.subnet_id
     associate_public_ip_address = var.associate_public_ip
     security_groups             = [aws_security_group.this.id]
     delete_on_termination       = true

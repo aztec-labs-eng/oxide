@@ -8,7 +8,7 @@ Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more t
 
 ## Overview
 
-1. **Component group:** Oxide core / Oxide Periphery / TEE / Relayer / Resolver / Deployment-env manifest / Docs & Recovery Kit
+1. **Component group:** Oxide core / Oxide Periphery / TEE / Relayer / Resolver / Env manifest / Docs & Recovery Kit
 2. **Owner:** name / none
 3. **Backup owner:** name / none
 4. **Component group status:** GREEN, YELLOW, RED = worst check below (not average)

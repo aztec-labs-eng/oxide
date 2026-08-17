@@ -1,6 +1,6 @@
 export * from './cli/command.js';
 export * from './cli/config.js';
-export * from './config/deployment_env_manifest.js';
+export * from './config/env_manifest.js';
 export * from './deposits/deposit_relayer.js';
 export * from './l1_submission_rpc.js';
 export * from './main.js';

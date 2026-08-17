@@ -9,7 +9,7 @@ import { FeeJuiceContract } from '@aztec/noir-contracts.js/FeeJuice';
 import { ProtocolContractAddress } from '@aztec/protocol-contracts';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { IFPCFunderAbi, OxidePortalAbi } from '@oxide/l1-contracts';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
@@ -32,11 +32,11 @@ export async function claimFPCDeposits(
   opts: { paymentMethod?: FeePaymentMethod } = {},
 ): Promise<void> {
   const info = await node.getNodeInfo();
-  const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
-  const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()) });
+  const chain = createEthereumChain([config.ethereumHost()], info.l1ChainId).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(config.ethereumHost()) });
 
   const fpcFunder = (await publicClient.readContract({
-    address: env.portalAddress(),
+    address: config.portalAddress(),
     abi: OxidePortalAbi,
     functionName: 'FPC_FUNDER',
   })) as Address;
@@ -45,7 +45,7 @@ export async function claimFPCDeposits(
   );
 
   const head = await publicClient.getBlockNumber();
-  const lookback = env.logLookbackBlocks();
+  const lookback = config.logLookbackBlocks();
   const logs = await publicClient.getContractEvents({
     address: fpcFunder,
     abi: IFPCFunderAbi,

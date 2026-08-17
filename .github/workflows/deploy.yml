@@ -1,21 +1,25 @@
 name: deploy
 
-# Per-version portal deploy. A thin wrapper around deploy/deploy — the exact
-# entrypoint a laptop runs. workflow_dispatch picks the deployment env + version + ref; the
-# `<deployment-env>` GitHub Environment gates the run and binds the OIDC token to that
+# Per-version protocol deploy (unit 2). A thin wrapper around `oxide version deploy` — the exact
+# entrypoint a laptop runs. workflow_dispatch picks the env + version + ref; the
+# `<env>` GitHub Environment gates the run and binds the OIDC token to that
 # account's scoped `oxide-deploy` role (each Environment carries its own
 # AWS_DEPLOY_ROLE_ARN variable). CI adds only authentication + a clean toolchain;
 # every deploy decision lives in the typed orchestrator
-# (yarn-project/scripts/dest/deploy/cli.js) behind deploy/deploy.
+# (yarn-project/scripts/dest/deploy/version_cli.js), which `oxide` execs directly.
+#
+# This run is not a go-live. It stands the version up, smoke-tests it and publishes its
+# manifest entry; nothing points at it until `oxide resolver cutover` runs, which is
+# deliberately not automated here.
 #
 # Prerequisite: the version must already be seeded once via
-#   deploy/deploy seed --version <v> --aztec-node-url … [--relayer-key 0x…]
+#   oxide version seed --env <e> --version <v> --aztec-node-url … --fpc-beneficiary 0x…
 
 on:
   workflow_dispatch:
     inputs:
-      deployment_env:
-        description: "Target deployment env (selects the GitHub Environment + /oxide/<deployment-env>/* state)"
+      env:
+        description: "Target env (selects the GitHub Environment + /oxide/<env>/* state)"
         required: true
         type: choice
         # prod is not offered here: mainnet deploys are laptop-only.
@@ -36,22 +40,25 @@ on:
 permissions:
   id-token: write # OIDC token to assume oxide-deploy
   contents: read
+  packages: read # @aztec-labs-eng/kms-signer, resolved by deploy/build.sh's yarn install
 
 concurrency:
-  # Serialize deploys of the same deployment env+version; let other combinations run concurrently.
-  group: deploy-${{ inputs.deployment_env }}-${{ inputs.version }}
+  # Serialize deploys of the same env+version; let other combinations run concurrently.
+  group: deploy-${{ inputs.env }}-${{ inputs.version }}
   cancel-in-progress: false
 
 env:
   AWS_REGION: us-east-1
   # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
   AZTEC_VERSION: "5.2.0"
+  # yarn-project/.yarnrc.yml reads this for the @aztec-labs-eng scope on GitHub Packages.
+  GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   deploy:
-    name: deploy ${{ inputs.deployment_env }} ${{ inputs.version }}
+    name: deploy ${{ inputs.env }} ${{ inputs.version }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.deployment_env }}
+    environment: ${{ inputs.env }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -65,6 +72,17 @@ jobs:
         uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.4.1
+
+      # The fleet and env stacks are Terraform roots the deploy applies. Pinned to the
+      # same minor as infra/.terraform-version and the bootstrap's required_version — a newer CLI
+      # writes state the hand-applied bootstrap cannot read back.
+      # terraform_wrapper:false matters: the wrapper decorates stdout, and deploy/terraform.sh returns
+      # `terraform output -json` on stdout for the orchestrator to parse.
+      - name: Install terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.6
+          terraform_wrapper: false
 
       - name: Set up Node + yarn
         uses: actions/setup-node@v5
@@ -91,7 +109,7 @@ jobs:
           done
 
       # OIDC -> the scoped, non-admin oxide-deploy role. Each GitHub Environment sets
-      # the AWS_DEPLOY_ROLE_ARN variable to /oxide/<deployment-env>/shared/deploy-role-arn's value.
+      # the AWS_DEPLOY_ROLE_ARN variable to /oxide/<env>/shared/deploy-role-arn's value.
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -99,4 +117,4 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
 
       - name: Deploy
-        run: ./deploy/deploy --deployment-env "${{ inputs.deployment_env }}" --version "${{ inputs.version }}" --yes
+        run: ./oxide version deploy --env "${{ inputs.env }}" --version "${{ inputs.version }}" --yes

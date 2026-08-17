@@ -1,7 +1,8 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -10,7 +11,6 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
@@ -33,21 +33,21 @@ import { readPricingConfigEnv } from './config.js';
  * addresses, with no broadcast.
  *
  * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
- * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
+ * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/config/pricing.testnet.json`;
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
  *
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
  * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
- * deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
+ * env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-/** Pricing preset test deployment envs deploy with when no --pricing-config is passed. */
-const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
+/** Pricing preset test envs deploy with when no --pricing-config is passed. */
+const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'config', 'pricing.testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
@@ -75,7 +75,7 @@ interface DeployManifest {
 type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
@@ -83,20 +83,20 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (!version) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
-  const profile = profileFor(deploymentEnv);
+  const profile = profileFor(env);
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
     throw new Error(
-      `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
+      `01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`,
     );
   }
   const pricingConfigEnv = readPricingConfigEnv(
     process.argv,
     profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
   );
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = VersionState.forEnv(env, version);
 
   if (process.argv.includes('--verify')) {
     ensureBuilt();
@@ -170,11 +170,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (plan) {
-    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass.
-    const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
-    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? deployer;
+    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass. Only
+    // the address is needed, so take the published one when it exists rather than reading the key.
+    const owner = process.env.OXIDE_OWNER ?? (await deployerAddress(state));
+    forgeEnv.OXIDE_OWNER = owner;
     console.error('== Simulation (no broadcast) ==');
-    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
+    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', owner], {
       cwd: L1_DIR,
       env: forgeEnv,
       stdio: 'inherit',
@@ -186,21 +187,25 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Ephemeral deployer keystore + funding guard.
-  const ks = importDeployerKeystore(await state.deployerKey());
+  // Deployer signer (KMS when the key is provisioned, ephemeral keystore otherwise) + funding guard.
+  const signer = await resolveDeployerSigner(state);
   try {
-    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? ks.address;
+    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? signer.address;
+    Object.assign(forgeEnv, signer.env);
 
     const client = createPublicClient({ transport: http(l1RpcUrl) });
-    const balance = await client.getBalance({ address: ks.address as `0x${string}` });
+    const balance = await client.getBalance({ address: signer.address as `0x${string}` });
     if (balance === 0n) {
-      throw new Error(`deployer ${ks.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`);
+      throw new Error(
+        `deployer ${signer.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`,
+      );
     }
     // Both forge scripts read OXIDE_POST_DEPLOY_OWNER from the inherited env; name it here so the operator sees
     // where the subsidy managers land before signing, and sees that they stay put when the var is unset.
     const postDeployOwner = process.env.OXIDE_POST_DEPLOY_OWNER;
     console.error(
-      `Ready to deploy the '${version}' L1 tuple: deployer/owner=${ks.address} (balance ${balance} wei); ` +
+      `Ready to deploy the '${version}' L1 tuple: deployer/owner=${signer.address} via ${signer.kind} ` +
+        `(balance ${balance} wei); ` +
         `subsidy managers end up owned by ${postDeployOwner ?? `${forgeEnv.OXIDE_OWNER} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
     );
 
@@ -216,25 +221,13 @@ export async function run(opts?: StepOpts): Promise<void> {
       }
     }
 
-    // --sender pins the script-frame msg.sender to the keystore signer: the deploy scripts read
+    // --sender pins the script-frame msg.sender to the broadcasting signer: the deploy scripts read
     // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
-    // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
+    // at its default sender while the broadcast txs sign as the signer — owner-only config reverts.
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
-        [
-          'script',
-          script,
-          '--rpc-url',
-          'l1',
-          '--sender',
-          ks.address,
-          '--keystore',
-          ks.keystoreFile,
-          '--password-file',
-          ks.passwordFile,
-          '--broadcast',
-        ],
+        ['script', script, '--rpc-url', 'l1', '--sender', signer.address, ...signer.forgeArgs, '--broadcast'],
         { cwd: L1_DIR, env, stdio: 'inherit' },
       );
 
@@ -288,8 +281,62 @@ export async function run(opts?: StepOpts): Promise<void> {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
-    ks.cleanup();
+    signer.cleanup();
   }
+}
+
+interface DeployerSigner {
+  /** For `--sender` and the funding guard. */
+  address: string;
+  /** How it signs, for the pre-broadcast banner. */
+  kind: string;
+  /** Signing flags appended to every `forge script` broadcast. */
+  forgeArgs: string[];
+  /** Extra environment forge needs (the KMS key id; empty for the keystore). */
+  env: NodeJS.ProcessEnv;
+  cleanup: () => void;
+}
+
+/**
+ * Prefer the KMS deployer key when `30-keys` has published one for this env, and fall
+ * back to the ephemeral keystore otherwise. Both paths are kept until the whole estate has moved,
+ * so a sandbox rebuild runs either way and a KMS problem never blocks a deploy.
+ *
+ * forge signs against KMS natively with `--aws` + `AWS_KMS_KEY_ID` (present in the pinned v1.4.1),
+ * so this path never materialises key material: no `cast wallet import`, no keystore on disk, and
+ * the raw `portal-deployer-key` secret is not read at all.
+ *
+ * The address comes from SSM rather than from the key, because `--sender` is needed before any
+ * signature exists. That makes the published address load-bearing: if it disagrees with the key,
+ * forge simulates as one address and broadcasts as another, and the owner-only calls revert.
+ */
+async function resolveDeployerSigner(state: VersionState): Promise<DeployerSigner> {
+  const keyArn = await state.signingKeyArn('deployer');
+  if (keyArn) {
+    const address = await state.signingKeyAddress('deployer');
+    if (!address) {
+      throw new Error(
+        `${state.keyParam('deployer', 'arn')} is set but ${state.keyParam('deployer', 'address')} is not. ` +
+          'Re-apply the 30-keys stack — the address is published with the ARN and --sender needs it.',
+      );
+    }
+    return {
+      address,
+      kind: `KMS (${keyArn})`,
+      forgeArgs: ['--aws'],
+      env: { AWS_KMS_KEY_ID: keyArn },
+      cleanup: () => {},
+    };
+  }
+
+  const ks = importDeployerKeystore(await state.deployerKey());
+  return {
+    address: ks.address,
+    kind: 'an ephemeral keystore',
+    forgeArgs: ['--keystore', ks.keystoreFile, '--password-file', ks.passwordFile],
+    env: {},
+    cleanup: ks.cleanup,
+  };
 }
 
 function ensureBuilt(): void {
@@ -380,7 +427,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     return;
   }
   if (!etherscanKey) {
-    throw new Error('no Etherscan API key (secret oxide/<deployment-env>/etherscan-api-key).');
+    throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   verifyContracts(forgeEnv, chainId, {

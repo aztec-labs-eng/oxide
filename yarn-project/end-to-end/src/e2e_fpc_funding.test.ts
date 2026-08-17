@@ -116,7 +116,7 @@ describe('e2e_fpc_funding', () => {
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-fpc-funding-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
-      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
+      const envManifestPath = path.join(dir, 'env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: DUMMY_PORTAL,
@@ -131,14 +131,14 @@ describe('e2e_fpc_funding', () => {
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+        await writeRelayerEnvManifest(envManifestPath, {
           rollupVersion: BigInt(rollupVersion),
           operationExecutor: executor,
           fpcFunder: funder,
         });
 
         const relayerConfig: RunConfig = {
-          deploymentEnvManifestUrl: deploymentEnvManifestPath,
+          envManifestUrl: envManifestPath,
           version: 'local',
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -222,12 +222,12 @@ describe('e2e_fpc_funding', () => {
   );
 });
 
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
+async function writeRelayerEnvManifest(
+  envManifestPath: string,
   args: { rollupVersion: bigint; operationExecutor: Address; fpcFunder: Address },
 ): Promise<void> {
   await writeFile(
-    deploymentEnvManifestPath,
+    envManifestPath,
     JSON.stringify(
       {
         schemaVersion: '3',

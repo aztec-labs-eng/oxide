@@ -9,14 +9,15 @@ terraform {
 }
 
 # Reusable substrate for per-version relayer hosts. Plain AL2023, no Nitro. Each deployed version
-# launches its own small instance from this template (`oxide-relayer-<deployment-env>-<version>-host`), so
+# launches its own small instance from this template (`oxide-relayer-<env>-<version>-host`), so
 # relayers for two versions run side by side during a migration; the version teardown terminates it.
 #
 #   - the EC2 host IAM role + instance profile (SSM Run Command + ECR read for the image pull),
-#   - the security group (SSH + egress only — the relayer has no inbound listener),
+#   - the security group (egress only — the relayer has no inbound listener, and no SSH: the host
+#     role carries AmazonSSMManagedInstanceCore, so Session Manager is the way in),
 #   - a launch template (Docker, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-version relayer step (deploy/relayer-stage.sh) calls
+# It does NOT run an instance. The per-version relayer step (deploy/install/relayer-host.sh) calls
 # `ec2:RunInstances` against this template, so the deploy role needs only `RunInstances` + a scoped
 # `iam:PassRole` on the instance profile.
 
@@ -105,26 +106,16 @@ resource "aws_iam_instance_profile" "this" {
 
 # ---------- Security group ----------
 #
-# The relayer is a background worker: egress to L1 RPC / Aztec node / AWS APIs, no inbound port.
-# SSH is key-only.
+# The relayer is a background worker: egress to L1 RPC / Aztec node / AWS APIs, no inbound port at
+# all. Operator access is Session Manager, which needs no ingress rule and no key pair.
 
 resource "aws_security_group" "this" {
   name        = "oxide-${var.name}-host"
-  description = "oxide-${var.name}: relayer host, egress-only plus SSH."
+  description = "oxide-${var.name}: relayer host, egress-only."
   vpc_id      = local.vpc_id
   tags = merge(var.tags, {
     Name = "oxide-${var.name}-host"
   })
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; override to <ip>/32 for prod-like deployment envs.
-  security_group_id = aws_security_group.this.id
-  description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
-  ip_protocol       = "tcp"
-  from_port         = 22
-  to_port           = 22
-  cidr_ipv4         = var.allowed_ssh_cidr
 }
 
 resource "aws_vpc_security_group_egress_rule" "all" {
@@ -162,7 +153,6 @@ resource "aws_launch_template" "this" {
 
   image_id      = local.ami_id
   instance_type = var.instance_type
-  key_name      = var.key_name
 
   iam_instance_profile {
     arn = aws_iam_instance_profile.this.arn
@@ -176,7 +166,7 @@ resource "aws_launch_template" "this" {
 
   network_interfaces {
     # Launched into a public subnet so SSM + ECR are reachable without a NAT gateway. The SG admits
-    # nothing but SSH; the relayer only makes outbound calls.
+    # nothing at all; the relayer only makes outbound calls.
     associate_public_ip_address = var.associate_public_ip
     security_groups             = [aws_security_group.this.id]
     delete_on_termination       = true

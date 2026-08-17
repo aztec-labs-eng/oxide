@@ -15,7 +15,7 @@ name: ci-required
 
 on:
   pull_request:
-    # labeled/unlabeled: the deployment-env-wide change guard flips on the `environment-breaking` label, so the
+    # labeled/unlabeled: the env-wide change guard flips on the `environment-breaking` label, so the
     # umbrella must re-evaluate when labels change. ready_for_review: re-poll once e2e actually
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
   push:
@@ -88,10 +88,14 @@ jobs:
               { name: 'e2e: resolver_service' },
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
-              { name: 'deployment-env-wide change guard' },
+              { name: 'env-wide change guard' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
+              // Path-filtered on the deploy-applied Terraform roots. Listed because the deploy
+              // applies them unattended — a root that fails to validate breaks a deploy, not a
+              // reviewed hand-apply.
+              { name: 'terraform validate (infra roots)', skipOk: true },
               // Path-filtered: only runs when `.github/workflows/**` changes.
               { name: 'actionlint', skipOk: true },
               { name: 'top-level permissions declared', skipOk: true },

@@ -113,7 +113,7 @@ describe('e2e_deposit_relayer_submission', () => {
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
-      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
+      const envManifestPath = path.join(dir, 'env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: l1.portal,
@@ -130,7 +130,7 @@ describe('e2e_deposit_relayer_submission', () => {
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+        await writeRelayerEnvManifest(envManifestPath, {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
@@ -138,7 +138,7 @@ describe('e2e_deposit_relayer_submission', () => {
         });
 
         const relayerConfig: RunConfig = {
-          deploymentEnvManifestUrl: deploymentEnvManifestPath,
+          envManifestUrl: envManifestPath,
           version: 'local',
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -317,8 +317,8 @@ describe('e2e_deposit_relayer_submission', () => {
   );
 });
 
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
+async function writeRelayerEnvManifest(
+  envManifestPath: string,
   args: {
     portal: Address;
     rollupVersion: bigint;
@@ -327,7 +327,7 @@ async function writeRelayerDeploymentEnvManifest(
   },
 ): Promise<void> {
   await writeFile(
-    deploymentEnvManifestPath,
+    envManifestPath,
     JSON.stringify(
       {
         schemaVersion: '3',

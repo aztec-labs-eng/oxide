@@ -1,17 +1,7 @@
-variable "name" {
-  description = "Role key. The actual role name is `oxide-<name>`; the boundary is `oxide-<name>-boundary`."
+variable "role_name" {
+  description = "Existing deploy role name. The role and boundary are owned by the bootstrap core state."
   type        = string
-  default     = "deploy"
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.name))
-    error_message = "name must be lowercase, start with a letter, 2-32 chars (letters/digits/hyphen)."
-  }
-}
-
-variable "description" {
-  description = "Human-readable role description. Shows up in CloudTrail and the SSO portal."
-  type        = string
-  default     = "Scoped per-version deploy role. No IAM-write, no terraform-admin."
+  default     = "oxide-deploy"
 }
 
 variable "account_id" {
@@ -29,39 +19,32 @@ variable "region" {
   default     = "us-east-1"
 }
 
-variable "oidc_provider_arn" {
-  description = "ARN of the GitHub Actions OIDC provider this role trusts."
-  type        = string
-}
-
-variable "subject_patterns" {
-  description = "OIDC `sub` claim patterns (StringLike) the deploy workflow presents. Never a bare wildcard tail (`:*`)."
+# A list of spaces rather than one prefix over the env. `/oxide/<env>` covers the resolver's and the
+# relayer's spaces too, so granting it would have made the three deploy roles nominally separate and
+# actually identical. The protocol names the four spaces it owns.
+variable "ssm_path_prefixes" {
+  description = "SSM parameter path prefixes the role can read/write, without trailing slashes (e.g. `/oxide/dev/shared`). Each expands to `<prefix>/*`."
   type        = list(string)
   validation {
-    condition     = length(var.subject_patterns) > 0
-    error_message = "subject_patterns must list at least one OIDC subject."
-  }
-  validation {
-    condition     = alltrue([for p in var.subject_patterns : !endswith(p, ":*")])
-    error_message = "subject_patterns must not end in a bare wildcard `:*` (lets fork PRs assume the role)."
+    condition     = length(var.ssm_path_prefixes) > 0 && alltrue([for p in var.ssm_path_prefixes : can(regex("^/oxide/[a-z][a-z0-9-]{1,30}(/[a-z][a-z0-9-]{1,30})?$", p))])
+    error_message = "each ssm_path_prefixes entry must look like /oxide/<env> or /oxide/<env>/<layer> (no trailing slash)."
   }
 }
 
-variable "ssm_path_prefix" {
-  description = "SSM parameter path prefix the role can read/write, without trailing slash (e.g. `/oxide/dev`). Expands to `<prefix>/*`."
-  type        = string
-  validation {
-    condition     = can(regex("^/oxide/[a-z][a-z0-9-]{1,30}$", var.ssm_path_prefix))
-    error_message = "ssm_path_prefix must look like /oxide/<deployment-env> (no trailing slash)."
-  }
+variable "readonly_ssm_parameter_arns" {
+  description = "Individual SSM parameter ARNs the role may read but not write — the handles it takes from another layer."
+  type        = list(string)
+  default     = []
 }
 
-variable "secrets_name_prefix" {
-  description = "Secrets Manager name prefix the role can read, without trailing slash (e.g. `oxide/dev`). Expands to `<prefix>/*`."
-  type        = string
+# Named secrets, not a prefix: the protocol's secrets are direct children of `oxide/<env>/`, so a
+# prefix grant over them also covers `oxide/<env>/resolver/*`.
+variable "secret_names" {
+  description = "Secrets Manager secret names the role can read (e.g. `oxide/dev/l1-rpc-url`). Each expands to `<name>-*`, which is the six-character suffix AWS appends."
+  type        = list(string)
   validation {
-    condition     = can(regex("^oxide/[a-z][a-z0-9-]{1,30}$", var.secrets_name_prefix))
-    error_message = "secrets_name_prefix must look like oxide/<deployment-env> (no trailing slash)."
+    condition     = alltrue([for n in var.secret_names : can(regex("^oxide/[a-z][a-z0-9-]{1,30}/[a-z0-9-]+$", n))])
+    error_message = "each secret_names entry must look like oxide/<env>/<name>."
   }
 }
 
@@ -71,14 +54,8 @@ variable "ecr_repository_arns" {
 }
 
 variable "manifest_bucket_arn" {
-  description = "ARN of the deployment-env manifest S3 bucket."
+  description = "ARN of the env manifest S3 bucket."
   type        = string
-}
-
-variable "static_site_bucket_arns" {
-  description = "ARNs of the static-site S3 buckets the role syncs (registration UI)."
-  type        = list(string)
-  default     = []
 }
 
 variable "cloudfront_distribution_arns" {
@@ -91,44 +68,8 @@ variable "host_role_arn" {
   type        = string
 }
 
-variable "launch_template_arn" {
-  description = "ARN of the shared TEE host launch template, or \"\" when nothing launches from it."
-  type        = string
-  default     = ""
-}
-
-variable "service_host_role_arn" {
-  description = "ARN of the off-chain-service EC2 host role the deploy role may PassRole to ec2.amazonaws.com. Empty = service hosts not provisioned in this env."
-  type        = string
-  default     = ""
-}
-
-variable "service_launch_template_arn" {
-  description = "ARN of the service-host launch template the role launches service instances from. Empty = service hosts not provisioned in this env."
-  type        = string
-  default     = ""
-}
-
-variable "relayer_host_role_arn" {
-  description = "ARN of the per-version relayer EC2 host role the deploy role may PassRole to ec2.amazonaws.com. Empty = relayer hosts not provisioned in this env."
-  type        = string
-  default     = ""
-}
-
-variable "relayer_launch_template_arn" {
-  description = "ARN of the relayer-host launch template the role launches per-version relayer instances from. Empty = relayer hosts not provisioned in this env."
-  type        = string
-  default     = ""
-}
-
-variable "fleet_enabled" {
-  description = "Whether the env provisions the TEE fleet substrate. Must be a plan-time literal (it gates the fleet inline policy's count); when true, every fleet_* ARN below must be set."
-  type        = bool
-  default     = false
-}
-
 variable "fleet_bucket_arn" {
-  description = "ARN of the TEE fleet EIF artifacts bucket. Required when fleet_enabled."
+  description = "ARN of the TEE fleet EIF artifacts bucket."
   type        = string
   default     = ""
 }
@@ -162,29 +103,23 @@ variable "registrar_role_arn" {
   default     = ""
 }
 
-variable "resolver_gateway_execution_role_arn" {
-  description = "ARN of the resolver gateway's Lambda execution role the deploy role may PassRole to lambda.amazonaws.com, gating the grants that let the deploy create/update the gateway function. Empty = no gateway in this env."
+variable "kms_key_arn" {
+  description = "ARN of the CMK used for S3 SSE-KMS writes, Secrets Manager reads and ECR encryption. One key, because this role deploys one layer — the resolver and the relayer each hold their own."
+  type        = string
+}
+
+variable "state_bucket_arn" {
+  description = "ARN of the oxide-infra Terraform state bucket. The deploy applies the per-version roots, so it reads and writes their state objects and the S3 lock beside them. Empty = the deploy runs no Terraform."
   type        = string
   default     = ""
 }
 
-variable "kms_key_arn" {
-  description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
+variable "state_key_prefix" {
+  description = "Key prefix inside the state bucket the role may write, without leading or trailing slash (e.g. `oxide-infra/dev/versions`). The bucket is shared by all three trees and by the hand-applied bootstrap."
   type        = string
-}
-
-variable "max_session_seconds" {
-  description = "Maximum session duration in seconds. Default 3600 (1h)."
-  type        = number
-  default     = 3600
+  default     = ""
   validation {
-    condition     = var.max_session_seconds >= 3600 && var.max_session_seconds <= 43200
-    error_message = "max_session_seconds must be between 3600 (1h) and 43200 (12h)."
+    condition     = var.state_key_prefix == "" || can(regex("^[a-z0-9][a-z0-9/-]*[a-z0-9]$", var.state_key_prefix))
+    error_message = "state_key_prefix must have no leading or trailing slash."
   }
-}
-
-variable "tags" {
-  description = "Tags to apply to the role and boundary policy."
-  type        = map(string)
-  default     = {}
 }

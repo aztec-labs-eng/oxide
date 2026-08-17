@@ -15,7 +15,7 @@ terraform {
 # The resolver's shared SQL store: a single-AZ Postgres instance in private subnets, fronted by RDS Proxy so a
 # scaling gateway fleet multiplexes onto a handful of backend connections instead of opening one per instance.
 #
-# Reachable only from the gateway's Lambda security group and the peered CIDR carrying the EC2 watcher.
+# Reachable only from the gateway's Lambda security group and the security group of the host carrying the EC2 watcher.
 #
 # The master credential is static: `random_password` into a module-owned secret, no rotation schedule, so the URL
 # composed from it stays valid indefinitely. See README for what that trades away and what the real controls are.
@@ -36,7 +36,7 @@ resource "aws_secretsmanager_secret" "master" {
   description = "resolver store master credential ({username, password} JSON). Consumed by RDS Proxy and by the composed connection URL. No rotation schedule — see modules/resolver-db/README.md."
   kms_key_id  = var.kms_key_arn
 
-  recovery_window_in_days = 7
+  recovery_window_in_days = var.ephemeral ? 0 : 7
   tags                    = var.tags
 }
 
@@ -108,15 +108,13 @@ resource "aws_vpc_security_group_ingress_rule" "proxy_from_lambda" {
   referenced_security_group_id = var.gateway_security_group_id
 }
 
-# The watcher host lives in the peered default VPC, so it is admitted by CIDR rather than by SG reference
-# (cross-VPC SG references need a shared-VPC/ENI relationship that peering alone doesn't give).
-resource "aws_vpc_security_group_ingress_rule" "proxy_from_peer" {
-  security_group_id = aws_security_group.proxy.id
-  description       = "Postgres from the peered VPC carrying the singleton watcher host."
-  ip_protocol       = "tcp"
-  from_port         = 5432
-  to_port           = 5432
-  cidr_ipv4         = var.peer_cidr_block
+resource "aws_vpc_security_group_ingress_rule" "proxy_from_watcher" {
+  security_group_id            = aws_security_group.proxy.id
+  description                  = "Postgres from the host carrying the singleton watcher."
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = var.watcher_security_group_id
 }
 
 resource "aws_vpc_security_group_egress_rule" "proxy_to_db" {
@@ -132,7 +130,7 @@ resource "aws_vpc_security_group_egress_rule" "proxy_to_db" {
 
 resource "aws_db_instance" "this" {
   # checkov:skip=CKV_AWS_157:Single-AZ by design — the store holds ≤1 day of re-derivable resolution state and a failover replica doubles the fixed monthly cost.
-  # checkov:skip=CKV_AWS_293:Deletion protection IS enabled (deletion_protection = true below); checkov misreads the attribute on some versions.
+  # checkov:skip=CKV_AWS_293:Deletion protection is enabled for durable environments; only explicit ephemeral environments disable it.
   # checkov:skip=CKV_AWS_353:Performance Insights adds cost for a t4g.micro whose query set is four statements; CloudWatch metrics suffice.
   # checkov:skip=CKV_AWS_354:Performance Insights is off, so its KMS key is moot.
   identifier     = "oxide-${var.name}"
@@ -157,9 +155,9 @@ resource "aws_db_instance" "this" {
 
   backup_retention_period   = var.backup_retention_days
   copy_tags_to_snapshot     = true
-  deletion_protection       = true
-  skip_final_snapshot       = false
-  final_snapshot_identifier = "oxide-${var.name}-final"
+  deletion_protection       = !var.ephemeral
+  skip_final_snapshot       = var.ephemeral
+  final_snapshot_identifier = var.ephemeral ? null : "oxide-${var.name}-final"
 
   auto_minor_version_upgrade      = true
   performance_insights_enabled    = false

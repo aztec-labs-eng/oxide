@@ -11,7 +11,7 @@ terraform {
 # Shared substrate for the per-version TEE fleets. A fleet is an Auto Scaling group of Nitro hosts
 # (one enclave per host) behind a per-version ALB + Fargate router, with a per-version registrar
 # Lambda that registers each new enclave on L1/L2 before it receives traffic. This module owns the
-# once-per-account pieces — everything IAM-shaped plus the deployment-env-wide network, container, and discovery
+# once-per-account pieces — everything IAM-shaped plus the env-wide network, container, and discovery
 # substrate:
 #
 #   - the private subnet tier + one NAT gateway: hosts and the registrar Lambda run there with no
@@ -66,7 +66,7 @@ data "aws_subnets" "public" {
 # TEE hosts hold no public address and admit no inbound traffic: the only way to reach an enclave is
 # ALB -> router -> private IP. Their egress (ECR, S3, SSM, package mirrors) and the registrar
 # Lambda's (L1 RPC, Aztec node, CRS) go out through a single NAT gateway. One gateway, not one per
-# AZ: it is a per-deployment-env cost that must not scale with live versions, and an AZ-level outage on the
+# AZ: it is a per-env cost that must not scale with live versions, and an AZ-level outage on the
 # fleet is a capacity event the ASG already handles by replacement.
 
 data "aws_subnet" "nat_public" {
@@ -86,13 +86,13 @@ data "aws_subnet" "nat_public" {
 
 resource "aws_eip" "nat" {
   domain = "vpc"
-  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.deployment_env_name}-nat" })
+  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-nat" })
 }
 
 resource "aws_nat_gateway" "fleet" {
   allocation_id = aws_eip.nat.id
   subnet_id     = data.aws_subnet.nat_public.id
-  tags          = merge(var.tags, { Name = "oxide-tee-fleet-${var.deployment_env_name}" })
+  tags          = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}" })
 }
 
 resource "aws_subnet" "private" {
@@ -101,12 +101,12 @@ resource "aws_subnet" "private" {
   vpc_id            = local.vpc_id
   availability_zone = each.key
   cidr_block        = each.value
-  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.deployment_env_name}-private-${each.key}" })
+  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-private-${each.key}" })
 }
 
 resource "aws_route_table" "private" {
   vpc_id = local.vpc_id
-  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.deployment_env_name}-private" })
+  tags   = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-private" })
 }
 
 resource "aws_route" "private_default" {
@@ -129,7 +129,7 @@ resource "aws_vpc_endpoint" "s3" {
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.private.id]
-  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.deployment_env_name}-s3" })
+  tags              = merge(var.tags, { Name = "oxide-tee-fleet-${var.env_name}-s3" })
 }
 
 # ---------- EIF artifacts bucket ----------
@@ -138,15 +138,16 @@ resource "aws_vpc_endpoint" "s3" {
 # hardware), measures PCR0 locally, and uploads the artifact here; every fleet host downloads the
 # exact same bytes at boot. Content is reproducible from the repo, so no access logging.
 module "eif_bucket" {
-  source      = "../secure-bucket"
-  name        = "oxide-tee-eif-${var.deployment_env_name}-${var.account_id}"
-  kms_key_arn = var.kms_key_arn
+  source        = "../secure-bucket"
+  name          = "oxide-tee-eif-${var.env_name}-${var.account_id}"
+  kms_key_arn   = var.kms_key_arn
+  force_destroy = var.force_destroy_bucket
 }
 
 # ---------- ECS cluster (router services) ----------
 
 resource "aws_ecs_cluster" "fleet" {
-  name = "oxide-tee-fleet-${var.deployment_env_name}"
+  name = "oxide-tee-fleet-${var.env_name}"
 
   setting {
     name  = "containerInsights"
@@ -161,7 +162,7 @@ resource "aws_ecs_cluster" "fleet" {
 # registers an instance only after its enclave is registered on L1 and consumed on L2, so presence +
 # HEALTHY here means "safe to hand out to users".
 resource "aws_service_discovery_http_namespace" "fleet" {
-  name        = "oxide-tee-${var.deployment_env_name}"
+  name        = "oxide-tee-${var.env_name}"
   description = "TEE fleet discovery: teeAddress -> host, per version service."
 }
 
@@ -170,10 +171,10 @@ resource "aws_service_discovery_http_namespace" "fleet" {
 # Per-version ALBs share this SG. Both ports stay open because the per-version deploy selects HTTP
 # or HTTPS from the DNS/certificate handles published for this deployment env.
 resource "aws_security_group" "alb" {
-  name        = "oxide-tee-fleet-alb-${var.deployment_env_name}"
+  name        = "oxide-tee-fleet-alb-${var.env_name}"
   description = "Per-version TEE fleet ALBs"
   vpc_id      = local.vpc_id
-  tags        = merge(var.tags, { Name = "oxide-tee-fleet-alb-${var.deployment_env_name}" })
+  tags        = merge(var.tags, { Name = "oxide-tee-fleet-alb-${var.env_name}" })
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
@@ -204,10 +205,10 @@ resource "aws_vpc_security_group_egress_rule" "alb_all" {
 # Router Fargate tasks. Inbound only from the ALBs; outbound open (ECR pull, Cloud Map + CloudWatch
 # APIs, and the fleet hosts' proxy port).
 resource "aws_security_group" "router" {
-  name        = "oxide-tee-router-${var.deployment_env_name}"
+  name        = "oxide-tee-router-${var.env_name}"
   description = "TEE fleet router tasks"
   vpc_id      = local.vpc_id
-  tags        = merge(var.tags, { Name = "oxide-tee-router-${var.deployment_env_name}" })
+  tags        = merge(var.tags, { Name = "oxide-tee-router-${var.env_name}" })
 }
 
 resource "aws_vpc_security_group_ingress_rule" "router_from_alb" {
@@ -229,10 +230,10 @@ resource "aws_vpc_security_group_egress_rule" "router_all" {
 # Registrar Lambda ENIs. Egress-only: it dials host proxies on private IPs and reaches L1/L2/CRS
 # through the NAT.
 resource "aws_security_group" "registrar" {
-  name        = "oxide-tee-registrar-${var.deployment_env_name}"
+  name        = "oxide-tee-registrar-${var.env_name}"
   description = "TEE fleet registrar Lambda"
   vpc_id      = local.vpc_id
-  tags        = merge(var.tags, { Name = "oxide-tee-registrar-${var.deployment_env_name}" })
+  tags        = merge(var.tags, { Name = "oxide-tee-registrar-${var.env_name}" })
 }
 
 resource "aws_vpc_security_group_egress_rule" "registrar_all" {
@@ -249,10 +250,10 @@ resource "aws_vpc_security_group_egress_rule" "registrar_all" {
 # down would cut them off. This group admits exactly two sources and nothing else.
 
 resource "aws_security_group" "host" {
-  name        = "oxide-tee-fleet-host-${var.deployment_env_name}"
+  name        = "oxide-tee-fleet-host-${var.env_name}"
   description = "TEE fleet hosts: router + registrar ingress only."
   vpc_id      = local.vpc_id
-  tags        = merge(var.tags, { Name = "oxide-tee-fleet-host-${var.deployment_env_name}" })
+  tags        = merge(var.tags, { Name = "oxide-tee-fleet-host-${var.env_name}" })
 }
 
 resource "aws_vpc_security_group_ingress_rule" "host_from_router" {
@@ -295,7 +296,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
 }
 
 resource "aws_iam_role" "router_task" {
-  name               = "oxide-tee-router-${var.deployment_env_name}"
+  name               = "oxide-tee-router-${var.env_name}"
   description        = "TEE fleet router task role: Cloud Map discovery + fleet-load metric."
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
@@ -325,7 +326,7 @@ resource "aws_iam_role_policy" "router_task" {
 }
 
 resource "aws_iam_role" "router_execution" {
-  name               = "oxide-tee-router-exec-${var.deployment_env_name}"
+  name               = "oxide-tee-router-exec-${var.env_name}"
   description        = "TEE fleet router execution role: ECR pull + awslogs."
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
@@ -365,7 +366,7 @@ data "aws_iam_policy_document" "lambda_trust" {
 }
 
 resource "aws_iam_role" "registrar" {
-  name               = "oxide-tee-registrar-${var.deployment_env_name}"
+  name               = "oxide-tee-registrar-${var.env_name}"
   description        = "Per-version registrar Lambdas: register new fleet enclaves on L1/L2, then admit them to Cloud Map and release their launch hook."
   assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
 }
@@ -389,20 +390,20 @@ data "aws_iam_policy_document" "registrar" {
       "ssm:GetParameter",
       "ssm:GetParameters",
     ]
-    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.deployment_env_name}/*"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/*"]
   }
   statement {
     sid       = "DenyRelayerKey"
     effect    = "Deny"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
-    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.deployment_env_name}/versions/*/relayer-key"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.env_name}/versions/*/relayer-key"]
   }
   statement {
     sid     = "ReadEnvSecrets"
     actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
     resources = [
-      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.deployment_env_name}/tee-registrar-key-*",
-      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.deployment_env_name}/l1-rpc-url-*",
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/tee-registrar-key-*",
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.env_name}/l1-rpc-url-*",
     ]
   }
   statement {
@@ -473,7 +474,7 @@ resource "aws_iam_role_policy" "registrar" {
 # Host journals + user-data boot logs. Hosts are replaced on every failure, so this is the only
 # record that outlives an instance — an ABANDONed boot is diagnosed from its `boot` stream here.
 resource "aws_cloudwatch_log_group" "tee_host" {
-  name              = "/oxide/${var.deployment_env_name}/tee-host"
+  name              = "/oxide/${var.env_name}/tee-host"
   retention_in_days = 30
   tags              = var.tags
 }
@@ -551,9 +552,9 @@ resource "aws_iam_role_policy" "host_fleet" {
 # ---------- L1 send-lock table ----------
 
 # Lease table serializing L1 sends per sender EOA (items keyed by address). Every version's
-# registrar Lambda signs with the shared per-deployment-env key and holds its lease while registering.
+# registrar Lambda signs with the shared per-env key and holds its lease while registering.
 resource "aws_dynamodb_table" "l1_lock" {
-  name         = "oxide-l1-lock-${var.deployment_env_name}"
+  name         = "oxide-l1-lock-${var.env_name}"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "LockId"
 
@@ -570,7 +571,7 @@ resource "aws_dynamodb_table" "l1_lock" {
 # Per-IP ingress meters for the fleet routers: one item per (client IP, window), TTL-expired. The
 # budget ceiling lives in the SSM knob below, not here.
 resource "aws_dynamodb_table" "ip_budget" {
-  name         = "oxide-tee-ip-budget-${var.deployment_env_name}"
+  name         = "oxide-tee-ip-budget-${var.env_name}"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "IpWindow"
 
@@ -590,7 +591,7 @@ resource "aws_dynamodb_table" "ip_budget" {
 # MB of ingress one client IP may spend per window; routers re-read it each minute, so
 # `put-parameter --overwrite` retunes a live fleet. Terraform seeds the value once, never reverts it.
 resource "aws_ssm_parameter" "ip_budget_mb" {
-  name        = "/oxide/${var.deployment_env_name}/shared/fleet/ip-budget-mb"
+  name        = "/oxide/${var.env_name}/shared/fleet/ip-budget-mb"
   description = "Per-client-IP TEE ingress budget in MB per window (default window: one hour). Hand-tunable; applies within a minute."
   type        = "String"
   value       = "2048"
@@ -605,7 +606,7 @@ resource "aws_ssm_parameter" "ip_budget_mb" {
 
 # Associated to each version's ALB by the per-version deploy.
 resource "aws_wafv2_web_acl" "tee_fleet" {
-  name  = "oxide-tee-fleet-${var.deployment_env_name}"
+  name  = "oxide-tee-fleet-${var.env_name}"
   scope = "REGIONAL"
 
   default_action {
@@ -627,7 +628,7 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
       }
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "oxide-tee-fleet-geo-block-${var.deployment_env_name}"
+        metric_name                = "oxide-tee-fleet-geo-block-${var.env_name}"
         sampled_requests_enabled   = true
       }
     }
@@ -635,7 +636,7 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
 
   visibility_config {
     cloudwatch_metrics_enabled = true
-    metric_name                = "oxide-tee-fleet-webacl-${var.deployment_env_name}"
+    metric_name                = "oxide-tee-fleet-webacl-${var.env_name}"
     sampled_requests_enabled   = true
   }
 
@@ -647,22 +648,22 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
 # All fleet alarms publish here: this one, and the per-version set the deploy creates (03/04-register)
 # and teardown deletes.
 resource "aws_sns_topic" "fleet_alarms" {
-  name = "oxide-tee-fleet-alarms-${var.deployment_env_name}"
+  name = "oxide-tee-fleet-alarms-${var.env_name}"
   tags = var.tags
 }
 
-# The registrar key is shared by every version's registrar, so this gauge is deployment-env-level
+# The registrar key is shared by every version's registrar, so this gauge is env-level
 # (modules/otel-collector declares its version-free dimension set); the per-version fee-juice alarm
 # lives with the version. The balance only moves when a registrar spends, so datapoints are sparse:
 # ignore missing data and alarm on the latest reading.
 resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
-  alarm_name        = "oxide-tee-registrar-eth-low-${var.deployment_env_name}"
+  alarm_name        = "oxide-tee-registrar-eth-low-${var.env_name}"
   alarm_description = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
   namespace         = "Oxide"
   metric_name       = "oxide.tee_registrar.eth_balance"
   dimensions = {
     "service.name"                = "oxide-tee-registrar"
-    "deployment.environment.name" = var.deployment_env_name
+    "deployment.environment.name" = var.env_name
   }
   statistic           = "Minimum"
   period              = 300
@@ -679,7 +680,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
 
 module "registrar_key" {
   source      = "../secrets"
-  name        = "oxide/${var.deployment_env_name}/tee-registrar-key"
+  name        = "oxide/${var.env_name}/tee-registrar-key"
   description = "TEE fleet registrar EOA private key. 32-byte hex. Funded for registration gas only; registration is permissionless so it holds no other authority. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = var.kms_key_arn
 

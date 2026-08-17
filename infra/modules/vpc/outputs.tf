@@ -4,12 +4,12 @@ output "vpc_id" {
 }
 
 output "cidr_block" {
-  description = "VPC CIDR. Peers add this to their route tables."
+  description = "VPC CIDR."
   value       = aws_vpc.this.cidr_block
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs (NAT gateway lives in the first)."
+  description = "Public subnet IDs. The NAT gateway and the service host both live in the first."
   value       = aws_subnet.public[*].id
 }
 
@@ -19,7 +19,7 @@ output "private_subnet_ids" {
 }
 
 output "private_route_table_id" {
-  description = "Private route table. A VPC peering route to the peer's CIDR is added here."
+  description = "Private route table."
   value       = aws_route_table.private.id
 }
 

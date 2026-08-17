@@ -10,9 +10,9 @@ import { erc20Abi } from 'viem';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import {
-  type DeploymentEnvManifestPublicConfig,
-  resolveDeploymentEnvManifest,
-} from './config/deployment_env_manifest.js';
+  type EnvManifestPublicConfig,
+  resolveEnvManifest,
+} from './config/env_manifest.js';
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
@@ -42,8 +42,8 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(runConfig.readL1RpcUrl);
 
-  const manifest = await resolveDeploymentEnvManifest({
-    deploymentEnvManifestUrl: runConfig.deploymentEnvManifestUrl,
+  const manifest = await resolveEnvManifest({
+    envManifestUrl: runConfig.envManifestUrl,
     version: runConfig.version,
   });
   const config = withResolvedSubsidyManagers(runConfig, manifest.publicConfig);
@@ -212,11 +212,11 @@ async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: E
 }
 
 /**
- * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the deployment env manifest's
+ * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the env manifest's
  * published defaults. Only resolves (and requires) the withdrawal manager when the withdrawals or epoch-proofs
  * mode is active and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
  */
-function withResolvedSubsidyManagers(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
+function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,
     depositSubsidyManager: resolveSubsidyManager({
@@ -240,7 +240,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
 }
 
 function relayerDeploymentFromConfig(
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   chainId: bigint,
   modes: RelayerMode[],
 ): RelayerDeployment {
@@ -262,7 +262,7 @@ function relayerDeploymentFromConfig(
 /** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */
 async function startDepositRelayer(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,
@@ -300,7 +300,7 @@ async function startDepositRelayer(
 /** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
 function startL1OperationRelayer(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
   l1TxUtils: QueuedL1TxUtils | undefined,
@@ -326,7 +326,7 @@ function startL1OperationRelayer(
 
 function startFpcFunderCaller(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   l1TxUtils: QueuedL1TxUtils,
   priceOracle: ChainlinkPriceOracle,
 ): FpcFunderCaller {

@@ -1,0 +1,166 @@
+# Oxide dev keys — the RESOLVER's. The protocol's are next door in
+# infra/oxide/bootstrap/stacks/30-keys/keys/dev.keys.yaml, under its own root and its own state.
+#
+# Nothing straddles. The two deployers are independent EOAs that each need funding; no contract on
+# either side checks the other's `msg.sender`, and no address here is derived from oxide's deployer.
+# The one handover between the layers is ownership of the ENS name, which `01-ens` sets the resolver
+# on as this key.
+#
+# Every identity ARN this manifest depends on lives in envs/dev.tfvars and is a PLACEHOLDER. An apply
+# fails loudly on them (IAM rejects a non-existent principal in a trust policy); it will not silently
+# provision a key nobody can administer.
+
+version: 1
+project: oxide
+
+signers:
+  - id: ops
+    # The Identity Center AdministratorAccess role, the only human signer this env has.
+    # PLACEHOLDER — see the note at the top of the file.
+    sso_role_arns: ["arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2"]
+    users: ["randy@aztec-labs.com"]
+
+keys:
+  # ---------------------------------------------------------------------------
+  # Provisioned here
+  # ---------------------------------------------------------------------------
+  - id: deployer
+    owner: oxide
+    use_case: A1
+    tier: kms
+    blast_radius_tier: governance
+    signs: the resolver's L1 contract deploys — AccountRegistry + SIPAFactory, DepositFeeStore, the resolver-proof verifier, the ERC-4337 stack — and the ENS setResolver
+    rotatable: true
+    blast_radius: Owns the ENS name and every contract it deploys until renounce; testnet funds only.
+    # The id is `deployer`, the same as the protocol's, deliberately: `deployerAccount(state)`
+    # resolves it through whichever layer's key prefix the caller is in, so one code path serves both
+    # and the namespace does the work. The KMS key names are what tell them apart in the console.
+
+    provision:
+      name: oxide-dev-resolver-deployer
+      description: Oxide dev resolver deployer — forge --aws signer for the resolver's contracts
+      byok: false
+      # `oxide resolver contracts` broadcasts from this key, and `01-ens` sets the resolver as it.
+      # The ENS name has to be owned by THIS address, not the protocol's deployer — on a rebuilt env
+      # that is free, and on a live one it is a one-time name transfer.
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
+      two_person_rule: >-
+        accepted-risk: testnet. It deploys contracts holding no value and owns a testnet name. The
+        mainnet resolver deployer is a one-shot laptop run and must not copy this.
+
+  - id: resolver-record-owner
+    owner: oxide
+    use_case: A2
+    tier: kms
+    blast_radius_tier: governance
+    signs: the resolver record's creation and every version-cutover repoint
+    rotatable: true
+    blast_radius: Redirects all future deposits for the name on this testnet.
+
+    provision:
+      name: oxide-dev-resolver-record-owner
+      description: Oxide dev resolver record owner — signs resolverSignup and each cutover repoint
+      byok: false
+      human_signers: [ops]
+      # Both paths, deliberately, and they do different jobs. The workload grant keeps the resolver
+      # cutover unattended, which is what makes this env rebuildable on a loop; the human signers
+      # exist so the A2 path can be exercised on purpose — assume the signer role, sign by hand,
+      # confirm the key policy admits it.
+      #
+      # With both present the human gate is a REHEARSAL PATH, NOT A CONTROL: anything that can reach
+      # oxide-resolver-deploy can sign. That is acceptable here — a testnet name, testnet deposits —
+      # and must not be copied to mainnet, where the resolver's prod manifest deliberately provisions
+      # no key at all pending the resolver custody question.
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
+      two_person_rule: >-
+        accepted-risk: testnet, and not enforced here — a workload grant coexists with the human
+        signers (see above). Mainnet's record is already bound to a live address, so its key is a
+        BYOK import that cannot be rehearsed; this rehearses the A2 signer path without gating the
+        rebuild loop on a human.
+
+  # ---------------------------------------------------------------------------
+  # Declared
+  # ---------------------------------------------------------------------------
+  - id: domain-owner
+    owner: oxide
+    use_case: A3
+    tier: kms
+    blast_radius_tier: governance
+    signs: NameClaims against this env's AccountRegistry
+    rotatable: true
+    blast_radius: A leak mints arbitrary names against the dev AccountRegistry.
+    # Held by oxide here, unlike prod: this env deploys its own AccountRegistry and stages
+    # account-service. Migrating it needs kms-signer wired into account-service.
+
+  - id: paymaster-signer
+    owner: oxide
+    use_case: A3
+    tier: kms
+    blast_radius_tier: routine
+    signs: ERC-4337 paymaster sponsorship approvals
+    rotatable: false
+    blast_radius: A leak sponsors arbitrary userOps until the paymaster's deposit is drained.
+    # Live whenever pimlico-api-key is unseeded — the two are a boot-time either/or. Not rotatable
+    # because OxidePaymaster.signer is immutable, so moving it means redeploying the paymaster.
+
+  - id: bundler
+    owner: oxide
+    use_case: A4
+    tier: kms
+    blast_radius_tier: routine
+    signs: EntryPoint handleOps bundles
+    rotatable: true
+    blast_radius: Gas only.
+    # Same either/or as paymaster-signer.
+
+  - id: resolver-circuit
+    owner: oxide
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: secp256k1
+    wrap_reason: unsupported-operation
+    justification: >-
+      The resolver multiplies this key by a public tweak (privateKeyTweakMul in
+      yarn-project/resolver-lib/src/resolution.ts) before the ECDH step, so the raw scalar has to
+      be in the resolver's process. KMS offers no scalar arithmetic.
+    expiry: "2027-02-01"
+    signs: nothing — it is derivation material, not a signer
+    rotatable: false
+    blast_radius: A leak breaks deposit privacy for the name on this testnet.
+
+  - id: l2-resolver-account
+    owner: oxide
+    tier: kms-wrapped
+    blast_radius_tier: routine
+    scheme: grumpkin
+    wrap_reason: unsupported-curve
+    justification: Same Schnorr-over-Grumpkin constraint as the protocol's operator account.
+    expiry: "2027-02-01"
+    signs: SIPA discovery notes broadcast on L2
+    rotatable: true
+    blast_radius: Loss stalls deposit discovery.
+
+# ---------------------------------------------------------------------------
+# Credentials that are not keys
+# ---------------------------------------------------------------------------
+secrets:
+  - id: pimlico-api-key
+    owner: oxide
+    what: Pimlico bundler and verifying paymaster; its presence switches account-service off its own keys
+    leak_cost: spends-money
+    rotation: provider
+
+  - id: pimlico-sponsorship-policy-id
+    owner: oxide
+    what: Pimlico sponsorship policy the paymaster charges against
+    leak_cost: spends-money
+    rotation: provider
+
+# ---------------------------------------------------------------------------
+# Absent on purpose
+# ---------------------------------------------------------------------------
+#
+# The protocol's deployer, the TEE registrar, the L2 operator account, both enclave keys and the
+# relayer's are the protocol manifest's — this layer reads none of them.
+#
+# The one EC2 keypair per env, `oxide-resolver-<env>`, is not a signing key.

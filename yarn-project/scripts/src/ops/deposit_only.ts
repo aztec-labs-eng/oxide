@@ -1,6 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -33,7 +33,7 @@ async function main() {
     portal: true,
   });
   const account = accounts[alias];
-  const tokenAddr = env.tokenAddress();
+  const tokenAddr = config.tokenAddress();
 
   console.log(`Minting ${amount} TST to ${l1Client.account.address}`);
   await l1Client.waitForTransactionReceipt({

@@ -28,7 +28,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const REWARD = 10n ** 18n;
-/** The l1-operations mode never touches the portal; the deployment env manifest just needs a syntactically valid address. */
+/** The l1-operations mode never touches the portal; the env manifest just needs a syntactically valid address. */
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 
 describe('e2e_l1_operation_relayer_submission', () => {
@@ -68,7 +68,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
-      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
+      const envManifestPath = path.join(dir, 'env-manifest.json');
       const store = await openSqliteStateStore(statePath, {
         chainId,
         portal: DUMMY_PORTAL,
@@ -84,14 +84,14 @@ describe('e2e_l1_operation_relayer_submission', () => {
       try {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
-        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+        await writeRelayerEnvManifest(envManifestPath, {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
         });
 
         const relayerConfig: RunConfig = {
-          deploymentEnvManifestUrl: deploymentEnvManifestPath,
+          envManifestUrl: envManifestPath,
           version: 'local',
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -195,12 +195,12 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 });
 
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
+async function writeRelayerEnvManifest(
+  envManifestPath: string,
   args: { rollupVersion: bigint; sipaBroadcaster: string; operationExecutor: Address },
 ): Promise<void> {
   await writeFile(
-    deploymentEnvManifestPath,
+    envManifestPath,
     JSON.stringify(
       {
         schemaVersion: '3',

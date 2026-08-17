@@ -39,7 +39,7 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
+ * Operations submit through the env manifest's published OperationExecutor for the version. Wherever
  * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
@@ -56,7 +56,7 @@ export interface L1OperationsSubmissionConfig {
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
 export interface RunConfig {
-  deploymentEnvManifestUrl: string;
+  envManifestUrl: string;
   version: string;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
@@ -123,7 +123,7 @@ export interface StateConfig {
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions {
-  deploymentEnvManifest?: string;
+  envManifest?: string;
   version?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;

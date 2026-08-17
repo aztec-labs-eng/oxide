@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+#
+# The one entrypoint. A thin bash dispatcher, deliberately: the first thing it runs,
+# `oxide bootstrap`, creates the state bucket on an empty AWS account, so it cannot depend on
+# compiled TypeScript.
+#
+# Two kinds of target sit behind it. `bootstrap`, `secrets` and `contracts` are bash scripts that run
+# before any build exists and drive a foreign toolchain; they take the env as ENV_NAME. Everything
+# else is a compiled TypeScript orchestrator under yarn-project/scripts/dest/deploy/, exec'd here
+# directly and taking the env as a flag. `oxide` takes `--env <e>` everywhere, validates it, and
+# re-emits whichever form the target wants, so no target can fall back to its own `dev` default.
+#
+# Usage: oxide --help
+
+set -euo pipefail
+
+# Resolve through symlinks: the repo-root `oxide` is one, and the entrypoints are found relative to
+# the real file, not the link.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  LINK_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in /*) ;; *) SOURCE="$LINK_DIR/$SOURCE" ;; esac
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+SUPPORTED="dev, staging, prod"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+oxide — the deploy dispatcher.
+
+Order, and what repeats:
+
+  once per account:      bootstrap → secrets → contracts
+  once per environment:  resolver contracts → resolver services
+  per release:           version seed → version deploy → resolver cutover
+
+`resolver services` is the bringup and runs once, before the first `resolver cutover`. Only
+`version` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
+
+Commands:
+
+  oxide bootstrap        [apply|destroy] --env <e> [--yes]
+  oxide secrets          --env <e>
+  oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
+                         [--verify-only] [--no-verify] [--yes]
+
+  oxide resolver <verb>  contracts | services | cutover        (oxide resolver --help)
+  oxide relayer <verb>   stage | seed                          (oxide relayer --help)
+  oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
+
+Every command takes --env <dev|staging|prod>.
+EOF
+}
+
+usage_resolver() {
+  cat <<'EOF'
+oxide resolver — the resolver and account-service an environment holds for its whole life, plus the
+go-live. `services` builds images and applies Terraform; `cutover` does neither.
+
+  oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
+  oxide resolver services  --env <e> [--from <step>] [--to <step>] [--only <step>] [--force]
+  oxide resolver cutover   --env <e> --version <v> [--plan]
+EOF
+}
+
+usage_relayer() {
+  cat <<'EOF'
+oxide relayer — the relayer, a deployable of its own: one host per (env, version), its own image and
+its own signing key. Two versions' relayers run side by side through a migration.
+
+  oxide relayer seed     --env <e> --version <v> --relayer-key 0x… [--force] [--plan]
+  oxide relayer stage    --env <e> --version <v> [--force] [--plan]
+
+`relayer seed` seeds the version's L1 signer. The protocol inputs are seeded by `oxide version seed`.
+EOF
+}
+
+usage_version() {
+  cat <<'EOF'
+oxide version — one release of the oxide protocol. Nothing here is outward-facing: a version is
+invisible until `oxide resolver cutover` points something at it.
+
+  oxide version deploy   --env <e> --version <v> [--from <s>] [--to <s>] [--only <s>] [--plan]
+                         [--force] [--yes]
+  oxide version seed     --env <e> --version <v> --aztec-node-url <url> [--rollup-version N]
+                         [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]
+  oxide version import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
+  oxide version teardown --env <e> --version <v> [--complete] [--yes]
+EOF
+}
+
+# Pull --env out of the argument list into ENV_NAME and leave the rest in
+# ARGS. HELP is set when the caller asked for help instead of a run, in which case no env is needed.
+ENV_NAME=""
+ARGS=()
+HELP=false
+take_env() {
+  ENV_NAME=""
+  ARGS=()
+  HELP=false
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --env)
+        [ "$#" -ge 2 ] || die "$1 requires a value (one of: $SUPPORTED)"
+        ENV_NAME="$2"
+        shift 2
+        ;;
+      -h | --help)
+        HELP=true
+        shift
+        ;;
+      *)
+        ARGS+=("$1")
+        shift
+        ;;
+    esac
+  done
+  [ "$HELP" = false ] || return 0
+  [ -n "$ENV_NAME" ] || die "--env is required (one of: $SUPPORTED)"
+  case "$ENV_NAME" in
+    dev | staging | prod) ;;
+    *) die "env '$ENV_NAME' not supported. Supported: $SUPPORTED." ;;
+  esac
+}
+
+# The remaining arguments after take_env, safe to expand when none are left.
+rest() { echo "${ARGS[@]+"${ARGS[@]}"}"; }
+
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# Exec a typed orchestrator. Cold start: the CLI itself must be compiled before it can run, and on an
+# unbuilt checkout that has to happen before the first deploy decision — so build once, here, rather
+# than failing with a missing file. `version deploy`'s own `build` step then re-runs idempotently.
+exec_cli() {
+  local name="$1"
+  shift
+  local cli="$REPO_ROOT/yarn-project/scripts/dest/deploy/${name}.js"
+
+  # The orchestrators reach AWS through the SDK, which takes the region from the environment.
+  export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
+  export AWS_REGION="$AWS_DEFAULT_REGION"
+  export AWS_PAGER=""
+
+  if [ ! -f "$cli" ]; then
+    echo "== ${name}.js not built — running deploy/build/repo.sh first ==" >&2
+    "$SCRIPT_DIR/build/repo.sh"
+  fi
+  exec node "$cli" "$@"
+}
+
+case "${1:-}" in
+  '' | -h | --help | help)
+    usage
+    exit 0
+    ;;
+esac
+GROUP="$1"
+shift
+
+case "$GROUP" in
+  bootstrap)
+    take_env "$@"
+    [ "$HELP" = false ] || { usage; exit 0; }
+    export ENV_NAME
+    exec "$SCRIPT_DIR/bootstrap.sh" ${ARGS[@]+"${ARGS[@]}"}
+    ;;
+
+  secrets)
+    take_env "$@"
+    [ "$HELP" = false ] || { usage; exit 0; }
+    [ "${#ARGS[@]}" -eq 0 ] || die "oxide secrets takes no arguments (got: $(rest))"
+    export ENV_NAME
+    exec "$SCRIPT_DIR/secrets.sh"
+    ;;
+
+  contracts)
+    take_env "$@"
+    [ "$HELP" = false ] || { usage; exit 0; }
+    export ENV_NAME
+    exec "$SCRIPT_DIR/contracts.sh" ${ARGS[@]+"${ARGS[@]}"}
+    ;;
+
+  resolver)
+    VERB="${1:-}"
+    case "$VERB" in
+      '' | -h | --help)
+        usage_resolver
+        exit 0
+        ;;
+    esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_resolver; exit 0; }
+    case "$VERB" in
+      # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli, where the
+      # bringup is spelled `services` here because that is what it does.
+      contracts) exec_cli resolver_contracts_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      services) exec_cli resolver_cli bringup --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      cutover) exec_cli resolver_cli cutover --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'resolver $VERB' (one of: contracts, services, cutover)" ;;
+    esac
+    ;;
+
+  relayer)
+    VERB="${1:-}"
+    case "$VERB" in
+      '' | -h | --help)
+        usage_relayer
+        exit 0
+        ;;
+    esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_relayer; exit 0; }
+    case "$VERB" in
+      stage | seed) exec_cli relayer_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'relayer $VERB' (one of: stage, seed)" ;;
+    esac
+    ;;
+
+  version)
+    VERB="${1:-}"
+    case "$VERB" in
+      '' | -h | --help)
+        usage_version
+        exit 0
+        ;;
+    esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_version; exit 0; }
+    case "$VERB" in
+      # A deploy is version_cli's default branch: it takes no subcommand word, and a stray one would
+      # be read as a flagless argument and silently ignored.
+      deploy) exec_cli version_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      seed | import | teardown)
+        exec_cli version_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
+        ;;
+      *) die "unknown command 'version $VERB' (one of: deploy, seed, import, teardown)" ;;
+    esac
+    ;;
+
+  *)
+    die "unknown command '$GROUP' (one of: bootstrap, secrets, contracts, resolver, relayer, version). See oxide --help."
+    ;;
+esac

@@ -1,14 +1,14 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { IFPCFunderAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
-import { type Address, type Hex, createPublicClient, createWalletClient, formatUnits, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { type Address, createPublicClient, createWalletClient, formatUnits, http } from 'viem';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import { type FundedDeposit, waitForFPCDepositToBeClaimableAndClaim } from '../../lib/fpc_claims.js';
@@ -31,28 +31,28 @@ const FPC_SWAP_POLL_MS = 10_000;
  * {@link FPC_FUNDER_TOKENS} tokens, waits until a relayer swaps them into fee juice, and claims the
  * resulting deposit on L2 for the funder's beneficiary (the operator account sends the claim) — this part
  * runs on every invocation, since a swapped funder is empty again. Set OXIDE_SKIP_FPC_CLAIM=true to stop
- * after the swap; the deposit stays claimable and a later claim takes it. Test deployment envs only — the
+ * after the swap; the deposit stays claimable and a later claim takes it. Test envs only — the
  * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
  *
- *   --deployment-env dev --version v4 [--plan]
+ *   --env dev --version v4 [--plan]
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const skipFpcClaim = process.env.OXIDE_SKIP_FPC_CLAIM === 'true';
 
   if (!version) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
-  if (profileFor(deploymentEnv).l1Token !== 'deploy-test') {
+  if (profileFor(env).l1Token !== 'deploy-test') {
     throw new Error(
-      `08-fund-subsidies: '${deploymentEnv}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`,
+      `08-fund-subsidies: '${env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`,
     );
   }
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = VersionState.forEnv(env, version);
 
   const [token, depositSubsidyManager, withdrawalSubsidyManager, fpcFunder, chainId, l1RpcUrl] = await Promise.all([
     state.token(),
@@ -114,7 +114,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (shortfalls.length > 0) {
-    const deployer = privateKeyToAccount((await state.deployerKey()) as Hex);
+    const deployer = await deployerAccount(state);
     const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
     for (const [label, address, amount] of shortfalls) {
       console.error(`Minting ${formatUnits(amount, decimals)} tokens to the ${label} (${address})...`);
@@ -148,8 +148,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       functionName: 'L2_BENEFICIARY',
     }),
   );
-  await hydrateProcessEnvFor(deploymentEnv, version);
-  const operatorAlias = await mirrorOperatorFromSsm(deploymentEnv, version);
+  await hydrateProcessEnvFor(env, version);
+  const operatorAlias = await mirrorOperatorFromSsm(env, version);
   const ctx = await setupContext({ aliases: [operatorAlias] });
   await waitForFPCDepositToBeClaimableAndClaim(
     ctx.node,

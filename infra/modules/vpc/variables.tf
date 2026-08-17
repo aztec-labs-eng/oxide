@@ -8,7 +8,7 @@ variable "name" {
 }
 
 variable "cidr_block" {
-  description = "VPC CIDR. Split into two /20 public and two /20 private subnets. Must not overlap the peered default VPC."
+  description = "VPC CIDR. Split into two /20 public and two /20 private subnets."
   type        = string
   default     = "10.20.0.0/16"
   validation {

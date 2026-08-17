@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Bucket name (globally unique). Convention: `oxide-<deployment-env>-<purpose>`."
+  description = "Bucket name (globally unique). Convention: `oxide-<env>-<purpose>`."
   type        = string
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.name))
@@ -26,6 +26,12 @@ variable "log_prefix" {
   description = "Object-key prefix inside the log bucket. Defaults to `<name>/` so multiple sources don't collide."
   type        = string
   default     = ""
+}
+
+variable "force_destroy" {
+  description = "Delete all object versions when the bucket is destroyed. Enable only for disposable environments."
+  type        = bool
+  default     = false
 }
 
 variable "tags" {

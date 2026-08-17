@@ -19,9 +19,13 @@ variable "instance_type" {
 }
 
 variable "vpc_id" {
-  description = "VPC ID for the security group. Default empty = use the region's default VPC. Must match the VPC the host is launched into."
+  description = "VPC the host runs in. The security group is created here and `subnet_id` must belong to it."
   type        = string
-  default     = ""
+}
+
+variable "subnet_id" {
+  description = "Subnet the launch template puts the host in. Public unless `associate_public_ip` is false, so the EIP can attach and SSM/ECR are reachable without a NAT."
+  type        = string
 }
 
 variable "ami_id" {

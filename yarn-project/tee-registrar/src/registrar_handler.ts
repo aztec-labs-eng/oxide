@@ -1,5 +1,5 @@
 import { admitInstance } from '@oxide/deploy-lib/cloudmap.js';
-import { hydrateProcessEnvFor, requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
+import { hydrateProcessEnvFor, requireEnv } from '@oxide/deploy-lib/env.js';
 import { publishFleetBalanceMetrics } from '@oxide/deploy-lib/fleet_balances.js';
 import { resolveInstancePrivateIp, waitForEnclave } from '@oxide/deploy-lib/host_probe.js';
 import { L1Lock, l1LockTable } from '@oxide/deploy-lib/l1_lock.js';
@@ -42,20 +42,33 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
     console.log(`ignoring transition ${detail.LifecycleTransition}`);
     return;
   }
-  const deploymentEnv = requireDeploymentEnv(requireEnv('OXIDE_DEPLOYMENT_ENV'));
-  const version = requireEnv('OXIDE_VERSION');
-  const cloudMapServiceId = requireEnv('OXIDE_CLOUDMAP_SERVICE_ID');
+  const env = requireEnv(requireEnvVar('OXIDE_ENV'));
+  const version = requireEnvVar('OXIDE_VERSION');
+  const cloudMapServiceId = requireEnvVar('OXIDE_CLOUDMAP_SERVICE_ID');
   const region = process.env.AWS_REGION ?? 'us-east-1';
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = VersionState.forEnv(env, version);
 
   // The registrar signs L1 txs with its own funded key; pin it before the hydrate so the
-  // deployer-key setIfUnset never wins.
-  process.env.L1_PRIVATE_KEY = await state.registrarKey();
-  await hydrateProcessEnvFor(deploymentEnv, version);
+  // deployer-key setIfUnset never wins. KMS when `30-keys` has provisioned the key, the raw secret
+  // otherwise — pinning either slot makes the hydrate leave both alone.
+  const registrarKeyArn = await state.signingKeyArn('tee-registrar');
+  if (registrarKeyArn) {
+    const address = await state.signingKeyAddress('tee-registrar');
+    if (!address) {
+      throw new Error(
+        `${state.keyParam('tee-registrar', 'arn')} is set but ${state.keyParam('tee-registrar', 'address')} is not.`,
+      );
+    }
+    process.env.OXIDE_L1_KMS_KEY_ID = registrarKeyArn;
+    process.env.OXIDE_L1_KMS_ADDRESS = address;
+  } else {
+    process.env.L1_PRIVATE_KEY = await state.registrarKey();
+  }
+  await hydrateProcessEnvFor(env, version);
 
   // Gas gauges for the low-balance alarms; never blocks a registration.
   try {
-    await publishFleetBalanceMetrics(deploymentEnv, version);
+    await publishFleetBalanceMetrics(env, version);
   } catch (err) {
     console.warn(`balance metrics skipped: ${(err as Error).message}`);
   }
@@ -84,7 +97,7 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
     await waitForEnclave(url, 10 * 60 * 1000);
     const l1Lock = new L1Lock(
       new DynamoDBClient({ region }),
-      l1LockTable(deploymentEnv),
+      l1LockTable(env),
       `${detail.EC2InstanceId}#${randomUUID()}`,
     );
     const { ethAddress } = await registerTeeInstance(url, { version, state, l1Lock });
@@ -117,7 +130,7 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
   }
 }
 
-function requireEnv(name: string): string {
+function requireEnvVar(name: string): string {
   const v = process.env[name];
   if (!v) {
     throw new Error(`${name} is required`);

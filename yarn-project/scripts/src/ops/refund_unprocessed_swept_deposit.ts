@@ -6,7 +6,7 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
@@ -87,21 +87,21 @@ async function main() {
 
   // Same discovery path as ops:refund-swept-deposit: the AccountRegistry record names the resolver whose L2
   // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
-  const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
-  const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = env.accountRegistryAddress();
+  const chain = createEthereumChain([config.ethereumHost()], Number(config.requireEnvVar('L1_CHAIN_ID'))).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(config.ethereumHost()), ccipRead: false });
+  const registry = config.accountRegistryAddress();
   const bootstrap = deriveBootstrapKey(stored.secret).address;
-  const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
+  const l1Account = predictAccountAddressLocally(config.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
     throw new Error(`${alias} has no AccountRegistry record — it can hold no SIPA deposits.`);
   }
 
   const sender =
-    env.resolverL2Address() ??
+    config.resolverL2Address() ??
     AztecAddress.fromStringUnsafe((await readResolver(publicClient, registry, user.resolver)).l2Address);
   await wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
-  const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerSipaBroadcaster(node, wallet, config.sipaBroadcasterAddress());
   const notes = await fetchSipaNotes(broadcaster, recipient);
   if (notes.length === 0) {
     throw new Error(`${alias} has no SIPA notes — nothing to refund.`);
@@ -111,7 +111,7 @@ async function main() {
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks. The leaf's subtree filled at
   // sweep time, so the same window bounds the MessageSent scan.
   const head = await publicClient.getBlockNumber();
-  const lookback = env.logLookbackBlocks();
+  const lookback = config.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
   const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;

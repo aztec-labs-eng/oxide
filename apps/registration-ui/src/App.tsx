@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 
-import { currentDeployment, fetchDeploymentEnvManifest, type DeploymentEnvManifest } from './deployment-env-manifest.ts';
+import { currentDeployment, fetchEnvManifest, type EnvManifest } from './env-manifest.ts';
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; manifest: DeploymentEnvManifest }
+  | { kind: 'ready'; manifest: EnvManifest }
   | { kind: 'error'; message: string };
 
 export function App() {
@@ -12,7 +12,7 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchDeploymentEnvManifest()
+    fetchEnvManifest()
       .then(manifest => {
         if (!cancelled) setState({ kind: 'ready', manifest });
       })

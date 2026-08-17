@@ -8,16 +8,19 @@ terraform {
   }
 }
 
-# The scoped per-version deploy role. This is the role the oxide repo's
-# per-version deploy workflow assumes via GitHub OIDC to stand up a
+# The scoped per-version deploy role — the protocol's, and only the protocol's. The resolver and
+# the relayer are deployables of their own and write their own grants in their own trees; this module
+# is not shared with them.
+#
+# This is the role the oxide repo's per-version deploy workflow assumes via GitHub OIDC to stand up a
 # (portal, L2 token, enclave) tuple. It is deliberately NOT PowerUserAccess and
 # NOT terraform-admin:
 #
 #   - It can read the deployer key + L1 RPC URL from Secrets Manager, push the
 #     two enclave images to ECR, launch a Nitro host from the shared launch
 #     template (RunInstances + a tightly-scoped PassRole on the host role),
-#     drive the host over SSM Run Command, read/write the lane's SSM params,
-#     and sync + invalidate the deployment-env manifest / static-site CloudFront origins.
+#     drive the host over SSM Run Command, read/write the protocol's SSM params,
+#     and sync + invalidate the env manifest CloudFront origin.
 #   - It can never mutate IAM. A permissions boundary attached to the role caps
 #     its effective permissions to the deploy service set and explicitly denies
 #     every IAM write action, so even a future over-broad inline policy cannot
@@ -29,8 +32,8 @@ terraform {
 # boundary is the real ceiling.
 
 locals {
-  ssm_param_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_path_prefix}/*"
-  secrets_arn    = "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${var.secrets_name_prefix}/*"
+  ssm_param_arns = [for p in var.ssm_path_prefixes : "arn:aws:ssm:${var.region}:${var.account_id}:parameter${p}/*"]
+  secrets_arns   = [for n in var.secret_names : "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${n}-*"]
   run_doc_arn    = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
   instance_arn   = "arn:aws:ec2:${var.region}:${var.account_id}:instance/*"
   volume_arn     = "arn:aws:ec2:${var.region}:${var.account_id}:volume/*"
@@ -40,7 +43,7 @@ locals {
   keypair_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
   image_arn      = "arn:aws:ec2:${var.region}::image/*"
   s3_object_arns = [for arn in local.bucket_arns : "${arn}/*"]
-  bucket_arns    = concat([var.manifest_bucket_arn], var.static_site_bucket_arns)
+  bucket_arns    = [var.manifest_bucket_arn]
 
   launch_tpl_arn = "arn:aws:ec2:${var.region}:${var.account_id}:launch-template/*"
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
@@ -48,120 +51,6 @@ locals {
   events_arn     = "arn:aws:events:${var.region}:${var.account_id}:rule/oxide-tee-*"
   alarm_arn      = "arn:aws:cloudwatch:${var.region}:${var.account_id}:alarm:oxide-tee-*"
   slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
-}
-
-# The role + its GitHub-OIDC trust are built by the shared github-oidc module (see
-# the `module "oidc"` call at the bottom); this module layers on the bespoke
-# permissions boundary + inline policies the deploy role needs.
-
-# ---------- Permissions boundary ----------
-
-data "aws_iam_policy_document" "boundary" {
-  # Ceiling: the deploy role may only ever touch this service set, regardless of
-  # what its own inline policies say.
-  statement {
-    sid    = "DeployServiceCeiling"
-    effect = "Allow"
-    actions = [
-      "s3:*",
-      "ecr:*",
-      "ssm:*",
-      "ec2:*",
-      "secretsmanager:*",
-      "cloudfront:*",
-      "kms:*",
-      "logs:*",
-      "lambda:*",
-      "sts:GetCallerIdentity",
-      "iam:PassRole",
-      "iam:GetRole",
-      "iam:GetRolePolicy",
-      "iam:ListRolePolicies",
-      "iam:GetInstanceProfile",
-      # TEE fleet services (per-version ASG + ALB + router ECS service + registrar Lambda +
-      # lifecycle-hook EventBridge rule + Cloud Map service). iam:CreateServiceLinkedRole is the one
-      # IAM write admitted through the ceiling: AWS auto-creates the ecs/elb/autoscaling
-      # service-linked roles on first use, and the inline grant below pins the exact services.
-      "autoscaling:*",
-      "elasticloadbalancing:*",
-      # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach
-      # only; Web ACL create/delete stays in terraform and never runs under this role.
-      "wafv2:AssociateWebACL",
-      "wafv2:DisassociateWebACL",
-      "wafv2:GetWebACLForResource",
-      "ecs:*",
-      "lambda:*",
-      "events:*",
-      "servicediscovery:*",
-      # Cloud Map register/deregister manages Route 53 health checks with the caller's credentials,
-      # even for custom-health services in HTTP namespaces.
-      "route53:CreateHealthCheck",
-      "route53:GetHealthCheck",
-      "route53:UpdateHealthCheck",
-      "route53:DeleteHealthCheck",
-      "iam:CreateServiceLinkedRole",
-    ]
-    resources = ["*"]
-  }
-
-  dynamic "statement" {
-    for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
-    iterator = fleet_zone
-
-    content {
-      sid    = "FleetDnsRecords"
-      effect = "Allow"
-      actions = [
-        "route53:ChangeResourceRecordSets",
-        "route53:ListResourceRecordSets",
-      ]
-      resources = [fleet_zone.value]
-    }
-  }
-
-  # Floor: no IAM mutation, no org/account control — ever. This is the invariant
-  # that keeps a deploy from minting or widening a role.
-  statement {
-    sid    = "DenyIamAndOrgWrites"
-    effect = "Deny"
-    actions = [
-      "iam:CreateRole",
-      "iam:DeleteRole",
-      "iam:UpdateRole",
-      "iam:UpdateAssumeRolePolicy",
-      "iam:AttachRolePolicy",
-      "iam:DetachRolePolicy",
-      "iam:PutRolePolicy",
-      "iam:DeleteRolePolicy",
-      "iam:PutRolePermissionsBoundary",
-      "iam:DeleteRolePermissionsBoundary",
-      "iam:CreatePolicy",
-      "iam:DeletePolicy",
-      "iam:CreatePolicyVersion",
-      "iam:DeletePolicyVersion",
-      "iam:CreateUser",
-      "iam:DeleteUser",
-      "iam:CreateAccessKey",
-      "iam:PutUserPolicy",
-      "iam:AttachUserPolicy",
-      "iam:CreateInstanceProfile",
-      "iam:DeleteInstanceProfile",
-      "iam:AddRoleToInstanceProfile",
-      "iam:RemoveRoleFromInstanceProfile",
-      "iam:CreateOpenIDConnectProvider",
-      "iam:DeleteOpenIDConnectProvider",
-      "organizations:*",
-      "account:*",
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_policy" "boundary" {
-  name        = "oxide-${var.name}-boundary"
-  description = "Permissions boundary for the oxide ${var.name} role. Caps effective permissions to the deploy service set and denies all IAM mutation."
-  policy      = data.aws_iam_policy_document.boundary.json
-  tags        = var.tags
 }
 
 # ---------- Inline policy: artifacts (ECR, S3, CloudFront, Secrets, SSM params, KMS) ----------
@@ -221,7 +110,7 @@ data "aws_iam_policy_document" "artifacts" {
     sid       = "SecretsRead"
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [local.secrets_arn]
+    resources = local.secrets_arns
   }
 
   statement {
@@ -236,7 +125,19 @@ data "aws_iam_policy_document" "artifacts" {
       "ssm:AddTagsToResource",
       "ssm:ListTagsForResource",
     ]
-    resources = [local.ssm_param_arn]
+    resources = local.ssm_param_arns
+  }
+
+  # Handles this role takes from another layer. Read-only and named one by one — the layer that owns
+  # a parameter is the only thing that writes it.
+  dynamic "statement" {
+    for_each = length(var.readonly_ssm_parameter_arns) > 0 ? [1] : []
+    content {
+      sid       = "SsmParamsReadOnly"
+      effect    = "Allow"
+      actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+      resources = var.readonly_ssm_parameter_arns
+    }
   }
 
   statement {
@@ -252,6 +153,30 @@ data "aws_iam_policy_document" "artifacts" {
       "kms:ReEncrypt*",
     ]
     resources = [var.kms_key_arn]
+  }
+
+  # The deploy applies infra/oxide/version, so it reads and writes that root's state objects — and only
+  # those: `state_key_prefix` keeps it off the hand-applied bootstrap's states, which share the
+  # bucket. Locking is the S3 lock object beside the state (`use_lockfile`), not a DynamoDB table —
+  # which is why the boundary needs no dynamodb.
+  dynamic "statement" {
+    for_each = var.state_bucket_arn != "" ? [1] : []
+    content {
+      sid       = "TerraformStateObjects"
+      effect    = "Allow"
+      actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+      resources = ["${var.state_bucket_arn}/${var.state_key_prefix}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.state_bucket_arn != "" ? [1] : []
+    content {
+      sid       = "TerraformStateBucket"
+      effect    = "Allow"
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketVersioning"]
+      resources = [var.state_bucket_arn]
+    }
   }
 }
 
@@ -273,7 +198,7 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ssm:resourceTag/oxide:tier"
-      values   = ["tee-host", "svc-host", "relayer-host"]
+      values   = ["tee-host"]
     }
   }
 
@@ -293,20 +218,15 @@ data "aws_iam_policy_document" "compute" {
     sid     = "Ec2RunInstances"
     effect  = "Allow"
     actions = ["ec2:RunInstances"]
-    resources = concat(
-      [
-        local.instance_arn,
-        local.volume_arn,
-        local.eni_arn,
-        local.sg_arn,
-        local.subnet_arn,
-        local.keypair_arn,
-        local.image_arn,
-      ],
-      var.launch_template_arn != "" ? [var.launch_template_arn] : [],
-      var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [],
-      var.relayer_launch_template_arn != "" ? [var.relayer_launch_template_arn] : [],
-    )
+    resources = [
+      local.instance_arn,
+      local.volume_arn,
+      local.eni_arn,
+      local.sg_arn,
+      local.subnet_arn,
+      local.keypair_arn,
+      local.image_arn,
+    ]
   }
 
   statement {
@@ -352,74 +272,19 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ec2:ResourceTag/oxide:tier"
-      values   = ["tee-host", "svc-host", "relayer-host"]
+      values   = ["tee-host"]
     }
   }
 
   statement {
-    sid    = "Ec2ElasticIps"
-    effect = "Allow"
-    actions = [
-      "ec2:AllocateAddress",
-      "ec2:AssociateAddress",
-      "ec2:DisassociateAddress",
-      "ec2:ReleaseAddress",
-    ]
-    resources = ["*"] # EIP APIs are largely non-resource-scopable; the boundary keeps this in ec2.
-  }
-
-  statement {
-    sid     = "PassHostRole"
-    effect  = "Allow"
-    actions = ["iam:PassRole"]
-    resources = concat(
-      [var.host_role_arn],
-      var.service_host_role_arn != "" ? [var.service_host_role_arn] : [],
-      var.relayer_host_role_arn != "" ? [var.relayer_host_role_arn] : [],
-    )
+    sid       = "PassHostRole"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [var.host_role_arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
       values   = ["ec2.amazonaws.com"]
-    }
-  }
-
-  # The resolver gateway's Lambda function is created and updated imperatively by the deploy (Terraform owns only its
-  # substrate), so the deploy role manages the function itself — scoped to that one name prefix.
-  dynamic "statement" {
-    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
-    content {
-      sid    = "ResolverGatewayFunction"
-      effect = "Allow"
-      actions = [
-        "lambda:CreateFunction",
-        "lambda:GetFunction",
-        "lambda:GetFunctionConfiguration",
-        "lambda:UpdateFunctionCode",
-        "lambda:UpdateFunctionConfiguration",
-        "lambda:PutFunctionConcurrency",
-        "lambda:AddPermission",
-        "lambda:RemovePermission",
-        "lambda:GetPolicy",
-        "lambda:TagResource",
-        "lambda:ListTags",
-      ]
-      resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
-    content {
-      sid       = "PassResolverGatewayRole"
-      effect    = "Allow"
-      actions   = ["iam:PassRole"]
-      resources = [var.resolver_gateway_execution_role_arn]
-      condition {
-        test     = "StringEquals"
-        variable = "iam:PassedToService"
-        values   = ["lambda.amazonaws.com"]
-      }
     }
   }
 }
@@ -431,8 +296,6 @@ data "aws_iam_policy_document" "compute" {
 # Customer-managed rather than inline: the three policy documents together exceed the role's
 # 10,240-character aggregate inline-policy quota; a managed policy has its own 6,144-character quota.
 data "aws_iam_policy_document" "fleet" {
-  count = var.fleet_enabled ? 1 : 0
-
   statement {
     effect = "Allow"
     actions = [
@@ -589,21 +452,6 @@ data "aws_iam_policy_document" "fleet" {
     resources = ["*"]
   }
 
-  dynamic "statement" {
-    for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
-    iterator = fleet_zone
-
-    content {
-      sid    = "FleetDnsRecords"
-      effect = "Allow"
-      actions = [
-        "route53:ChangeResourceRecordSets",
-        "route53:ListResourceRecordSets",
-      ]
-      resources = [fleet_zone.value]
-    }
-  }
-
   statement {
     effect = "Allow"
     actions = [
@@ -663,60 +511,27 @@ data "aws_iam_policy_document" "fleet" {
 }
 
 resource "aws_iam_policy" "fleet" {
-  count = var.fleet_enabled ? 1 : 0
-
-  name        = "oxide-${var.name}-fleet"
-  description = "Fleet deploy permissions for the oxide ${var.name} role (ASG, ALB, ECS router, registrar Lambda, Cloud Map)."
-  policy      = data.aws_iam_policy_document.fleet[0].json
-  tags        = var.tags
+  name        = "${var.role_name}-fleet"
+  description = "Fleet deploy permissions for ${var.role_name} (ASG, ALB, ECS router, registrar Lambda, Cloud Map)."
+  policy      = data.aws_iam_policy_document.fleet.json
 }
 
-# Attached here, not through github-oidc's managed_policy_arns: that map keys on the ARN, which is
-# unknown at plan time for a policy created in the same apply.
 resource "aws_iam_role_policy_attachment" "fleet" {
-  count = var.fleet_enabled ? 1 : 0
-
-  role       = module.oidc.role_names[var.name]
-  policy_arn = aws_iam_policy.fleet[0].arn
+  role       = var.role_name
+  policy_arn = aws_iam_policy.fleet.arn
 }
 
-# ---------- Role + trust + inline policies, via the shared github-oidc module ----------
-
-# The role name (oxide-<name>), the GitHub-OIDC trust (scoped subjects, wildcard-
-# tail rejection), and the two inline policies above are all minted by github-oidc.
-# This module supplies the boundary (passed as permissions_boundary) and the inline
-# policy documents; the fleet managed policy attaches to the role above.
-module "oidc" {
-  source       = "../github-oidc"
-  account_id   = var.account_id
-  provider_arn = var.oidc_provider_arn
-
-  roles = {
-    (var.name) = {
-      description          = var.description
-      subject_patterns     = var.subject_patterns
-      max_session_seconds  = var.max_session_seconds
-      permissions_boundary = aws_iam_policy.boundary.arn
-      inline_policies = {
-        artifacts = data.aws_iam_policy_document.artifacts.json
-        compute   = data.aws_iam_policy_document.compute.json
-      }
-    }
-  }
+# The role and its permissions boundary are owned by the 10-core state. This
+# module owns only the resource-specific policies and attaches them after all
+# producer states exist.
+resource "aws_iam_role_policy" "artifacts" {
+  name   = "artifacts"
+  role   = var.role_name
+  policy = data.aws_iam_policy_document.artifacts.json
 }
 
-# Preserve the live role + inline policies across the move into github-oidc — the
-# role name (oxide-deploy) is unchanged, so this is a state rename, not a replace.
-# The key is the single instantiated role ("deploy"); this module has one consumer.
-moved {
-  from = aws_iam_role.this
-  to   = module.oidc.aws_iam_role.this["deploy"]
-}
-moved {
-  from = aws_iam_role_policy.artifacts
-  to   = module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]
-}
-moved {
-  from = aws_iam_role_policy.compute
-  to   = module.oidc.aws_iam_role_policy.inline["deploy:compute"]
+resource "aws_iam_role_policy" "compute" {
+  name   = "compute"
+  role   = var.role_name
+  policy = data.aws_iam_policy_document.compute.json
 }

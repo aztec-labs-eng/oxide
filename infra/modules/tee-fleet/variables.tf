@@ -1,9 +1,9 @@
-variable "deployment_env_name" {
+variable "env_name" {
   description = "Environment name (dev/staging/prod)."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
-    error_message = "deployment_env_name must be a short lowercase slug."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.env_name))
+    error_message = "env_name must be a short lowercase slug."
   }
 }
 
@@ -73,6 +73,12 @@ variable "host_proxy_port" {
 
 variable "container_insights" {
   description = "Enable Container Insights on the fleet ECS cluster: per-task router CPU/memory/network metrics. Costs ~10-15 custom metrics per live version service."
+  type        = bool
+  default     = false
+}
+
+variable "force_destroy_bucket" {
+  description = "Delete all EIF object versions during destroy. Enable only for disposable environments."
   type        = bool
   default     = false
 }

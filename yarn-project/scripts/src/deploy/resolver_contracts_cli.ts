@@ -1,0 +1,70 @@
+import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
+
+import { runAsScript } from '../lib/entrypoint.js';
+import { run as envL1Step } from './steps/resolver_contracts.js';
+import { run as publishStep } from './steps/publish_manifest.js';
+
+/**
+ * Unit 1 of the deploy: the resolver contracts an environment holds for the life of the environment,
+ * deployed once and never per version. The registry stack (resolver-proof verifier + ZKTranscriptLib,
+ * AccountRegistry + SIPAFactory, DepositFeeStore), plus the ERC-4337 stack where the profile provisions
+ * it. Every version's Pool reads `sipaImplementation()` off this one AccountRegistry at genesis and never
+ * touches it again, so this runs before the first portal and then stays put.
+ *
+ * It takes nothing from the protocol. Its inputs are the chain, a funded deployer, and — on an env whose
+ * profile says `supplied` — the domain owner, which is an address we are handed rather than a key we hold.
+ *
+ *   oxide resolver contracts --env <name> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
+ *
+ * Steps: 01-contracts, 02-publish. Needs admin creds (not the deploy role). Prerequisites: the infra
+ * bootstrap, `deploy/secrets.sh`, then `deploy/contracts.sh`.
+ */
+
+const STEPS = ['01-contracts', '02-publish'] as const;
+type EnvContractsStep = (typeof STEPS)[number];
+
+function log(msg: string): void {
+  process.stderr.write(`${msg}\n`);
+}
+
+function selectSteps(args: readonly string[]): EnvContractsStep[] {
+  const only = parseStringFlag(args, 'only');
+  if (!only) {
+    return [...STEPS];
+  }
+  if (!STEPS.includes(only as EnvContractsStep)) {
+    throw new Error(`unknown --only step '${only}' (one of: ${STEPS.join(', ')}).`);
+  }
+  return [only as EnvContractsStep];
+}
+
+async function runStep(step: EnvContractsStep, env: Env, force: boolean): Promise<void> {
+  if (step === '01-contracts') {
+    await envL1Step({ env, force });
+  } else {
+    await publishStep({ env });
+  }
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const env = parseEnvFlag(argv);
+  const force = argv.includes('--force');
+  const steps = selectSteps(argv);
+  const state = ResolverState.forEnv(env);
+
+  const deployer = await deployerAddress(state);
+  log(`\noxide resolver contracts: env=${env} deployer=${deployer} steps=${steps.join(',')}`);
+
+  for (const step of steps) {
+    log(`\n════════ ${step} ════════`);
+    await runStep(step, env, force);
+  }
+
+  log(`\nEcosystem contracts complete for '${env}': ${JSON.stringify(await state.getContracts())}`);
+  log(`\nNext: oxide resolver services --env ${env}`);
+}
+
+runAsScript(import.meta.url, main);

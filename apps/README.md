@@ -6,7 +6,7 @@ Top-level home for the browser-facing artifact that falls out of the dev pipelin
 | --- | --- | --- |
 | `registration-ui/` | Vite + React shell. Renders the title `Oxide TEE Registration (dev)` and the current portal address from `dev.json`. | Wallet flow, end-to-end TEE registration pipeline, archiver Lambda. |
 
-It ships as a deployable *shell* so the deploy's static-site sync has something to push at the bucket provisioned by the infra `static-site` module. The shell is not a placeholder for visual design work — it is a functional smoke target. The portal address rendered on the page should always match the current `dev.json` entry; a wrong address is a real signal that deployment-env-manifest refresh broke.
+It ships as a deployable *shell* so the deploy's static-site sync has something to push at the bucket provisioned by the infra `static-site` module. The shell is not a placeholder for visual design work — it is a functional smoke target. The portal address rendered on the page should always match the current `dev.json` entry; a wrong address is a real signal that env-manifest refresh broke.
 
 ## Why `apps/` lives at the repo root
 
@@ -19,9 +19,9 @@ If a future app does need to share TypeScript code with `yarn-project/`, the cle
 
 ## `dev.json` URL resolution
 
-The app reads the deployment-env-manifest document published by the deploy's deployment-env-manifest step. The URL it fetches is **relative by default** (`/dev.json`) and overridable via the build-time `VITE_DEPLOYMENT_ENV_MANIFEST_URL` env var, which the static-site sync sets to the deployment-env-manifest CloudFront URL.
+The app reads the env-manifest document published by the deploy's env-manifest step. The URL it fetches is **relative by default** (`/dev.json`) and overridable via the build-time `VITE_ENV_MANIFEST_URL` env var, which the static-site sync sets to the env-manifest CloudFront URL.
 
-Once the deployment-env-manifest lives behind a stable root-domain CNAME, the default can be hardcoded.
+Once the env-manifest lives behind a stable root-domain CNAME, the default can be hardcoded.
 
 ## Tests
 

@@ -6,17 +6,17 @@ Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
 The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
+It reads the contract deployment addresses from the env manifest (`--env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
 
 Run `oxide-relayer run --help` for the full option list.
 
 ## How to run it
 
-The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the version to serve, a funded L1 signer, and a writable path for its SQLite state:
+The relayer needs an L1 RPC, an Aztec node, the env manifest with the version to serve, a funded L1 signer, and a writable path for its SQLite state:
 
 ```bash
 oxide-relayer run \
-  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
+  --env-manifest https://<oxide-env-manifest>/prod.json \
   --version v4 \
   --read-l1-rpc https://<ethereum-rpc> \
   --aztec-node https://<aztec-node> \

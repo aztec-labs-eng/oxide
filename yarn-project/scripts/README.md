@@ -8,7 +8,7 @@ Every L2 tx is paid by its sender from that account's own fee-juice balance, bri
 ## Prerequisites
 
 - A built workspace (`bootstrap.sh` at the repo root)
-- AWS credentials for the target env (SSO profile) — the deploy reads/writes `/oxide/<deployment-env>/…` SSM
+- AWS credentials for the target env (SSO profile) — the deploy reads/writes `/oxide/<env>/…` SSM
 - A Sepolia RPC endpoint and a funded Sepolia EOA for the manual ops. `deploy:gen-eth-key` will mint one
   for you; top it up via a faucet (~0.1 ETH is plenty).
 - `cp .env.example .env` and fill in as you go. The ops scripts read their config from `.env`.
@@ -27,19 +27,22 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 Portal deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
 per-version tuple — the refund verifiers + `OxidePortal` on L1 (forge), then
 `OxideTokenContract` on L2 wired to the portal — stands up the enclave fleet, registers it,
-and writes every address to version-scoped SSM (`/oxide/<deployment-env>/versions/<version>/*`):
+and writes every address to version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
 ```bash
-deploy/deploy seed --deployment-env dev --version v4 --aztec-node-url https://<node>/ \
+oxide version seed --env dev --version v4 --aztec-node-url https://<node>/ \
   --fpc-beneficiary 0x<bytes32 L2 address the FPCFunder deposits fee juice to>
-deploy/deploy --deployment-env dev --version v4
+oxide version deploy --env dev --version v4
 ```
+
+That leaves v4 deployed but unreachable — the resolver still points at whatever was live before.
+`oxide resolver cutover --env dev --version v4` is the go-live.
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
 `FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` /
 `TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the env
-registry `<deployment-env>.json` publishes the same tuple).
+registry `<env>.json` publishes the same tuple).
 
 ## 2. Create L2 accounts
 
@@ -60,7 +63,7 @@ the name to a fresh SIPA via CCIP-read, mints TST on Sepolia and transfers it th
 for a relayer to sweep it into the portal (the `Sweep` event carries the L1→L2 inbox leaf).
 
 ```bash
-yarn workspace @oxide/scripts ops:register-name --deployment-env dev --alias alice
+yarn workspace @oxide/scripts ops:register-name --env dev --alias alice
 # → prints the registered name, e.g. alice.oxidedev.eth
 yarn workspace @oxide/scripts ops:mint-and-deposit alice.oxidedev.eth 1000
 yarn workspace @oxide/scripts ops:balance-of alice

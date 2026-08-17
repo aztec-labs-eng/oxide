@@ -1,27 +1,24 @@
 name: infra-bootstrap-plan
 
-# Plan-only CI for infra/bootstrap. It NEVER applies — applying mutates
-# IAM and is a hand-run local operation by an SSO Admin (see
-# infra/bootstrap/README.md). This workflow assumes the read-only
-# `oxide-ci-readonly` role and produces a plan for review; there is no standing
-# Admin credential anywhere.
-#
-# Meaningful only after the first local apply has created the state backend.
-
 on:
   pull_request:
     paths:
-      - "infra/bootstrap/**"
+      - "infra/oxide/**"
+      - "infra/resolver/bootstrap/**"
+      - "infra/resolver/envs.json"
+      - "infra/relayer/bootstrap/**"
+      - "infra/relayer/envs.json"
       - "infra/modules/**"
+      - "deploy/bootstrap.sh"
+      - "deploy/util/terraform-stack.sh"
       - ".github/workflows/infra-bootstrap.yml"
+      - ".github/workflows/infra-bootstrap-plan-stack.yml"
   workflow_dispatch:
     inputs:
-      deployment_env:
-        description: "Target deployment env (selects deployment-envs/<deployment-env>.tfvars + state key)."
+      env:
+        description: Target env.
         type: choice
-        options:
-          - dev
-          - staging
+        options: [dev, staging]
         default: dev
 
 permissions:
@@ -29,85 +26,153 @@ permissions:
   id-token: write
 
 concurrency:
-  group: infra-bootstrap-plan-${{ github.event.inputs.deployment_env || 'dev' }}-${{ github.ref }}
+  group: infra-bootstrap-plan-${{ github.event.inputs.env || 'dev' }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Keep in lockstep with infra/bootstrap/versions.tf and the version used for local
-  # applies (a newer minor rewrites S3 state to a format an older binary can't read).
-  TF_VERSION: "1.14.9"
-  AWS_REGION: us-east-1
-  TF_DEPLOYMENT_ENV: ${{ github.event.inputs.deployment_env || 'dev' }}
-
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra/bootstrap
-    steps:
-      - uses: actions/checkout@v4
+  plan-wave-00:
+    name: wave 00 / ${{ matrix.stack }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [00-backend]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
+  plan-wave-10:
+    name: wave 10 / ${{ matrix.stack }}
+    needs: plan-wave-00
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [10-core]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      - name: terraform fmt
-        working-directory: infra
-        run: terraform fmt -check -recursive
+  plan-wave-20:
+    name: wave 20 / ${{ matrix.stack }}
+    needs: plan-wave-10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stack: [20-platform, 20-tee-fleet, 20-tee-ami]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      # The target account comes from the deployment env's tfvars — the same source of truth a
-      # local apply uses — so a second account never needs a second repo variable.
-      - name: Resolve deployment env account
-        id: env-config
-        run: |
-          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars")"
-          [ -n "$account_id" ] || { echo "no account_id in deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" >&2; exit 1; }
-          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+  plan-wave-30:
+    name: wave 30 / ${{ matrix.stack }}
+    needs: plan-wave-20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        # 30-keys is absent on purpose: its modules come from the private aztec-labs-eng/kms repo
+        # over SSH, and oxide-ci-readonly has no deploy key, so `terraform init` cannot resolve them.
+        # It is planned by hand with the rest of wave 30 until that repo is reachable from CI.
+        stack: [30-observability, 30-access]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
 
-      - name: Configure AWS credentials (OIDC → oxide-ci-readonly)
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
-          aws-region: ${{ env.AWS_REGION }}
+  # The resolver's own bootstrap. Linear rather than fanned out: the gateway is granted on the
+  # secret ARNs the edge creates, and the stores read the gateway's security group back.
+  plan-resolver-00:
+    name: resolver / ${{ matrix.stack }}
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [00-core]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
+      root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
+      tfvars_dir: infra/resolver/bootstrap/envs
+      state_prefix: oxide-resolver
+      envs_json_dir: infra/resolver
 
-      - name: Enable S3 backend
-        run: mv backend.s3.tf.disabled backend.s3.tf
+  plan-resolver-10:
+    name: resolver / ${{ matrix.stack }}
+    needs: plan-resolver-00
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [10-network]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
+      root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
+      tfvars_dir: infra/resolver/bootstrap/envs
+      state_prefix: oxide-resolver
+      envs_json_dir: infra/resolver
 
-      # -backend-config overrides the dev-hardcoded bucket/key in the template so a
-      # dispatch for another deployment env reads that deployment env's own state.
-      - name: terraform init
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
-            -backend-config="key=oxide-infra/${TF_DEPLOYMENT_ENV}/terraform.tfstate"
+  plan-resolver-20:
+    name: resolver / ${{ matrix.stack }}
+    needs: plan-resolver-10
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [20-edge]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
+      root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
+      tfvars_dir: infra/resolver/bootstrap/envs
+      state_prefix: oxide-resolver
+      envs_json_dir: infra/resolver
 
-      - name: terraform validate
-        run: terraform validate
+  plan-resolver-20-data:
+    name: resolver / ${{ matrix.stack }}
+    needs: plan-resolver-20
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [20-data]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
+      root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
+      tfvars_dir: infra/resolver/bootstrap/envs
+      state_prefix: oxide-resolver
+      envs_json_dir: infra/resolver
 
-      # -lock=false: ci-readonly has no DynamoDB write, and a read-only plan
-      # never needs the state lock.
-      #
-      # -refresh=false: this job validates the configuration diff a PR proposes, against the state as recorded.
-      # Refreshing would additionally read every managed resource's live value, including the composed
-      # connection-URL secrets — data-plane reads that ci-readonly deliberately lacks, and that would mean handing a
-      # PR-assumable role the resolver store's credential. Drift detection belongs to the hand-run apply, which
-      # refreshes under SSO admin.
-      - name: terraform plan
-        run: terraform plan -input=false -lock=false -refresh=false -var-file="deployment-envs/${TF_DEPLOYMENT_ENV}.tfvars" -out=tfplan
+  plan-resolver-30:
+    name: resolver / ${{ matrix.stack }}
+    needs: plan-resolver-20-data
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [30-access]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: ${{ matrix.stack }}
+      root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
+      tfvars_dir: infra/resolver/bootstrap/envs
+      state_prefix: oxide-resolver
+      envs_json_dir: infra/resolver
 
-      - name: Render plan to job summary
-        run: |
-          {
-            echo '## terraform plan (`'"${TF_DEPLOYMENT_ENV}"'`)'
-            echo '```'
-            terraform show -no-color tfplan
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload plan
-        uses: actions/upload-artifact@v4
-        with:
-          name: tfplan-${{ env.TF_DEPLOYMENT_ENV }}
-          path: infra/bootstrap/tfplan
-          retention-days: 5
+  # The relayer's bootstrap is one flat root, so it plans as a single job with no wave around it.
+  plan-relayer:
+    name: relayer / bootstrap
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: bootstrap
+      root_dir: infra/relayer/bootstrap
+      tfvars_dir: infra/relayer/bootstrap/envs
+      state_prefix: oxide-relayer
+      envs_json_dir: infra/relayer

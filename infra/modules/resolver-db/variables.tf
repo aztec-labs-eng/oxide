@@ -31,8 +31,8 @@ variable "gateway_security_group_id" {
   type        = string
 }
 
-variable "peer_cidr_block" {
-  description = "CIDR of the peered VPC carrying the singleton watcher host. Admitted to the proxy on 5432 by CIDR — peering gives no cross-VPC SG references."
+variable "watcher_security_group_id" {
+  description = "Security group of the host carrying the singleton watcher. Admitted to the proxy on 5432."
   type        = string
 }
 
@@ -42,8 +42,14 @@ variable "kms_key_arn" {
 }
 
 variable "credential_secret_name" {
-  description = "Secrets Manager name for the master credential ({username, password} JSON), e.g. `oxide/<deployment-env>/resolver-db-master`."
+  description = "Secrets Manager name for the master credential ({username, password} JSON), e.g. `oxide/<env>/resolver-db-master`."
   type        = string
+}
+
+variable "ephemeral" {
+  description = "Allow immediate credential and database deletion without a final snapshot."
+  type        = bool
+  default     = false
 }
 
 variable "master_username" {

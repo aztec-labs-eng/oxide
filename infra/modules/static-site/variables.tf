@@ -1,9 +1,9 @@
-variable "deployment_env_name" {
+variable "env_name" {
   description = "Environment slug. Shows up in the CloudFront distribution comment + tags."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.deployment_env_name))
-    error_message = "deployment_env_name must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env_name))
+    error_message = "env_name must be lowercase, start with a letter, 2-31 chars (letters/digits/hyphen)."
   }
 }
 
@@ -17,7 +17,7 @@ variable "purpose" {
 }
 
 variable "bucket_name" {
-  description = "S3 bucket name. Convention: `oxide-<purpose>-<deployment-env>` (e.g. `oxide-registration-ui-dev`). Globally unique."
+  description = "S3 bucket name. Convention: `oxide-<purpose>-<env>-<account-id>`. The S3 namespace is global and an env name is not, so two accounts standing up a `dev` collide on any name without the account in it — which is why the state and EIF buckets already carry it."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,61}[a-z0-9]$", var.bucket_name))
@@ -89,6 +89,12 @@ variable "log_bucket_name" {
   description = "Optional S3 access-log bucket. Passed through to secure-bucket."
   type        = string
   default     = ""
+}
+
+variable "force_destroy_bucket" {
+  description = "Delete all site object versions during destroy. Enable only for disposable environments."
+  type        = bool
+  default     = false
 }
 
 variable "tags" {

@@ -22,7 +22,7 @@ const cached = new Map<string, CredentialProvider>();
  * Works the same in CI, where the credential chain is OIDC-provided env vars: `export-credentials`
  * just hands those back. The provider is shared per profile so the SDK's per-client credential
  * caches all refresh off the same source. Passing `profile` resolves a named AWS profile instead of
- * the ambient chain — how the import subcommand reads a source deployment env in another account.
+ * the ambient chain — how the import subcommand reads a source env in another account.
  */
 function resolveOnce(profile?: string): ResolvedCredentials {
   const cliArgs = ['configure', 'export-credentials', '--format', 'process'];

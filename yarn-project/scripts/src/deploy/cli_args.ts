@@ -1,8 +1,8 @@
-import { type DeploymentEnv, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import type { DeploymentEnvProfile } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { type Env, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import type { EnvProfile } from '@oxide/deploy-lib/env_profile.js';
 
 /**
- * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
+ * Pure argument parsing for the per-version protocol deploy (`oxide version deploy`). Kept free of the
  * heavy step-module imports so it can be unit-tested in isolation.
  */
 
@@ -17,48 +17,32 @@ export function requireVersionLabel(version: string): string {
   return version;
 }
 
-/** The full per-version step sequence, in dependency order. */
+/**
+ * The full per-version step sequence, in dependency order. Nothing outward-facing is in it: the relayer
+ * host and the resolver cutover belong to the resolver unit, so a version deploy stands its
+ * protocol up, proves it with the smoke test, publishes it, and remains invisible until something points
+ * at it.
+ */
 export const STEPS = [
   'build',
   '01-l1',
   '02-l2',
   '03-enclave-fleet',
   '04-register',
-  '05-manifest',
-  '06-relayer',
-  '07-resolver-cutover',
-  '08-fund-subsidies',
-  '09-smoke',
+  '05-fund-subsidies',
+  '06-smoke',
+  '07-publish',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
 /** Steps with a real dry-run. `--plan` drops the rest from the selection: they have no dry-run path and would
  *  broadcast, stage or publish for real. */
-const PLAN_CAPABLE: readonly Step[] = [
-  'build',
-  '01-l1',
-  '02-l2',
-  '06-relayer',
-  '07-resolver-cutover',
-  '08-fund-subsidies',
-];
+const PLAN_CAPABLE: readonly Step[] = ['build', '01-l1', '02-l2', '05-fund-subsidies'];
 
-/** The step sequence a deployment env's profile runs: deployment envs without first-party services skip the relayer
- *  host and the resolver cutover; the manifest publish stays (third parties need the discovery doc).
- *  Subsidy funding mints the TestERC20, so it only runs where the deploy owns the token. */
-export function stepsFor(profile: DeploymentEnvProfile): Step[] {
-  return STEPS.filter(s => {
-    if (s === '06-relayer') {
-      return profile.requiresRelayer;
-    }
-    if (s === '07-resolver-cutover') {
-      return profile.stagesServices;
-    }
-    if (s === '08-fund-subsidies') {
-      return profile.l1Token === 'deploy-test';
-    }
-    return true;
-  });
+/** The step sequence an env's profile runs. Subsidy funding mints the TestERC20, so it only
+ *  runs where the deploy owns the token; everything else is uniform. */
+export function stepsFor(profile: EnvProfile): Step[] {
+  return STEPS.filter(s => s !== '05-fund-subsidies' || profile.l1Token === 'deploy-test');
 }
 
 function requireFlag(args: readonly string[], name: string): string {
@@ -114,12 +98,12 @@ export function parseDeployArgs(args: readonly string[]): DeployArgs {
 
 /** Resolve the ordered step list a {@link DeployArgs} selects, within the profile's sequence.
  *  Explicitly naming a step the profile excludes is an error, not a silent skip. */
-export function selectSteps(a: DeployArgs, profile: DeploymentEnvProfile): Step[] {
+export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
   const steps = stepsFor(profile);
   const check = (step: Step | undefined, flag: string): void => {
     if (step && !steps.includes(step)) {
       throw new Error(
-        `--${flag} '${step}' is not part of the '${profile.deploymentEnv}' step sequence (${steps.join(', ')}).`,
+        `--${flag} '${step}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`,
       );
     }
   };
@@ -144,7 +128,6 @@ export interface SeedArgs {
   version: string;
   aztecNodeUrl?: string;
   rollupVersion?: string;
-  relayerKey?: string;
   /** Fee-juice bridge amount (base units). */
   feeJuiceAmount?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. */
@@ -158,7 +141,6 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     version: requireVersionLabel(requireFlag(args, 'version')),
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
-    relayerKey: parseStringFlag(args, 'relayer-key'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
     fpcBeneficiary: parseStringFlag(args, 'fpc-beneficiary'),
     plan: args.includes('--plan'),
@@ -170,10 +152,10 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
 
 export interface ImportArgs {
   version: string;
-  /** Source deployment env whose state is copied in. Validated against the deployment env whitelist by the
+  /** Source env whose state is copied in. Validated against the env whitelist by the
    *  subcommand. */
   fromEnv: string;
-  /** AWS profile that can read the source deployment env (cross-account); ambient credentials when absent. */
+  /** AWS profile that can read the source env (cross-account); ambient credentials when absent. */
   fromProfile?: string;
   plan: boolean;
   force: boolean;
@@ -182,7 +164,7 @@ export interface ImportArgs {
 export function parseImportArgs(args: readonly string[]): ImportArgs {
   return {
     version: requireVersionLabel(requireFlag(args, 'version')),
-    fromEnv: requireFlag(args, 'from-deployment-env'),
+    fromEnv: requireFlag(args, 'from-env'),
     fromProfile: parseStringFlag(args, 'from-profile'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
@@ -209,7 +191,7 @@ export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
 
 /** What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. */
 export interface StepOpts {
-  deploymentEnv: DeploymentEnv;
+  env: Env;
   version?: string;
   force?: boolean;
   plan?: boolean;

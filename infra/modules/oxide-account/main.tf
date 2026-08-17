@@ -20,9 +20,9 @@ data "aws_caller_identity" "current" {
 locals {
   default_tags = merge(
     {
-      "oxide:deployment-env" = var.deployment_env_name
-      "oxide:managed-by"     = "terraform"
-      "oxide:repo"           = "aztec-labs-eng/oxide"
+      "oxide:env"        = var.env_name
+      "oxide:managed-by" = "terraform"
+      "oxide:repo"       = "aztec-labs-eng/oxide"
     },
     var.common_tags,
   )

@@ -17,7 +17,7 @@ const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
-  'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
+  'OXIDE_ENV_MANIFEST_URL',
   'OXIDE_VERSION',
   'READ_L1_RPC_URL',
   'L1_RPC_URL',
@@ -80,9 +80,9 @@ export interface CliOptionSpec {
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
-    flags: '--deployment-env-manifest <url>',
-    description: 'deployment env manifest URL',
-    env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
+    flags: '--env-manifest <url>',
+    description: 'env manifest URL',
+    env: 'OXIDE_ENV_MANIFEST_URL',
   },
   { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
   {

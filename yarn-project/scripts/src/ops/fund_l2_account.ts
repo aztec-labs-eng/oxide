@@ -3,11 +3,11 @@ import { Fr } from '@aztec/aztec.js/fields';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
   hydrateProcessEnvFor,
-  parseDeploymentEnvFlag,
+  parseEnvFlag,
   parseStringFlag,
   readDevL2AccountSecret,
-} from '@oxide/deploy-lib/deployment_env.js';
-import type { L2AccountRole } from '@oxide/deploy-lib/deployment_env.js';
+} from '@oxide/deploy-lib/env.js';
+import type { L2AccountRole } from '@oxide/deploy-lib/env.js';
 import {
   ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
   type ClaimStore,
@@ -31,7 +31,7 @@ import { runAsScript } from '../lib/entrypoint.js';
  *   ops:fund-l2-account --alias alice
  *       a local `.accounts/` alias. Reads AZTEC_NODE_URL / L1_PRIVATE_KEY from scripts/.env.
  *
- *   ops:fund-l2-account --deployment-env dev --version v5 --role resolver
+ *   ops:fund-l2-account --env dev --version v5 --role resolver
  *       a version's SSM-pinned `operator` or `resolver` account, with its config hydrated from SSM.
  *
  * Idempotent and resumable: an account already at the minimum balance is left alone, and a crash
@@ -72,19 +72,19 @@ async function forAlias(alias: string): Promise<Target> {
 }
 
 async function forRole(version: string): Promise<Target> {
-  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
+  const env = parseEnvFlag(process.argv);
   const role = (parseStringFlag(process.argv, 'role') as L2AccountRole | undefined) ?? 'operator';
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }
-  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM...`);
-  await hydrateProcessEnvFor(deploymentEnv, version);
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
+  await hydrateProcessEnvFor(env, version);
 
-  const secretPair = await readDevL2AccountSecret(deploymentEnv, version, role);
+  const secretPair = await readDevL2AccountSecret(env, version, role);
   if (!secretPair) {
     throw new Error(`SSM has no L2 ${role} account for '${version}'. Run deploy:ensure-l2-account first.`);
   }
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = VersionState.forEnv(env, version);
   const ctx = await setupContext({ l1: true });
   return {
     ...ctx,

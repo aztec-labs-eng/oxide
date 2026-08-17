@@ -1,6 +1,6 @@
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 
-import { requireEnv } from '@oxide/deploy-lib/env.js';
+import { requireEnvVar } from '@oxide/deploy-lib/config.js';
 import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
@@ -38,7 +38,7 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
 
 /** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
 async function main(): Promise<void> {
-  const d = await resolveAztecDeployment(requireEnv('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
+  const d = await resolveAztecDeployment(requireEnvVar('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
   process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
 }
 

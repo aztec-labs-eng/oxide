@@ -1,19 +1,17 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { signingAddress } from '@oxide/deploy-lib/deployer_account.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
-import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   drainFleetToZero,
-  ensureFleetFloorAlarm,
-  ensureTeeRoutableAlarm,
   fleetClients,
   fleetNames,
   setFleetCapacity,
@@ -29,30 +27,30 @@ import type { StepOpts } from './cli_args.js';
  *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
  *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
  *   2. Check the registrar EOA is funded — it pays every per-instance registration.
- *   3. Raise the ASG minimum to the deployment env profile's floor. New instances freeze in Pending:Wait until
+ *   3. Raise the ASG minimum to the env profile's floor. New instances freeze in Pending:Wait until
  *      the per-version registrar Lambda registers them and releases the launch hook.
  *   4. Wait until the floor is InService and Cloud Map-healthy.
  */
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const portalAddressOverride = parseStringFlag(process.argv, 'portal');
 
   if (!version) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
-  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-  await hydrateProcessEnvFor(deploymentEnv, version);
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+  await hydrateProcessEnvFor(env, version);
   if (portalAddressOverride) {
     process.env.PORTAL_ADDRESS = portalAddressOverride;
     console.log(`Using portal address from --portal: ${portalAddressOverride}`);
   }
 
-  const profile = profileFor(deploymentEnv);
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const profile = profileFor(env);
+  const state = VersionState.forEnv(env, version);
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
   const { l1Client, portal } = ctx;
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
@@ -91,8 +89,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // ── Registrar funding gate ───────────────────────────────────────────────────
-  const registrarAddress = privateKeyToAccount((await state.registrarKey()) as `0x${string}`).address;
-  const balance = await l1Client.getBalance({ address: registrarAddress });
+  const registrarAddress = await signingAddress(state, 'tee-registrar', () => state.registrarKey());
+  const balance = await l1Client.getBalance({ address: registrarAddress as `0x${string}` });
   console.log(`Registrar EOA ${registrarAddress} balance: ${balance} wei`);
   if (balance === 0n) {
     throw new Error(`registrar EOA ${registrarAddress} is unfunded — it pays every instance registration.`);
@@ -106,7 +104,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // nothing to retire and this is a no-op.
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const clients = fleetClients(region);
-  const names = fleetNames(deploymentEnv, version);
+  const names = fleetNames(env, version);
   const retired = await drainFleetToZero(clients, names.asg, 20 * 60, console.log);
   if (retired > 0) {
     console.log(`Retired ${retired} host(s); the fleet will come back on the current launch template.`);
@@ -117,24 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`Raising fleet ${names.asg} minimum to ${min}...`);
   await setFleetCapacity(clients, names.asg, min);
 
-  // From here the floor is a promise worth alarming on; 03 leaves the fleet at 0 deliberately.
-  await ensureFleetFloorAlarm(clients, {
-    deploymentEnvName: deploymentEnv,
-    version,
-    asgName: names.asg,
-    minCapacity: min,
-    topicArn: shared.alarmsTopicArn,
-  });
-
   await waitForInService(clients, names.asg, min, 45 * 60, console.log);
-
-  // Only now that the fleet is up: the alarm breaches on missing data and on routable < 1, so creating
-  // it before the ramp would page on every first deploy.
-  await ensureTeeRoutableAlarm(clients, {
-    deploymentEnvName: deploymentEnv,
-    version,
-    topicArn: shared.alarmsTopicArn,
-  });
 
   const routable = await routableInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);
   console.log(`Fleet up: ${routable} enclave(s) routable in Cloud Map.`);

@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
-import { requireDeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
+import { requireEnv } from '@oxide/deploy-lib/env.js';
 import { encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { MAX_MESSAGE_SIZE } from '@oxide/oxide-lib/framing.js';
 
@@ -46,22 +46,22 @@ async function main() {
       'out-notes': { type: 'string' },
       'out-withdrawals': { type: 'string' },
       'creation-withdrawals': { type: 'string', default: '1' },
-      'deployment-env': { type: 'string' },
+      'env': { type: 'string' },
       version: { type: 'string' },
     },
   });
   const opClass = values.class as OpClass;
-  if (!values.out || (values['deployment-env'] !== undefined) !== (values.version !== undefined)) {
+  if (!values.out || (values['env'] !== undefined) !== (values.version !== undefined)) {
     throw new Error(
       'Usage: tee-loadtest:generate --out <dir> --class <spend|deposit|noop|frozen-notes-refund|frozen-deposit-refund|' +
         'unprocessed-deposit-refund|withdrawal-finalization> [--histories K] [--variants M] ' +
         '[--spends S] [--blob-fields F] [--notes-per-tx N] [--creation-txs T] [--deposits D] [--pool P] ' +
         '[--out-notes N] [--out-withdrawals W] [--creation-withdrawals W] ' +
-        '[--deployment-env dev|staging|prod --version vN]',
+        '[--env dev|staging|prod --version vN]',
     );
   }
-  if (values['deployment-env']) {
-    await hydratePortalEnvFromAws(requireDeploymentEnv(values['deployment-env']), values.version!);
+  if (values['env']) {
+    await hydratePortalEnvFromAws(requireEnv(values['env']), values.version!);
   }
   const numHistories = opClass === 'noop' ? 1 : parseInt(values.histories, 10);
   const variantsPerHistory = parseInt(values.variants, 10);

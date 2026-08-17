@@ -1,9 +1,9 @@
 variable "name" {
-  description = "Secret name. Convention: `oxide/<deployment-env>/<purpose>` (e.g. `oxide/dev/portal-deployer-key`). The slash-delimited prefix groups secrets in the Secrets Manager console and lets IAM policies wildcard on a path."
+  description = "Secret name. Convention: `oxide/<env>/<purpose>` (e.g. `oxide/dev/portal-deployer-key`). The slash-delimited prefix groups secrets in the Secrets Manager console and lets IAM policies wildcard on a path."
   type        = string
   validation {
     condition     = can(regex("^oxide/[a-z][a-z0-9-]{0,30}/[a-z][a-z0-9/-]{0,200}$", var.name))
-    error_message = "name must match `oxide/<deployment-env>/<purpose>` where env is lowercase 2-31 chars and purpose is lowercase slash-friendly."
+    error_message = "name must match `oxide/<env>/<purpose>` where env is lowercase 2-31 chars and purpose is lowercase slash-friendly."
   }
 }
 

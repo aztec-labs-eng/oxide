@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 
@@ -35,7 +35,7 @@ async function main() {
 
   const { accounts, node, wallet } = await setupContext({ aliases: [senderAlias] });
   const sender = accounts[senderAlias];
-  const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
+  const broadcaster = await registerSipaBroadcaster(node, wallet, config.sipaBroadcasterAddress());
 
   const operationId = keccak256(
     encodePacked(

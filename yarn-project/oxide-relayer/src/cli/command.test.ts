@@ -9,7 +9,7 @@ const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
 
 const REQUIRED_ARGS = [
-  '--deployment-env-manifest',
+  '--env-manifest',
   'https://manifest.example/prod.json',
   '--version',
   'v4',
@@ -71,7 +71,7 @@ describe('createCliProgram', () => {
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
@@ -80,7 +80,7 @@ describe('createCliProgram', () => {
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
+    expect(config.envManifestUrl).toBe('https://manifest.example/dev.json');
     expect(config.version).toBe('v4');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
@@ -138,7 +138,7 @@ describe('createCliProgram', () => {
 
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
@@ -176,7 +176,7 @@ describe('createCliProgram', () => {
 
   it('leaves the deposit subsidy manager unset when omitted, to default from the env manifest', async () => {
     const args = [
-      '--deployment-env-manifest',
+      '--env-manifest',
       'https://manifest.example/prod.json',
       '--version',
       'v4',
@@ -193,7 +193,7 @@ describe('createCliProgram', () => {
 
   it('leaves the withdrawal subsidy manager unset when omitted, to default from the env manifest', async () => {
     const args = [
-      '--deployment-env-manifest',
+      '--env-manifest',
       'https://manifest.example/prod.json',
       '--version',
       'v4',

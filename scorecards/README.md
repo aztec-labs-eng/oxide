@@ -13,7 +13,7 @@ Maintain a comprehensive view of the state of the whole system, so we can see wh
 - TEE ([scorecard](tee-scorecard.md))
 - Relayer ([scorecard](relayer-scorecard.md))
 - Resolver ([scorecard](resolver-scorecard.md))
-- Deployment-env manifest ([scorecard](deployment-env-manifest-scorecard.md))
+- Env manifest ([scorecard](env-manifest-scorecard.md))
 - Docs / Recovery Kit
 
 Each card defines its own scope under **Component Description** and **Interfaces**.

@@ -1,0 +1,113 @@
+name: infra-bootstrap-plan-stack
+
+on:
+  workflow_call:
+    inputs:
+      env:
+        description: Target env.
+        required: true
+        type: string
+      stack:
+        description: Split Terraform root to plan.
+        required: true
+        type: string
+      root_dir:
+        description: Path to the Terraform root. Supplied whole rather than assembled here, because the relayer's bootstrap is one flat root with no `stacks/` level. Defaults to the protocol's stack layout.
+        required: false
+        default: ""
+        type: string
+      tfvars_dir:
+        description: Directory holding the tree's per-env tfvars. Defaults to the protocol's.
+        required: false
+        default: infra/oxide/bootstrap/envs
+        type: string
+      state_prefix:
+        description: Backend key prefix for the tree — `oxide-infra`, `oxide-resolver` or `oxide-relayer`.
+        required: false
+        default: oxide-infra
+        type: string
+      envs_json_dir:
+        description: Directory holding the tree's envs.json — `infra/oxide`, `infra/resolver` or `infra/relayer`.
+        required: false
+        default: infra/oxide
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_VERSION: "1.15.6"
+  AWS_REGION: us-east-1
+  TF_ENV_NAME: ${{ inputs.env }}
+  TF_PARALLELISM: "8"
+  TF_ROOT_DIR: ${{ inputs.root_dir || format('infra/oxide/bootstrap/stacks/{0}', inputs.stack) }}
+  TF_VARS_FILE: ${{ github.workspace }}/${{ inputs.tfvars_dir }}/${{ inputs.env }}.tfvars
+
+jobs:
+  plan:
+    name: plan ${{ inputs.stack }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+
+      - name: Resolve env account
+        id: env-config
+        working-directory: ${{ inputs.envs_json_dir }}
+        run: |
+          account_id="$(jq -re --arg e "$TF_ENV_NAME" '.[$e].account_id' envs.json)"
+          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_ROOT_DIR }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
+            -backend-config="key=${{ inputs.state_prefix }}/${TF_ENV_NAME}/${{ inputs.stack }}.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      - name: terraform validate
+        working-directory: ${{ env.TF_ROOT_DIR }}
+        run: terraform validate
+
+      - name: terraform plan
+        working-directory: ${{ env.TF_ROOT_DIR }}
+        run: |
+          terraform plan -input=false -lock=false -refresh=false \
+            -parallelism="${TF_PARALLELISM}" \
+            -var="env_name=${TF_ENV_NAME}" \
+            -var-file="${TF_VARS_FILE}" \
+            -out=tfplan
+
+      - name: Render plan to job summary
+        working-directory: ${{ env.TF_ROOT_DIR }}
+        run: |
+          {
+            echo "## \`${{ inputs.stack }}\` (\`${TF_ENV_NAME}\`)"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.state_prefix }}-${{ inputs.env }}-${{ inputs.stack }}
+          path: ${{ env.TF_ROOT_DIR }}/tfplan
+          retention-days: 5

@@ -47,7 +47,12 @@ COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/packag
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/tee-router /repo/yarn-project/tee-router
 
-RUN cd yarn-project && \
+# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
+# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
+# rather than an ARG: an ARG lands in `docker history` and this is a credential.
+RUN --mount=type=secret,id=github_packages_token \
+    export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
+    cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/tee-router build && \

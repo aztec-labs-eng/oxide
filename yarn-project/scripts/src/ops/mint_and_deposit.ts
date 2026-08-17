@@ -2,7 +2,7 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
-import * as env from '@oxide/deploy-lib/env.js';
+import * as config from '@oxide/deploy-lib/config.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
 import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
 
@@ -46,13 +46,13 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const node = withResilientReads(createAztecNodeClient(env.nodeUrl()));
+  const node = withResilientReads(createAztecNodeClient(config.nodeUrl()));
   const info = await node.getNodeInfo();
-  const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
-  const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
-  const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const registry = env.accountRegistryAddress();
-  const token = env.tokenAddress();
+  const chain = createEthereumChain([config.ethereumHost()], info.l1ChainId).chainInfo;
+  const l1 = createExtendedL1Client([config.ethereumHost()], await config.l1Account(), chain);
+  const l1Public = createPublicClient({ chain, transport: http(config.ethereumHost()) }); // ccipRead on (default)
+  const registry = config.accountRegistryAddress();
+  const token = config.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
   console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${registry}...`);

@@ -88,8 +88,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     modes.includes('l1-operations') && !disableSubmission ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
-    deploymentEnvManifestUrl:
-      opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
+    envManifestUrl:
+      opts.envManifest ?? missing('--env-manifest or OXIDE_ENV_MANIFEST_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,

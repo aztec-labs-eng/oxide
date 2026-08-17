@@ -30,7 +30,7 @@ Anything a user or developer can interact with, directly or indirectly.
    - Subsidies and fee store
    - Chainlink ETH/USD pricing of tips and subsidies
    - Resolver
-   - ENS wiring pointing the deployment env's name at the registry
+   - ENS wiring pointing the env's name at the registry
    - Relayer
 
 ## Relevant User Journeys

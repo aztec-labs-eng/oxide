@@ -1,0 +1,48 @@
+{
+  "_comment": "How deploy/bootstrap.sh brings this tree up and takes it down, and how deploy/util/terraform-stack.sh addresses one root of it. Read by both, so the wave order and the stack whitelist cannot disagree. Adding a stack is an edit here.",
+  "state_key_prefix": "oxide-infra",
+  "layout": "stacks",
+  "ec2_key_stack": null,
+  "apply": [
+    {
+      "name": "wave 00 (backend access)",
+      "stacks": ["00-backend"],
+      "_note": "The bucket already exists, so this root starts directly on remote state and creates only the plan-only CI identity."
+    },
+    {
+      "name": "wave 10 (shared core)",
+      "stacks": ["10-core"]
+    },
+    {
+      "name": "wave 20 (independent platform branches)",
+      "stacks": ["20-platform", "20-tee-fleet", "20-tee-ami"],
+      "_note": "These roots consume core through data sources but have no links to one another."
+    },
+    {
+      "name": "wave 30 (observability, access and keys)",
+      "stacks": ["30-observability", "30-access", "30-keys"],
+      "_note": "30-keys grants to roles created in 10-core (oxide-deploy) and 20-tee-fleet (the registrar), and KMS validates a grantee at CreateGrant, so it cannot run earlier. 30-observability reads the relayer's security group, so the relayer tree has to be up before this wave. Since the key split neither 30-access nor 30-keys reads or grants anything outside the protocol."
+    }
+  ],
+  "destroy": [
+    {
+      "_note": "Consumers disappear before their producers so every destroy plan can still resolve its cross-state AWS/SSM data sources. 30-keys is absent from every destroy wave, and absent by omission rather than behind a flag so it is visible: a KMS key can only be scheduled for deletion, and a replacement key is a different Ethereum address, losing the ENS name it owns and the funds it holds. terraform-stack.sh refuses the direct call too.",
+      "name": "wave 30 (observability and access)",
+      "stacks": ["30-observability", "30-access"]
+    },
+    {
+      "name": "wave 20 (independent platform branches)",
+      "stacks": ["20-platform", "20-tee-fleet", "20-tee-ami"]
+    },
+    {
+      "name": "wave 10 (shared core)",
+      "stacks": ["10-core"]
+    },
+    {
+      "name": "wave 00 (backend access)",
+      "stacks": ["00-backend"]
+    }
+  ],
+  "after_apply": "Secret values and the env manifest remain operator-owned and must be seeded out of band as documented in infra/oxide/bootstrap/README.md.",
+  "after_destroy": "The state bucket and the empty per-stack state records are retained on purpose."
+}

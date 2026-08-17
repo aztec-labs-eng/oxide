@@ -3,10 +3,10 @@ import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import {
-  type DeploymentEnv,
+  type Env,
   readDevL2AccountAddress,
   readDevL2AccountSecret,
-} from '@oxide/deploy-lib/deployment_env.js';
+} from '@oxide/deploy-lib/env.js';
 
 /**
  * Mirror a version's SSM-pinned L2 operator into `.accounts/operator-<version>.json` and return the
@@ -17,17 +17,17 @@ import {
  * two operator accounts for one version, only one of which the registrar and the fee-juice alarm
  * know about. SSM is the source of truth, so a stale local file is overwritten. Idempotent.
  */
-export async function mirrorOperatorFromSsm(deploymentEnv: DeploymentEnv, version: string): Promise<string> {
+export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<string> {
   const alias = `operator-${version}`;
   const [address, secret] = await Promise.all([
-    readDevL2AccountAddress(deploymentEnv, version, 'operator'),
-    readDevL2AccountSecret(deploymentEnv, version, 'operator'),
+    readDevL2AccountAddress(env, version, 'operator'),
+    readDevL2AccountSecret(env, version, 'operator'),
   ]);
   if (!address || !secret) {
     throw new Error(
       `SSM has no cached L2 operator for ${version}. Run the 04-register step ` +
-        `(deploy/deploy --deployment-env ${deploymentEnv} --only 04-register --version ${version}, or ` +
-        `deploy:ensure-l2-account --deployment-env ${deploymentEnv} --version ${version}) first.`,
+        `(deploy/version --env ${env} --only 04-register --version ${version}, or ` +
+        `deploy:ensure-l2-account --env ${env} --version ${version}) first.`,
     );
   }
   accountStore.save(

@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { tokenAddress } from '@oxide/deploy-lib/env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { tokenAddress } from '@oxide/deploy-lib/config.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -24,21 +24,21 @@ import type { StepOpts } from './cli_args.js';
  * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
  * re-run once done.
  *
- *   --deployment-env dev --version v4 [--force] [--plan]
- *       portal address comes from /oxide/<deployment-env>/versions/v4/portal via hydrate.
+ *   --env dev --version v4 [--force] [--plan]
+ *       portal address comes from /oxide/<env>/versions/v4/portal via hydrate.
  */
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
     throw new Error(
-      `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
+      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = VersionState.forEnv(env, version);
 
   // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
   // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
@@ -64,8 +64,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  console.log(`--deployment-env ${deploymentEnv}: hydrating version '${version}' config from SSM + Secrets Manager...`);
-  const config = await hydrateProcessEnvFor(deploymentEnv, version);
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+  const config = await hydrateProcessEnvFor(env, version);
   // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
   const expectedRollupVersion = config.l2RollupVersion || undefined;
 
@@ -77,7 +77,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Every L2 tx here is sent from the version's `operator-<version>` account, which the 02-l2 step's
   // `ensure_l2_account` run pinned in SSM and bridged fee juice to. Mirror it locally first so this
   // step reuses that funded account instead of generating a second one under the same alias.
-  const senderAlias = await mirrorOperatorFromSsm(deploymentEnv, version);
+  const senderAlias = await mirrorOperatorFromSsm(env, version);
   console.log(`Loading L2 ${senderAlias} alias...`);
   const deployer = await getOrCreateAccount(senderAlias, ctx);
 

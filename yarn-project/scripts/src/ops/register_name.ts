@@ -1,8 +1,9 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { signingAddress } from '@oxide/deploy-lib/deployer_account.js';
+import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import {
   DUMMY_K1_SIGNATURE,
   type DomainAuthArg,
@@ -21,7 +22,6 @@ import {
 
 import 'dotenv/config';
 import { type Address, type Hex, createPublicClient, getAddress, http, zeroAddress } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
 
 import { deriveBootstrapKey, deriveR1Key, deriveUserKey } from '../lib/account_keys.js';
@@ -42,34 +42,34 @@ import { webAuthnSign } from '../lib/webauthn.js';
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
  * if the name already resolves to this account).
  *
- *   ops:register-name --deployment-env dev --alias alice
+ *   ops:register-name --env dev --alias alice
  */
 export async function run(): Promise<void> {
-  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
+  const env = parseEnvFlag(process.argv);
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
   const alias = parseStringFlag(process.argv, 'alias') ?? positional;
   if (!alias) {
-    throw new Error('usage: ops:register-name --deployment-env <name> --alias <alias>');
+    throw new Error('usage: ops:register-name --env <name> --alias <alias>');
   }
 
   const stored = accountStore.load(alias);
-  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const state = ResolverState.forEnv(env);
 
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no deployment-env contracts recorded — run the deployment-env deploy first.');
+    throw new Error('no app contracts recorded — run `oxide resolver contracts` first.');
   }
   const registry = getAddress(contracts.accountRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
-    throw new Error('no account-service URL recorded — run the deployment-env 04-services step first.');
+    throw new Error('no account-service URL recorded — run the env 04-services step first.');
   }
-  const [ensDomain, chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
+  const [ensDomain, chainId, l1RpcUrl, recordOwner] = await Promise.all([
     state.ensDomain(),
     state.chainId(),
     state.l1RpcUrl(),
-    state.resolverRecordOwnerKey(),
+    signingAddress(state, 'resolver-record-owner', () => state.resolverRecordOwnerKey()),
   ]);
   const rollupVersion = requireRollupVersion();
 
@@ -153,7 +153,7 @@ export async function run(): Promise<void> {
     l2Address: stored.address.toString() as Hex,
     rollupVersion,
     publicKey: userKey.publicKey,
-    resolver: privateKeyToAccount(recordOwnerKey as Hex).address,
+    resolver: recordOwner as Hex,
   };
   const txHash = await sponsorSignAndBundle(
     base,

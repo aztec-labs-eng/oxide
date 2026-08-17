@@ -15,7 +15,7 @@ terraform {
 #     always lives at that tag. Rebuilds get a new tag (`-2`, `-3`); no
 #     silent overwrite.
 #   - KMS encryption. Defaults to the AWS-managed alias/aws/ecr; pass a CMK
-#     ARN for deployment envs that want per-tenant key isolation.
+#     ARN for envs that want per-tenant key isolation.
 #   - Scan on push. The Amazon scanner runs on every image; results show up
 #     in ECR console and Inspector.
 #   - Lifecycle policy: retain every tagged image, prune untagged images

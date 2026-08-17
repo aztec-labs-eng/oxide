@@ -1,0 +1,26 @@
+{
+  "_comment": [
+    "The account and region behind each resolver env. The resolver is a deployable in its own",
+    "right, so it reads its own file rather than the protocol's — that is what makes moving it to",
+    "its own account a data edit rather than a rewrite.",
+    "",
+    "Today every entry is a replica of infra/oxide/envs.json: the resolver runs in the same account as the",
+    "protocol it fronts. Keep it that way until the resolver account exists.",
+    "",
+    "Every resolver root reads this with jsondecode(file(...)) and takes only env_name as an input.",
+    "bootstrap/envs/*.tfvars carry the settings the resolver bootstrap alone has (the VPC CIDR, the",
+    "resolver limits); account and region are here and nowhere else, so there is nothing to drift."
+  ],
+  "dev": {
+    "account_id": "936303389581",
+    "region": "us-east-1"
+  },
+  "staging": {
+    "account_id": "469938015483",
+    "region": "us-east-1"
+  },
+  "prod": {
+    "account_id": "432342420910",
+    "region": "us-east-1"
+  }
+}

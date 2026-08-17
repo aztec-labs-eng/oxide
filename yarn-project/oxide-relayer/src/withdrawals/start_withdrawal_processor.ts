@@ -9,14 +9,14 @@ import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { EnvManifestPublicConfig } from '../config/env_manifest.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
 export async function startWithdrawalProcessor(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   state: StateStore,
   l1TxUtils: QueuedL1TxUtils,
   node: AztecNode,
@@ -25,7 +25,7 @@ export async function startWithdrawalProcessor(
 ): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
-    throw new Error('withdrawals mode requires enclaveUrl in the deployment env manifest public config.');
+    throw new Error('withdrawals mode requires enclaveUrl in the env manifest public config.');
   }
 
   const subsidyManager = config.withdrawalSubsidyManager;

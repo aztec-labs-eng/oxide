@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const FIXTURE = fileURLToPath(new URL('./fixtures/dev.json', import.meta.url));
 const PORTAL_RE = /^0x[0-9a-fA-F]{40}$/;
 
-test('landing page renders portal address from deployment-env-manifest', async ({ page }) => {
+test('landing page renders portal address from env-manifest', async ({ page }) => {
   const fixture = await readFile(FIXTURE, 'utf8');
   await page.route('**/dev.json', route => route.fulfill({ contentType: 'application/json', body: fixture }));
 
