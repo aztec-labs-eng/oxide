@@ -10,6 +10,11 @@ import path from 'node:path';
  * A clean tree digests to its commit. A dirty one digests to the commit plus a hash of what differs, so a
  * laptop's uncommitted edit is a different build rather than the same one — which is the case that made
  * "deploy version v1" mean two things.
+ *
+ * Know what this is not. It answers "has the source moved since the last build?", and nothing else: it never
+ * inspects an artifact, so deleting `out/` leaves the check passing. And it cannot fail in CI, where one job
+ * builds and deploys the same clone minutes apart. It is a laptop guard, plus the seam that publishing
+ * artifacts under the digest would need.
  */
 
 /** Where the last build records itself. Gitignored: it describes this checkout, not the repo. */

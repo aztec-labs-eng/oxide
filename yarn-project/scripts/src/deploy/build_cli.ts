@@ -17,6 +17,9 @@ import { runAsScript } from '../lib/entrypoint.js';
  * of the source, so the same build serves every env, and a deploy consumes the digest instead of triggering
  * a build whose inputs nobody named.
  *
+ * The digest is recorded locally and nothing is published under it, so this catches a laptop that edited
+ * without rebuilding and nothing else — in CI the same job builds and deploys, so the check always passes.
+ *
  *   oxide build           run the build and record what it produced
  *   oxide build --check   report whether the recorded build still matches the tree
  *   oxide build --record  record the tree as built, without building
