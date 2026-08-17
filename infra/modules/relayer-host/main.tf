@@ -69,9 +69,7 @@ resource "aws_iam_role" "host" {
 # ---------- Container logs ----------
 #
 # The relayer container ships stdout through the awslogs docker log driver in non-blocking mode: an
-# unreachable CloudWatch can never stall the relayer, and the bounded buffer drops lines instead. One
-# env-stable group; each version's relayer writes its own stream (the version name).
-
+# unreachable CloudWatch can never stall the relayer.
 resource "aws_cloudwatch_log_group" "relayer" {
   name              = "/oxide/${var.deployment_env_name}/relayer"
   retention_in_days = 30

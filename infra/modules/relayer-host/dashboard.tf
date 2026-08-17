@@ -1,11 +1,6 @@
 # ---------- Relayer dashboard ----------
-#
-# One env-stable dashboard over the Labs relayer's OTel metrics (CloudWatch namespace `Oxide`, written by
-# the env's collector).
 
 locals {
-  # The awsemf dimension sets (see infra/modules/otel-collector/config.yaml.tftpl). Metrics Insights
-  # SCHEMA() must list a metric's dimension set exactly.
   relayer_dims_base           = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   relayer_dims_outcome        = "${local.relayer_dims_base}, \"oxide.relayer.outcome\""
   relayer_dims_outcome_reason = "${local.relayer_dims_outcome}, \"oxide.relayer.defer_reason\""

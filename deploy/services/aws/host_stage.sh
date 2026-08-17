@@ -87,9 +87,7 @@ if [ "$SVC" = oxide-relayer ]; then
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 
-# Container log shipping: when the app env names a CloudWatch group, the unit's $LOG_OPTS routes
-# stdout through the awslogs driver. Non-blocking mode: delivery failure drops lines instead of
-# stalling the app. Units that do not reference $LOG_OPTS, and envs without the group, are unaffected.
+# Container log shipping.
 LOG_GROUP="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_HOST_LOG_GROUP=//p' | head -1)"
 LOG_STREAM="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_HOST_LOG_STREAM=//p' | head -1)"
 if [ -n "$LOG_GROUP" ]; then
