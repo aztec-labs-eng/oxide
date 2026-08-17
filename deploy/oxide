@@ -33,6 +33,7 @@ oxide — the deploy dispatcher.
 
 Order, and what repeats:
 
+  before anything:       build                    (artifacts are a function of the source, not of an env)
   once per account:      bootstrap → secrets → contracts
   once per environment:  resolver contracts → resolver apply
   per release:           version seed → version deploy → relayer seed/apply → env fund-fpc
@@ -43,6 +44,7 @@ Order, and what repeats:
 
 Commands:
 
+  oxide build            [--check]                 (takes no --env)
   oxide bootstrap        [apply|destroy] --env <e> [--yes]
   oxide secrets          --env <e>
   oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
@@ -180,6 +182,12 @@ GROUP="$1"
 shift
 
 case "$GROUP" in
+  # The only command with no environment: the build is a prerequisite, and its artifacts serve every env.
+  build)
+    case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+    exec_cli build_cli "$@"
+    ;;
+
   bootstrap)
     take_env "$@"
     [ "$HELP" = false ] || { usage; exit 0; }
@@ -278,6 +286,6 @@ case "$GROUP" in
     ;;
 
   *)
-    die "unknown command '$GROUP' (one of: bootstrap, secrets, contracts, resolver, relayer, version, env). See oxide --help."
+    die "unknown command '$GROUP' (one of: build, bootstrap, secrets, contracts, resolver, relayer, version, env). See oxide --help."
     ;;
 esac

@@ -102,7 +102,7 @@ when they finish.
 
 | Script | Called by | Produces |
 | --- | --- | --- |
-| `build/repo.sh` | `oxide` on cold start, and `version deploy`'s `build` step | submodules → yarn → noir → forge → ABI codegen → tsc |
+| `build/repo.sh` | `oxide build`, and `oxide` itself on cold start | submodules → yarn → noir → forge → ABI codegen → tsc. `oxide build` records the digest it produced; a deploy checks that digest rather than rebuilding |
 | `build/enclave-fleet.sh` | `version deploy`'s `03-enclave-fleet` step (`steps/enclave_fleet.ts`) | the oxide-tee image, the EIF assembled by nitro-cli with PCR0 measured locally, the boot bundle, and the proxy/router/registrar images |
 | `build/service-images.sh` | `resolver apply`'s `03-services` only (`lib/resolver_services_stack.ts`) | the resolver and account service images, pushed. Split from the install half because Terraform needs the image URI before it can converge the gateway. Not run by a cutover: the tag is (env, commit), so a cutover would either change nothing or swap the image under a go-live |
 | `build/relayer-image.sh` | `relayer apply` (`steps/relayer.ts`) | the relayer image, pushed. Tagged (env, version, commit) rather than (env, commit): two versions' relayers run side by side during a migration |

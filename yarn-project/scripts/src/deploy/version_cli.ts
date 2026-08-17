@@ -1,10 +1,10 @@
+import { buildStaleness } from '@oxide/deploy-lib/build_digest.js';
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { Precondition, StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,27 +45,13 @@ import { teardown } from './teardown.js';
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
-
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
-}
-
-/** Spawn one of the genuinely-shell steps, inheriting stdio + the bridged credentials env. */
-function runShellStep(script: string, args: readonly string[]): void {
-  const scriptPath = path.join(DEPLOY_DIR, script);
-  const result = spawnSync('bash', [scriptPath, ...args], { stdio: 'inherit', env: process.env });
-  if (result.status !== 0) {
-    throw new Error(`${script} ${args.join(' ')} failed (exit ${result.status ?? 'signal ' + result.signal}).`);
-  }
 }
 
 async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
   const opts = { env, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
-    case 'build':
-      runShellStep('build/repo.sh', []);
-      break;
     case '01-l1':
       await l1Step(opts);
       break;
@@ -100,11 +86,10 @@ async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  const shellsOut = has('build') || has('03-enclave-fleet');
-  if (shellsOut) {
-    tools.add('bash'); // build/repo.sh / build/enclave-fleet.sh are spawned via bash
+  if (has('03-enclave-fleet')) {
+    tools.add('bash'); // build/enclave-fleet.sh is spawned via bash
   }
-  if (shellsOut || has('01-l1') || has('07-publish')) {
+  if (has('01-l1') || has('03-enclave-fleet') || has('07-publish')) {
     tools.add('git');
   }
   if (has('01-l1')) {
@@ -119,7 +104,10 @@ function toolsFor(steps: readonly Step[]): string[] {
   return [...tools];
 }
 
-/** Every selected step's declared preconditions. A step with none contributes nothing. */
+/** Steps that read what `oxide build` produced — verifiers, ABIs, vks, the compiled TS. */
+const ARTIFACT_CONSUMERS: readonly Step[] = ['01-l1', '02-l2', '03-enclave-fleet', '07-publish'];
+
+/** Every selected step's declared preconditions, plus the build the run as a whole consumes. */
 function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPreconditions[] {
   const declared: Partial<Record<Step, (o: StepOpts) => Precondition[]>> = {
     '01-l1': l1Preconditions,
@@ -129,10 +117,20 @@ function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPrecondit
     '05-fund-subsidies': fundSubsidiesPreconditions,
     '07-publish': publishPreconditions,
   };
-  return steps.flatMap(step => {
+  const perStep = steps.flatMap(step => {
     const declare = declared[step];
     return declare ? [{ step, preconditions: declare(opts) }] : [];
   });
+  if (!steps.some(s => ARTIFACT_CONSUMERS.includes(s))) {
+    return perStep;
+  }
+  return [
+    {
+      step: 'build',
+      preconditions: [{ name: 'artifacts-current', check: () => Promise.resolve(buildStaleness(REPO_ROOT)) }],
+    },
+    ...perStep,
+  ];
 }
 
 async function deploy(args: readonly string[]): Promise<void> {
@@ -145,13 +143,10 @@ async function deploy(args: readonly string[]): Promise<void> {
   log(`\noxide version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
 
   requireTools(toolsFor(steps));
-  // The account guard needs AWS; a build-only run doesn't.
-  if (steps.some(s => s !== 'build')) {
-    const account = await accountGuard(state);
-    log(`account guard ok (${account}).`);
-    const opts = { env, version: a.version, force: a.force, plan: a.plan };
-    await preflight(preconditionsFor(steps, opts), steps, { plan: a.plan, log });
-  }
+  const account = await accountGuard(state);
+  log(`account guard ok (${account}).`);
+  const opts = { env, version: a.version, force: a.force, plan: a.plan };
+  await preflight(preconditionsFor(steps, opts), steps, { plan: a.plan, log });
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);

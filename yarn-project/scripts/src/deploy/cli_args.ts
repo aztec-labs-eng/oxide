@@ -18,13 +18,13 @@ export function requireVersionLabel(version: string): string {
 }
 
 /**
- * The full per-version step sequence, in dependency order. Nothing outward-facing is in it: the relayer
+ * The full per-version step sequence, in dependency order. The build is not in it: artifacts are a function
+ * of the source, not of a version, so `oxide build` produces them once and a deploy consumes the digest. Nothing outward-facing is in it: the relayer
  * host and the resolver cutover belong to the resolver unit, so a version deploy stands its
  * protocol up, proves it with the smoke test, publishes it, and remains invisible until something points
  * at it.
  */
 export const STEPS = [
-  'build',
   '01-l1',
   '02-l2',
   '03-enclave-fleet',
@@ -37,7 +37,7 @@ export type Step = (typeof STEPS)[number];
 
 /** Steps with a real dry-run. `--plan` drops the rest from the selection: they have no dry-run path and would
  *  broadcast, stage or publish for real. */
-const PLAN_CAPABLE: readonly Step[] = ['build', '01-l1', '02-l2', '05-fund-subsidies'];
+const PLAN_CAPABLE: readonly Step[] = ['01-l1', '02-l2', '05-fund-subsidies'];
 
 /** The step sequence an env's profile runs. Subsidy funding mints the TestERC20, so it only
  *  runs where the deploy owns the token; everything else is uniform. */
@@ -102,9 +102,7 @@ export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
   const steps = stepsFor(profile);
   const check = (step: Step | undefined, flag: string): void => {
     if (step && !steps.includes(step)) {
-      throw new Error(
-        `--${flag} '${step}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`,
-      );
+      throw new Error(`--${flag} '${step}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
     }
   };
   check(a.only, 'only');

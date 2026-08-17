@@ -92,7 +92,6 @@ describe('stepsFor', () => {
   });
   it('excludes only the subsidy funding on prod — it owns no token to mint', () => {
     expect(stepsFor(profileFor('prod'))).toEqual([
-      'build',
       '01-l1',
       '02-l2',
       '03-enclave-fleet',
@@ -132,7 +131,7 @@ describe('selectSteps', () => {
     ]);
   });
   it('runs from the start through --to (inclusive)', () => {
-    expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['01-l1', '02-l2']);
   });
   it('runs the inclusive range bounded by --from and --to', () => {
     expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-fund-subsidies' }, dev)).toEqual([
@@ -145,10 +144,10 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
-    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['build', '01-l1', '02-l2', '05-fund-subsidies']);
+    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['01-l1', '02-l2', '05-fund-subsidies']);
   });
   it('narrows --plan to the selected range, not the whole dry-runnable set', () => {
-    expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['01-l1', '02-l2']);
     expect(selectSteps({ ...base, plan: true, only: '05-fund-subsidies' }, dev)).toEqual(['05-fund-subsidies']);
   });
   it('rejects --plan on a step with no dry-run', () => {
@@ -199,9 +198,7 @@ describe('parseSeedArgs', () => {
 
 describe('parseImportArgs', () => {
   it('collects the import inputs', () => {
-    expect(
-      parseImportArgs(['--version', 'v4', '--from-env', 'dev', '--from-profile', 'oxide', '--plan']),
-    ).toEqual({
+    expect(parseImportArgs(['--version', 'v4', '--from-env', 'dev', '--from-profile', 'oxide', '--plan'])).toEqual({
       version: 'v4',
       fromEnv: 'dev',
       fromProfile: 'oxide',
