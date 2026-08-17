@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Account} from "@openzeppelin/contracts/account/Account.sol";
 import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IEntryPoint} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
@@ -18,7 +19,7 @@ import {Errors} from "@periphery/Errors.sol";
 ///         Each account is an ERC-1167 clone of a single implementation with the bootstrap key embedded in the
 ///         clone's bytecode as an immutable arg (deployed by OxideAccountFactory), so the CREATE2 address is
 ///         derived solely from the bootstrap key while deployment pays only for the small proxy.
-contract OxideAccount is Account, ERC7821 {
+contract OxideAccount is Account, ERC7821, IERC1271 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
     bytes32 qx;
@@ -121,6 +122,11 @@ contract OxideAccount is Account, ERC7821 {
 
     R1Key storage key = authKeys[keyIndex].key;
     return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, false);
+  }
+
+  /// @notice ERC-1271. Validates `signature` over `hash` with the same rules and encodings as the UserOp path.
+  function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
+    return _rawSignatureValidation(hash, signature) ? IERC1271.isValidSignature.selector : bytes4(0xffffffff);
   }
 
   /// @dev Allow the EntryPoint (and self) to drive batched execution.
