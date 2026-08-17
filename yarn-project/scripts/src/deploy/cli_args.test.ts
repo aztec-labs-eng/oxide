@@ -31,8 +31,6 @@ describe('parseDeployArgs', () => {
   it('parses a bare deploy with version', () => {
     expect(parseDeployArgs(['--version', 'v4'])).toEqual({
       version: 'v4',
-      from: undefined,
-      to: undefined,
       only: undefined,
       plan: false,
       force: false,
@@ -40,47 +38,21 @@ describe('parseDeployArgs', () => {
     });
   });
 
-  it('parses --from / --plan / --force / --yes', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--force', '--yes'])).toMatchObject({
-      from: '03-enclave-fleet',
+  it('parses --only / --plan / --force / --yes', () => {
+    expect(parseDeployArgs(['--version', 'v4', '--only', '03-enclave-fleet', '--force', '--yes'])).toMatchObject({
+      only: '03-enclave-fleet',
       force: true,
       yes: true,
     });
   });
 
-  it('parses --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--to', '07-publish'])).toMatchObject({ to: '07-publish' });
+  it('sends --from and --to to the orchestrator, which owns resuming now', () => {
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '01-l1'])).toThrow(/oxide env apply/);
+    expect(() => parseDeployArgs(['--version', 'v4', '--to', '02-l2'])).toThrow(/oxide env apply/);
   });
 
-  it('parses --from with --to', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave-fleet', '--to', '07-publish'])).toMatchObject({
-      from: '03-enclave-fleet',
-      to: '07-publish',
-    });
-  });
-
-  it('requires --version', () => {
-    expect(() => parseDeployArgs([])).toThrow(/--version is required/);
-  });
-
-  it('rejects --only with --from / --to', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '01-l1', '--only', '02-l2'])).toThrow(
-      /mutually exclusive/,
-    );
-    expect(() => parseDeployArgs(['--version', 'v4', '--to', '01-l1', '--only', '02-l2'])).toThrow(
-      /mutually exclusive/,
-    );
-  });
-
-  it('rejects an unknown --only / --to step', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--only', 'bogus'])).toThrow(/unknown --only/);
-    expect(() => parseDeployArgs(['--version', 'v4', '--to', 'bogus'])).toThrow(/unknown --to/);
-  });
-
-  it('rejects --from after --to in the sequence', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '07-publish', '--to', '03-enclave-fleet'])).toThrow(
-      /comes after --to/,
-    );
+  it('rejects an unknown --only step', () => {
+    expect(() => parseDeployArgs(['--version', 'v4', '--only', 'nope'])).toThrow(/unknown --only/);
   });
 });
 
@@ -122,50 +94,20 @@ describe('selectSteps', () => {
   it('runs the whole sequence by default', () => {
     expect(selectSteps({ ...base }, dev)).toEqual([...STEPS]);
   });
-  it('runs from a step to the end', () => {
-    expect(selectSteps({ ...base, from: '04-register' }, dev)).toEqual([
-      '04-register',
-      '05-fund-subsidies',
-      '06-smoke',
-      '07-publish',
-    ]);
-  });
-  it('runs from the start through --to (inclusive)', () => {
-    expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['01-l1', '02-l2']);
-  });
-  it('runs the inclusive range bounded by --from and --to', () => {
-    expect(selectSteps({ ...base, from: '03-enclave-fleet', to: '05-fund-subsidies' }, dev)).toEqual([
-      '03-enclave-fleet',
-      '04-register',
-      '05-fund-subsidies',
-    ]);
-  });
   it('runs a single step with --only', () => {
     expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
     expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['01-l1', '02-l2', '05-fund-subsidies']);
   });
-  it('narrows --plan to the selected range, not the whole dry-runnable set', () => {
-    expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['01-l1', '02-l2']);
-    expect(selectSteps({ ...base, plan: true, only: '05-fund-subsidies' }, dev)).toEqual(['05-fund-subsidies']);
-  });
   it('rejects --plan on a step with no dry-run', () => {
     expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
   });
-  it('drops steps with no dry-run from a --plan range', () => {
-    expect(selectSteps({ ...base, plan: true, from: '03-enclave-fleet', to: '06-smoke' }, dev)).toEqual([
-      '05-fund-subsidies',
-    ]);
-  });
-  it('runs the profile sequence on prod, skipping the excluded steps in ranges', () => {
+  it('runs the profile sequence on prod', () => {
     expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
-    expect(selectSteps({ ...base, from: '04-register' }, prod)).toEqual(['04-register', '06-smoke', '07-publish']);
   });
-  it('errors on an explicit --only / --from / --to naming a profile-excluded step', () => {
+  it('errors on an explicit --only naming a profile-excluded step', () => {
     expect(() => selectSteps({ ...base, only: '05-fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
-    expect(() => selectSteps({ ...base, from: '05-fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
-    expect(() => selectSteps({ ...base, to: '05-fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
   });
 });
 

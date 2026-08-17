@@ -20,7 +20,7 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  * go-live: until it runs, a deployed version has nothing pointing at it, and re-running it against the
  * previous version is the rollback.
  *
- *   oxide resolver apply   --env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
+ *   oxide resolver apply   --env <name> [--only <step>] [--force]
  *   oxide resolver cutover  --env <name> --version v4 [--plan]
  *
  * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
@@ -86,29 +86,22 @@ function selectApplySteps(args: readonly string[], profile: EnvProfile): ApplySt
   for (const s of APPLY_STEPS.filter(s => !steps.includes(s))) {
     log(`step ${s}: skipped (env profile: ${profile.env}).`);
   }
-  const only = parseStringFlag(args, 'only');
-  const from = parseStringFlag(args, 'from');
-  const to = parseStringFlag(args, 'to');
-  const check = (s: string | undefined, flag: string): void => {
-    if (!s) {
-      return;
+  for (const gone of ['from', 'to']) {
+    if (parseStringFlag(args, gone)) {
+      throw new Error(`--${gone} moved to the orchestrator: oxide env apply --env <e> --${gone} <node>.`);
     }
-    if (!APPLY_STEPS.includes(s as ApplyStep)) {
-      throw new Error(`unknown --${flag} step '${s}' (one of: ${APPLY_STEPS.join(', ')}).`);
-    }
-    if (!steps.includes(s as ApplyStep)) {
-      throw new Error(`--${flag} '${s}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
-    }
-  };
-  check(only, 'only');
-  check(from, 'from');
-  check(to, 'to');
-  if (only) {
-    return [only as ApplyStep];
   }
-  const start = from ? steps.indexOf(from as ApplyStep) : 0;
-  const end = to ? steps.indexOf(to as ApplyStep) : steps.length - 1;
-  return steps.slice(start, end + 1);
+  const only = parseStringFlag(args, 'only');
+  if (!only) {
+    return steps;
+  }
+  if (!APPLY_STEPS.includes(only as ApplyStep)) {
+    throw new Error(`unknown --only step '${only}' (one of: ${APPLY_STEPS.join(', ')}).`);
+  }
+  if (!steps.includes(only as ApplyStep)) {
+    throw new Error(`--only '${only}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
+  }
+  return [only as ApplyStep];
 }
 
 /** Declared per step; a step with none contributes nothing. `01-ens` reads what `02-resolver-signup` reads. */

@@ -89,7 +89,7 @@ and restages the watcher from what `apply` recorded, and re-running it on the pr
 rollback.
 
   oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
-  oxide resolver apply     --env <e> [--from <step>] [--to <step>] [--only <step>] [--force]
+  oxide resolver apply     --env <e> [--only <step>] [--force]
   oxide resolver cutover   --env <e> --version <v> [--plan]
 EOF
 }
@@ -113,8 +113,7 @@ usage_version() {
 oxide version — one release of the oxide protocol. Nothing here is outward-facing: a version is
 invisible until `oxide resolver cutover` points something at it.
 
-  oxide version deploy   --env <e> --version <v> [--from <s>] [--to <s>] [--only <s>] [--plan]
-                         [--force] [--yes]
+  oxide version deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
   oxide version seed     --env <e> --version <v> --aztec-node-url <url> [--rollup-version N]
                          [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]
   oxide version import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]

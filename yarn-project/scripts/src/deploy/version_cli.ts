@@ -36,8 +36,7 @@ import { teardown } from './teardown.js';
  * broadcast, enclave staging) are spawned from `deploy/`. This script is invoked by the thin
  * `oxide version deploy` entrypoint.
  *
- *   oxide version deploy   --env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
- *     [--force] [--yes]
+ *   oxide version deploy   --env <name> --version v4 [--only <step>] [--plan] [--force] [--yes]
  *   oxide version seed     --env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]   (01-l1 requires the FPC beneficiary)
  *   oxide version import   --env <name> --version v4 --from-env <name> [--from-profile <p>]

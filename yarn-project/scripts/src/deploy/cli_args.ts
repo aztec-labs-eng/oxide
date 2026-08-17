@@ -57,8 +57,7 @@ function requireFlag(args: readonly string[], name: string): string {
 
 export interface DeployArgs {
   version: string;
-  from?: Step;
-  to?: Step;
+  /** One step, for the orchestrator to drive a single graph node. Resuming a range is `oxide env apply --from`. */
   only?: Step;
   plan: boolean;
   force: boolean;
@@ -67,28 +66,17 @@ export interface DeployArgs {
 
 export function parseDeployArgs(args: readonly string[]): DeployArgs {
   const version = requireVersionLabel(requireFlag(args, 'version'));
-  const from = parseStringFlag(args, 'from');
-  const to = parseStringFlag(args, 'to');
   const only = parseStringFlag(args, 'only');
-  if (only && (from || to)) {
-    throw new Error('--only is mutually exclusive with --from / --to.');
-  }
-  if (from && !STEPS.includes(from as Step)) {
-    throw new Error(`unknown --from step '${from}' (one of: ${STEPS.join(', ')}).`);
-  }
-  if (to && !STEPS.includes(to as Step)) {
-    throw new Error(`unknown --to step '${to}' (one of: ${STEPS.join(', ')}).`);
+  for (const gone of ['from', 'to']) {
+    if (parseStringFlag(args, gone)) {
+      throw new Error(`--${gone} moved to the orchestrator: oxide env apply --env <e> --${gone} <node>.`);
+    }
   }
   if (only && !STEPS.includes(only as Step)) {
     throw new Error(`unknown --only step '${only}' (one of: ${STEPS.join(', ')}).`);
   }
-  if (from && to && STEPS.indexOf(from as Step) > STEPS.indexOf(to as Step)) {
-    throw new Error(`--from '${from}' comes after --to '${to}' in the step sequence.`);
-  }
   return {
     version,
-    from: from as Step | undefined,
-    to: to as Step | undefined,
     only: only as Step | undefined,
     plan: args.includes('--plan'),
     force: args.includes('--force'),
@@ -106,11 +94,7 @@ export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
     }
   };
   check(a.only, 'only');
-  check(a.from, 'from');
-  check(a.to, 'to');
-  const start = a.from ? steps.indexOf(a.from) : 0;
-  const end = a.to ? steps.indexOf(a.to) : steps.length - 1;
-  const selected = a.only ? [a.only] : steps.slice(start, end + 1);
+  const selected = a.only ? [a.only] : steps;
   if (!a.plan) {
     return selected;
   }
