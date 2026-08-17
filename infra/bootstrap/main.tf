@@ -776,9 +776,10 @@ resource "aws_route" "default_to_resolver" {
   vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
 }
 
-# The OTel collector's ENIs sit in the fleet's private tier, whose route table is separate from the
-# default VPC's main table. Without this return route the collector's replies to the peered resolver
-# VPC (the gateway Lambda's OTLP exports) would egress via the NAT and never arrive.
+# The gateway Lambda sends OTLP exports to the OTel collector through the resolver VPC peering. The collector ENIs
+# are in the tee-fleet private subnets. Those subnets use their own route table, not the default VPC's main table.
+# This route sends the collector's reply traffic back through the peering connection. Without this route, the reply
+# traffic goes to the NAT gateway and never arrives.
 resource "aws_route" "fleet_private_to_resolver" {
   route_table_id            = module.tee_fleet.private_route_table_id
   destination_cidr_block    = module.resolver_vpc.cidr_block

@@ -54,8 +54,6 @@ export async function stageResolverGateway(
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
   };
-  // Metrics flow through the env's private OTel collector; without the endpoint the gateway runs with
-  // telemetry as a no-op, so a pre-collector env still deploys.
   if (otelEndpoint) {
     env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
     if (opts.serviceVersion) {

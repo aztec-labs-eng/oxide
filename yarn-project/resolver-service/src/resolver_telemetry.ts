@@ -1,14 +1,9 @@
-// Owns every resolver OTel instrument (the per-component metrics-class pattern), so gateway and watcher
-// code record through a handful of methods and never touch OTel or registry types. All methods are
-// fire-and-forget: @oxide/telemetry contains failures, and without a configured endpoint every
-// instrument is a no-op.
 import { Attributes, type Counter, type Histogram, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
 
 export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_value']>;
 export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
 export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
 
-/** Bounds the pre-response flush so an unreachable collector cannot slow a resolve down. */
 const FLUSH_TIMEOUT_MS = 500;
 
 export class ResolverTelemetry {
@@ -49,11 +44,6 @@ export class ResolverTelemetry {
     this.proofDurationHistogram.record(durationSeconds);
   }
 
-  /**
-   * Best-effort export before the HTTP response. The gateway runs on Lambda, which freezes the runtime
-   * between invocations, so the periodic exporter cannot be trusted to fire; a bounded flush per request
-   * is the only guaranteed delivery point.
-   */
   async flushBounded(): Promise<void> {
     await Promise.race([
       this.client.flush(),
@@ -62,8 +52,6 @@ export class ResolverTelemetry {
   }
 
   // ── Watcher ─────────────────────────────────────────────────────────────────
-
-  /** Seed with the process start so a watcher that never completes a poll still exports a growing age. */
   watcherStarted(): void {
     this.lastPollAt ??= this.clock();
     this.meter.createObservableGauge(Metrics.RESOLVER_WATCHER_AGE, result => {

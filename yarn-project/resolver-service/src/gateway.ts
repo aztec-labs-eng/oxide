@@ -324,8 +324,6 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     body = { message: (err as Error).message };
   }
   deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
-  // Flush before responding: on Lambda the runtime freezes once the response is out, so the periodic
-  // exporter cannot be trusted to fire (see flushBounded).
   await deps.telemetry?.flushBounded();
   sendJson(res, status, body);
 }

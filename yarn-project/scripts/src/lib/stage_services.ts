@@ -116,8 +116,6 @@ export async function stageServices(
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
-    // Metrics flow through the env's private OTel collector; without the endpoint the watcher runs with
-    // telemetry as a no-op, so a pre-collector env still deploys.
     if (otelEndpoint) {
       env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
       env.OTEL_RESOURCE_ATTRIBUTES = `service.version=${opts.resolver.version}`;

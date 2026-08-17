@@ -83,10 +83,6 @@ resource "aws_iam_instance_profile" "this" {
 }
 
 # ---------- Container logs ----------
-#
-# The resolver watcher ships stdout through the awslogs docker log driver in non-blocking mode (see
-# deploy/services/aws/host_stage.sh): an unreachable CloudWatch can never stall the watcher, and the
-# bounded buffer drops lines instead. One env-stable group; each cutover version writes its own stream.
 
 resource "aws_cloudwatch_log_group" "resolver_watcher" {
   name              = "/oxide/${var.deployment_env_name}/resolver-watcher"
