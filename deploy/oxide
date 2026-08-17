@@ -154,7 +154,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Exec a typed orchestrator. Cold start: the CLI itself must be compiled before it can run, and on an
 # unbuilt checkout that has to happen before the first deploy decision — so build once, here, rather
-# than failing with a missing file. `version deploy`'s own `build` step then re-runs idempotently.
+# than failing with a missing file. A deploy no longer builds, so this is the only implicit build left.
 exec_cli() {
   local name="$1"
   shift
@@ -171,6 +171,8 @@ exec_cli() {
     # Record what that produced. The cold start has to build from bash, before any TypeScript exists
     # to record it — without this the deploy that triggered the build fails its own artifacts check.
     node "$REPO_ROOT/yarn-project/scripts/dest/deploy/build_cli.js" --record
+    # `oxide build` on a cold checkout is already done: the build above is the one it would run.
+    [ "$name" != "build_cli" ] || exit 0
   fi
   exec node "$cli" "$@"
 }
