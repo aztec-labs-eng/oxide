@@ -38,6 +38,9 @@ export interface SentL1Tx {
  *   revert-protected relay an expired tx already died for free.
  *
  * Liveness invariant: queue progress requires a finite expiry — `txTimeoutMs > 0` (or a per-tx `txTimeoutAt`).
+ * 
+ * TODO(benesjan): Investigate whether it make sense to still extende L1TxUtils with the flashbots refactor. Feels like
+ * just viem should be enough now that we don't need gas bumping and cancellations and permanent store.
  */
 export class QueuedL1TxUtils extends L1TxUtils {
   private sendQueue: Promise<unknown> = Promise.resolve();
