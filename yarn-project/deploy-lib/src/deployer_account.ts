@@ -1,3 +1,5 @@
+import { KMSClient } from '@aws-sdk/client-kms';
+import { AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
 import { createKmsAccount } from '@aztec-labs-eng/kms-signer';
 import type { LocalAccount } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -22,6 +24,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 export interface SigningKeySource {
   signingKeyArn(id: string): Promise<string | undefined>;
   signingKeyAddress(id: string): Promise<string | undefined>;
+  signingKeySignerRoleArn(id: string): Promise<string | undefined>;
 }
 
 /** A `SigningKeySource` that also holds the deployer's raw-key fallback. */
@@ -47,10 +50,36 @@ export async function signingAccount(
   if (!keyId) {
     return privateKeyToAccount((await rawKey()) as `0x${string}`);
   }
+  const region = process.env.AWS_REGION ?? 'us-east-1';
+  const signerRoleArn = await state.signingKeySignerRoleArn(id);
   return await createKmsAccount({
     keyId,
-    region: process.env.AWS_REGION ?? 'us-east-1',
+    region,
+    client: signerRoleArn ? await signerRoleClient(signerRoleArn, region, id) : undefined,
     expectedAddress: (await state.signingKeyAddress(id)) as `0x${string}` | undefined,
+  });
+}
+
+/**
+ * A KMS client on the key's declared signer role. Scoped to this client alone, never exported to the run: the
+ * signer role is deliberately narrow and is denied the SSM reads the same step makes before it signs.
+ */
+async function signerRoleClient(roleArn: string, region: string, id: string): Promise<KMSClient> {
+  const sts = new STSClient({ region });
+  const { Credentials: c } = await sts.send(
+    new AssumeRoleCommand({ RoleArn: roleArn, RoleSessionName: `oxide-deploy-${id}`.slice(0, 64) }),
+  );
+  if (!c?.AccessKeyId || !c.SecretAccessKey || !c.SessionToken) {
+    throw new Error(`assuming ${roleArn} to sign with '${id}' returned no credentials.`);
+  }
+  return new KMSClient({
+    region,
+    credentials: {
+      accessKeyId: c.AccessKeyId,
+      secretAccessKey: c.SecretAccessKey,
+      sessionToken: c.SessionToken,
+      expiration: c.Expiration,
+    },
   });
 }
 

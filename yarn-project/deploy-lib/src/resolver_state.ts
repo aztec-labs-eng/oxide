@@ -423,6 +423,12 @@ export class ResolverState {
     return this.getOptional(this.keyParam(id, 'address'));
   }
 
+  /** The role a signer must assume to use this key, when its manifest declares human signers. Absent for
+   *  every other key, which the ambient session reaches directly. */
+  signingKeySignerRoleArn(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'signer-role-arn'));
+  }
+
   /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
    * Owns the ENS name (sets the resolver) and broadcasts the env contract deploys.
    * Prefer `deployerAccount(state)`, which uses the KMS key when one is provisioned. */

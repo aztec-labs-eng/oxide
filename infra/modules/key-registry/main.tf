@@ -206,5 +206,13 @@ module "signing_key_ssm" {
         value       = k.secret_arn
       }
     },
+    # Only the assumed-role path publishes one, so its presence is the signal: a deploy that finds this
+    # parameter assumes the role for the KMS call alone, and every other key stays on the ambient session.
+    {
+      for id, s in local.key_human_signers : "${var.ssm_key_prefix}/${id}/signer-role-arn" => {
+        description = "Role a signer assumes to use the '${id}' key. Scope it to the KMS client, never to the run."
+        value       = s.role_arns[0]
+      } if s != null && s.mfa_mechanism == "assumed-role"
+    },
   )
 }

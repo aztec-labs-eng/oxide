@@ -674,6 +674,12 @@ export class VersionState {
     return this.getOptional(this.keyParam(id, 'address'));
   }
 
+  /** The role a signer must assume to use this key, when its manifest declares human signers. Absent for
+   *  every other key, which the ambient session reaches directly. */
+  signingKeySignerRoleArn(id: string): Promise<string | undefined> {
+    return this.getOptional(this.keyParam(id, 'signer-role-arn'));
+  }
+
   /** Prefer `deployerAccount(state)`, which uses the KMS key when one is provisioned. */
   async deployerKey(): Promise<string> {
     const id = this.secretId('portal-deployer-key');
