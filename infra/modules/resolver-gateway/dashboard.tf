@@ -1,16 +1,4 @@
 # ---------- Resolver dashboard ----------
-#
-# One env-stable dashboard over both resolver processes: the CCIP gateway (Lambda, service.name
-# oxide-resolver-gateway) and the singleton deposit watcher (svc host, oxide-resolver-watcher). OTel
-# metrics come from the `Oxide` namespace via the env's collector; the rate-limiter alarm metric stays
-# in `Oxide/ResolverGateway` (log metric filter); Lambda health comes from `AWS/Lambda`.
-#
-# Reading notes:
-#   - Counters are sparse deltas: a quiet resolver publishes nothing, so gaps mean "no work", not "down".
-#     Watcher age, scan lag, the resolutions gauge, and fee juice export every minute; their silence
-#     means missing telemetry.
-#   - proof.duration is the scorecard's presumed bottleneck (~96% of a resolve).
-#   - Gauges pin period 60 so a longer period does not double-count export intervals.
 
 locals {
   resolver_dims_base      = "\"deployment.environment.name\", \"service.name\", \"service.version\""
@@ -27,7 +15,6 @@ locals {
     resolves_by_outcome   = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""
     resolve_duration_avg  = "SELECT AVG(\"oxide.resolver.resolve.duration\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""
     proof_duration_avg    = "SELECT AVG(\"oxide.resolver.proof.duration\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.gateway_where} GROUP BY \"service.version\""
-    proof_duration_max    = "SELECT MAX(\"oxide.resolver.proof.duration\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.gateway_where} GROUP BY \"service.version\""
     watcher_age           = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     scan_lag              = "SELECT MAX(\"oxide.resolver.scan.lag\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     resolutions_by_state  = "SELECT MAX(\"oxide.resolver.resolutions\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_state}) ${local.watcher_where} GROUP BY \"oxide.resolver.sipa_state\""
@@ -51,13 +38,10 @@ resource "aws_cloudwatch_dashboard" "resolver" {
         properties = {
           markdown = join(" ", [
             "## Resolver (${var.deployment_env_name})",
-            "Gateway (CCIP resolves + proofs, Lambda) and deposit watcher (svc host), via Metrics Insights over `Oxide`.",
-            "Counters are sparse: gaps mean no work. proof.duration is the presumed bottleneck.",
+            "Gateway (CCIP resolves + proofs, Lambda) and deposit watcher.",
           ])
         }
       },
-      # One Metrics Insights expression per widget: CloudWatch permits only one such query
-      # per GetMetricData call, and a metric widget renders through exactly one call.
       {
         type   = "metric"
         x      = 0
@@ -94,14 +78,11 @@ resource "aws_cloudwatch_dashboard" "resolver" {
         width  = 8
         height = 6
         properties = {
-          title  = "Proof duration (s, avg and worst)"
-          region = var.region
-          period = 60
-          view   = "timeSeries"
-          metrics = [
-            [{ expression = local.resolver_mi.proof_duration_avg, id = "pavg" }],
-            [{ expression = local.resolver_mi.proof_duration_max, id = "pmax" }],
-          ]
+          title   = "Proof duration (s, avg)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.resolver_mi.proof_duration_avg, id = "pavg" }]]
         }
       },
       {
