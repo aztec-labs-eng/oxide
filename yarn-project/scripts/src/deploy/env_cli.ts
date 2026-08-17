@@ -1,14 +1,14 @@
 import { approve, confirmPhrase } from '@oxide/deploy-lib/approval.js';
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { evaluatePreconditions, formatPreconditionResults } from '@oxide/deploy-lib/preconditions.js';
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireVersionLabel } from './cli_args.js';
-import { ENV_GRAPH, type GraphNode, topologicalOrder } from './env_graph.js';
+import { ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
 import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
 
@@ -131,12 +131,67 @@ function select(argv: readonly string[]): GraphNode[] {
   return ordered.slice(start, end + 1);
 }
 
+interface NodeFailure {
+  id: string;
+  code: string;
+}
+
+/**
+ * Run one wave. A lone node keeps the terminal, so a long Terraform run shows its progress; a wave of several
+ * buffers each and prints them whole, because three applies interleaving line by line is unreadable.
+ */
+async function runWave(
+  wave: readonly GraphNode[],
+  env: Env,
+  version: string | undefined,
+  total: number,
+  done: number,
+): Promise<NodeFailure[]> {
+  const started = (node: GraphNode, i: number): string =>
+    `\n════════ ${done + i + 1}/${total}  ${node.id} ════════\n${node.commandFor(env, version)}`;
+
+  if (wave.length === 1) {
+    log(started(wave[0], 0));
+    const code = await runNode(wave[0], env, version, 'inherit');
+    return code === 0 ? [] : [{ id: wave[0].id, code: String(code) }];
+  }
+
+  log(`\n════════ ${done + 1}-${done + wave.length}/${total}  ${wave.map(n => n.id).join(' + ')} ════════`);
+  log(wave.map(n => `  ${n.commandFor(env, version)}`).join('\n'));
+  const results = await Promise.all(
+    wave.map(async node => {
+      const chunks: Buffer[] = [];
+      const code = await runNode(node, env, version, 'pipe', c => chunks.push(c));
+      return { node, code, output: Buffer.concat(chunks).toString() };
+    }),
+  );
+  for (const { node, code, output } of results) {
+    log(`\n──── ${node.id} (exit ${code}) ────`);
+    process.stderr.write(output);
+  }
+  return results.filter(r => r.code !== 0).map(r => ({ id: r.node.id, code: String(r.code) }));
+}
+
+/** Spawn one node through the dispatcher. `--yes` because the orchestrator already asked. */
+function runNode(
+  node: GraphNode,
+  env: Env,
+  version: string | undefined,
+  stdio: 'inherit' | 'pipe',
+  onChunk?: (chunk: Buffer) => void,
+): Promise<number> {
+  const args = [...node.commandFor(env, version).split(' ').slice(1), '--yes'];
+  const child = spawn(OXIDE, args, { stdio: stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
+  child.stdout?.on('data', c => onChunk?.(c as Buffer));
+  child.stderr?.on('data', c => onChunk?.(c as Buffer));
+  return new Promise(resolve => child.on('close', code => resolve(code ?? 1)));
+}
+
 /**
  * Walk the graph. Every node is run as the command `plan` printed for it — the orchestrator runs what it said
  * it would run, and the bash and TypeScript halves are driven the same way.
  *
- * Sequential on purpose. The three bootstrap trees are proven to converge in parallel, but three Terraform runs
- * interleaving on one terminal is its own problem, and a walk being right matters more than it being quick.
+ * Nodes with no edge between them run together; `--serial` runs one at a time when you want the terminal.
  */
 async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
@@ -177,13 +232,14 @@ async function apply(argv: readonly string[]): Promise<void> {
     phrase: env,
   });
 
-  for (const [i, node] of nodes.entries()) {
-    const command = node.commandFor(env, version);
-    log(`\n════════ ${i + 1}/${nodes.length}  ${node.id} ════════\n${command}`);
-    const result = spawnSync(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' });
-    if (result.status !== 0) {
+  const serial = argv.includes('--serial');
+  let done = 0;
+  for (const wave of serial ? nodes.map(n => [n]) : wavesOf(nodes)) {
+    const failures = await runWave(wave, env, version, nodes.length, done);
+    done += wave.length;
+    if (failures.length > 0) {
       throw new Error(
-        `${node.id} failed (exit ${result.status ?? 'signal ' + result.signal}). Resume with --from ${node.id}.`,
+        `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,
       );
     }
   }
@@ -241,12 +297,13 @@ async function destroy(argv: readonly string[]): Promise<void> {
   for (const [i, s] of steps.entries()) {
     const command = `oxide ${s.command} --env ${env}${s.perVersion ? ` --version ${version!}` : ''}`;
     log(`\n════════ ${i + 1}/${steps.length}  ${s.command} ════════\n${command}`);
-    const result = spawnSync(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' });
-    if (result.status !== 0) {
-      throw new Error(
-        `${s.command} failed (exit ${result.status ?? 'signal ' + result.signal}). Later steps were not run; ` +
-          'earlier ones stay destroyed.',
-      );
+    // Strictly one at a time, whatever an apply does: a destroy that half-succeeds is harder to reason about
+    // than a slow one, and the trees come down in an order that matters.
+    const code = await new Promise<number>(resolve =>
+      spawn(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' }).on('close', c => resolve(c ?? 1)),
+    );
+    if (code !== 0) {
+      throw new Error(`${s.command} failed (exit ${code}). Later steps were not run; earlier ones stay destroyed.`);
     }
   }
   log(`\nDestroyed ${steps.length} things on '${env}'. Signing keys and on-chain contracts remain, on purpose.`);

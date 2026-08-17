@@ -126,3 +126,25 @@ export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { nod
   }
   return ordered.sort((a, b) => a.depth - b.depth || a.node.id.localeCompare(b.node.id));
 }
+
+/**
+ * Nodes grouped into the sets that can run together: a wave has no edges between its members. The three
+ * bootstrap trees are one such set, proven on 2026-08-15 to converge in parallel — separate state prefixes and
+ * per-key S3 locks, no contention.
+ */
+export function wavesOf(nodes: readonly GraphNode[], graph: readonly GraphNode[] = ENV_GRAPH): GraphNode[][] {
+  const wanted = new Set(nodes.map(n => n.id));
+  for (const node of nodes) {
+    if (!graph.some(g => g.id === node.id)) {
+      throw new Error(`${node.id} is not in the graph.`);
+    }
+  }
+  // Walked in topological order rather than the caller's, so a wave reads the same here as it does in `plan`.
+  const grouped = new Map<number, GraphNode[]>();
+  for (const { node, depth } of topologicalOrder(graph)) {
+    if (wanted.has(node.id)) {
+      grouped.set(depth, [...(grouped.get(depth) ?? []), node]);
+    }
+  }
+  return [...grouped.entries()].sort((a, b) => a[0] - b[0]).map(([, group]) => group);
+}

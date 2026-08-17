@@ -65,15 +65,17 @@ oxide env — operations that join two deployables, so they belong to neither. A
 another unit; anything that has to lives here.
 
   oxide env plan     --env <e> [--version <v>]
-  oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--yes]
+  oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--serial]
+                     [--yes]
   oxide env destroy  --env <e> [--version <v>] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `plan` prints the environment's dependency graph and every node's preconditions, in one pass. It reads
 and applies nothing. Version-scoped nodes are skipped unless --version names a release.
 
-`apply` walks that graph, running each node as the command `plan` printed for it. It asks once, up front,
-and the nodes never ask. A node needing a value only you have — a relayer key — stops the walk and names
+`apply` walks that graph, running each node as the command `plan` printed for it. Nodes with no edge between
+them run together — the three bootstrap trees converge in parallel — and `--serial` runs one at a time when
+you want the terminal. It asks once, up front, and the nodes never ask. A node needing a value only you have — a relayer key — stops the walk and names
 itself; run it yourself and resume with --from <next node>.
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,

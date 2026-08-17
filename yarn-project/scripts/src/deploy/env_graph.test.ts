@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { ENV_GRAPH, type GraphNode, topologicalOrder } from './env_graph.js';
+import { ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
 
 const node = (id: string, needs: string[] = []): GraphNode => ({
   id,
@@ -65,6 +65,30 @@ describe('the environment graph', () => {
       'relayer:apply',
       'env:fund-fpc',
       'resolver:cutover',
+    ]);
+  });
+
+  it('groups the three bootstraps into one wave, so they converge together', () => {
+    const [first] = wavesOf(ENV_GRAPH);
+    expect(first.map(n => n.id)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+  });
+
+  it('never puts a node in the same wave as something it needs', () => {
+    for (const wave of wavesOf(ENV_GRAPH)) {
+      const ids = new Set(wave.map(n => n.id));
+      for (const n of wave) {
+        expect(n.needs.filter(need => ids.has(need))).toEqual([]);
+      }
+    }
+  });
+
+  it('groups only what it was given, keeping wave order', () => {
+    const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
+    const some = ['resolver:cutover', 'bootstrap:relayer', 'protocol:01-l1'].map(id => byId.get(id)!);
+    expect(wavesOf(some).map(w => w.map(n => n.id))).toEqual([
+      ['bootstrap:relayer'],
+      ['protocol:01-l1'],
+      ['resolver:cutover'],
     ]);
   });
 
