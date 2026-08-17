@@ -53,7 +53,7 @@ Commands:
   oxide resolver <verb>  contracts | apply | cutover           (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
-  oxide env <verb>       fund-fpc                              (oxide env --help)
+  oxide env <verb>       plan | fund-fpc                       (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
 EOF
@@ -64,7 +64,11 @@ usage_env() {
 oxide env — operations that join two deployables, so they belong to neither. A unit must not block on
 another unit; anything that has to lives here.
 
+  oxide env plan     --env <e> [--version <v>]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
+
+`plan` prints the environment's dependency graph and every node's preconditions, in one pass. It reads
+and applies nothing. Version-scoped nodes are skipped unless --version names a release.
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
 so `oxide relayer apply` must have run for the same version. `--wait-minutes` defaults to 10 and the
@@ -285,8 +289,8 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_env; exit 0; }
     case "$VERB" in
-      fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'env $VERB' (one of: fund-fpc)" ;;
+      plan | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'env $VERB' (one of: plan, fund-fpc)" ;;
     esac
     ;;
 
