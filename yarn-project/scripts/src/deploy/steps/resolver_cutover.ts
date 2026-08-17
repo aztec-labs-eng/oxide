@@ -29,9 +29,9 @@ import { run as ensureL2Account } from '../ensure_l2_account.js';
  * It builds nothing and applies no Terraform: the images and the host are `resolver apply`'s, and this
  * step restages them with one version's config. Rolling back is the same command on the prior version.
  *
- * The record writes sign with `resolver-record-owner`, which is an A2 key whose policy admits a dedicated
- * signer role rather than the operator's session. Nothing in the deploy assumes that role yet, so this step
- * has never completed on any environment.
+ * The record writes sign with `resolver-record-owner`, whose key policy admits the CI deploy role and a
+ * dedicated human signer role — not the operator's Identity Center session, which is what hand-runs use. So
+ * this step reaches `kms:Sign` denied from a laptop and has never completed on any environment.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
