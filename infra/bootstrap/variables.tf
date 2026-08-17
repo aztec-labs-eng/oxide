@@ -59,6 +59,12 @@ variable "tee_fleet_container_insights" {
   default     = false
 }
 
+variable "fleet_dns_enabled" {
+  description = "Whether this deployment env's account DNS root publishes fleet certificate/zone/domain handles. Enables least-privilege per-version Route 53 writes."
+  type        = bool
+  default     = false
+}
+
 variable "geo_blocked_countries" {
   description = "ISO 3166-1 alpha-2 country codes blocked at every public ingress in this deployment env via AWS WAF."
   type        = list(string)

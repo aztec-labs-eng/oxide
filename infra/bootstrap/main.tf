@@ -100,6 +100,13 @@ module "account" {
   deployment_env_name = var.deployment_env_name
 }
 
+# The account DNS roots own the public zones and publish the zone ID beside the wildcard
+# certificate. Only deployment envs with that prerequisite read it; dev remains ALB-HTTP-only.
+data "aws_ssm_parameter" "fleet_route53_zone_id" {
+  count = var.fleet_dns_enabled ? 1 : 0
+  name  = "${local.ssm_path_prefix}/shared/fleet/route53-zone-id"
+}
+
 # =============================================================================
 #  Terraform state backend
 # =============================================================================
@@ -1045,6 +1052,7 @@ module "deploy_role" {
   # plan time.
   fleet_enabled             = true
   fleet_bucket_arn          = module.tee_fleet.eif_bucket_arn
+  fleet_route53_zone_arn    = var.fleet_dns_enabled ? "arn:aws:route53:::hostedzone/${nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)}" : ""
   router_task_role_arn      = module.tee_fleet.router_task_role_arn
   router_execution_role_arn = module.tee_fleet.router_execution_role_arn
   registrar_role_arn        = module.tee_fleet.registrar_role_arn
