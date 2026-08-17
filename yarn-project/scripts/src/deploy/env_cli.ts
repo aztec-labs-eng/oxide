@@ -48,7 +48,7 @@ async function plan(argv: readonly string[]): Promise<void> {
   process.stderr.write(`\noxide env plan: env=${env}${version ? ` version=${version}` : ' (no --version)'}\n`);
 
   const entries = ordered.flatMap(({ node }) =>
-    node.preconditions && (node.scope === 'env' || version)
+    node.preconditions && (!node.perVersion || version)
       ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }]
       : [],
   );
@@ -70,10 +70,10 @@ async function plan(argv: readonly string[]): Promise<void> {
       ? checks.some(c => c.status === 'failed')
         ? 'BLOCKED'
         : 'ready'
-      : node.scope === 'version' && !version
+      : node.perVersion && !version
         ? 'skipped'
         : 'unchecked';
-    process.stdout.write(`  ${state.padEnd(9)} ${node.id.padEnd(26)} ${node.command}\n`);
+    process.stdout.write(`  ${state.padEnd(9)} ${node.id.padEnd(26)} ${node.commandFor(env, version)}\n`);
     for (const line of formatPreconditionResults(checks ?? [])) {
       process.stdout.write(`    ${line.trim()}\n`);
     }
