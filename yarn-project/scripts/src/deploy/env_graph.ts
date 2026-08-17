@@ -47,7 +47,12 @@ const ROWS: Row[] = [
   ['protocol:02-l2', ['protocol:01-l1'], 'version deploy --only 02-l2', l2Preconditions],
   ['protocol:03-enclave-fleet', ['protocol:02-l2'], 'version deploy --only 03-enclave-fleet', fleetPreconditions],
   ['protocol:04-register', ['protocol:03-enclave-fleet'], 'version deploy --only 04-register', registerPreconditions],
-  ['protocol:05-fund-subsidies',['protocol:01-l1'],'version deploy --only 05-fund-subsidies',fundSubsidiesPreconditions,],
+  [
+    'protocol:05-fund-subsidies',
+    ['protocol:01-l1'],
+    'version deploy --only 05-fund-subsidies',
+    fundSubsidiesPreconditions,
+  ],
   ['protocol:06-smoke', ['protocol:04-register'], 'version deploy --only 06-smoke'],
   ['protocol:07-publish', ['protocol:06-smoke'], 'version deploy --only 07-publish', publishPreconditions],
   ['relayer:seed', ['bootstrap:relayer'], 'relayer seed --relayer-key 0x…'],
@@ -57,13 +62,15 @@ const ROWS: Row[] = [
 ];
 
 export interface GraphNode {
-  /** `<unit>:<operation>`, the name a `--from`/`--only` would take. */
+  /** `<unit>:<operation>`, the name a `--from`/`--only` takes. */
   id: string;
   unit: string;
   /** Node ids that must be complete first. */
   needs: readonly string[];
   /** Per release, so it needs a `--version`. */
   perVersion: boolean;
+  /** Its command needs a value only a person has, so a walk names it and stops rather than inventing one. */
+  manual: boolean;
   preconditions?: Preconditions;
   /** The command an operator runs, with this environment and version already in it. */
   commandFor(env: Env, version?: string): string;
@@ -83,6 +90,8 @@ export const ENV_GRAPH: readonly GraphNode[] = ROWS.map(([id, needs, command, pr
   unit: id.split(':')[0],
   needs,
   perVersion: PER_VERSION.test(id),
+  // The ellipsis in a row's command is the mark of an operator-supplied secret, so it is also the test.
+  manual: command.includes('…'),
   preconditions,
   commandFor: (env: Env, version?: string) => render(command, id, env, version),
 }));

@@ -53,7 +53,7 @@ Commands:
   oxide resolver <verb>  contracts | apply | cutover           (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
-  oxide env <verb>       plan | fund-fpc                       (oxide env --help)
+  oxide env <verb>       plan | apply | fund-fpc               (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
 EOF
@@ -65,10 +65,15 @@ oxide env — operations that join two deployables, so they belong to neither. A
 another unit; anything that has to lives here.
 
   oxide env plan     --env <e> [--version <v>]
+  oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `plan` prints the environment's dependency graph and every node's preconditions, in one pass. It reads
 and applies nothing. Version-scoped nodes are skipped unless --version names a release.
+
+`apply` walks that graph, running each node as the command `plan` printed for it. It asks once, up front,
+and the nodes never ask. A node needing a value only you have — a relayer key — stops the walk and names
+itself; run it yourself and resume with --from <next node>.
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
 so `oxide relayer apply` must have run for the same version. `--wait-minutes` defaults to 10 and the
@@ -289,8 +294,8 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_env; exit 0; }
     case "$VERB" in
-      plan | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'env $VERB' (one of: plan, fund-fpc)" ;;
+      plan | apply | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'env $VERB' (one of: plan, apply, fund-fpc)" ;;
     esac
     ;;
 

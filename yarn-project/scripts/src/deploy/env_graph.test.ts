@@ -7,6 +7,7 @@ const node = (id: string, needs: string[] = []): GraphNode => ({
   unit: id.split(':')[0],
   needs,
   perVersion: false,
+  manual: false,
   commandFor: () => id,
 });
 
