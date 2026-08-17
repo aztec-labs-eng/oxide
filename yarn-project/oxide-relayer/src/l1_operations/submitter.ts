@@ -46,7 +46,7 @@ export interface L1OperationRunSummary {
  * could go on the wire sooner. There is no persisted tx state; an operation whose process dies between mine and
  * status write is later marked `dropped` (its re-quote reverts through the retry budget) instead of `executed`.
  *
- * TODO(benesjan): the profit gate assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
+ * TODO(benesjan): the min profit check assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
  * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
  */
 export class L1OperationSubmitter {

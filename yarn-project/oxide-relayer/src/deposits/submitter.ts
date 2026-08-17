@@ -61,11 +61,6 @@ export interface SweepRunSummary {
 /**
  * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
  * SIPAs go through Multicall3; deployed ones are swept directly.
- *
- * A submitted sweep is awaited to a terminal state before the poll continues, which can block the poll for up
- * to the tx expiry window. Nothing is lost to that: the send queue serializes txs globally, so no other tx
- * could go on the wire sooner. There is no persisted tx state; after a restart the balance and swept flag on
- * chain are the source of truth for what a pre-restart sweep did.
  */
 export class DepositSweepSubmitter {
   private readonly log: Logger;
