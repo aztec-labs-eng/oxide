@@ -34,11 +34,11 @@ oxide — the deploy dispatcher.
 Order, and what repeats:
 
   once per account:      bootstrap → secrets → contracts
-  once per environment:  resolver contracts → resolver services
+  once per environment:  resolver contracts → resolver apply
   per release:           version seed → version deploy → relayer seed/apply → env fund-fpc
                          → resolver cutover
 
-`resolver services` is the bringup and runs once, before the first `resolver cutover`. Only
+`resolver apply` stands the environment up and runs once, before the first `resolver cutover`. Only
 `version` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
 
 Commands:
@@ -48,7 +48,7 @@ Commands:
   oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                          [--verify-only] [--no-verify] [--yes]
 
-  oxide resolver <verb>  contracts | services | cutover        (oxide resolver --help)
+  oxide resolver <verb>  contracts | apply | cutover           (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
   oxide env <verb>       fund-fpc                              (oxide env --help)
@@ -73,10 +73,12 @@ EOF
 usage_resolver() {
   cat <<'EOF'
 oxide resolver — the resolver and account-service an environment holds for its whole life, plus the
-go-live. `services` builds images and applies Terraform; `cutover` does neither.
+go-live. `apply` builds images and applies Terraform; `cutover` does neither — it re-points the record
+and restages the watcher from what `apply` recorded, and re-running it on the prior version is the
+rollback.
 
   oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
-  oxide resolver services  --env <e> [--from <step>] [--to <step>] [--only <step>] [--force]
+  oxide resolver apply     --env <e> [--from <step>] [--to <step>] [--only <step>] [--force]
   oxide resolver cutover   --env <e> --version <v> [--plan]
 EOF
 }
@@ -212,12 +214,10 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_resolver; exit 0; }
     case "$VERB" in
-      # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli, where the
-      # bringup is spelled `services` here because that is what it does.
+      # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli.
       contracts) exec_cli resolver_contracts_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      services) exec_cli resolver_cli bringup --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      cutover) exec_cli resolver_cli cutover --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'resolver $VERB' (one of: contracts, services, cutover)" ;;
+      apply | cutover) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'resolver $VERB' (one of: contracts, apply, cutover)" ;;
     esac
     ;;
 

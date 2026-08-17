@@ -1,8 +1,8 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
-import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_layer_config.js';
 import { cliCredentialProvider } from './credentials.js';
+import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_layer_config.js';
 import { type Env, isParameterNotFound, isSecretNotFound } from './state.js';
 
 /**
@@ -254,11 +254,11 @@ export class ResolverState {
   // ── The live version, and what is staged on the service host ────────────────
   //
   // Written by the deploy, not by Terraform. The resolver owns its own lifecycle, so it has to know
-  // which version the watcher is running before it can restage the host — otherwise a bringup re-run
+  // which version the watcher is running before it can restage the host — otherwise an `apply` re-run
   // stages the watcher with no version block, which installs it disabled and stops a live service.
 
   /** The version this env is live on: the one the resolver record points at and the watcher is
-   *  staged against. Written by the cutover, read by the bringup so a re-run reproduces it. Absent
+   *  staged against. Written by the cutover, read by `resolver apply` so a re-run reproduces it. Absent
    *  until the first cutover, which is exactly when the watcher is meant to stay disabled. */
   getLiveVersion(): Promise<string | undefined> {
     return this.getOptional(this.resolverParam('live-version'));
@@ -267,7 +267,7 @@ export class ResolverState {
     return this.put(this.resolverParam('live-version'), version);
   }
 
-  /** What the last `oxide resolver services` put on the host. The cutover restages from this rather than
+  /** What the last `oxide resolver apply` put on the host. The cutover restages from this rather than
    *  re-applying `infra/resolver/services`: the image tag is (env, commit), never (env, version), so an
    *  apply on a cutover either changes nothing or silently swaps the image under a go-live. */
   async getStagedServices(): Promise<StagedServices | undefined> {

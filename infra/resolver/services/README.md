@@ -2,7 +2,7 @@
 
 One Terraform root per environment, holding the two long-lived pieces of the resolver that need a
 container image or a running instance: the ENS CCIP gateway function and the shared off-chain service
-host. Applied by `oxide resolver services` after the service images are pushed.
+host. Applied by `oxide resolver apply` after the service images are pushed.
 
 This root exists because of *when* it runs, not *what* it manages. The bootstrap cannot own a Lambda
 whose image does not exist yet, or an instance that has to be replaceable without a bootstrap apply.
@@ -23,7 +23,7 @@ A root that runs after the artifact build can own both.
 - **What runs on the service host.** The instance is Terraform's; account-service and the resolver
   watcher are staged onto it over SSM by the deploy, and the watcher deliberately stays disabled until
   a version's resolver cutover supplies its SIPABroadcaster config.
-- **Anything a cutover does.** This root is applied by `oxide resolver services` and by nothing else. A
+- **Anything a cutover does.** This root is applied by `oxide resolver apply` and by nothing else. A
   cutover restages the host from the instance id and image URIs that apply recorded under
   `/oxide/<env>/resolver/staged/*` — the image tag is (env, commit), so re-applying on a go-live would
   either change nothing or swap the gateway's image underneath it.

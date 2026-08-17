@@ -3,8 +3,8 @@ import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.j
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
-import { run as envL1Step } from './steps/resolver_contracts.js';
 import { run as publishStep } from './steps/publish_manifest.js';
+import { run as envL1Step } from './steps/resolver_contracts.js';
 
 /**
  * Unit 1 of the deploy: the resolver contracts an environment holds for the life of the environment,
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   }
 
   log(`\nEcosystem contracts complete for '${env}': ${JSON.stringify(await state.getContracts())}`);
-  log(`\nNext: oxide resolver services --env ${env}`);
+  log(`\nNext: oxide resolver apply --env ${env}`);
 }
 
 runAsScript(import.meta.url, main);

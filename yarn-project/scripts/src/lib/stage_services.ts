@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { ResolverState, type StagedServices } from '@oxide/deploy-lib/resolver_state.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { ResolverState, type StagedServices } from '@oxide/deploy-lib/resolver_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
@@ -34,10 +34,13 @@ export interface ResolverSipaBroadcasterBlock {
 
 /**
  * Read back the block a live version's watcher runs with, without provisioning anything. The cutover
- * builds the same block from an L2 account it may have to deploy first; a bringup re-run must not,
+ * builds the same block from an L2 account it may have to deploy first; an `apply` re-run must not,
  * so this fails rather than mints if the account the live version recorded has gone.
  */
-export async function liveResolverBlock(env: ResolverState['env'], version: string): Promise<ResolverSipaBroadcasterBlock> {
+export async function liveResolverBlock(
+  env: ResolverState['env'],
+  version: string,
+): Promise<ResolverSipaBroadcasterBlock> {
   const versionState = VersionState.forEnv(env, version);
   const [aztecNodeUrl, sipaBroadcasterAddress, account] = await Promise.all([
     versionState.aztecNodeUrl(),

@@ -26,7 +26,7 @@ import { run as ensureL2Account } from '../ensure_l2_account.js';
  *
  *   --env dev --version v4 [--plan]
  *
- * It builds nothing and applies no Terraform: the images and the host are the bringup's, and this
+ * It builds nothing and applies no Terraform: the images and the host are `resolver apply`'s, and this
  * step restages them with one version's config. Rolling back is the same command on the prior version.
  *
  * The record writes sign with `resolver-record-owner`, which is an A2 key whose policy admits a dedicated
@@ -45,7 +45,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // believing the cutover shipped new code.
   if (opts?.force ?? process.argv.includes('--force')) {
     throw new Error(
-      '`cutover --force` is gone — it rebuilt images, which is `oxide resolver services`. Run that instead.',
+      '`cutover --force` is gone — it rebuilt images, which is `oxide resolver apply`. Run that instead.',
     );
   }
   const resolverState = ResolverState.forEnv(env);
@@ -119,11 +119,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   // store) and the elastic gateway fleet serves CCIP.
   const aztecNodeUrl = await versionState.aztecNodeUrl();
 
-  // A restage, not an apply. `infra/resolver/services` is the bringup's, and its image tag is (env,
+  // A restage, not an apply. `infra/resolver/services` is `resolver apply`'s, and its image tag is (env,
   // commit): re-applying here either changes nothing or swaps the gateway's image under a go-live.
   const staged = await resolverState.getStagedServices();
   if (!staged) {
-    throw new Error('no staged services recorded — run `oxide resolver services` for this env first.');
+    throw new Error('no staged services recorded — run `oxide resolver apply` for this env first.');
   }
 
   console.error(
@@ -143,7 +143,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   // Recorded here, before the URL flip: this is what the watcher is staged against, and it is what a
-  // later `oxide resolver services` re-run has to reproduce. A cutover that dies after this point leaves
+  // later `oxide resolver apply` re-run has to reproduce. A cutover that dies after this point leaves
   // the record pointing at the version actually running on the host.
   await resolverState.writeLiveVersion(version);
 
@@ -200,7 +200,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
       check: async () =>
         (await resolverState.getStagedServices())
           ? undefined
-          : 'no staged services recorded — run `oxide resolver services` for this env first.',
+          : 'no staged services recorded — run `oxide resolver apply` for this env first.',
     },
     {
       name: 'resolver-signed-up',

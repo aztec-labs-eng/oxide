@@ -20,7 +20,7 @@ build exists and drive a foreign toolchain; TypeScript everywhere a deploy decis
 | `oxide secrets` | `secrets.sh` | bash — `aws secretsmanager`, before any build |
 | `oxide contracts` | `contracts.sh` | bash — `forge`, before any build |
 | `oxide resolver contracts` | `resolver_contracts_cli.js` | TS |
-| `oxide resolver services` | `resolver_cli.js bringup` | TS |
+| `oxide resolver apply` | `resolver_cli.js apply` | TS |
 | `oxide resolver cutover` | `resolver_cli.js cutover` | TS |
 | `oxide relayer apply \| seed` | `relayer_cli.js apply \| seed` | TS |
 | `oxide version deploy` | `version_cli.js` | TS |
@@ -48,7 +48,7 @@ In the order an empty AWS account reaches a live version.
 | `oxide contracts` | once per account | admin | `/oxide/<env>/l1/*` — token, CertManager, NitroValidator, price feed |
 | `oxide resolver contracts` | once per env | admin | `/oxide/<env>/resolver/*` — AccountRegistry + SIPAFactory, resolver verifier, DepositFeeStore |
 | `oxide version deploy` | per release | `oxide-deploy` | a deployed, smoke-tested, published version that nothing points at yet |
-| `oxide resolver services \| cutover` | once per env, then per release | admin | the resolver, ENS, account-service — and `cutover`, which is the go-live |
+| `oxide resolver apply \| cutover` | once per env, then per release | admin | the resolver, ENS, account-service — and `cutover`, which is the go-live |
 | `oxide relayer seed \| stage` | per release, on envs that run one | admin | the version's relayer host, seeded and started |
 
 Every deploy decision, all SSM state and all idempotency live in
@@ -73,7 +73,7 @@ secrets    (the slots exist after bootstrap; the values do not)
                              |
         +--------------------+--------------------+
         |                                         |
-   version seed -> version deploy            resolver services (bringup)
+   version seed -> version deploy            resolver apply
         |          needs BOTH contract steps:  needs `contracts` (the portal token,
         |          the L1 core AND the         at 03-services) and `resolver contracts`.
         |          AccountRegistry             Takes NOTHING from a version.
@@ -88,7 +88,7 @@ Three things worth stating outright:
 
 - **`resolver contracts` must precede `version deploy`.** `steps/l1.ts` reads the `AccountRegistry`
   because `Pool` binds to it. That is the one hard edge between the layers' contract deploys.
-- **`oxide resolver services` (the bringup) runs once, before the first `cutover`,** and takes nothing
+- **`oxide resolver apply` runs once, before the first `cutover`,** and takes nothing
   from a version. It is also the only safe way to ship new service code: re-running it on a live env
   restages the watcher against `/oxide/<env>/resolver/live-version` rather than stopping it.
 - **Two deployers now, and each needs funding.** `resolver contracts` errors on a zero balance. The
@@ -104,7 +104,7 @@ when they finish.
 | --- | --- | --- |
 | `build/repo.sh` | `oxide` on cold start, and `version deploy`'s `build` step | submodules → yarn → noir → forge → ABI codegen → tsc |
 | `build/enclave-fleet.sh` | `version deploy`'s `03-enclave-fleet` step (`steps/enclave_fleet.ts`) | the oxide-tee image, the EIF assembled by nitro-cli with PCR0 measured locally, the boot bundle, and the proxy/router/registrar images |
-| `build/service-images.sh` | `resolver services`' `03-services` only (`lib/resolver_services_stack.ts`) | the resolver and account service images, pushed. Split from the install half because Terraform needs the image URI before it can converge the gateway. Not run by a cutover: the tag is (env, commit), so a cutover would either change nothing or swap the image under a go-live |
+| `build/service-images.sh` | `resolver apply`'s `03-services` only (`lib/resolver_services_stack.ts`) | the resolver and account service images, pushed. Split from the install half because Terraform needs the image URI before it can converge the gateway. Not run by a cutover: the tag is (env, commit), so a cutover would either change nothing or swap the image under a go-live |
 | `build/relayer-image.sh` | `relayer apply` (`steps/relayer.ts`) | the relayer image, pushed. Tagged (env, version, commit) rather than (env, commit): two versions' relayers run side by side during a migration |
 
 ## install/ — puts things onto a host that already exists
@@ -113,7 +113,7 @@ These build nothing. They write config and systemd units onto a running instance
 
 | Script | Called by | Does |
 | --- | --- | --- |
-| `install/service-host.sh` | `resolver services`' `03-services` and every `cutover` (`lib/stage_services.ts`) | writes account-service and the resolver watcher's env files + units onto the env's service host. The watcher is installed disabled until the first cutover supplies its version config; after that `03-services` restages it against `/oxide/<env>/resolver/live-version`, and a cutover restages only the watcher |
+| `install/service-host.sh` | `resolver apply`'s `03-services` and every `cutover` (`lib/stage_services.ts`) | writes account-service and the resolver watcher's env files + units onto the env's service host. The watcher is installed disabled until the first cutover supplies its version config; after that `03-services` restages it against `/oxide/<env>/resolver/live-version`, and a cutover restages only the watcher |
 | `install/relayer-host.sh` | `relayer apply` (`steps/relayer.ts`) | writes `/etc/default/oxide-relayer` + the unit onto the host `infra/relayer` created and the step passed it, from the image `build/relayer-image.sh` pushed |
 | `install/remote/host-setup.sh` | shipped to a host and run there over SSM by `util/lib.sh` | the host-side half: materialises the unit, decodes the env body, restarts the service |
 | `install/remote/*.service` | shipped alongside it | the systemd units each service runs under |

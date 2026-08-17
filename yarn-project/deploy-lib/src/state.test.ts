@@ -413,13 +413,13 @@ describe('ResolverState default paths', () => {
 });
 
 describe('ResolverState lifecycle record', () => {
-  it('has no live version and no staged services before the first bringup', async () => {
+  it('has no live version and no staged services before the first apply', async () => {
     const { st } = newResolverState();
     expect(await st.getLiveVersion()).toBeUndefined();
     expect(await st.getStagedServices()).toBeUndefined();
   });
 
-  it('round-trips the host and images a bringup staged, in the resolver’s own prefix', async () => {
+  it('round-trips the host and images an apply staged, in the resolver’s own prefix', async () => {
     const { st, ssm } = newResolverState();
     const staged = { serviceHostInstanceId: 'i-abc', resolverImage: 'repo/resolver:dev-1', accountImage: '' };
     await st.writeStagedServices(staged);

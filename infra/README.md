@@ -43,7 +43,7 @@ resolver/                  # the resolver + account-service — its own CMK, dep
     stacks/<wave-root>/    #   00-core 10-network 20-edge 20-data 30-access
     envs/<env>.tfvars
   services/                #   per env: the gateway function + the service host instance. Applied by
-                           #   `oxide resolver services` once the service images exist
+                           #   `oxide resolver apply` once the service images exist
 relayer/                   # the relayer — its own CMK, deploy role, ECR, grants and state
   envs.json
   bootstrap/               #   ONE FLAT ROOT per env: CMK, ECR, deploy role, host substrate, grants

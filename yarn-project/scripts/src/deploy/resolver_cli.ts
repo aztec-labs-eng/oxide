@@ -14,41 +14,41 @@ import { preconditions as cutoverPreconditions, run as resolverCutover } from '.
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
- * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its bringup
+ * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its `apply`
  * runs once per environment; after that it only moves when a version goes live, and the cutover is the
  * go-live: until it runs, a deployed version has nothing pointing at it, and re-running it against the
  * previous version is the rollback.
  *
- *   oxide resolver services --env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
+ *   oxide resolver apply   --env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *   oxide resolver cutover  --env <name> --version v4 [--plan]
  *
  * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
  *
- * Bringup steps: 01-ens, 02-resolver-signup, 03-services, 04-publish. The profile skips 01-ens where the
+ * Steps: 01-ens, 02-resolver-signup, 03-services, 04-publish. The profile skips 01-ens where the
  * env has no name of its own. `03-services` applies the `infra/resolver/services` Terraform root, records the
  * host and images it produced, and stages the units; the resolver watcher is staged *disabled* before the
  * first cutover and re-staged against whichever version is live after one. `04-publish` announces this
  * unit's two endpoints into the env manifest and touches no other key in it.
  *
- * The two commands are cleanly split: `bringup` builds images and applies Terraform, `cutover` does
- * neither — it re-points the record and restages the watcher from what `bringup` recorded.
+ * The two commands are cleanly split: `apply` builds images and applies Terraform, `cutover` does
+ * neither — it re-points the record and restages the watcher from what `apply` recorded.
  *
  * Hand-run under an admin session today. `oxide-resolver-deploy` carries the grants for everything here.
  */
 
-const BRINGUP_STEPS = ['01-ens', '02-resolver-signup', '03-services', '04-publish'] as const;
-type BringupStep = (typeof BRINGUP_STEPS)[number];
+const APPLY_STEPS = ['01-ens', '02-resolver-signup', '03-services', '04-publish'] as const;
+type ApplyStep = (typeof APPLY_STEPS)[number];
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
 }
 
-/** The bringup steps a profile runs. Only ENS is optional — an env without a name of its own skips it. */
-function bringupStepsFor(profile: EnvProfile): BringupStep[] {
-  return BRINGUP_STEPS.filter(s => s !== '01-ens' || profile.doesEns);
+/** The steps a profile runs. Only ENS is optional — an env without a name of its own skips it. */
+function applyStepsFor(profile: EnvProfile): ApplyStep[] {
+  return APPLY_STEPS.filter(s => s !== '01-ens' || profile.doesEns);
 }
 
-async function runBringupStep(step: BringupStep, env: Env, force: boolean, state: ResolverState): Promise<void> {
+async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: ResolverState): Promise<void> {
   switch (step) {
     case '01-ens':
       await ensStep({ env, force });
@@ -80,9 +80,9 @@ async function runBringupStep(step: BringupStep, env: Env, force: boolean, state
   }
 }
 
-function selectBringupSteps(args: readonly string[], profile: EnvProfile): BringupStep[] {
-  const steps = bringupStepsFor(profile);
-  for (const s of BRINGUP_STEPS.filter(s => !steps.includes(s))) {
+function selectApplySteps(args: readonly string[], profile: EnvProfile): ApplyStep[] {
+  const steps = applyStepsFor(profile);
+  for (const s of APPLY_STEPS.filter(s => !steps.includes(s))) {
     log(`step ${s}: skipped (env profile: ${profile.env}).`);
   }
   const only = parseStringFlag(args, 'only');
@@ -92,10 +92,10 @@ function selectBringupSteps(args: readonly string[], profile: EnvProfile): Bring
     if (!s) {
       return;
     }
-    if (!BRINGUP_STEPS.includes(s as BringupStep)) {
-      throw new Error(`unknown --${flag} step '${s}' (one of: ${BRINGUP_STEPS.join(', ')}).`);
+    if (!APPLY_STEPS.includes(s as ApplyStep)) {
+      throw new Error(`unknown --${flag} step '${s}' (one of: ${APPLY_STEPS.join(', ')}).`);
     }
-    if (!steps.includes(s as BringupStep)) {
+    if (!steps.includes(s as ApplyStep)) {
       throw new Error(`--${flag} '${s}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
     }
   };
@@ -103,29 +103,29 @@ function selectBringupSteps(args: readonly string[], profile: EnvProfile): Bring
   check(from, 'from');
   check(to, 'to');
   if (only) {
-    return [only as BringupStep];
+    return [only as ApplyStep];
   }
-  const start = from ? steps.indexOf(from as BringupStep) : 0;
-  const end = to ? steps.indexOf(to as BringupStep) : steps.length - 1;
+  const start = from ? steps.indexOf(from as ApplyStep) : 0;
+  const end = to ? steps.indexOf(to as ApplyStep) : steps.length - 1;
   return steps.slice(start, end + 1);
 }
 
-async function bringup(argv: readonly string[]): Promise<void> {
+async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const force = argv.includes('--force');
-  const steps = selectBringupSteps(argv, profileFor(env));
+  const steps = selectApplySteps(argv, profileFor(env));
   const state = ResolverState.forEnv(env);
 
   // Surface the deployer/record-owner/bundler addresses up front; they must be funded.
   const deployer = await deployerAddress(state);
-  log(`\noxide resolver bringup: env=${env} deployer=${deployer} steps=${steps.join(',')}`);
+  log(`\noxide resolver apply: env=${env} deployer=${deployer} steps=${steps.join(',')}`);
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runBringupStep(step, env, force, state);
+    await runApplyStep(step, env, force, state);
   }
 
-  log(`\nResolver bringup complete for '${env}'.`);
+  log(`\nResolver apply complete for '${env}'.`);
 }
 
 /** The go-live flip, per version. The only user-visible state change in the estate. */
@@ -156,14 +156,14 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const command = argv[0];
   switch (command) {
-    case 'bringup':
-      await bringup(argv.slice(1));
+    case 'apply':
+      await apply(argv.slice(1));
       break;
     case 'cutover':
       await cutover(argv.slice(1));
       break;
     default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: bringup, cutover).`);
+      throw new Error(`unknown subcommand '${command ?? ''}' (one of: apply, cutover).`);
   }
 }
 
