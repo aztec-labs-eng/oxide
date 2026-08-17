@@ -9,8 +9,8 @@ import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 import type { ArchivedTxEffectsHints, TxBlockAnchorRelation, TxEffectsAtAnchorHints } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
-import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
+import type { AnchoredNodeReads } from './node_read_memo.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -21,7 +21,7 @@ import { PermanentError } from './errors.js';
  * @returns The tx effects and the hints needed to verify ancestry.
  */
 export async function produceTxEffectsAtAnchorHints(
-  chain: ChainDataSource,
+  chain: AnchoredNodeReads,
   txHash: TxHash,
   anchorBlockHash: BlockHash,
 ): Promise<{ effects: TxEffect; hints: TxEffectsAtAnchorHints }> {
@@ -79,7 +79,7 @@ export async function produceTxEffectsAtAnchorHints(
  * `archive`. The witnesses are obtained from the provided `chain`.
  */
 export async function produceArchivedTxEffectsHints(
-  chain: ChainDataSource,
+  chain: AnchoredNodeReads,
   txHash: TxHash,
   archive: ArchiveRef,
 ): Promise<ArchivedTxEffectsHints> {
@@ -128,7 +128,7 @@ export async function produceArchivedTxEffectsHints(
  * header + archive membership witness (so the checker can authenticate the sponge).
  */
 async function computePreviousBlockHints(
-  chain: ChainDataSource,
+  chain: AnchoredNodeReads,
   txBlock: L2Block,
   archiveReferenceBlock: BlockNumber | BlockHash,
 ): Promise<{

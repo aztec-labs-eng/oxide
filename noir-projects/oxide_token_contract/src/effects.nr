@@ -56,7 +56,7 @@ pub unconstrained fn emit_nullification_effect(
     contract_address: AztecAddress,
     note: ConfirmedNote<AssertedNote>,
 ) {
-    // The capsule was written by `note_handler` keyed by the note's unique note hash
+    // The capsule was written during recipient sync keyed by the note's unique note hash
     // (see oxide_token_contract/src/delivery.nr). For a settled note, `proven_note_hash`
     // *is* the unique note hash, so we can read it back here directly.
     let creation_tx_hash: Field = capsules::load::<Field>(

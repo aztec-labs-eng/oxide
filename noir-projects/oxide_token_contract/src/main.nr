@@ -16,7 +16,11 @@ mod utils;
 mod test;
 
 /// A token that implements oxide-relevant functionality and that works only with private state (no public balances).
-#[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
+#[aztec(
+    ::aztec::macros::AztecConfig::new()
+        .custom_message_handler(crate::delivery::note_handler)
+        .custom_sync_state(crate::delivery::sync_state_batched),
+)]
 pub contract OxideToken {
     use crate::{
         asserted_note::AssertedNote,

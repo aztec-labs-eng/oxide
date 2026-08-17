@@ -24,8 +24,8 @@ import type {
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
 
-import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
+import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
@@ -230,7 +230,7 @@ export interface PortalAssertions {
 }
 
 export async function buildTokenOperation(
-  chain: ChainDataSource,
+  chain: AnchoredNodeReads,
   tokenAddress: AztecAddress,
   anchorBlockHeader: BlockHeader,
   collected: CollectedTokenEffects,
@@ -242,6 +242,9 @@ export async function buildTokenOperation(
       `spendMetadata length ${spendMetadata.length} does not match nullifiedNotes length ${collected.nullifiedNotes.length}`,
     );
   }
+
+  // Notes sharing a creation tx, block, or TEE signer repeat identical anchored reads.
+  chain = memoizeNodeReads(chain);
 
   const anchorBlockHash = await anchorBlockHeader.hash();
 

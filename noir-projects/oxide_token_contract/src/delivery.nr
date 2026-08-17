@@ -4,22 +4,31 @@ use super::{
     validation::validate_note,
 };
 use aztec::{
-    context::PrivateContext,
+    context::{PrivateContext, UtilityContext},
     ephemeral::EphemeralArray,
     messages::{
         delivery::{do_private_message_delivery, MessageDelivery},
-        discovery::private_notes::process_private_note_msg,
+        discovery::{
+            ComputeNoteHash, ComputeNoteNullifier, CustomMessageHandler, do_sync_state,
+            private_notes::process_private_note_msg,
+        },
         encoding::MAX_MESSAGE_CONTENT_LEN,
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         msg_type::custom_msg_type_id,
-        processing::{NoteValidationRequest, ResolvedTx},
+        processing::{
+            NoteValidationRequest, offchain::OffchainInboxSync, ResolvedTx,
+            validate_and_store_enqueued_notes_and_events,
+        },
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
-    oracle::capsules,
+    oracle::{
+        capsules, get_membership_witness::are_block_hashes_in_archive,
+        message_processing::get_tx_effects,
+    },
     protocol::{
         address::AztecAddress,
         hash::sha256_to_field,
-        traits::{Deserialize, Packable, Serialize},
+        traits::{Deserialize, Hash, Packable, Serialize},
     },
     utils::array::subarray,
 };
@@ -108,6 +117,20 @@ global NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT: Field = sha256_to_field(
     "AZTEC_NR::NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT".as_bytes(),
 );
 
+/// Candidates parked by `note_handler` for the batched validation pass in `sync_state_batched`.
+global PENDING_NOTE_VALIDATIONS_SLOT: Field =
+    sha256_to_field("OXIDE_TOKEN::PENDING_NOTE_VALIDATIONS".as_bytes());
+
+/// A candidate that passed every delivery-time check except anchor-ancestry, which is settled for
+/// all candidates in one batched oracle call.
+#[derive(Deserialize, Serialize)]
+struct ValidatedNote {
+    request: NoteValidationRequest,
+    tx_hash: Field,
+    unique_note_hash: Field,
+    anchor_block_hash: Field,
+}
+
 pub unconstrained fn note_handler(
     contract_address: AztecAddress,
     msg_type_id: u64,
@@ -144,36 +167,100 @@ pub unconstrained fn note_handler(
                 let _deleted = discovered_notes.pop();
             }
         } else if notes_discovered == 1 {
-            // Delete, will readd if valid.
+            // Park the request; `sync_state_batched` validates all parked candidates at once.
             let note_validation_request = discovered_notes.pop();
-
-            let discovered = DiscoveredNote::deserialize(note_validation_request.serialize());
-
-            let unpacked_note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
-
-            let maybe_unique_note_hash = validate_note(
-                unpacked_note,
-                contract_address,
-                discovered.storage_slot,
-                discovered.owner,
-                resolved_tx.tx_hash,
-            );
-            if maybe_unique_note_hash.is_some() {
-                aztec::protocol::logging::debug_log("Validated note");
-                discovered_notes.push(note_validation_request);
-
-                capsules::store(
-                    contract_address,
-                    note_creation_tx_hash_slot(maybe_unique_note_hash.unwrap_unchecked()),
-                    resolved_tx.tx_hash,
-                    AztecAddress::zero(),
-                );
-            }
+            let pending: EphemeralArray<NoteValidationRequest> =
+                EphemeralArray::at(PENDING_NOTE_VALIDATIONS_SLOT);
+            pending.push(note_validation_request);
         }
     } else {
         aztec::protocol::logging::warn_log_format(
             "Ignoring message with unknown type id {0}",
             [msg_type_id as Field],
         );
+    }
+}
+
+/// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
+pub unconstrained fn sync_state_batched(
+    contract_address: AztecAddress,
+    compute_note_hash: ComputeNoteHash,
+    compute_note_nullifier: ComputeNoteNullifier,
+    process_custom_message: Option<CustomMessageHandler>,
+    offchain_inbox_sync: Option<OffchainInboxSync>,
+    scope: AztecAddress,
+) {
+    let pending: EphemeralArray<NoteValidationRequest> =
+        EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
+    do_sync_state(
+        contract_address,
+        compute_note_hash,
+        compute_note_nullifier,
+        process_custom_message,
+        offchain_inbox_sync,
+        scope,
+    );
+    let pending_count = pending.len();
+    if pending_count != 0 {
+        // Batched so the node round-trips stay constant per sync instead of per note.
+        let effects = get_tx_effects(pending.map(|request: NoteValidationRequest| {
+            DiscoveredNote::deserialize(request.serialize()).tx_hash
+        }));
+
+        let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
+        for i in 0..pending_count {
+            let request = pending.get(i);
+            let discovered = DiscoveredNote::deserialize(request.serialize());
+            let note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
+            let maybe_validated = validate_note(
+                note,
+                contract_address,
+                discovered.storage_slot,
+                discovered.owner,
+                effects.get(i),
+            );
+            if maybe_validated.is_some() {
+                let (unique_note_hash, anchor_block_hash) = maybe_validated.unwrap_unchecked();
+                passers.push(
+                    ValidatedNote {
+                        request,
+                        tx_hash: discovered.tx_hash,
+                        unique_note_hash,
+                        anchor_block_hash,
+                    },
+                );
+            }
+        }
+
+        let passer_count = passers.len();
+        if passer_count != 0 {
+            let head_header = UtilityContext::new().block_header();
+            let head_hash = head_header.hash();
+            let in_archive = are_block_hashes_in_archive(
+                head_header,
+                passers.map(|passer: ValidatedNote| passer.anchor_block_hash),
+            );
+            let queue: EphemeralArray<NoteValidationRequest> =
+                EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
+            for i in 0..passer_count {
+                let passer = passers.get(i);
+                // The head's own hash is never in its archive; accept it by equality.
+                if (passer.anchor_block_hash == head_hash) | in_archive.get(i) {
+                    aztec::protocol::logging::debug_log("Validated note");
+                    queue.push(passer.request);
+                    capsules::store(
+                        contract_address,
+                        note_creation_tx_hash_slot(passer.unique_note_hash),
+                        passer.tx_hash,
+                        AztecAddress::zero(),
+                    );
+                } else {
+                    aztec::protocol::logging::debug_log(
+                        "Dropping note whose anchor block hash is not in the chain",
+                    );
+                }
+            }
+            validate_and_store_enqueued_notes_and_events(scope);
+        }
     }
 }
