@@ -47,6 +47,24 @@ describe('evaluatePreconditions', () => {
     expect(result.detail).toBe('no portal');
   });
 
+  it('reports an unmet advisory condition as a warning, not a failure', async () => {
+    const results = await evaluatePreconditions(
+      [
+        {
+          step: 'relayer',
+          preconditions: [
+            { name: 'signer-funded', severity: 'advisory', check: () => Promise.resolve('unfunded') },
+            failing('signer-seeded', 'no signer'),
+          ],
+        },
+      ],
+      ['relayer'],
+    );
+
+    expect(results.find(r => r.name === 'signer-funded')).toMatchObject({ status: 'warn', detail: 'unfunded' });
+    expect(results.find(r => r.name === 'signer-seeded')?.status).toBe('failed');
+  });
+
   it('turns a throwing check into a failure so it cannot hide the others', async () => {
     const results = await evaluatePreconditions(
       [

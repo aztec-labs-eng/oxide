@@ -37,7 +37,7 @@ export interface FundFpcOpts {
  * relayer, so it is a node of its own rather than a step of either unit.
  *
  * The swap is permissionless, but on a fresh environment our relayer is the only party running, so this
- * needs `oxide relayer stage` to have run for the same version. Every part of it repeats: a swapped funder
+ * needs `oxide relayer apply` to have run for the same version. Every part of it repeats: a swapped funder
  * is empty again.
  */
 export async function fundFpc(opts: FundFpcOpts): Promise<void> {

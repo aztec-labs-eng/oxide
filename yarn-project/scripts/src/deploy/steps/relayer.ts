@@ -1,6 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -45,9 +46,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const resolverState = ResolverState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
@@ -171,6 +170,63 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Relayer running for '${version}' (signer ${relayerAddress}).`);
 }
 
+/**
+ * What must hold before the host is converged. The signer's balance is advisory, not blocking: an unfunded
+ * relayer starts and idles, and staging it before funding is a legitimate order to work in.
+ */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const versionState = VersionState.forEnv(opts.env, opts.version!);
+  const resolverState = ResolverState.forEnv(opts.env);
+  return [
+    {
+      name: 'l1-tuple-recorded',
+      producedBy: '01-l1',
+      check: async () => {
+        const [portal, deposit, withdrawal, executor] = await Promise.all([
+          versionState.getPortal(),
+          versionState.getDepositSubsidyManager(),
+          versionState.getWithdrawalSubsidyManager(),
+          versionState.getOperationExecutor(),
+        ]);
+        const missing = [
+          portal ? '' : 'portal',
+          deposit ? '' : 'deposit-subsidy-manager',
+          withdrawal ? '' : 'withdrawal-subsidy-manager',
+          executor ? '' : 'operation-executor',
+        ].filter(Boolean);
+        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run the 01-l1 step first.`;
+      },
+    },
+    {
+      name: 'signer-seeded',
+      check: async () => {
+        const address = await versionState.getRelayerAddress();
+        return address
+          ? undefined
+          : `no relayer signer for '${opts.version}' — run 'oxide relayer seed --relayer-key 0x…' first.`;
+      },
+    },
+    {
+      name: 'signer-funded',
+      severity: 'advisory',
+      check: async () => {
+        const address = await versionState.getRelayerAddress();
+        if (!address) {
+          return undefined; // signer-seeded already says so.
+        }
+        const [chainId, l1RpcUrl] = await Promise.all([resolverState.chainId(), resolverState.l1RpcUrl()]);
+        const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+        const balance = await createPublicClient({ chain, transport: http(l1RpcUrl) }).getBalance({
+          address: address as `0x${string}`,
+        });
+        return balance === 0n
+          ? `signer ${address} is unfunded — the relayer will start and idle until it is funded.`
+          : undefined;
+      },
+    },
+  ];
+}
+
 /** Build and push the version's relayer image, returning the URI the install stages. */
 function buildRelayerImage(opts: { env: string; version: string; relayerUri: string; force: boolean }): string {
   const result = spawnSync('bash', [IMAGE_SCRIPT], {
@@ -186,7 +242,12 @@ function buildRelayerImage(opts: { env: string; version: string; relayerUri: str
   if (result.status !== 0) {
     throw new Error(`build/relayer-image.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
-  const last = result.stdout.toString().split('\n').map(l => l.trim()).filter(Boolean).pop();
+  const last = result.stdout
+    .toString()
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean)
+    .pop();
   let parsed: { relayerImage?: string };
   try {
     parsed = JSON.parse(last ?? '') as { relayerImage?: string };

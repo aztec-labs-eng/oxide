@@ -21,7 +21,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  *   oxide resolver services --env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *   oxide resolver cutover  --env <name> --version v4 [--plan]
  *
- * The relayer is a deployable of its own and has its own verbs, `oxide relayer stage|seed`.
+ * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
  *
  * Bringup steps: 01-ens, 02-resolver-signup, 03-services, 04-publish. The profile skips 01-ens where the
  * env has no name of its own. `03-services` applies the `infra/resolver/services` Terraform root, records the

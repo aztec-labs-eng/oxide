@@ -2,7 +2,7 @@
 
 Two roots. [`bootstrap/`](bootstrap/README.md) is the relayer's account bootstrap, per env: its CMK,
 its image repository, its deploy role and its host substrate. This root is the other half: one
-instance per `(env, version)`, applied by `oxide relayer stage`, which then stages the image and env
+instance per `(env, version)`, applied by `oxide relayer apply`, which then stages the image and env
 onto it over SSM.
 
 The relayer is a deployable in its own right, not a service inside the resolver: its own image, its

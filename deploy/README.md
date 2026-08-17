@@ -22,7 +22,7 @@ build exists and drive a foreign toolchain; TypeScript everywhere a deploy decis
 | `oxide resolver contracts` | `resolver_contracts_cli.js` | TS |
 | `oxide resolver services` | `resolver_cli.js bringup` | TS |
 | `oxide resolver cutover` | `resolver_cli.js cutover` | TS |
-| `oxide relayer stage \| seed` | `relayer_cli.js stage \| seed` | TS |
+| `oxide relayer apply \| seed` | `relayer_cli.js apply \| seed` | TS |
 | `oxide version deploy` | `version_cli.js` | TS |
 | `oxide version seed \| import \| teardown` | `version_cli.js seed \| import \| teardown` | TS |
 
@@ -81,7 +81,7 @@ secrets    (the slots exist after bootstrap; the values do not)
         +--------------------+--------------------+
                              |
                     resolver cutover --version v    <- the go-live
-                    relayer seed -> relayer stage --version v   (requiresRelayer envs only)
+                    relayer seed -> relayer apply --version v   (requiresRelayer envs only)
 ```
 
 Three things worth stating outright:
@@ -105,7 +105,7 @@ when they finish.
 | `build/repo.sh` | `oxide` on cold start, and `version deploy`'s `build` step | submodules → yarn → noir → forge → ABI codegen → tsc |
 | `build/enclave-fleet.sh` | `version deploy`'s `03-enclave-fleet` step (`steps/enclave_fleet.ts`) | the oxide-tee image, the EIF assembled by nitro-cli with PCR0 measured locally, the boot bundle, and the proxy/router/registrar images |
 | `build/service-images.sh` | `resolver services`' `03-services` only (`lib/resolver_services_stack.ts`) | the resolver and account service images, pushed. Split from the install half because Terraform needs the image URI before it can converge the gateway. Not run by a cutover: the tag is (env, commit), so a cutover would either change nothing or swap the image under a go-live |
-| `build/relayer-image.sh` | `relayer stage` (`steps/relayer.ts`) | the relayer image, pushed. Tagged (env, version, commit) rather than (env, commit): two versions' relayers run side by side during a migration |
+| `build/relayer-image.sh` | `relayer apply` (`steps/relayer.ts`) | the relayer image, pushed. Tagged (env, version, commit) rather than (env, commit): two versions' relayers run side by side during a migration |
 
 ## install/ — puts things onto a host that already exists
 
@@ -114,7 +114,7 @@ These build nothing. They write config and systemd units onto a running instance
 | Script | Called by | Does |
 | --- | --- | --- |
 | `install/service-host.sh` | `resolver services`' `03-services` and every `cutover` (`lib/stage_services.ts`) | writes account-service and the resolver watcher's env files + units onto the env's service host. The watcher is installed disabled until the first cutover supplies its version config; after that `03-services` restages it against `/oxide/<env>/resolver/live-version`, and a cutover restages only the watcher |
-| `install/relayer-host.sh` | `relayer stage` (`steps/relayer.ts`) | writes `/etc/default/oxide-relayer` + the unit onto the host `infra/relayer` created and the step passed it, from the image `build/relayer-image.sh` pushed |
+| `install/relayer-host.sh` | `relayer apply` (`steps/relayer.ts`) | writes `/etc/default/oxide-relayer` + the unit onto the host `infra/relayer` created and the step passed it, from the image `build/relayer-image.sh` pushed |
 | `install/remote/host-setup.sh` | shipped to a host and run there over SSM by `util/lib.sh` | the host-side half: materialises the unit, decodes the env body, restarts the service |
 | `install/remote/*.service` | shipped alongside it | the systemd units each service runs under |
 

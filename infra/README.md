@@ -47,7 +47,7 @@ resolver/                  # the resolver + account-service — its own CMK, dep
 relayer/                   # the relayer — its own CMK, deploy role, ECR, grants and state
   envs.json
   bootstrap/               #   ONE FLAT ROOT per env: CMK, ECR, deploy role, host substrate, grants
-  (root)                   #   per (env, version): one instance, applied by `oxide relayer stage`
+  (root)                   #   per (env, version): one instance, applied by `oxide relayer apply`
 modules/                   # shared by all three trees; never forked
   oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc  kms-key

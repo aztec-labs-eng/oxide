@@ -1,11 +1,6 @@
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import {
-  type Precondition,
-  type StepPreconditions,
-  evaluatePreconditions,
-  formatPreconditionResults,
-} from '@oxide/deploy-lib/preconditions.js';
+import type { Precondition, StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -20,6 +15,7 @@ import { run as deployL2Token, preconditions as l2Preconditions } from './deploy
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importEnv } from './import_env.js';
+import { preflight } from './preflight.js';
 import { run as registerEnclave, preconditions as registerPreconditions } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveFleetStep, preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
@@ -139,33 +135,6 @@ function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPrecondit
   });
 }
 
-/**
- * Evaluate every selected step's preconditions before anything runs and report them together, so a funding or
- * credential gap is one report rather than a restart per discovery. Runs on `--plan` and on a real deploy alike.
- */
-async function preflight(steps: readonly Step[], opts: StepOpts): Promise<void> {
-  const entries = preconditionsFor(steps, opts);
-  if (entries.length === 0) {
-    return;
-  }
-  const results = await evaluatePreconditions(entries, steps);
-  log('\n════════ preflight ════════');
-  for (const line of formatPreconditionResults(results)) {
-    log(line);
-  }
-  const failed = results.filter(r => r.status === 'failed');
-  if (failed.length === 0) {
-    return;
-  }
-  const summary = `${failed.length} of ${results.length} preconditions failed.`;
-  // A plan reports and carries on: seeing the plan and the gaps in one pass is the point of running it.
-  if (opts.plan) {
-    log(`${summary} Planning anyway.`);
-    return;
-  }
-  throw new Error(`${summary} Nothing was run.`);
-}
-
 async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
   const env = parseEnvFlag(args);
@@ -180,7 +149,8 @@ async function deploy(args: readonly string[]): Promise<void> {
   if (steps.some(s => s !== 'build')) {
     const account = await accountGuard(state);
     log(`account guard ok (${account}).`);
-    await preflight(steps, { env, version: a.version, force: a.force, plan: a.plan });
+    const opts = { env, version: a.version, force: a.force, plan: a.plan };
+    await preflight(preconditionsFor(steps, opts), steps, { plan: a.plan, log });
   }
 
   for (const step of steps) {

@@ -9,6 +9,9 @@ export interface Precondition {
   /** Set when an earlier step in the same run produces what this reads. Preflight skips it when that step is
    *  also selected, because it cannot hold yet and the step's own inline check still catches it at runtime. */
   producedBy?: string;
+  /** `advisory` reports and never blocks — for a condition the step legitimately runs without, like a relayer
+   *  that starts unfunded and idles. Defaults to `blocking`. */
+  severity?: 'blocking' | 'advisory';
   check(): Promise<string | undefined>;
 }
 
@@ -20,7 +23,7 @@ export interface StepPreconditions {
 export interface PreconditionResult {
   step: string;
   name: string;
-  status: 'ok' | 'failed' | 'skipped';
+  status: 'ok' | 'failed' | 'warn' | 'skipped';
   /** Why it failed, or which step will produce it. */
   detail?: string;
 }
@@ -44,12 +47,12 @@ export function evaluatePreconditions(
           const reason = await p.check();
           return reason === undefined
             ? { step: entry.step, name: p.name, status: 'ok' }
-            : { step: entry.step, name: p.name, status: 'failed', detail: reason };
+            : { step: entry.step, name: p.name, status: unmet(p), detail: reason };
         } catch (err) {
           return {
             step: entry.step,
             name: p.name,
-            status: 'failed',
+            status: unmet(p),
             detail: err instanceof Error ? err.message : String(err),
           };
         }
@@ -58,14 +61,19 @@ export function evaluatePreconditions(
   );
 }
 
-/** Render the results as aligned lines, most useful first: failures, then skips, then passes. */
+/** What an unmet condition means for the run. */
+function unmet(p: Precondition): 'failed' | 'warn' {
+  return p.severity === 'advisory' ? 'warn' : 'failed';
+}
+
+/** Render the results as aligned lines, most useful first: failures, warnings, skips, then passes. */
 export function formatPreconditionResults(results: readonly PreconditionResult[]): string[] {
-  const rank = { failed: 0, skipped: 1, ok: 2 } as const;
+  const rank = { failed: 0, warn: 1, skipped: 2, ok: 3 } as const;
   const width = Math.max(0, ...results.map(r => r.step.length));
   return [...results]
     .sort((a, b) => rank[a.status] - rank[b.status] || a.step.localeCompare(b.step) || a.name.localeCompare(b.name))
     .map(r => {
-      const label = r.status === 'failed' ? 'FAIL' : r.status === 'skipped' ? 'skip' : 'ok  ';
+      const label = { failed: 'FAIL', warn: 'warn', skipped: 'skip', ok: 'ok  ' }[r.status];
       return `  ${label}  ${r.step.padEnd(width)}  ${r.name}${r.detail ? ` — ${r.detail}` : ''}`;
     });
 }

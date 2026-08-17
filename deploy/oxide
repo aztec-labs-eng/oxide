@@ -35,7 +35,7 @@ Order, and what repeats:
 
   once per account:      bootstrap → secrets → contracts
   once per environment:  resolver contracts → resolver services
-  per release:           version seed → version deploy → relayer seed/stage → env fund-fpc
+  per release:           version seed → version deploy → relayer seed/apply → env fund-fpc
                          → resolver cutover
 
 `resolver services` is the bringup and runs once, before the first `resolver cutover`. Only
@@ -49,7 +49,7 @@ Commands:
                          [--verify-only] [--no-verify] [--yes]
 
   oxide resolver <verb>  contracts | services | cutover        (oxide resolver --help)
-  oxide relayer <verb>   stage | seed                          (oxide relayer --help)
+  oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
   oxide env <verb>       fund-fpc                              (oxide env --help)
 
@@ -65,7 +65,7 @@ another unit; anything that has to lives here.
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
-so `oxide relayer stage` must have run for the same version. `--wait-minutes` defaults to 10 and the
+so `oxide relayer apply` must have run for the same version. `--wait-minutes` defaults to 10 and the
 bounty ramps over 24h, so a deferred swap wants more; `--wait-minutes 0` tops up and returns.
 EOF
 }
@@ -87,9 +87,11 @@ oxide relayer — the relayer, a deployable of its own: one host per (env, versi
 its own signing key. Two versions' relayers run side by side through a migration.
 
   oxide relayer seed     --env <e> --version <v> --relayer-key 0x… [--force] [--plan]
-  oxide relayer stage    --env <e> --version <v> [--force] [--plan]
+  oxide relayer apply    --env <e> --version <v> [--force] [--plan]
 
-`relayer seed` seeds the version's L1 signer. The protocol inputs are seeded by `oxide version seed`.
+There is no pipeline here: a Terraform root, an image tag and a systemd unit are all desired state, so
+`apply` converges them and is safe to repeat. `relayer seed` seeds the version's L1 signer; the protocol
+inputs are seeded by `oxide version seed`.
 EOF
 }
 
@@ -231,8 +233,8 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_relayer; exit 0; }
     case "$VERB" in
-      stage | seed) exec_cli relayer_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'relayer $VERB' (one of: stage, seed)" ;;
+      apply | seed) exec_cli relayer_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'relayer $VERB' (one of: apply, seed)" ;;
     esac
     ;;
 

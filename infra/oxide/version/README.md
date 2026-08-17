@@ -26,7 +26,7 @@ per-version deploy, not by hand.
   live in `/oxide/<env>/versions/<version>/*`, written by the deploy. Terraform managing
   them would fight the deploy role's `put-parameter`.
 - **The version's relayer host.** Same lifetime, different owner: the relayer is resolver, so
-  `infra/relayer` holds it and `oxide relayer stage` applies it. A protocol deploy creates nothing
+  `infra/relayer` holds it and `oxide relayer apply` applies it. A protocol deploy creates nothing
   outward-facing.
 - **The router's log group.** `/oxide/<env>/tee-router` is shared across versions (one
   stream prefix each), so it belongs to the env, not here — ECS creates it via
