@@ -16,7 +16,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/foundation": "5.2.0-nightly.20260814",
+    "@aztec/foundation": "5.2.0",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",
     "viem": "npm:@aztec/viem@2.38.2"
