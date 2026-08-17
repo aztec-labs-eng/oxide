@@ -74,17 +74,6 @@ variable "fleet_bucket_arn" {
   default     = ""
 }
 
-variable "fleet_route53_zone_arn" {
-  description = "ARN of the public hosted zone where the fleet deploy may manage per-version A records. Empty disables fleet DNS writes."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.fleet_route53_zone_arn == "" || can(regex("^arn:aws:route53:::hostedzone/[A-Z0-9]+$", var.fleet_route53_zone_arn))
-    error_message = "fleet_route53_zone_arn must be empty or an AWS Route 53 hosted-zone ARN."
-  }
-}
-
 variable "router_task_role_arn" {
   description = "ARN of the fleet router ECS task role the deploy role may PassRole to ecs-tasks.amazonaws.com. Required when fleet_bucket_arn is set."
   type        = string

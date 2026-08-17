@@ -34,8 +34,6 @@ export interface EnvProfile {
    *  `feeJuiceLowThreshold` is the version's fee-juice-low alarm floor, in whole fee juice (base
    *  units / 1e18). */
   teeFleet: {
-    /** Require the account DNS root's complete wildcard-certificate/zone/domain configuration. */
-    httpsRequired: boolean;
     instanceType: string;
     minCapacity: number;
     maxSize: number;
@@ -56,7 +54,6 @@ const PROFILES: Record<Env, EnvProfile> = {
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
     teeFleet: {
-      httpsRequired: false,
       instanceType: 'c5.xlarge',
       minCapacity: 1,
       maxSize: 4,
@@ -75,7 +72,6 @@ const PROFILES: Record<Env, EnvProfile> = {
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
     teeFleet: {
-      httpsRequired: true,
       instanceType: 'c5.xlarge',
       minCapacity: 1,
       maxSize: 4,
@@ -94,7 +90,6 @@ const PROFILES: Record<Env, EnvProfile> = {
     requiresRelayer: false,
     fpcFundingCut: '250000000000000000',
     teeFleet: {
-      httpsRequired: true,
       instanceType: 'c5.4xlarge',
       minCapacity: 2,
       maxSize: 6,

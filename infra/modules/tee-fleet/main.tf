@@ -168,8 +168,9 @@ resource "aws_service_discovery_http_namespace" "fleet" {
 
 # ---------- Security groups ----------
 
-# Per-version ALBs share this SG. Both ports stay open because the per-version deploy selects HTTP
-# or HTTPS from the DNS/certificate handles published for this deployment env.
+# Per-version ALBs share this SG. Plain HTTP: dev/staging are reached at the ALB's AWS DNS name
+# (no cert is possible for *.elb.amazonaws.com); prod adds an HTTPS listener + ACM cert when the
+# domain lands, at which point 443 joins this SG.
 resource "aws_security_group" "alb" {
   name        = "oxide-tee-fleet-alb-${var.env_name}"
   description = "Per-version TEE fleet ALBs"
@@ -179,19 +180,10 @@ resource "aws_security_group" "alb" {
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   security_group_id = aws_security_group.alb.id
-  description       = "Public HTTP. Forwards to the routers, or answers 403 where the version serves HTTPS."
+  description       = "Public HTTP to the routers. Payloads are HPKE-sealed end-to-end to the enclave."
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_vpc_security_group_ingress_rule" "alb_https" {
-  security_group_id = aws_security_group.alb.id
-  description       = "Public HTTPS to the routers, for versions with a certificate."
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
 }
 
