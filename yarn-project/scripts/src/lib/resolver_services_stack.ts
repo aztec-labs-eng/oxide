@@ -21,6 +21,9 @@ import { requireOutput, runTerraform } from '../deploy/terraform.js';
  * Run by `oxide resolver apply` (03-services) and by nothing else. A cutover restages from the
  * record this leaves behind: the image tag is (env, commit) and never (env, version), so an apply on
  * a cutover either changes nothing or swaps the gateway's image under a go-live.
+ *
+ * The destroy lives here too, beside the apply whose variables it has to reproduce. That is the whole of
+ * finding 26: this root was in no destroy wave, so tearing it down meant synthesizing its tfvars by hand.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -78,6 +81,28 @@ export async function applyResolverServicesStack(
     resolverImage: images.resolverImage,
     accountImage: images.accountImage,
   };
+}
+
+/**
+ * Destroy `infra/resolver/services`. Terraform needs every declared variable to have a value, not a true one,
+ * so the image references are inert here — nothing is built to tear something down. Everything else is read
+ * from state exactly as the apply reads it.
+ */
+export async function destroyResolverServicesStack(state: ResolverState): Promise<void> {
+  const contracts = await state.getContracts();
+  const [l1RpcUrl, portalToken, chainId] = await Promise.all([state.l1RpcUrl(), state.token(), state.chainId()]);
+  runTerraform({
+    root: 'resolver',
+    env: state.env,
+    action: 'destroy',
+    vars: {
+      env_name: state.env,
+      resolver_gateway_image: 'unused-on-destroy',
+      account_registry_address: contracts?.accountRegistry ?? '0x0000000000000000000000000000000000000000',
+      deposit_tokens: depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken)).join(','),
+      l1_rpc_url: l1RpcUrl,
+    },
+  });
 }
 
 function buildServiceImages(opts: {

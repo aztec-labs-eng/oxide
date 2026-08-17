@@ -1,4 +1,4 @@
-import { approve } from '@oxide/deploy-lib/approval.js';
+import { approve, confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { evaluatePreconditions, formatPreconditionResults } from '@oxide/deploy-lib/preconditions.js';
 
@@ -19,6 +19,7 @@ import { fundFpc } from './steps/fund_fpc.js';
  *
  *   oxide env plan     --env <name> [--version v4]
  *   oxide env apply    --env <name> [--version v4] [--from <node>] [--to <node>] [--only <node>] [--yes]
+ *   oxide env destroy  --env <name> [--version v4] [--yes]
  *   oxide env fund-fpc --env <name> --version v4 [--wait-minutes N] [--no-claim] [--plan]
  */
 
@@ -195,6 +196,62 @@ async function apply(argv: readonly string[]): Promise<void> {
   }
 }
 
+/**
+ * What a teardown runs, in order. Not the forward graph reversed node by node: the inverses are coarser than
+ * the nodes that made them — one `version teardown` undoes every protocol node and the relayer's host at once
+ * — and pretending otherwise would run it seven times. Nodes with no inverse are absent rather than skipped:
+ * on-chain contracts and a registry record outlive the compute, deliberately.
+ */
+const DESTROY_SEQUENCE: readonly { what: string; command: string; perVersion?: boolean }[] = [
+  {
+    what: 'the version: its fleet, its relayer host, its parameters',
+    command: 'version teardown --complete',
+    perVersion: true,
+  },
+  { what: 'the resolver services host and gateway', command: 'resolver destroy' },
+  { what: 'the relayer tree', command: 'bootstrap destroy --tree relayer' },
+  { what: 'the resolver tree', command: 'bootstrap destroy --tree resolver' },
+  { what: 'the protocol tree', command: 'bootstrap destroy --tree oxide' },
+];
+
+/**
+ * Tear the environment down. Signing keys survive by omission from every destroy wave, so a rebuild reuses
+ * the same Ethereum addresses; the contracts on chain survive because nothing can remove them.
+ */
+async function destroy(argv: readonly string[]): Promise<void> {
+  const env = parseEnvFlag(argv);
+  const version = parseStringFlag(argv, 'version');
+  const steps = DESTROY_SEQUENCE.filter(s => !s.perVersion || version);
+  const skipped = DESTROY_SEQUENCE.filter(s => s.perVersion && !version);
+
+  log(`\noxide env destroy: env=${env}${version ? ` version=${version}` : ''}`);
+  for (const s of steps) {
+    log(`  will destroy ${s.what}`);
+  }
+  for (const s of skipped) {
+    log(`  SKIPPING ${s.what} — no --version given`);
+  }
+
+  // A destroy always asks, whatever the env approves for a deploy: that an environment is disposable is the
+  // argument for tearing it down, not for doing so unasked.
+  if (!argv.includes('--yes')) {
+    await confirmPhrase(`Destroy ${steps.length} things on '${env}'? This is not reversible.`, `destroy ${env}`);
+  }
+
+  for (const [i, s] of steps.entries()) {
+    const command = `oxide ${s.command} --env ${env}${s.perVersion ? ` --version ${version!}` : ''}`;
+    log(`\n════════ ${i + 1}/${steps.length}  ${s.command} ════════\n${command}`);
+    const result = spawnSync(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' });
+    if (result.status !== 0) {
+      throw new Error(
+        `${s.command} failed (exit ${result.status ?? 'signal ' + result.signal}). Later steps were not run; ` +
+          'earlier ones stay destroyed.',
+      );
+    }
+  }
+  log(`\nDestroyed ${steps.length} things on '${env}'. Signing keys and on-chain contracts remain, on purpose.`);
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const command = argv[0];
@@ -205,11 +262,14 @@ async function main(): Promise<void> {
     case 'apply':
       await apply(argv.slice(1));
       break;
+    case 'destroy':
+      await destroy(argv.slice(1));
+      break;
     case 'fund-fpc':
       await fundFpcCommand(argv.slice(1));
       break;
     default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: plan, apply, fund-fpc).`);
+      throw new Error(`unknown subcommand '${command ?? ''}' (one of: plan, apply, destroy, fund-fpc).`);
   }
 }
 

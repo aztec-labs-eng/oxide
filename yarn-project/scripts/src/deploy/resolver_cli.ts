@@ -1,3 +1,4 @@
+import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
@@ -5,7 +6,7 @@ import type { StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
-import { applyResolverServicesStack } from '../lib/resolver_services_stack.js';
+import { applyResolverServicesStack, destroyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
@@ -21,6 +22,7 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  * previous version is the rollback.
  *
  *   oxide resolver apply   --env <name> [--only <step>] [--force]
+ *   oxide resolver destroy --env <name> [--yes]
  *   oxide resolver cutover  --env <name> --version v4 [--plan]
  *
  * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
@@ -158,6 +160,21 @@ async function cutover(argv: readonly string[]): Promise<void> {
   }
 }
 
+/**
+ * Tear the env's services root down. The ENS name, the resolver record and the env's contracts are not
+ * touched: they are on chain or in a registry that outlives the compute, and destroying compute is the only
+ * thing this unit created that can be destroyed.
+ */
+async function destroy(argv: readonly string[]): Promise<void> {
+  const env = parseEnvFlag(argv);
+  log(`\noxide resolver destroy: env=${env}`);
+  if (!argv.includes('--yes')) {
+    await confirmPhrase(`Destroy the resolver services host and gateway on '${env}'?`, `destroy ${env}`);
+  }
+  await destroyResolverServicesStack(ResolverState.forEnv(env));
+  log(`\nResolver services destroyed on '${env}'. The record, the name and the contracts remain.`);
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const command = argv[0];
@@ -168,8 +185,11 @@ async function main(): Promise<void> {
     case 'cutover':
       await cutover(argv.slice(1));
       break;
+    case 'destroy':
+      await destroy(argv.slice(1));
+      break;
     default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: apply, cutover).`);
+      throw new Error(`unknown subcommand '${command ?? ''}' (one of: apply, cutover, destroy).`);
   }
 }
 

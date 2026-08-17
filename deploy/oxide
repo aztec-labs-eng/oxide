@@ -50,10 +50,10 @@ Commands:
   oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                          [--verify-only] [--no-verify] [--yes]
 
-  oxide resolver <verb>  contracts | apply | cutover           (oxide resolver --help)
+  oxide resolver <verb>  contracts | apply | cutover | destroy (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
-  oxide env <verb>       plan | apply | fund-fpc               (oxide env --help)
+  oxide env <verb>       plan | apply | destroy | fund-fpc     (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
 EOF
@@ -66,6 +66,7 @@ another unit; anything that has to lives here.
 
   oxide env plan     --env <e> [--version <v>]
   oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--yes]
+  oxide env destroy  --env <e> [--version <v>] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `plan` prints the environment's dependency graph and every node's preconditions, in one pass. It reads
@@ -91,6 +92,7 @@ rollback.
   oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
   oxide resolver apply     --env <e> [--only <step>] [--force]
   oxide resolver cutover   --env <e> --version <v> [--plan]
+  oxide resolver destroy   --env <e> [--yes]
 EOF
 }
 
@@ -237,8 +239,8 @@ case "$GROUP" in
     case "$VERB" in
       # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli.
       contracts) exec_cli resolver_contracts_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      apply | cutover) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'resolver $VERB' (one of: contracts, apply, cutover)" ;;
+      apply | cutover | destroy) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'resolver $VERB' (one of: contracts, apply, cutover, destroy)" ;;
     esac
     ;;
 
@@ -293,8 +295,8 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_env; exit 0; }
     case "$VERB" in
-      plan | apply | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'env $VERB' (one of: plan, apply, fund-fpc)" ;;
+      plan | apply | destroy | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'env $VERB' (one of: plan, apply, destroy, fund-fpc)" ;;
     esac
     ;;
 
