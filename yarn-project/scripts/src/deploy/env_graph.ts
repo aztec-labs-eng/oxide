@@ -47,18 +47,11 @@ const ROWS: Row[] = [
   ['protocol:02-l2', ['protocol:01-l1'], 'version deploy --only 02-l2', l2Preconditions],
   ['protocol:03-enclave-fleet', ['protocol:02-l2'], 'version deploy --only 03-enclave-fleet', fleetPreconditions],
   ['protocol:04-register', ['protocol:03-enclave-fleet'], 'version deploy --only 04-register', registerPreconditions],
-  [
-    'protocol:05-fund-subsidies',
-    ['protocol:01-l1'],
-    'version deploy --only 05-fund-subsidies',
-    fundSubsidiesPreconditions,
-  ],
+  ['protocol:05-fund-subsidies',['protocol:01-l1'],'version deploy --only 05-fund-subsidies',fundSubsidiesPreconditions,],
   ['protocol:06-smoke', ['protocol:04-register'], 'version deploy --only 06-smoke'],
   ['protocol:07-publish', ['protocol:06-smoke'], 'version deploy --only 07-publish', publishPreconditions],
   ['relayer:seed', ['bootstrap:relayer'], 'relayer seed --relayer-key 0x…'],
-  // The relayer reads the version's L1 tuple, and must be running before anything waits on it.
   ['relayer:apply', ['relayer:seed', 'protocol:04-register'], 'relayer apply'],
-  // The join §2.3 says is hidden today: permissionless in theory, our relayer in practice.
   ['env:fund-fpc', ['relayer:apply', 'protocol:05-fund-subsidies'], 'env fund-fpc'],
   ['resolver:cutover', ['protocol:07-publish', 'resolver:apply'], 'resolver cutover', cutoverPreconditions],
 ];

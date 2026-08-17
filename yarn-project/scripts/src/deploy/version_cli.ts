@@ -1,3 +1,4 @@
+import { approve } from '@oxide/deploy-lib/approval.js';
 import { buildStaleness } from '@oxide/deploy-lib/build_digest.js';
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
@@ -145,8 +146,17 @@ async function deploy(args: readonly string[]): Promise<void> {
   requireTools(toolsFor(steps));
   const account = await accountGuard(state);
   log(`account guard ok (${account}).`);
-  const opts = { env, version: a.version, force: a.force, plan: a.plan };
+  const opts = { env, version: a.version, force: a.force, plan: a.plan, approved: true };
   await preflight(preconditionsFor(steps, opts), steps, { plan: a.plan, log });
+
+  // Asked here, once, before anything runs — not inside the step that broadcasts.
+  if (!a.plan) {
+    await approve(env, {
+      yes: a.yes,
+      question: `Deploy '${a.version}' to '${env}' (${steps.join(', ')})?`,
+      phrase: a.version,
+    });
+  }
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);

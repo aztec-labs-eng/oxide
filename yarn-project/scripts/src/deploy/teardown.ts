@@ -1,4 +1,5 @@
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
+import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { Ledger } from '@oxide/deploy-lib/ledger.js';
@@ -10,7 +11,6 @@ import {
   TerminateInstancesCommand,
   waitUntilInstanceTerminated,
 } from '@aws-sdk/client-ec2';
-import { createInterface } from 'node:readline/promises';
 
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
@@ -150,19 +150,15 @@ function destroyRelayerStack(env: string, version: string): void {
   });
 }
 
+/**
+ * A teardown always asks, whatever the environment approves for a deploy: a disposable env is disposable, and
+ * that is the argument for tearing it down rather than for doing so unasked.
+ */
 async function confirmOrAbort(a: TeardownArgs): Promise<void> {
-  if (a.yes || !process.stdin.isTTY) {
+  if (a.yes) {
     return;
   }
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    const reply = await rl.question(`Tear down '${a.version}'? Type '${a.version}' to proceed: `);
-    if (reply !== a.version) {
-      throw new Error(`aborted (got '${reply}').`);
-    }
-  } finally {
-    rl.close();
-  }
+  await confirmPhrase(`Tear down '${a.version}'?`, a.version);
 }
 
 async function terminateHosts(ec2: EC2Client, ids: readonly string[]): Promise<void> {

@@ -1,5 +1,6 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
+import { approvalFor } from '@oxide/deploy-lib/approval.js';
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
@@ -10,7 +11,6 @@ import { VersionState } from '@oxide/deploy-lib/state.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
@@ -84,7 +84,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
-  const autoYes = process.argv.includes('--yes');
+  const approved = opts?.approved ?? (approvalFor(env) === 'auto' || process.argv.includes('--yes'));
 
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
@@ -224,16 +224,12 @@ export async function run(opts?: StepOpts): Promise<void> {
         `subsidy managers end up owned by ${postDeployOwner ?? `${forgeEnv.OXIDE_OWNER} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
     );
 
-    if (!autoYes && process.stdin.isTTY) {
-      const rl = createInterface({ input: process.stdin, output: process.stderr });
-      try {
-        const reply = await rl.question(`Broadcast to chain ${chainId}? Type '${version}' to proceed: `);
-        if (reply !== version) {
-          throw new Error(`aborted (got '${reply}').`);
-        }
-      } finally {
-        rl.close();
-      }
+    // The step does not ask. Its entrypoint decided, per the env's approval policy, before anything ran.
+    if (!approved) {
+      throw new Error(
+        `'${env}' requires an approval before broadcasting. Re-run through \`oxide version deploy\`, which asks, ` +
+          'or pass --yes to take the decision yourself.',
+      );
     }
 
     // --sender pins the script-frame msg.sender to the broadcasting signer: the deploy scripts read

@@ -193,4 +193,6 @@ export interface StepOpts {
   version?: string;
   force?: boolean;
   plan?: boolean;
+  /** Decided by the entrypoint, per the env's approval policy. Steps never ask. */
+  approved?: boolean;
 }
