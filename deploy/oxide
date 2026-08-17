@@ -65,7 +65,8 @@ another unit; anything that has to lives here.
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
-so `oxide relayer stage` must have run for the same version. `--wait-minutes 0` tops up and returns.
+so `oxide relayer stage` must have run for the same version. `--wait-minutes` defaults to 10 and the
+bounty ramps over 24h, so a deferred swap wants more; `--wait-minutes 0` tops up and returns.
 EOF
 }
 

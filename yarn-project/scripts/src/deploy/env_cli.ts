@@ -12,8 +12,8 @@ import { fundFpc } from './steps/fund_fpc.js';
  *   oxide env fund-fpc --env <name> --version v4 [--wait-minutes N] [--no-claim] [--plan]
  */
 
-/** Long enough to cover a relayer poll and a profitable bounty, short enough not to hang a deploy. */
-const DEFAULT_WAIT_MINUTES = 60;
+/** Covers a relayer poll cycle. The bounty ramps over 24h, so a deferred swap wants a longer `--wait-minutes`. */
+const DEFAULT_WAIT_MINUTES = 10;
 
 async function fundFpcCommand(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
