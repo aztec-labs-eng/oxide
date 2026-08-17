@@ -1,12 +1,13 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { signingAccount } from '@oxide/deploy-lib/deployer_account.js';
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import {
-  ResolverState,
   PLACEHOLDER_DEPOSIT_POOL,
   PLACEHOLDER_RESOLVER_L2_ADDRESS,
+  ResolverState,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/resolver_state.js';
 import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
@@ -41,9 +42,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
   if (!registry || !depositFeeStore) {
-    throw new Error(
-      'no env AccountRegistry / DepositFeeStore recorded — run the env contracts step first.',
-    );
+    throw new Error('no env AccountRegistry / DepositFeeStore recorded — run the env contracts step first.');
   }
   const [chainId, l1RpcUrl, owner, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
@@ -112,6 +111,29 @@ export async function run(opts?: StepOpts): Promise<void> {
       console.error('Domain ownership transferred.');
     }
   }
+}
+
+/** The env's contracts must exist, and the record owner must be reachable — the key policy admits a signer
+ *  role and the CI deploy role, not an operator session, so this is where that surfaces. */
+export function preconditions(opts: { env: Env }): Precondition[] {
+  const state = ResolverState.forEnv(opts.env);
+  return [
+    {
+      name: 'env-contracts-recorded',
+      check: async () => {
+        const [registry, store] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
+        const missing = [registry ? '' : 'account-registry', store ? '' : 'deposit-fee-store'].filter(Boolean);
+        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run \`oxide resolver contracts\`.`;
+      },
+    },
+    {
+      name: 'record-owner-published',
+      check: async () =>
+        (await state.signingKeyArn('resolver-record-owner')) || (await state.signingKeyAddress('resolver-record-owner'))
+          ? undefined
+          : 'no resolver-record-owner handle — apply the resolver 30-keys stack.',
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

@@ -118,7 +118,11 @@ export class Ledger {
         let body = JSON.stringify(done);
         if (body.length > MAX_PARAM_CHARS) {
           // Never fail a task after its irreversible work. Losing the record costs a forensic trail; losing the
-          // gate costs a re-broadcast.
+          // gate costs a re-broadcast. Said out loud, because a dropped record reads as one that was never kept.
+          process.stderr.write(
+            `WARNING: ${task}'s outputs are ${body.length} chars, over SSM's ${MAX_PARAM_CHARS} limit. The gate is ` +
+              `recorded and the outputs are dropped — recover addresses from the chain, not from state.\n`,
+          );
           body = JSON.stringify({ ...done, outputs: { truncated: true, chars: body.length } });
         }
         await this.store.putVersionParam(this.key(task), body);

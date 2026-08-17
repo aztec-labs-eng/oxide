@@ -1,7 +1,8 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import {
@@ -134,6 +135,21 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   await publicClient.waitForTransactionReceipt({ hash });
   console.error(`setResolver (v2) confirmed (${hash}).`);
+}
+
+/** ENS is the one step whose input is seeded by hand — `--ens-domain` on a first run, then SSM. Without it the
+ *  step dies on a missing parameter, which is what `--from 03-services` has been working around. */
+export function preconditions(opts: { env: Env }): Precondition[] {
+  const state = ResolverState.forEnv(opts.env);
+  return [
+    {
+      name: 'ens-domain-seeded',
+      check: async () =>
+        (await state.getEnsDomain())
+          ? undefined
+          : 'no ens-domain recorded — pass --ens-domain <name> --ens-registry 0x… once, or skip with --from 03-services.',
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

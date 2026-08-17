@@ -1,6 +1,7 @@
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
@@ -8,10 +9,10 @@ import { applyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
-import { run as ensStep } from './steps/ens.js';
+import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.js';
 import { publishResolverEndpoints } from './steps/publish_manifest.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
-import { run as resolverSignupStep } from './steps/resolver_signup.js';
+import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_signup.js';
 
 /**
  * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its `apply`
@@ -110,15 +111,27 @@ function selectApplySteps(args: readonly string[], profile: EnvProfile): ApplySt
   return steps.slice(start, end + 1);
 }
 
+/** Declared per step; a step with none contributes nothing. `01-ens` reads what `02-resolver-signup` reads. */
+function preconditionsFor(steps: readonly ApplyStep[], env: Env): StepPreconditions[] {
+  return steps.flatMap((step): StepPreconditions[] => {
+    if (step === '01-ens') {
+      return [{ step, preconditions: [...ensPreconditions({ env }), ...signupPreconditions({ env })] }];
+    }
+    return step === '02-resolver-signup' ? [{ step, preconditions: signupPreconditions({ env }) }] : [];
+  });
+}
+
 async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const force = argv.includes('--force');
   const steps = selectApplySteps(argv, profileFor(env));
   const state = ResolverState.forEnv(env);
+  log(`\noxide resolver apply: env=${env} steps=${steps.join(',')}`);
 
-  // Surface the deployer/record-owner/bundler addresses up front; they must be funded.
-  const deployer = await deployerAddress(state);
-  log(`\noxide resolver apply: env=${env} deployer=${deployer} steps=${steps.join(',')}`);
+  await preflight(preconditionsFor(steps, env), steps, { log });
+
+  // Surface the deployer address; it must be funded for anything that broadcasts.
+  log(`deployer=${await deployerAddress(state)}`);
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
