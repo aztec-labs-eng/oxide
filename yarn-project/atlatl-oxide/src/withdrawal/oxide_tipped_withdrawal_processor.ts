@@ -51,7 +51,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   sanctionsScreening?: PredicateScreenerConfig;
   // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
-  // How long an unprofitable batch is held out of re-pricing before the next selection attempt.
+  // How long a Portal whose proven set did not change is left alone after a declined evaluation.
   deferralBackoffMs?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
