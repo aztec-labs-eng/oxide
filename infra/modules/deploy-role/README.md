@@ -6,8 +6,10 @@ up a `(portal, L2 token, enclave)` tuple. It is **not** PowerUserAccess and
 **not** terraform-admin.
 
 The role itself and its OIDC trust are minted by the shared `github-oidc` module;
-this module layers on the bespoke permissions boundary + inline policies below and
-passes the boundary into that role.
+this module layers on the bespoke permissions boundary + role policies below and
+passes the boundary into that role. The fleet policy is customer-managed (the
+inline documents together would exceed the role's aggregate inline quota); the
+rest are inline.
 
 ## What it can do
 

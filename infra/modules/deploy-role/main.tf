@@ -424,10 +424,12 @@ data "aws_iam_policy_document" "compute" {
   }
 }
 
-# ---------- Inline policy: fleet (ASG, ALB, ECS router, registrar Lambda, Cloud Map) ----------
+# ---------- Managed policy: fleet (ASG, ALB, ECS router, registrar Lambda, Cloud Map) ----------
 
 # Everything the per-version fleet deploy creates and tears down. Writes are name-scoped to
 # oxide-tee-* where the service supports it; the Describe/List families need "*" by AWS design.
+# Customer-managed rather than inline: the three policy documents together exceed the role's
+# 10,240-character aggregate inline-policy quota; a managed policy has its own 6,144-character quota.
 data "aws_iam_policy_document" "fleet" {
   count = var.fleet_enabled ? 1 : 0
 
@@ -660,12 +662,30 @@ data "aws_iam_policy_document" "fleet" {
   }
 }
 
+resource "aws_iam_policy" "fleet" {
+  count = var.fleet_enabled ? 1 : 0
+
+  name        = "oxide-${var.name}-fleet"
+  description = "Fleet deploy permissions for the oxide ${var.name} role (ASG, ALB, ECS router, registrar Lambda, Cloud Map)."
+  policy      = data.aws_iam_policy_document.fleet[0].json
+  tags        = var.tags
+}
+
+# Attached here, not through github-oidc's managed_policy_arns: that map keys on the ARN, which is
+# unknown at plan time for a policy created in the same apply.
+resource "aws_iam_role_policy_attachment" "fleet" {
+  count = var.fleet_enabled ? 1 : 0
+
+  role       = module.oidc.role_names[var.name]
+  policy_arn = aws_iam_policy.fleet[0].arn
+}
+
 # ---------- Role + trust + inline policies, via the shared github-oidc module ----------
 
 # The role name (oxide-<name>), the GitHub-OIDC trust (scoped subjects, wildcard-
 # tail rejection), and the two inline policies above are all minted by github-oidc.
 # This module supplies the boundary (passed as permissions_boundary) and the inline
-# policy documents; everything IAM-shaped lives in one place.
+# policy documents; the fleet managed policy attaches to the role above.
 module "oidc" {
   source       = "../github-oidc"
   account_id   = var.account_id
@@ -677,13 +697,10 @@ module "oidc" {
       subject_patterns     = var.subject_patterns
       max_session_seconds  = var.max_session_seconds
       permissions_boundary = aws_iam_policy.boundary.arn
-      inline_policies = merge(
-        {
-          artifacts = data.aws_iam_policy_document.artifacts.json
-          compute   = data.aws_iam_policy_document.compute.json
-        },
-        var.fleet_enabled ? { fleet = data.aws_iam_policy_document.fleet[0].json } : {},
-      )
+      inline_policies = {
+        artifacts = data.aws_iam_policy_document.artifacts.json
+        compute   = data.aws_iam_policy_document.compute.json
+      }
     }
   }
 }

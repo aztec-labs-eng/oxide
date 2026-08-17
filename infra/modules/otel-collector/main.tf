@@ -80,9 +80,9 @@ resource "aws_service_discovery_service" "collector" {
     routing_policy = "MULTIVALUE"
   }
 
-  # ECS manages instance health through the service's custom health check; there is no container
-  # health check because the distroless upstream image carries no shell or curl to exec a probe with.
-  health_check_custom_config {}
+  # No health check: an empty health_check_custom_config does not persist on AWS (provider >= 6 deprecates
+  # its only argument), so it forces replacement on every plan; ECS register/deregister keeps the record
+  # accurate, and the distroless upstream image carries no shell or curl for a container probe anyway.
 }
 
 # Peered VPCs resolve the namespace only once its private hosted zone is associated with them; the
