@@ -28,7 +28,6 @@ export interface L1OperationRelayerConfig {
   executor?: EthAddress;
   l1TxUtils?: QueuedL1TxUtils;
   priceOracle: ChainlinkPriceOracle;
-  allowUnprofitable: boolean;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -70,7 +69,6 @@ export class L1OperationRelayer {
         l1TxUtils: config.l1TxUtils,
         store: config.store,
         priceOracle: config.priceOracle,
-        allowUnprofitable: config.allowUnprofitable,
         config: config.l1OperationsSubmission,
         logger: log.createChild('l1-operation-submitter'),
       });

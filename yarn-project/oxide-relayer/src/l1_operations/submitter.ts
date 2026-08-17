@@ -16,8 +16,6 @@ export interface L1OperationSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
-  /** Submit operations even when unprofitable; shared with the other submission policies. */
-  allowUnprofitable: boolean;
   config: L1OperationsSubmissionConfig;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -83,7 +81,7 @@ export class L1OperationSubmitter {
 
     let gasLimit: bigint;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
-    let minPayout = 0n;
+    let minPayout: bigint;
     try {
       // Estimate against `minPayout = 0`: the execution path is identical, and estimation cannot be raced into
       // a revert by a payout change between the quote and here. Raise it to cover the non-zero `minPayout` of the
@@ -95,10 +93,9 @@ export class L1OperationSubmitter {
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
-      if (!this.deps.allowUnprofitable) {
-        // Break-even for the exact tx being sent, in DAI units (see the DAI-only assumption in the class doc).
-        minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
-      }
+      // The target, calldata, and payout token are broadcaster-chosen (unauthenticated), so this floor is always
+      // enforced: unlike deposit/withdrawal submission, there is no `allowUnprofitable` bypass here.
+      minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',

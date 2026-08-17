@@ -260,7 +260,6 @@ function startL1OperationRelayer(
     executor: publicConfig.operationExecutor,
     l1TxUtils,
     priceOracle,
-    allowUnprofitable: config.allowUnprofitable,
     pollIntervalMs: config.l1OperationsPollIntervalMs,
   });
   relayer.start();

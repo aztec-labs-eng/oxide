@@ -80,7 +80,7 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  /** Submit sweeps and withdrawal batches even when unprofitable. */
+  /** Submit sweeps and withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
