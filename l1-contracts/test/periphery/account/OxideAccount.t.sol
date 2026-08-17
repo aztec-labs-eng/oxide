@@ -229,6 +229,50 @@ contract OxideAccountTest is Test {
   }
 
   // ---------------------------------------------------------------------------
+  // isValidSignature (ERC-1271)
+  // ---------------------------------------------------------------------------
+
+  // Magic values from the ERC-1271 document, hardcoded so the test does not share the contract's derivation.
+  bytes4 internal constant ERC1271_VALID = 0x1626ba7e;
+  bytes4 internal constant ERC1271_INVALID = 0xffffffff;
+
+  function test_isValidSignature_k1SucceedsWhileNoR1Key() public {
+    OxideAccount account = _deploy();
+    bytes32 hash = keccak256("message");
+    assertEq(account.isValidSignature(hash, _k1Signature(bootstrapKey, hash)), ERC1271_VALID);
+  }
+
+  function test_isValidSignature_k1FailsWithWrongSigner() public {
+    OxideAccount account = _deploy();
+    (, uint256 wrongKey) = makeAddrAndKey("wrong");
+    bytes32 hash = keccak256("message");
+    assertEq(account.isValidSignature(hash, _k1Signature(wrongKey, hash)), ERC1271_INVALID);
+  }
+
+  function test_isValidSignature_k1FailsOnceR1KeyExists() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    assertEq(account.isValidSignature(hash, _k1Signature(bootstrapKey, hash)), ERC1271_INVALID);
+  }
+
+  function test_isValidSignature_r1SucceedsWithHeldKey() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    assertEq(account.isValidSignature(hash, _r1Signature(0, p256Key1, hash)), ERC1271_VALID);
+  }
+
+  function test_isValidSignature_r1FailsWithWrongKey() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    assertEq(account.isValidSignature(hash, _r1Signature(0, p256Key2, hash)), ERC1271_INVALID);
+  }
+
+  function test_isValidSignature_failsOnGarbageSignature() public {
+    OxideAccount account = _deployWithR1Key();
+    assertEq(account.isValidSignature(keccak256("message"), hex"deadbeef"), ERC1271_INVALID);
+  }
+
+  // ---------------------------------------------------------------------------
   // Key rotation (EntryPoint or self)
   // ---------------------------------------------------------------------------
 
