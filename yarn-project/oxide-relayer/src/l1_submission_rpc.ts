@@ -6,10 +6,15 @@
  * bloXroute Gas Protect revert-protect but leave their windows undocumented, so they are rejected with named
  * errors below). Fast mode is required because default mode forwards only to the Flashbots builder and routinely
  * burns whole expiry windows waiting for it to win a block.
+ *
+ * Every other chain is a dev/test network on a public mempool: the URL is taken as configured and the timeouts
+ * are the static values below.
  */
 
 const ETHEREUM_MAINNET_CHAIN_ID = 1;
 const SLOT_MS = 12_000;
+/** Dev/test expiry, where txs mine immediately and the window is arbitrary. */
+const DEV_TX_TIMEOUT_MS = 30_000;
 /** Relay drop window in blocks; 5 slots of 12s ≈ 1 minute. Overridable via `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE`. */
 export const DEFAULT_FLASHBOTS_BLOCK_RANGE = 5;
 /**
@@ -20,10 +25,10 @@ export const DEFAULT_FLASHBOTS_BLOCK_RANGE = 5;
  */
 const EXPIRY_MARGIN_MS = 2 * SLOT_MS;
 
-export interface RevertProtectedRpc {
-  /** The submission URL with the configured drop window (`?blockRange=N`) applied. */
+export interface L1SubmissionRpc {
+  /** The submission URL. On mainnet it carries the configured drop window (`?blockRange=N`). */
   l1RpcUrl: string;
-  /** Local expiry: the relay's drop window plus the missed-slot margin. */
+  /** Local expiry: on mainnet the relay's drop window plus the missed-slot margin. */
   txTimeoutMs: number;
   /** The priced fee ceiling must survive the whole window the tx is alive for. */
   stallTimeMs: number;
@@ -35,18 +40,22 @@ const RATIONALE =
   'only safe against a revert-protecting private relay with a documented, bounded drop window';
 
 /**
- * Validates that `l1RpcUrl` satisfies the mainnet submission invariant, applies the configured drop window
- * (`flashbotsBlockRange`, in blocks) to the URL, and derives the local tx timeouts from the same window.
- * Returns `undefined` on non-mainnet chains (dev/test networks keep the static defaults and the URL untouched).
- * Throws when the RPC is unknown or known to violate the invariant.
+ * Resolves how this relayer submits L1 txs. On mainnet it validates that `l1RpcUrl` satisfies the submission
+ * invariant, applies the configured drop window (`flashbotsBlockRange`, in blocks) to the URL, and derives the
+ * local tx timeouts from the same window; it throws when the RPC is unknown or known to violate the invariant.
+ * Non-mainnet chains keep the URL untouched and take the static dev/test values.
  */
-export function resolveRevertProtectedRpc(
+export function resolveL1SubmissionRpc(
   l1RpcUrl: string,
   chainId: number | bigint,
   flashbotsBlockRange: number,
-): RevertProtectedRpc | undefined {
+): L1SubmissionRpc {
   if (Number(chainId) !== ETHEREUM_MAINNET_CHAIN_ID) {
-    return undefined;
+    return {
+      l1RpcUrl,
+      txTimeoutMs: DEV_TX_TIMEOUT_MS,
+      stallTimeMs: DEV_TX_TIMEOUT_MS,
+    };
   }
 
   let url: URL;
@@ -77,7 +86,7 @@ export function resolveRevertProtectedRpc(
   }
 }
 
-function resolveFlashbots(url: URL, blockRange: number): RevertProtectedRpc {
+function resolveFlashbots(url: URL, blockRange: number): L1SubmissionRpc {
   if (url.pathname !== '/fast' && url.pathname !== '/fast/') {
     throw new Error(
       `Flashbots Protect must be used in fast mode: '${url.pathname}' forwards only to the Flashbots builder, ` +

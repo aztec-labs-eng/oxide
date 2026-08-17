@@ -7,7 +7,7 @@ import { type Command, InvalidArgumentError } from 'commander';
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../revert_protected_rpc.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';

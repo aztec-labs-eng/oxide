@@ -36,9 +36,10 @@ export interface SentL1Tx {
  *   it as `settled`. Do not use `sendAndMonitorTransaction`: it would start a second loop on the same tx.
  * - Cancellations are never sent (see `attemptTxCancellation`): they always cost gas, while through a
  *   revert-protected relay an expired tx already died for free.
+ * - On restarts we don't care ahout pending txs because the utils handle tx drops due to nonce collisions.
  *
  * Liveness invariant: queue progress requires a finite expiry — `txTimeoutMs > 0` (or a per-tx `txTimeoutAt`).
- * 
+ *
  * TODO(benesjan): Investigate whether it make sense to still extende L1TxUtils with the flashbots refactor. Feels like
  * just viem should be enough now that we don't need gas bumping and cancellations and permanent store.
  */

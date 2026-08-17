@@ -1,7 +1,6 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
-import { sleep } from '@aztec/foundation/sleep';
 
 import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -15,10 +14,10 @@ import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
+import { resolveL1SubmissionRpc } from './l1_submission_rpc.js';
 import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
-import { resolveRevertProtectedRpc } from './revert_protected_rpc.js';
-import { loadSigner } from './signers/index.js';
+import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawalProcessor } from './withdrawals/index.js';
@@ -39,35 +38,22 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await getL1PublicClient(config.l1RpcUrl, node);
+
+  let signer: LoadedSigner | undefined;
+  let l1TxUtils: QueuedL1TxUtils | undefined;
+  if (!config.disableSubmission) {
+    const l1Rpc = resolveL1SubmissionRpc(config.l1RpcUrl, chainId, config.flashbotsBlockRange);
+    signer = await loadSigner(config.signer);
+    l1TxUtils = createQueuedL1TxUtils(createExtendedL1Client([l1Rpc.l1RpcUrl], signer.account, publicClient.chain), {
+      ...RELAYER_V1_L1_TX_UTILS_CONFIG,
+      txTimeoutMs: l1Rpc.txTimeoutMs,
+      stallTimeMs: l1Rpc.stallTimeMs,
+    });
+  }
+
   const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
-    const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
-    // Mainnet submission requires a known revert-protecting private relay; the configured drop window is
-    // applied to the relay URL and the tx timeouts follow it. Read-only relayers never broadcast and skip
-    // the check.
-    const revertProtectedRpc = signer
-      ? resolveRevertProtectedRpc(config.l1RpcUrl, chainId, config.flashbotsBlockRange)
-      : undefined;
-    const l1TxUtils = signer
-      ? createQueuedL1TxUtils(
-          createExtendedL1Client([revertProtectedRpc?.l1RpcUrl ?? config.l1RpcUrl], signer.account, publicClient.chain),
-          {
-            ...RELAYER_V1_L1_TX_UTILS_CONFIG,
-            ...(revertProtectedRpc && {
-              txTimeoutMs: revertProtectedRpc.txTimeoutMs,
-              stallTimeMs: revertProtectedRpc.stallTimeMs,
-            }),
-          },
-        )
-      : undefined;
-    if (l1TxUtils && revertProtectedRpc) {
-      // A restart loses sight of txs in the relay's private mempool: they do not show in the pending nonce
-      // until the relay includes or drops them. Wait one full drop window so every pre-restart tx is terminal
-      // before the first new send; each poll loop then re-reads its outcome from the chain.
-      console.log(`waiting ${revertProtectedRpc.txTimeoutMs}ms for pre-restart L1 txs to become terminal`);
-      await sleep(revertProtectedRpc.txTimeoutMs);
-    }
     const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, { chainId });
     console.log(
       [
