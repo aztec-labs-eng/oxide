@@ -1,9 +1,9 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
-import { resolverLayerConfigFor } from './resolver_layer_config.js';
 import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
+import { resolverLayerConfigFor } from './resolver_layer_config.js';
 
 /**
  * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
@@ -319,6 +319,22 @@ export class VersionState {
   /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
   putVersionParam(key: string, value: string): Promise<void> {
     return this.put(this.versionParam(key), value);
+  }
+
+  /**
+   * Write a version-scoped parameter only if it is absent, returning false when it already exists. This is the
+   * one compare-and-set SSM offers, and it is what the ledger claims a task with.
+   */
+  async putVersionParamIfAbsent(key: string, value: string): Promise<boolean> {
+    try {
+      await this.put(this.versionParam(key), value, false, false);
+      return true;
+    } catch (err: unknown) {
+      if (isParameterAlreadyExists(err)) {
+        return false;
+      }
+      throw err;
+    }
   }
 
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
@@ -936,6 +952,10 @@ export class VersionState {
 
 export function isParameterNotFound(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ParameterNotFound';
+}
+
+export function isParameterAlreadyExists(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ParameterAlreadyExists';
 }
 
 export function isSecretNotFound(err: unknown): boolean {

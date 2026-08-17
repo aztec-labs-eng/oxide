@@ -277,6 +277,16 @@ describe('VersionState required reads + deletes', () => {
     expect(await st.getPortal()).toBeUndefined();
   });
 
+  // The ledger's lock is this and nothing else, so the request has to carry Overwrite: false.
+  it('putVersionParamIfAbsent writes once, refuses the second write, and never overwrites', async () => {
+    const { st, ssm } = newState();
+    expect(await st.putVersionParamIfAbsent('ledger/deploy-portal', 'first')).toBe(true);
+    expect(await st.putVersionParamIfAbsent('ledger/deploy-portal', 'second')).toBe(false);
+
+    expect(await st.getVersionParam('ledger/deploy-portal')).toBe('first');
+    expect(ssm.puts.every(p => p.overwrite === false)).toBe(true);
+  });
+
   it('clearVersionParams removes the present keys and reports the full names', async () => {
     const { st } = newState('v9');
     await st.setEnclaveUrl('http://h/rpc');
