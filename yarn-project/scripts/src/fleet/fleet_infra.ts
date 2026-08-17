@@ -31,15 +31,18 @@ import {
   UpdateServiceCommand,
 } from '@aws-sdk/client-ecs';
 import {
+  type Action,
   CreateListenerCommand,
   CreateLoadBalancerCommand,
   CreateTargetGroupCommand,
+  DeleteListenerCommand,
   DeleteLoadBalancerCommand,
   DeleteTargetGroupCommand,
   DescribeListenersCommand,
   DescribeLoadBalancersCommand,
   DescribeTargetGroupsCommand,
   ElasticLoadBalancingV2Client,
+  ModifyListenerCommand,
   ModifyLoadBalancerAttributesCommand,
   ModifyTargetGroupAttributesCommand,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
@@ -61,6 +64,11 @@ import {
   waitUntilFunctionActiveV2,
   waitUntilFunctionUpdatedV2,
 } from '@aws-sdk/client-lambda';
+import {
+  ChangeResourceRecordSetsCommand,
+  ListResourceRecordSetsCommand,
+  Route53Client,
+} from '@aws-sdk/client-route-53';
 import {
   CreateServiceCommand as CreateCloudMapServiceCommand,
   DeleteServiceCommand as DeleteCloudMapServiceCommand,
@@ -99,6 +107,47 @@ function sameSet(a: string[] | undefined, b: string[]): boolean {
 export const LAUNCH_HOOK_NAME = 'oxide-registrar';
 export const DRAIN_HOOK_NAME = 'oxide-drain';
 
+const HTTPS_REQUIRED: Action = {
+  Type: 'fixed-response',
+  FixedResponseConfig: {
+    StatusCode: '403',
+    ContentType: 'application/json',
+    MessageBody: '{"error":"https-required"}',
+  },
+};
+
+export interface FleetHttpsConfig {
+  certificateArn: string;
+  hostedZoneId: string;
+  domainName: string;
+  hostname: string;
+}
+
+/** Resolve the three account-owned HTTPS handles as one atomic capability. */
+export function resolveFleetHttpsConfig(
+  shared: FleetShared,
+  version: string,
+  required: boolean,
+): FleetHttpsConfig | undefined {
+  const certificateArn = shared.certificateArn?.trim() || undefined;
+  const hostedZoneId = shared.hostedZoneId?.trim() || undefined;
+  const domainName = shared.domainName?.trim().replace(/\.$/, '') || undefined;
+  const configured = [certificateArn, hostedZoneId, domainName];
+
+  if (configured.some(Boolean) && !configured.every(Boolean)) {
+    throw new Error(
+      'incomplete fleet HTTPS configuration: certificate ARN, Route 53 zone ID and domain name must be published together.',
+    );
+  }
+  if (!certificateArn || !hostedZoneId || !domainName) {
+    if (required) {
+      throw new Error('fleet HTTPS configuration is required for this deployment env but is not published.');
+    }
+    return undefined;
+  }
+  return { certificateArn, hostedZoneId, domainName, hostname: `${version}.${domainName}` };
+}
+
 export interface FleetNames {
   asg: string;
   alb: string;
@@ -129,6 +178,7 @@ export interface FleetClients {
   cloudMap: ServiceDiscoveryClient;
   cw: CloudWatchClient;
   wafv2: WAFV2Client;
+  route53: Route53Client;
 }
 
 export function fleetClients(region = 'us-east-1'): FleetClients {
@@ -143,6 +193,7 @@ export function fleetClients(region = 'us-east-1'): FleetClients {
     cloudMap: new ServiceDiscoveryClient(config),
     cw: new CloudWatchClient(config),
     wafv2: new WAFV2Client(config),
+    route53: new Route53Client(config),
   };
 }
 
@@ -297,13 +348,20 @@ export async function ensureCloudMapService(c: FleetClients, namespaceId: string
 export interface AlbHandles {
   albArn: string;
   albDns: string;
+  albCanonicalHostedZoneId: string;
   targetGroupArn: string;
 }
 
 export async function ensureAlb(
   c: FleetClients,
   name: string,
-  opts: { subnetIds: string[]; albSecurityGroupId: string; routerPort: number; webAclArn: string },
+  opts: {
+    subnetIds: string[];
+    albSecurityGroupId: string;
+    routerPort: number;
+    webAclArn: string;
+    certificateArn?: string;
+  },
 ): Promise<AlbHandles> {
   const existing = await c.elb.send(new DescribeLoadBalancersCommand({ Names: [name] })).catch(() => undefined);
   let alb = existing?.LoadBalancers?.[0];
@@ -354,21 +412,78 @@ export async function ensureAlb(
     }),
   );
 
-  const { Listeners } = await c.elb
-    .send(new DescribeListenersCommand({ LoadBalancerArn: alb.LoadBalancerArn }))
-    .catch(() => ({ Listeners: undefined }));
-  if (!Listeners?.some(l => l.Port === 80)) {
-    await c.elb.send(
+  await ensureAlbListeners(c.elb, alb.LoadBalancerArn!, tgArn, opts.certificateArn);
+  await ensureWebAclAssociation(c, alb.LoadBalancerArn!, opts.webAclArn);
+  return {
+    albArn: alb.LoadBalancerArn!,
+    albDns: alb.DNSName!,
+    albCanonicalHostedZoneId: alb.CanonicalHostedZoneId!,
+    targetGroupArn: tgArn,
+  };
+}
+
+/** Converge the reachable listeners without disabling an existing plaintext URL mid-deploy. */
+export async function ensureAlbListeners(
+  elb: ElasticLoadBalancingV2Client,
+  albArn: string,
+  targetGroupArn: string,
+  certificateArn?: string,
+): Promise<void> {
+  const { Listeners = [] } = await elb
+    .send(new DescribeListenersCommand({ LoadBalancerArn: albArn }))
+    .catch(() => ({ Listeners: [] }));
+  const http = Listeners.find(listener => listener.Port === 80);
+  const https = Listeners.find(listener => listener.Port === 443);
+  const forward: Action[] = [{ Type: 'forward', TargetGroupArn: targetGroupArn }];
+
+  if (!http?.ListenerArn) {
+    await elb.send(
       new CreateListenerCommand({
-        LoadBalancerArn: alb.LoadBalancerArn,
+        LoadBalancerArn: albArn,
         Protocol: 'HTTP',
         Port: 80,
-        DefaultActions: [{ Type: 'forward', TargetGroupArn: tgArn }],
+        DefaultActions: forward,
       }),
     );
+  } else if (!certificateArn) {
+    await elb.send(new ModifyListenerCommand({ ListenerArn: http.ListenerArn, DefaultActions: forward }));
   }
-  await ensureWebAclAssociation(c, alb.LoadBalancerArn!, opts.webAclArn);
-  return { albArn: alb.LoadBalancerArn!, albDns: alb.DNSName!, targetGroupArn: tgArn };
+
+  if (certificateArn) {
+    if (https?.ListenerArn) {
+      await elb.send(
+        new ModifyListenerCommand({
+          ListenerArn: https.ListenerArn,
+          Certificates: [{ CertificateArn: certificateArn }],
+          SslPolicy: 'ELBSecurityPolicy-TLS13-1-2-2021-06',
+          DefaultActions: forward,
+        }),
+      );
+    } else {
+      await elb.send(
+        new CreateListenerCommand({
+          LoadBalancerArn: albArn,
+          Protocol: 'HTTPS',
+          Port: 443,
+          Certificates: [{ CertificateArn: certificateArn }],
+          SslPolicy: 'ELBSecurityPolicy-TLS13-1-2-2021-06',
+          DefaultActions: forward,
+        }),
+      );
+    }
+  } else if (https?.ListenerArn) {
+    await elb.send(new DeleteListenerCommand({ ListenerArn: https.ListenerArn }));
+  }
+}
+
+/** Refuse stale plaintext callers only after DNS and the HTTPS state URL have been published. */
+export async function enforceAlbHttpsOnly(elb: ElasticLoadBalancingV2Client, albArn: string): Promise<void> {
+  const { Listeners = [] } = await elb.send(new DescribeListenersCommand({ LoadBalancerArn: albArn }));
+  const http = Listeners.find(listener => listener.Port === 80);
+  if (!http?.ListenerArn) {
+    throw new Error(`ALB ${albArn} has no HTTP listener to lock down.`);
+  }
+  await elb.send(new ModifyListenerCommand({ ListenerArn: http.ListenerArn, DefaultActions: [HTTPS_REQUIRED] }));
 }
 
 // Skip AssociateWebACL when the ALB already carries this Web ACL, so a re-converge doesn't churn. Right after
@@ -390,6 +505,65 @@ async function ensureWebAclAssociation(c: FleetClients, albArn: string, webAclAr
 async function resolveVpcId(c: FleetClients, subnetIds: string[]): Promise<string> {
   const { Subnets } = await c.ec2.send(new DescribeSubnetsCommand({ SubnetIds: [subnetIds[0]] }));
   return Subnets![0].VpcId!;
+}
+
+// ── Per-version DNS ────────────────────────────────────────────────────────────
+
+export async function ensureFleetDnsRecord(
+  c: FleetClients,
+  opts: { hostedZoneId: string; hostname: string; alb: AlbHandles },
+): Promise<void> {
+  await c.route53.send(
+    new ChangeResourceRecordSetsCommand({
+      HostedZoneId: opts.hostedZoneId,
+      ChangeBatch: {
+        Changes: [
+          {
+            Action: 'UPSERT',
+            ResourceRecordSet: {
+              Name: opts.hostname,
+              Type: 'A',
+              AliasTarget: {
+                DNSName: opts.alb.albDns,
+                HostedZoneId: opts.alb.albCanonicalHostedZoneId,
+                EvaluateTargetHealth: false,
+              },
+            },
+          },
+        ],
+      },
+    }),
+  );
+}
+
+function canonicalDnsName(name: string): string {
+  return name.toLowerCase().replace(/\.$/, '');
+}
+
+/** Delete the exact record Route 53 returns, making repeated teardown naturally idempotent. */
+export async function deleteFleetDnsRecord(
+  c: FleetClients,
+  opts: { hostedZoneId: string; hostname: string },
+): Promise<boolean> {
+  const { ResourceRecordSets = [] } = await c.route53.send(
+    new ListResourceRecordSetsCommand({
+      HostedZoneId: opts.hostedZoneId,
+      StartRecordName: opts.hostname,
+      StartRecordType: 'A',
+      MaxItems: 1,
+    }),
+  );
+  const record = ResourceRecordSets[0];
+  if (!record?.Name || record.Type !== 'A' || canonicalDnsName(record.Name) !== canonicalDnsName(opts.hostname)) {
+    return false;
+  }
+  await c.route53.send(
+    new ChangeResourceRecordSetsCommand({
+      HostedZoneId: opts.hostedZoneId,
+      ChangeBatch: { Changes: [{ Action: 'DELETE', ResourceRecordSet: record }] },
+    }),
+  );
+  return true;
 }
 
 // ── Router ECS service ────────────────────────────────────────────────────────
@@ -944,6 +1118,7 @@ export async function deleteFleet(
   env: string,
   version: string,
   shared: FleetShared,
+  dns: { hostedZoneId: string; hostname: string } | undefined,
   log: (msg: string) => void,
 ): Promise<void> {
   const names = fleetNames(env, version);
@@ -982,6 +1157,11 @@ export async function deleteFleet(
     );
   }
   log(`  deleted router service (${names.routerService})`);
+
+  if (dns) {
+    const deleted = await deleteFleetDnsRecord(c, dns);
+    log(`  DNS record ${dns.hostname}: ${deleted ? 'deleted' : 'already absent'}`);
+  }
 
   const albs = await c.elb.send(new DescribeLoadBalancersCommand({ Names: [names.alb] })).catch(() => undefined);
   const albArn = albs?.LoadBalancers?.[0]?.LoadBalancerArn;

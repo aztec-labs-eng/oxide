@@ -11,10 +11,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  enforceAlbHttpsOnly,
   ensureAlb,
   ensureAsg,
   ensureCloudMapService,
   ensureFleetAlarms,
+  ensureFleetDnsRecord,
   ensureLaunchTemplate,
   ensureLifecycleRule,
   ensureRegistrarLambda,
@@ -22,6 +24,7 @@ import {
   fleetClients,
   fleetNames,
   hostUserData,
+  resolveFleetHttpsConfig,
 } from '../../fleet/fleet_infra.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
@@ -64,6 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const profile = profileFor(deploymentEnv);
 
   if (!force && (await state.getFleet())) {
     console.log(`Fleet for '${version}' already staged: ${await state.getEnclaveUrl()}`);
@@ -86,6 +90,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!portal || !l2Token || !aztecDeployment) {
     throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
   }
+  // Resolve this before building or mutating anything. Staging/prod must never silently downgrade,
+  // and a partially-published three-parameter config must never produce a dead HTTP URL.
+  const https = resolveFleetHttpsConfig(shared, version, profile.teeFleet.httpsRequired);
 
   // ── Shell half: build + measure + push ──────────────────────────────────────
   const stageEnv: NodeJS.ProcessEnv = {
@@ -116,7 +123,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const names = fleetNames(deploymentEnv, version);
   const clients = fleetClients(region);
-  const profile = profileFor(deploymentEnv);
 
   const cloudMapServiceId = await ensureCloudMapService(clients, shared.namespaceId, names.cloudMapService);
   console.log(`Cloud Map service: ${names.cloudMapService} (${cloudMapServiceId})`);
@@ -151,8 +157,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     albSecurityGroupId: shared.albSecurityGroupId,
     routerPort: ROUTER_PORT,
     webAclArn: shared.webAclArn,
+    certificateArn: https?.certificateArn,
   });
-  console.log(`ALB: http://${alb.albDns}`);
+  console.log(`ALB: ${alb.albDns}`);
 
   await ensureRouterService(clients, shared, {
     deploymentEnvName: deploymentEnv,
@@ -165,6 +172,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     routerPort: ROUTER_PORT,
   });
   console.log(`Router service: ${names.routerService} (${profile.teeFleet.routerCount} task(s))`);
+
+  if (https) {
+    await ensureFleetDnsRecord(clients, { hostedZoneId: https.hostedZoneId, hostname: https.hostname, alb });
+    console.log(`DNS: https://${https.hostname} -> ${alb.albDns}`);
+  }
+  const enclaveUrl = https ? `https://${https.hostname}/rpc` : `http://${alb.albDns}/rpc`;
 
   const lambdaArn = await ensureRegistrarLambda(clients, {
     name: names.registrar,
@@ -205,7 +218,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('Alarms: unroutable / stale-discovery / registrar-errors / alb-5xx / fee-juice-low');
 
   await state.setPcr0(staged.pcr0);
-  await state.setEnclaveUrl(`http://${alb.albDns}/rpc`);
+  await state.setEnclaveUrl(enclaveUrl);
+  // The HTTPS URL is durable before plaintext is refused. If this last policy step fails, clients
+  // still have a working endpoint and an initial deploy remains eligible for a converging rerun.
+  if (https) {
+    await enforceAlbHttpsOnly(clients.elb, alb.albArn);
+  }
   await state.setFleet({
     asgName: names.asg,
     launchTemplateId,
@@ -219,8 +237,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     eifS3Key: staged.eifS3Key,
     eifSha256: staged.eifSha256,
     tag: staged.tag,
+    dnsHostname: https?.hostname,
+    dnsHostedZoneId: https?.hostedZoneId,
   });
-  console.log(`Fleet staged for '${version}'. Enclave URL: http://${alb.albDns}/rpc`);
+  console.log(`Fleet staged for '${version}'. Enclave URL: ${enclaveUrl}`);
 }
 
 /**
