@@ -3,6 +3,7 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { Ledger } from '@oxide/deploy-lib/ledger.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -27,9 +28,9 @@ import { readPricingConfigEnv } from './config.js';
  * `VersionState`), the Aztec-deployment discovery, the chain + funding guards, and the state writes.
  * forge owns the broadcast and writes a typed address manifest this reads back — no console grepping.
  *
- * Idempotent on `portal`: a no-op once set, unless --force. Broadcast and explorer verification are
- * decoupled: the SSM write happens right after a successful broadcast, so a flaky verify never loses
- * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
+ * Two ledgered tasks, one per broadcast: `deploy-portal` and `deploy-withdrawal-subsidy-manager`. Each is gated
+ * on its own ledger record rather than on a published address, so a run that dies between the two broadcasts
+ * re-runs only the one that did not finish. `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
  *
  * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
@@ -51,6 +52,9 @@ const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'config', 'pricing.testne
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
+/** Forge keys its broadcast records by script file name, not by the `file:contract` target. */
+const FORGE_SCRIPT_FILE = 'DeployOxide.s.sol';
+const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT_FILE = 'DeployWithdrawalSubsidyManager.s.sol';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 /** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
@@ -82,15 +86,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   const autoYes = process.argv.includes('--yes');
 
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const profile = profileFor(env);
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
-    throw new Error(
-      `01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`,
-    );
+    throw new Error(`01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`);
   }
   const pricingConfigEnv = readPricingConfigEnv(
     process.argv,
@@ -104,12 +104,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  if (!force && !plan && (await state.hasPortal())) {
-    console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
-    console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
-    return;
-  }
-
+  const ledger = new Ledger(state);
   ensureBuilt();
 
   // Resolve every input from version + shared SSM and Secrets Manager.
@@ -193,6 +188,25 @@ export async function run(opts?: StepOpts): Promise<void> {
     forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? signer.address;
     Object.assign(forgeEnv, signer.env);
 
+    const owner = forgeEnv.OXIDE_OWNER;
+    const portalInputs = {
+      chainId,
+      token,
+      certManager,
+      nitroValidator,
+      priceFeed,
+      accountRegistry,
+      fpcBeneficiary,
+      fpcFundingCut: profile.fpcFundingCut,
+      rollupVersionPin: pin,
+      owner,
+    };
+    if (!(await hasWork(ledger, portalInputs, chainId, owner, pricingConfigEnv, force))) {
+      console.log(`Nothing to deploy for '${version}' — both L1 tasks are complete for these inputs.`);
+      console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
+      return;
+    }
+
     const client = createPublicClient({ transport: http(l1RpcUrl) });
     const balance = await client.getBalance({ address: signer.address as `0x${string}` });
     if (balance === 0n) {
@@ -231,57 +245,141 @@ export async function run(opts?: StepOpts): Promise<void> {
         { cwd: L1_DIR, env, stdio: 'inherit' },
       );
 
-    console.error('== Broadcast: portal ==');
-    broadcastArgs(FORGE_SCRIPT, forgeEnv);
-    const manifest = readManifest();
+    const portalClaim = await ledger.claim('deploy-portal', portalInputs, { force });
+    if (portalClaim) {
+      console.error('== Broadcast: portal ==');
+      broadcastArgs(FORGE_SCRIPT, forgeEnv);
+      const manifest = readManifest();
 
-    console.error('== Broadcast: withdrawal subsidy manager ==');
-    broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
-      ...forgeEnv,
-      ...pricingConfigEnv,
-      OXIDE_PORTAL: manifest.portal,
-      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
-    });
-    const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
+      await state.setPortal(manifest.portal);
+      await state.setPool(manifest.pool);
+      await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
+      await state.setOperationExecutor(manifest.operationExecutor);
+      await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
+      await state.setFpcFunder(manifest.fpcFunder);
+      await state.setVerifiers({
+        frozenNotes: manifest.frozenNotes,
+        frozenDeposit: manifest.frozenDeposit,
+        unprocessedDeposit: manifest.unprocessedDeposit,
+      });
+      // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
+      // from here rather than re-resolving and risking mid-deploy drift.
+      await state.setAztecDeployment(aztecDeployment);
 
-    await state.setPortal(manifest.portal);
-    await state.setPool(manifest.pool);
-    await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
-    await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
-    await state.setOperationExecutor(manifest.operationExecutor);
-    await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
-    await state.setFpcFunder(manifest.fpcFunder);
-    await state.setVerifiers({
-      frozenNotes: manifest.frozenNotes,
-      frozenDeposit: manifest.frozenDeposit,
-      unprocessedDeposit: manifest.unprocessedDeposit,
-    });
-    // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
-    // from here rather than re-resolving and risking mid-deploy drift.
-    await state.setAztecDeployment(aztecDeployment);
+      // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
+      // Skip while nothing is proven.
+      const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
+      if (provenCheckpoint >= 1) {
+        await state.setDeploymentStartCheckpoint(provenCheckpoint);
+      }
 
-    // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
-    // Skip while nothing is proven.
-    const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
-    if (provenCheckpoint >= 1) {
-      await state.setDeploymentStartCheckpoint(provenCheckpoint);
+      await portalClaim.complete({
+        ...manifest,
+        aztecDeployment,
+        broadcast: readBroadcastRecord(FORGE_SCRIPT_FILE, chainId),
+      });
+      console.error(`Portal deployed: ${manifest.portal} (run ${portalClaim.runId})`);
+    } else {
+      console.error('deploy-portal: already complete for these inputs — skipping.');
     }
 
-    console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
-        `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
-        `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
-        `operationExecutor=${manifest.operationExecutor}`,
-    );
+    // The subsidy manager takes the portal as a constructor argument, so it reads the address from the task
+    // that produced it rather than from a manifest file this run may not have written.
+    const portal = await recordedPortal(ledger, state);
+    const subsidyInputs = { ...definedEnv(pricingConfigEnv), portal, chainId, owner };
+    const subsidyClaim = await ledger.claim('deploy-withdrawal-subsidy-manager', subsidyInputs, { force });
+    if (subsidyClaim) {
+      console.error('== Broadcast: withdrawal subsidy manager ==');
+      broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
+        ...forgeEnv,
+        ...pricingConfigEnv,
+        OXIDE_PORTAL: portal,
+        OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+      });
+      const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
+      await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
+      await subsidyClaim.complete({
+        withdrawalSubsidyManager,
+        broadcast: readBroadcastRecord(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT_FILE, chainId),
+      });
+      console.error(`Withdrawal subsidy manager deployed: ${withdrawalSubsidyManager} (run ${subsidyClaim.runId})`);
+    } else {
+      console.error('deploy-withdrawal-subsidy-manager: already complete for these inputs — skipping.');
+    }
+
+    console.error(`\nL1 tuple complete for '${version}': portal=${portal}`);
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager });
+      await verifyRecorded(state, version);
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
     signer.cleanup();
+  }
+}
+
+/** True while either L1 task still has work, so an operator is only prompted when something will broadcast. */
+async function hasWork(
+  ledger: Ledger,
+  portalInputs: Record<string, string>,
+  chainId: string,
+  owner: string,
+  pricingConfigEnv: NodeJS.ProcessEnv,
+  force: boolean,
+): Promise<boolean> {
+  if (await ledger.pending('deploy-portal', portalInputs, { force })) {
+    return true;
+  }
+  const portal = ((await ledger.outputs('deploy-portal')) as { portal?: string } | undefined)?.portal ?? '';
+  const subsidyInputs = { ...definedEnv(pricingConfigEnv), portal, chainId, owner };
+  return ledger.pending('deploy-withdrawal-subsidy-manager', subsidyInputs, { force });
+}
+
+/** The portal this version deployed, from the ledger and falling back to the published parameter. */
+async function recordedPortal(ledger: Ledger, state: VersionState): Promise<string> {
+  const fromLedger = ((await ledger.outputs('deploy-portal')) as { portal?: string } | undefined)?.portal;
+  const portal = fromLedger ?? (await state.getPortal());
+  if (!portal) {
+    throw new Error('no portal recorded — deploy-portal has not completed.');
+  }
+  return portal;
+}
+
+/** Drop unset variables so the hash covers the values that were actually passed to forge. */
+function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as Record<string, string>;
+}
+
+interface BroadcastTx {
+  transactionType: string;
+  contractName?: string;
+  contractAddress?: string;
+  hash?: string;
+}
+
+/**
+ * Forge's own per-contract record of the run — every deployed contract with its address and transaction. Read
+ * best-effort: a successful deploy is never failed because this forensic file is absent.
+ */
+function readBroadcastRecord(scriptFile: string, chainId: string): Record<string, unknown> | undefined {
+  const recordPath = path.join(L1_DIR, 'broadcast', scriptFile, chainId, 'run-latest.json');
+  try {
+    const doc = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+      transactions?: BroadcastTx[];
+      commit?: string;
+      timestamp?: number;
+    };
+    return {
+      commit: doc.commit,
+      timestamp: doc.timestamp,
+      contracts: (doc.transactions ?? [])
+        .filter(t => t.transactionType === 'CREATE' || t.transactionType === 'CREATE2')
+        .map(t => ({ name: t.contractName, address: t.contractAddress, txHash: t.hash })),
+    };
+  } catch {
+    console.error(`  NOTE: no forge broadcast record at ${recordPath} — recording addresses only.`);
+    return undefined;
   }
 }
 

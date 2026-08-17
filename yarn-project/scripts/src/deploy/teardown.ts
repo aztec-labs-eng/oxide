@@ -1,6 +1,7 @@
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { Ledger } from '@oxide/deploy-lib/ledger.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -34,22 +35,18 @@ const DEFAULT_REGION = 'us-east-1';
  * would fail register with "Failed to get a note". A fresh operator is deployed in-run.
  *
  * Standard teardown leaves the L1/L2 outputs (portal, l2-token, verifiers, aztec-deployment) in place —
- * they're host-independent. `--complete` additionally clears them, for a from-scratch redeploy of
- * the whole version.
+ * they're host-independent. `--complete` additionally clears them and the L1 task ledger, for a from-scratch
+ * redeploy of the whole version.
  */
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
   const state = await withVersionState(args, {
     version: a.version,
-    banner: env =>
-      `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
+    banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
   const fleet = await state.getFleet();
-  const nameTags = [
-    `oxide-tee-${state.env}-${a.version}-host`,
-    `oxide-relayer-${state.env}-${a.version}-host`,
-  ];
+  const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
   const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
 
@@ -82,6 +79,14 @@ export async function teardown(args: readonly string[]): Promise<void> {
   }
   for (const name of await state.clearVersionParams(keys)) {
     console.log(`cleared ${name}`);
+  }
+
+  // The ledger gates the L1 tasks that wrote those outputs, so it has to go with them. Left behind, the next
+  // deploy would skip a task whose addresses this teardown just cleared.
+  if (a.complete) {
+    for (const task of await new Ledger(state).clear()) {
+      console.log(`cleared ledger/${task}`);
+    }
   }
 
   // The on-disk .accounts/ files would shadow the fresh deploy the same way the SSM params do.

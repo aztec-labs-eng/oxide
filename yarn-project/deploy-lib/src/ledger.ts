@@ -9,6 +9,9 @@ import { createHash, randomUUID } from 'node:crypto';
 /** Version-scoped key prefix — records land at `/oxide/<env>/versions/<v>/ledger/<task>`. */
 const LEDGER_PREFIX = 'ledger';
 
+/** SSM's standard-tier value limit. A record over this keeps its gate and drops its outputs. */
+const MAX_PARAM_CHARS = 4096;
+
 /**
  * Every ledgered task, in the order the protocol runs them. Teardown clears these, so a task that is not named
  * here survives a teardown and blocks the next deploy.
@@ -60,6 +63,15 @@ export class Ledger {
     return entry?.status === 'complete' ? entry.outputs : undefined;
   }
 
+  /** Whether `claim` would take the task. Reads only, so a caller can prompt an operator before anything is written. */
+  async pending(task: LedgerTask, inputs: Record<string, string>, opts: { force?: boolean } = {}): Promise<boolean> {
+    const existing = await this.read(task);
+    if (!existing || opts.force || existing.status === 'running') {
+      return true;
+    }
+    return existing.inputsHash !== hashInputs(inputs);
+  }
+
   /**
    * Take the task, or return undefined when it is already complete for these exact inputs and the caller should
    * skip it. Throws while another run holds it: a broadcast that died mid-flight needs a human to look at the
@@ -103,7 +115,13 @@ export class Ledger {
       runId: entry.runId,
       complete: async (outputs?: Record<string, unknown>) => {
         const done: LedgerEntry = { ...entry, status: 'complete', completedAt: new Date().toISOString(), outputs };
-        await this.store.putVersionParam(this.key(task), JSON.stringify(done));
+        let body = JSON.stringify(done);
+        if (body.length > MAX_PARAM_CHARS) {
+          // Never fail a task after its irreversible work. Losing the record costs a forensic trail; losing the
+          // gate costs a re-broadcast.
+          body = JSON.stringify({ ...done, outputs: { truncated: true, chars: body.length } });
+        }
+        await this.store.putVersionParam(this.key(task), body);
       },
     };
   }
