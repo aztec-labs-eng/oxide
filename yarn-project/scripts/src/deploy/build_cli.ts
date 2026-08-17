@@ -17,8 +17,12 @@ import { runAsScript } from '../lib/entrypoint.js';
  * of the source, so the same build serves every env, and a deploy consumes the digest instead of triggering
  * a build whose inputs nobody named.
  *
- *   oxide build          run the build and record what it produced
- *   oxide build --check  report whether the recorded build still matches the tree
+ *   oxide build           run the build and record what it produced
+ *   oxide build --check   report whether the recorded build still matches the tree
+ *   oxide build --record  record the tree as built, without building
+ *
+ * `--record` exists for the dispatcher's cold start, which has to run `repo.sh` from bash before any
+ * TypeScript exists to record it. Everywhere else, build and record are one act.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -59,9 +63,18 @@ function build(): void {
   log(`\nBuild recorded: ${after.digest}. Deploy with: oxide version deploy --env <e> --version <v>`);
 }
 
+function record(): void {
+  const current = computeBuildDigest(REPO_ROOT);
+  recordBuild(REPO_ROOT, { ...current, builtAt: new Date().toISOString() });
+  log(`Build recorded: ${current.digest}${current.dirty ? ' (dirty tree)' : ''}`);
+}
+
 function main(): Promise<void> {
-  if (process.argv.slice(2).includes('--check')) {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--check')) {
     check();
+  } else if (argv.includes('--record')) {
+    record();
   } else {
     build();
   }

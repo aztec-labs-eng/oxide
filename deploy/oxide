@@ -168,6 +168,9 @@ exec_cli() {
   if [ ! -f "$cli" ]; then
     echo "== ${name}.js not built — running deploy/build/repo.sh first ==" >&2
     "$SCRIPT_DIR/build/repo.sh"
+    # Record what that produced. The cold start has to build from bash, before any TypeScript exists
+    # to record it — without this the deploy that triggered the build fails its own artifacts check.
+    node "$REPO_ROOT/yarn-project/scripts/dest/deploy/build_cli.js" --record
   fi
   exec node "$cli" "$@"
 }

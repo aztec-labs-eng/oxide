@@ -116,5 +116,10 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
 
+      # The build is a prerequisite, not a deploy step: it takes no environment, and the deploy checks
+      # the digest it records rather than rebuilding. Explicit here so the log shows which of the two failed.
+      - name: Build
+        run: ./oxide build
+
       - name: Deploy
         run: ./oxide version deploy --env "${{ inputs.env }}" --version "${{ inputs.version }}" --yes
