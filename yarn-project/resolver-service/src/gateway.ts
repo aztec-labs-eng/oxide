@@ -47,6 +47,13 @@ export type GatewayDeps = {
    */
   cursorSeen: boolean;
   telemetry?: ResolverTelemetry;
+  /**
+   * Option to glush metrics before the HTTP response.
+   *
+   * Set for Lambda (`gateway` mode): AWS can freeze the process as soon as the response is sent, so a later flush may
+   * never run. Leave false for long-lived `all` mode, which already exports on a timer.
+   */
+  flushAfterEachRequest: boolean;
 };
 
 export class GatewayError extends Error {
@@ -324,7 +331,10 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     body = { message: (err as Error).message };
   }
   deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
-  await deps.telemetry?.flushBounded();
+  // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
+  if (deps.flushAfterEachRequest) {
+    await deps.telemetry?.flushBounded();
+  }
   sendJson(res, status, body);
 }
 
@@ -340,7 +350,7 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen' | 'telemetry'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen' | 'telemetry' | 'flushAfterEachRequest'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
@@ -353,6 +363,8 @@ export async function startGateway(
     log,
     resolve: computeResolveResponse,
     cursorSeen: false,
+    // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
+    flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,
   };
 
