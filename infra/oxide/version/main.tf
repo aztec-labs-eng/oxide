@@ -28,12 +28,11 @@ locals {
 
   router_port = 8080
 
-  # HTTPS is all three handles or none of them: a certificate with nowhere to point a name at is not a
-  # capability. Where it is on, the version answers on its own name and plain HTTP stops being served.
-  fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
-  fleet_hosted_zone_id  = data.aws_ssm_parameter.fleet_hosted_zone_id.insecure_value
+  # Both, or neither. Where the env declared them, the version answers on its own name under that apex and
+  # plain HTTP stops being served.
   fleet_domain_name     = data.aws_ssm_parameter.fleet_domain_name.insecure_value
-  fleet_https           = local.fleet_certificate_arn != "" && local.fleet_hosted_zone_id != "" && local.fleet_domain_name != ""
+  fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
+  fleet_https           = local.fleet_domain_name != "" && local.fleet_certificate_arn != ""
   fleet_hostname        = local.fleet_https ? "${var.version_name}.${local.fleet_domain_name}" : ""
   enclave_origin        = local.fleet_https ? "https://${local.fleet_hostname}" : "http://${aws_lb.fleet.dns_name}"
 }
@@ -250,7 +249,7 @@ resource "aws_lb_listener" "fleet_https" {
 # is Terraform rather than a call in the deploy and a matching one in the teardown.
 resource "aws_route53_record" "fleet" {
   count   = local.fleet_https ? 1 : 0
-  zone_id = local.fleet_hosted_zone_id
+  zone_id = data.aws_route53_zone.fleet[0].zone_id
   name    = local.fleet_hostname
   type    = "A"
 

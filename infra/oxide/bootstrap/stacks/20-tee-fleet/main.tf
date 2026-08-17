@@ -35,9 +35,8 @@ module "shared_config" {
     "shared/fleet/cloudmap-namespace-id"       = { description = "Fleet Cloud Map namespace id.", value = module.tee_fleet.cloudmap_namespace_id }
     "shared/fleet/cloudmap-namespace-name"     = { description = "Fleet Cloud Map namespace name.", value = module.tee_fleet.cloudmap_namespace_name }
     "shared/fleet/alb-security-group-id"       = { description = "Fleet ALB security group.", value = module.tee_fleet.alb_security_group_id }
-    "shared/fleet/certificate-arn"             = { description = "ACM cert for the fleet's HTTPS listener. Empty means HTTP only.", value = var.fleet_certificate_arn }
-    "shared/fleet/hosted-zone-id"              = { description = "Zone the per-version fleet A records live in. Empty means HTTP only.", value = var.fleet_hosted_zone_id }
     "shared/fleet/domain-name"                 = { description = "Apex the per-version fleet names hang off. Empty means HTTP only.", value = var.fleet_domain_name }
+    "shared/fleet/certificate-arn"             = { description = "ACM cert for the fleet's HTTPS listener. Pinned, not looked up: ACM keeps an ARN across managed renewal, so this is stable, and a lookup would have to choose between certificates mid-rotation.", value = var.fleet_certificate_arn }
     "shared/fleet/router-security-group-id"    = { description = "Fleet router security group.", value = module.tee_fleet.router_security_group_id }
     "shared/fleet/router-task-role-arn"        = { description = "Router task role.", value = module.tee_fleet.router_task_role_arn }
     "shared/fleet/router-execution-role-arn"   = { description = "Router execution role.", value = module.tee_fleet.router_execution_role_arn }

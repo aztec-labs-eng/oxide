@@ -22,18 +22,22 @@ locals {
   private_subnet_ids = split(",", data.aws_ssm_parameter.private_subnet_ids.insecure_value)
 }
 
-# Always present, empty on an env with no DNS root: the bootstrap publishes all three either way, so this
-# reads unconditionally rather than gating a `data` source on a parameter that may not exist.
+# Both are choices the env made, so they arrive as published handles — always present, empty where the env has
+# no DNS root, which is what lets these read unconditionally.
+data "aws_ssm_parameter" "fleet_domain_name" {
+  name = "${local.ssm_prefix}/shared/fleet/domain-name"
+}
+
 data "aws_ssm_parameter" "fleet_certificate_arn" {
   name = "${local.ssm_prefix}/shared/fleet/certificate-arn"
 }
 
-data "aws_ssm_parameter" "fleet_hosted_zone_id" {
-  name = "${local.ssm_prefix}/shared/fleet/hosted-zone-id"
-}
-
-data "aws_ssm_parameter" "fleet_domain_name" {
-  name = "${local.ssm_prefix}/shared/fleet/domain-name"
+# The zone is not a choice: it is whichever zone serves the apex, so it is looked up rather than named. Gated,
+# because a lookup that finds nothing fails the plan — including this version's own destroy.
+data "aws_route53_zone" "fleet" {
+  count        = local.fleet_https ? 1 : 0
+  name         = local.fleet_domain_name
+  private_zone = false
 }
 
 data "aws_ssm_parameter" "eif_bucket" {

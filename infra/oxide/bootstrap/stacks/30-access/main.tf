@@ -33,7 +33,15 @@ data "aws_ssm_parameter" "fleet_bucket" { name = "${local.prefix}/fleet/eif-buck
 data "aws_ssm_parameter" "router_task_role" { name = "${local.prefix}/fleet/router-task-role-arn" }
 data "aws_ssm_parameter" "router_execution_role" { name = "${local.prefix}/fleet/router-execution-role-arn" }
 data "aws_ssm_parameter" "registrar_role" { name = "${local.prefix}/fleet/registrar-role-arn" }
-data "aws_ssm_parameter" "fleet_hosted_zone" { name = "${local.prefix}/fleet/hosted-zone-id" }
+data "aws_ssm_parameter" "fleet_domain" { name = "${local.prefix}/fleet/domain-name" }
+
+# Looked up rather than recorded, for the same reason the version root does it: a zone id copied into a
+# parameter cannot tell you the zone is gone. Gated on the apex, since a lookup that finds nothing fails.
+data "aws_route53_zone" "fleet" {
+  count        = data.aws_ssm_parameter.fleet_domain.value == "" ? 0 : 1
+  name         = data.aws_ssm_parameter.fleet_domain.value
+  private_zone = false
+}
 
 module "deploy_access" {
   source                       = "../../../../modules/deploy-role"
@@ -54,8 +62,8 @@ module "deploy_access" {
 
   host_role_arn    = "arn:aws:iam::${local.account_id}:role/oxide-tee-${var.env_name}-host"
   fleet_bucket_arn = "arn:aws:s3:::${data.aws_ssm_parameter.fleet_bucket.value}"
-  # Empty where the env publishes no zone, which leaves the record-writing statement out of the policy.
-  fleet_route53_zone_arn    = data.aws_ssm_parameter.fleet_hosted_zone.value == "" ? "" : "arn:aws:route53:::hostedzone/${data.aws_ssm_parameter.fleet_hosted_zone.value}"
+  # Empty where the env declares no apex, which leaves the record-writing statement out of the policy.
+  fleet_route53_zone_arn    = length(data.aws_route53_zone.fleet) == 0 ? "" : data.aws_route53_zone.fleet[0].arn
   router_task_role_arn      = data.aws_ssm_parameter.router_task_role.value
   router_execution_role_arn = data.aws_ssm_parameter.router_execution_role.value
   registrar_role_arn        = data.aws_ssm_parameter.registrar_role.value
