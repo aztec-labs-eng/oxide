@@ -13,14 +13,20 @@ locals {
 
   resolver_mi = {
     resolves_by_outcome   = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""
-    resolve_duration_avg  = "SELECT AVG(\"oxide.resolver.resolve.duration\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""
-    proof_duration_avg    = "SELECT AVG(\"oxide.resolver.proof.duration\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.gateway_where} GROUP BY \"service.version\""
     watcher_age           = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     scan_lag              = "SELECT MAX(\"oxide.resolver.scan.lag\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     resolutions_by_state  = "SELECT MAX(\"oxide.resolver.resolutions\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_state}) ${local.watcher_where} GROUP BY \"oxide.resolver.sipa_state\""
     sipas_funded          = "SELECT SUM(\"oxide.resolver.sipa.funded\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     broadcasts_by_outcome = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} GROUP BY \"oxide.resolver.broadcast_outcome\""
     fee_juice             = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
+  }
+
+  # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.
+  gateway_search_filter = "\"service.name\"=\"oxide-resolver-gateway\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
+
+  resolver_search = {
+    resolve_duration = "SEARCH('{Oxide,\"deployment.environment.name\",\"oxide.resolver.outcome\",\"service.name\",\"service.version\"} MetricName=\"oxide.resolver.resolve.duration\" ${local.gateway_search_filter}', 'Average', 60)"
+    proof_duration   = "SEARCH('{Oxide,\"deployment.environment.name\",\"service.name\",\"service.version\"} MetricName=\"oxide.resolver.proof.duration\" ${local.gateway_search_filter}', 'Average', 60)"
   }
 }
 
@@ -46,7 +52,7 @@ resource "aws_cloudwatch_dashboard" "resolver" {
         type   = "metric"
         x      = 0
         y      = 2
-        width  = 8
+        width  = 12
         height = 6
         properties = {
           title   = "Resolves by outcome (per min)"
@@ -59,30 +65,20 @@ resource "aws_cloudwatch_dashboard" "resolver" {
       },
       {
         type   = "metric"
-        x      = 8
+        x      = 12
         y      = 2
-        width  = 8
+        width  = 12
         height = 6
         properties = {
-          title   = "Resolve duration by outcome (s, avg)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.resolver_mi.resolve_duration_avg, id = "rdur" }]]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 16
-        y      = 2
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Proof duration (s, avg)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.resolver_mi.proof_duration_avg, id = "pavg" }]]
+          title  = "Resolve vs proof duration (s, avg)"
+          region = var.region
+          period = 60
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.resolver_search.resolve_duration, id = "rdur", label = "resolve $${PROP('Dim.oxide.resolver.outcome')}" }],
+            [{ expression = local.resolver_search.proof_duration, id = "pdur", label = "proof $${PROP('Dim.service.version')}" }],
+          ]
+          yAxis = { left = { min = 0 } }
         }
       },
       {
