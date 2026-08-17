@@ -61,11 +61,13 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/.aztec
-        # Keyed on the version so the cache invalidates the day the pin is bumped. Deliberately no
-        # `restore-keys` prefix fallback: a partial hit would unpack a *different* version's ~2GB of
-        # binaries that the install step below then ignores, and carrying both versions on disk at once
-        # ran the runner out of space during the yarn install.
-        key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}
+        # Keyed on the version so the cache invalidates the day the pin is bumped, and deliberately
+        # without a `restore-keys` fallback: a partial hit unpacks a *different* version's ~2GB of
+        # binaries that the install step below then ignores, and two toolchains in ~/.aztec at once ran
+        # the runner out of disk during `yarn install`. The trailing `-v1` keeps the key from doing that
+        # by itself — the cache service falls back to prefix-matching the primary key too, so a bare
+        # `...-5.2.0` would hit the `...-5.2.0-nightly.20260814` entry. Bump the suffix to force a miss.
+        key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}-v1
 
     - name: Install aztec toolchain (aztec-nargo + bb)
       if: inputs.install-aztec == 'true' && steps.aztec-cache.outputs.cache-hit != 'true'
