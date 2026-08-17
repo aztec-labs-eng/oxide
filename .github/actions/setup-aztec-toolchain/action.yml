@@ -61,10 +61,11 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/.aztec
-        # Keyed on the version so the cache invalidates the day the pin is bumped.
+        # Keyed on the version so the cache invalidates the day the pin is bumped. Deliberately no
+        # `restore-keys` prefix fallback: a partial hit would unpack a *different* version's ~2GB of
+        # binaries that the install step below then ignores, and carrying both versions on disk at once
+        # ran the runner out of space during the yarn install.
         key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}
-        restore-keys: |
-          aztec-toolchain-${{ runner.os }}-
 
     - name: Install aztec toolchain (aztec-nargo + bb)
       if: inputs.install-aztec == 'true' && steps.aztec-cache.outputs.cache-hit != 'true'
