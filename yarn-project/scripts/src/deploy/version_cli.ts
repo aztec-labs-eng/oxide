@@ -26,7 +26,8 @@ import { teardown } from './teardown.js';
  * Unit 2 of the deploy: the per-version oxide protocol. It stands a version's portal up, proves it with
  * the smoke test, and publishes it — and does nothing outward-facing. No resolver record moves, no service
  * restarts, no user can reach the new version until `oxide resolver cutover` points something at it. The
- * only thing it needs from unit 1 is the env's AccountRegistry address; it needs nothing from unit 3.
+ * only thing it needs from unit 1 is the env's AccountRegistry address; it needs nothing from unit 3. The
+ * FPC funding that used to break that claim is `oxide env fund-fpc`, because it waits on the relayer.
  *
  * The TS steps run in-process through the typed `VersionState`; the genuinely-shell steps (build, forge
  * broadcast, enclave staging) are spawned from `deploy/`. This script is invoked by the thin
@@ -120,11 +121,10 @@ async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
   const env = parseEnvFlag(args);
   const state = VersionState.forEnv(env, a.version);
-  const steps = selectSteps(a, profileFor(env));
+  const profile = profileFor(env);
+  const steps = selectSteps(a, profile);
 
-  log(
-    `\noxide version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`,
-  );
+  log(`\noxide version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
 
   requireTools(toolsFor(steps));
   // The account guard needs AWS; a build-only run doesn't.
@@ -148,6 +148,9 @@ async function deploy(args: readonly string[]): Promise<void> {
     log(`  portal      : ${portal ?? '(unset)'}`);
     log(`  l2 token    : ${l2Token ?? '(unset)'}`);
     log(`  enclave url : ${enclaveUrl ?? '(unset)'}`);
+    if (profile.requiresRelayer && profile.l1Token === 'deploy-test') {
+      log(`\nFPC fee juice needs the relayer up: oxide env fund-fpc --env ${env} --version ${a.version}`);
+    }
     log(`\nGo live with: oxide resolver cutover --env ${env} --version ${a.version}`);
   }
 }

@@ -35,7 +35,8 @@ Order, and what repeats:
 
   once per account:      bootstrap → secrets → contracts
   once per environment:  resolver contracts → resolver services
-  per release:           version seed → version deploy → resolver cutover
+  per release:           version seed → version deploy → relayer seed/stage → env fund-fpc
+                         → resolver cutover
 
 `resolver services` is the bringup and runs once, before the first `resolver cutover`. Only
 `version` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
@@ -50,8 +51,21 @@ Commands:
   oxide resolver <verb>  contracts | services | cutover        (oxide resolver --help)
   oxide relayer <verb>   stage | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
+  oxide env <verb>       fund-fpc                              (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
+EOF
+}
+
+usage_env() {
+  cat <<'EOF'
+oxide env — operations that join two deployables, so they belong to neither. A unit must not block on
+another unit; anything that has to lives here.
+
+  oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
+
+`fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
+so `oxide relayer stage` must have run for the same version. `--wait-minutes 0` tops up and returns.
 EOF
 }
 
@@ -243,7 +257,24 @@ case "$GROUP" in
     esac
     ;;
 
+  env)
+    VERB="${1:-}"
+    case "$VERB" in
+      '' | -h | --help)
+        usage_env
+        exit 0
+        ;;
+    esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_env; exit 0; }
+    case "$VERB" in
+      fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'env $VERB' (one of: fund-fpc)" ;;
+    esac
+    ;;
+
   *)
-    die "unknown command '$GROUP' (one of: bootstrap, secrets, contracts, resolver, relayer, version). See oxide --help."
+    die "unknown command '$GROUP' (one of: bootstrap, secrets, contracts, resolver, relayer, version, env). See oxide --help."
     ;;
 esac
