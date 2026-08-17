@@ -5,10 +5,12 @@ import { signingAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
+import { createPublicClient, http } from 'viem';
 
 import {
   drainFleetToZero,
@@ -38,9 +40,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const portalAddressOverride = parseStringFlag(process.argv, 'portal');
 
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
   await hydrateProcessEnvFor(env, version);
@@ -120,6 +120,37 @@ export async function run(opts?: StepOpts): Promise<void> {
   const routable = await routableInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);
   console.log(`Fleet up: ${routable} enclave(s) routable in Cloud Map.`);
   console.log(`Clients reach the fleet at ${await state.getEnclaveUrl()}.`);
+}
+
+/** The registrar's funding is external and pays every instance registration; the fleet and PCR0 come from
+ *  03-enclave-fleet. The portal-owner state is not checked here: 04-register renounces it itself. */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const state = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'fleet-and-pcr0-recorded',
+      producedBy: '03-enclave-fleet',
+      check: async () => {
+        const [fleet, pcr0] = await Promise.all([state.getFleet(), state.getPcr0()]);
+        const missing = [fleet ? '' : 'fleet', pcr0 ? '' : 'pcr0'].filter(Boolean);
+        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run the 03-enclave-fleet step.`;
+      },
+    },
+    {
+      name: 'registrar-funded',
+      check: async () => {
+        const [rpcUrl, address] = await Promise.all([
+          state.l1RpcUrl(),
+          signingAddress(state, 'tee-registrar', () => state.registrarKey()),
+        ]);
+        const client = createPublicClient({ transport: http(rpcUrl) });
+        const balance = await client.getBalance({ address: address as `0x${string}` });
+        return balance === 0n
+          ? `registrar EOA ${address} is unfunded — it pays every instance registration.`
+          : undefined;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

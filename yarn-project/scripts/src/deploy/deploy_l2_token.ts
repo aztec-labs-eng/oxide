@@ -1,8 +1,9 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { tokenAddress } from '@oxide/deploy-lib/config.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
@@ -12,6 +13,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { runAsScript } from '../lib/entrypoint.js';
 import { mirrorOperatorFromSsm } from '../lib/operator_alias.js';
 import type { StepOpts } from './cli_args.js';
+import { resolveAztecDeployment } from './resolve_aztec_deployment.js';
 
 /**
  * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
@@ -34,9 +36,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
 
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const state = VersionState.forEnv(env, version);
 
@@ -145,6 +145,26 @@ export async function run(opts?: StepOpts): Promise<void> {
   } else {
     console.log('Reusing existing L2 SIPABroadcaster.');
   }
+}
+
+/** The portal comes from 01-l1; the pin is external and is the one that has silently produced a dead token. */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const state = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'portal-deployed',
+      producedBy: '01-l1',
+      check: async () => ((await state.hasPortal()) ? undefined : `no portal for '${opts.version}'.`),
+    },
+    {
+      name: 'rollup-version-pin',
+      check: async () => {
+        const [nodeUrl, pin] = await Promise.all([state.aztecNodeUrl(), state.rollupVersionPin()]);
+        await resolveAztecDeployment(nodeUrl, pin || undefined);
+        return undefined;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

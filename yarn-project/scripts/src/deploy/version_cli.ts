@@ -1,5 +1,11 @@
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import {
+  type Precondition,
+  type StepPreconditions,
+  evaluatePreconditions,
+  formatPreconditionResults,
+} from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -9,17 +15,17 @@ import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { run as smoke } from '../post_deploy/smoke.js';
-import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_args.js';
-import { run as deployL2Token } from './deploy_l2_token.js';
+import { type DeployArgs, type Step, type StepOpts, parseDeployArgs, selectSteps } from './cli_args.js';
+import { run as deployL2Token, preconditions as l2Preconditions } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importEnv } from './import_env.js';
-import { run as registerEnclave } from './register_enclave.js';
+import { run as registerEnclave, preconditions as registerPreconditions } from './register_enclave.js';
 import { seed } from './seed.js';
-import { run as enclaveFleetStep } from './steps/enclave_fleet.js';
-import { run as fundSubsidies } from './steps/fund_subsidies.js';
-import { run as l1Step } from './steps/l1.js';
-import { run as versionManifest } from './steps/version_manifest.js';
+import { run as enclaveFleetStep, preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
+import { run as fundSubsidies, preconditions as fundSubsidiesPreconditions } from './steps/fund_subsidies.js';
+import { preconditions as l1Preconditions, run as l1Step } from './steps/l1.js';
+import { preconditions as publishPreconditions, run as versionManifest } from './steps/version_manifest.js';
 import { teardown } from './teardown.js';
 
 /**
@@ -117,6 +123,49 @@ function toolsFor(steps: readonly Step[]): string[] {
   return [...tools];
 }
 
+/** Every selected step's declared preconditions. A step with none contributes nothing. */
+function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPreconditions[] {
+  const declared: Partial<Record<Step, (o: StepOpts) => Precondition[]>> = {
+    '01-l1': l1Preconditions,
+    '02-l2': l2Preconditions,
+    '03-enclave-fleet': fleetPreconditions,
+    '04-register': registerPreconditions,
+    '05-fund-subsidies': fundSubsidiesPreconditions,
+    '07-publish': publishPreconditions,
+  };
+  return steps.flatMap(step => {
+    const declare = declared[step];
+    return declare ? [{ step, preconditions: declare(opts) }] : [];
+  });
+}
+
+/**
+ * Evaluate every selected step's preconditions before anything runs and report them together, so a funding or
+ * credential gap is one report rather than a restart per discovery. Runs on `--plan` and on a real deploy alike.
+ */
+async function preflight(steps: readonly Step[], opts: StepOpts): Promise<void> {
+  const entries = preconditionsFor(steps, opts);
+  if (entries.length === 0) {
+    return;
+  }
+  const results = await evaluatePreconditions(entries, steps);
+  log('\n════════ preflight ════════');
+  for (const line of formatPreconditionResults(results)) {
+    log(line);
+  }
+  const failed = results.filter(r => r.status === 'failed');
+  if (failed.length === 0) {
+    return;
+  }
+  const summary = `${failed.length} of ${results.length} preconditions failed.`;
+  // A plan reports and carries on: seeing the plan and the gaps in one pass is the point of running it.
+  if (opts.plan) {
+    log(`${summary} Planning anyway.`);
+    return;
+  }
+  throw new Error(`${summary} Nothing was run.`);
+}
+
 async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
   const env = parseEnvFlag(args);
@@ -131,6 +180,7 @@ async function deploy(args: readonly string[]): Promise<void> {
   if (steps.some(s => s !== 'build')) {
     const account = await accountGuard(state);
     log(`account guard ok (${account}).`);
+    await preflight(steps, { env, version: a.version, force: a.force, plan: a.plan });
   }
 
   for (const step of steps) {

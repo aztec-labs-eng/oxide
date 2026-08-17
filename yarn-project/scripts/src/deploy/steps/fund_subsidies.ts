@@ -3,6 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
@@ -105,6 +106,33 @@ export async function run(opts?: StepOpts): Promise<void> {
     await publicClient.waitForTransactionReceipt({ hash });
   }
   console.error(`Subsidy managers funded for '${version}'.`);
+}
+
+/** The managers come from 01-l1; the token has to be one the deploy can mint. */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const state = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'mintable-token',
+      check: () =>
+        Promise.resolve(
+          profileFor(opts.env).l1Token === 'deploy-test'
+            ? undefined
+            : `'${opts.env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`,
+        ),
+    },
+    {
+      name: 'subsidy-managers-recorded',
+      producedBy: '01-l1',
+      check: async () => {
+        const [deposit, withdrawal] = await Promise.all([
+          state.getDepositSubsidyManager(),
+          state.getWithdrawalSubsidyManager(),
+        ]);
+        return deposit && withdrawal ? undefined : `no subsidy managers for '${opts.version}' — run 01-l1.`;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

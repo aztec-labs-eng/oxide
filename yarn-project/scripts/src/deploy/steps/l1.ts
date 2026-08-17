@@ -4,6 +4,7 @@ import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -587,6 +588,35 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
       console.error(`  WARNING: verification of ${contract} @ ${address} did not complete.`);
     }
   }
+}
+
+/** What must hold before this step broadcasts. Both are also checked inline, since a balance can move. */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const state = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'chain-id',
+      check: async () => {
+        await chainGuard(state, await state.l1RpcUrl());
+        return undefined;
+      },
+    },
+    {
+      name: 'deployer-funded',
+      check: async () => {
+        const [rpcUrl, chainId, address] = await Promise.all([
+          state.l1RpcUrl(),
+          state.chainId(),
+          deployerAddress(state),
+        ]);
+        const client = createPublicClient({ transport: http(rpcUrl) });
+        const balance = await client.getBalance({ address: address as `0x${string}` });
+        return balance === 0n
+          ? `deployer ${address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`
+          : undefined;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

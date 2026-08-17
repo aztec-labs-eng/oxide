@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { type FleetOutputs, VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -48,9 +49,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
 
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const state = VersionState.forEnv(env, version);
 
@@ -205,6 +204,31 @@ function parseStageOutput(stdout: string): StageResult {
     }
   }
   return parsed as StageResult;
+}
+
+/** The L1/L2 tuple this stages against. All of it comes from earlier steps, so preflight only checks it when
+ *  those steps are not in the same run. */
+export function preconditions(opts: StepOpts): Precondition[] {
+  const state = VersionState.forEnv(opts.env, opts.version!);
+  return [
+    {
+      name: 'l1-l2-tuple-recorded',
+      producedBy: '02-l2',
+      check: async () => {
+        const [portal, l2Token, aztecDeployment] = await Promise.all([
+          state.getPortal(),
+          state.getL2Token(),
+          state.getAztecDeployment(),
+        ]);
+        const missing = [
+          portal ? '' : 'portal',
+          l2Token ? '' : 'l2-token',
+          aztecDeployment ? '' : 'aztec-deployment',
+        ].filter(Boolean);
+        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run 01-l1 + 02-l2.`;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

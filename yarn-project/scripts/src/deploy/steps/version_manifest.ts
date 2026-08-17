@@ -1,14 +1,15 @@
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type DeploymentEntry, loadValidator, validateDeploymentEntry } from '../../lib/env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
+import { type DeploymentEntry, loadValidator, validateDeploymentEntry } from '../../lib/env_manifest.js';
 import type { StepOpts } from '../cli_args.js';
 import { publishManifest } from './publish_manifest.js';
 
@@ -93,6 +94,24 @@ function requireFlag(name: string): string {
     throw new Error(`Missing required --${name} flag`);
   }
   return v;
+}
+
+/** The manifest hashes three verification keys the build produces. Missing keys fail the publish after every
+ *  broadcast has already happened, which is the worst place to find out. */
+export function preconditions(_opts: StepOpts): Precondition[] {
+  const circuits = ['frozen_notes_refund', 'frozen_deposit_refund', 'unprocessed_deposit_refund'] as const;
+  return [
+    {
+      name: 'verification-keys-built',
+      producedBy: 'build',
+      check: () => {
+        const missing = circuits.filter(
+          c => !existsSync(path.join(REPO_ROOT, 'noir-projects', c, 'target', 'keys', 'vk')),
+        );
+        return Promise.resolve(missing.length === 0 ? undefined : `no VK for ${missing.join(', ')} — run the build.`);
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);
