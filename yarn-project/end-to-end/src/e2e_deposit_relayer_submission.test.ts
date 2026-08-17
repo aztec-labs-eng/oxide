@@ -91,7 +91,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
       const chainId = BigInt(l1Client.chain.id);
-      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const readL1RpcUrl = getL1RpcUrl(rollupSetup);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(9);
 
@@ -101,7 +101,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
 
       const l1 = await deployDepositL1(l1Client, {
-        l1RpcUrl,
+        l1RpcUrl: readL1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
         priceFeed: rollupSetup.priceFeed,
         aztec: {
@@ -140,7 +140,7 @@ describe('e2e_deposit_relayer_submission', () => {
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
-          l1RpcUrl,
+          readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
           modes: ['deposits'],

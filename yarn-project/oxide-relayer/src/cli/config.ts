@@ -39,8 +39,8 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * Operations submit through the deployment env manifest's published OperationExecutor for the version. Routing
- * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
+ * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
+ * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
@@ -58,8 +58,12 @@ export interface L1OperationsSubmissionConfig {
 export interface RunConfig {
   deploymentEnvManifestUrl: string;
   version: string;
-  l1RpcUrl: string;
-  /** Flashbots Protect drop window in blocks of 12s; applied to the L1 RPC URL on mainnet submission only. */
+  /**
+   * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
+   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
+   */
+  readL1RpcUrl: string;
+  /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
   flashbotsBlockRange: number;
   aztecNodeUrl: string;
   /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
@@ -122,7 +126,7 @@ export interface StateConfig {
 export interface CommanderRunOptions {
   deploymentEnvManifest?: string;
   version?: string;
-  l1Rpc?: string;
+  readL1Rpc?: string;
   flashbotsBlockRange?: number;
   aztecNode?: string;
   proverNodeUrl?: string;

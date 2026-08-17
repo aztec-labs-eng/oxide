@@ -1,73 +1,62 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, resolveL1SubmissionRpc } from './l1_submission_rpc.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, assertNotFlashbots, resolveProtectSubmission } from './l1_submission_rpc.js';
 
 const MAINNET = 1;
+const SEPOLIA = 11155111;
 
-describe('resolveL1SubmissionRpc', () => {
-  it('applies the default 5-block window to the URL and derives the timeouts from it', () => {
-    expect(resolveL1SubmissionRpc('https://rpc.flashbots.net/fast', MAINNET, DEFAULT_FLASHBOTS_BLOCK_RANGE)).toEqual({
-      l1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=5',
-      txTimeoutMs: 84_000,
-      stallTimeMs: 84_000,
+describe('resolveProtectSubmission', () => {
+  // The timeouts are the window plus the 4-slot missed-slot budget: (5 + 4) and (2 + 4) slots of 12s.
+  it('submits through Flashbots fast mode with the default 5-block window and derives the timeouts from it', () => {
+    expect(resolveProtectSubmission(MAINNET, DEFAULT_FLASHBOTS_BLOCK_RANGE)).toEqual({
+      submissionL1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=5&originId=zk_money_relayer',
+      txTimeoutMs: 108_000,
+      stallTimeMs: 108_000,
     });
   });
 
   it('applies an explicit block range', () => {
-    expect(resolveL1SubmissionRpc('https://rpc.flashbots.net/fast', MAINNET, 2)).toEqual({
-      l1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=2',
-      txTimeoutMs: 48_000,
-      stallTimeMs: 48_000,
+    expect(resolveProtectSubmission(MAINNET, 2)).toEqual({
+      submissionL1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=2&originId=zk_money_relayer',
+      txTimeoutMs: 72_000,
+      stallTimeMs: 72_000,
     });
-  });
-
-  it('rejects Flashbots outside fast mode', () => {
-    expect(() => resolveL1SubmissionRpc('https://rpc.flashbots.net', MAINNET, 5)).toThrow(/fast mode/);
-    expect(() => resolveL1SubmissionRpc('https://rpc.flashbots.net/protect', MAINNET, 5)).toThrow(/fast mode/);
-  });
-
-  it('rejects a URL that carries its own blockRange', () => {
-    expect(() => resolveL1SubmissionRpc('https://rpc.flashbots.net/fast?blockRange=25', MAINNET, 5)).toThrow(
-      /OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE/,
-    );
   });
 
   it('rejects a non-positive or non-integer block range', () => {
-    expect(() => resolveL1SubmissionRpc('https://rpc.flashbots.net/fast', MAINNET, 0)).toThrow(/block range/);
-    expect(() => resolveL1SubmissionRpc('https://rpc.flashbots.net/fast', MAINNET, 2.5)).toThrow(/block range/);
+    expect(() => resolveProtectSubmission(MAINNET, 0)).toThrow(/block range/);
+    expect(() => resolveProtectSubmission(MAINNET, 2.5)).toThrow(/block range/);
   });
 
-  it('rejects MEV Blocker on every endpoint', () => {
-    expect(() => resolveL1SubmissionRpc('https://rpc.mevblocker.io', MAINNET, 5)).toThrow(/MEV Blocker/);
-    expect(() => resolveL1SubmissionRpc('https://rpc.mevblocker.io/noreverts', MAINNET, 5)).toThrow(
-      /undocumented drop window/,
-    );
-  });
-
-  it('rejects bloXroute Gas Protect', () => {
-    expect(() => resolveL1SubmissionRpc('https://eth.rpc.blxrbdn.com', MAINNET, 5)).toThrow(/bloXroute/);
-  });
-
-  it('rejects an unknown provider', () => {
-    expect(() => resolveL1SubmissionRpc('https://eth-mainnet.example.com/v2/key', MAINNET, 5)).toThrow(
-      /not a known revert-protecting private relay/,
-    );
-  });
-
-  it('rejects an unparsable URL', () => {
-    expect(() => resolveL1SubmissionRpc('not a url', MAINNET, 5)).toThrow(/valid L1 RPC URL/);
-  });
-
-  it('keeps the URL and takes the dev/test values on non-mainnet chains', () => {
-    expect(resolveL1SubmissionRpc('http://127.0.0.1:8545', 31337, 5)).toEqual({
-      l1RpcUrl: 'http://127.0.0.1:8545',
-      txTimeoutMs: 30_000,
-      stallTimeMs: 30_000,
+  // Sepolia is the pre-mainnet exercise of the whole submission path, so it takes the same treatment as mainnet
+  // — same fast-mode path, same window, same derived timeouts — and only the host differs.
+  it('submits Sepolia through its own Protect host on the same terms as mainnet', () => {
+    expect(resolveProtectSubmission(SEPOLIA, DEFAULT_FLASHBOTS_BLOCK_RANGE)).toEqual({
+      submissionL1RpcUrl: 'https://rpc-sepolia.flashbots.net/fast?blockRange=5&originId=zk_money_relayer',
+      txTimeoutMs: 108_000,
+      stallTimeMs: 108_000,
     });
-    expect(resolveL1SubmissionRpc('https://eth-sepolia.example.com', 11155111, 5)).toEqual({
-      l1RpcUrl: 'https://eth-sepolia.example.com',
-      txTimeoutMs: 30_000,
-      stallTimeMs: 30_000,
-    });
+  });
+
+  it('resolves nothing on a chain with no Protect endpoint, which submits through its read RPC', () => {
+    expect(resolveProtectSubmission(31337, 5)).toBeUndefined();
+  });
+});
+
+describe('assertNotFlashbots', () => {
+  it('rejects a Flashbots read RPC on any chain and says submission needs no configuration', () => {
+    expect(() => assertNotFlashbots('https://rpc.flashbots.net')).toThrow(/not an L1 read RPC/);
+    expect(() => assertNotFlashbots('https://rpc.flashbots.net/fast')).toThrow(/goes to Protect on its own/);
+    expect(() => assertNotFlashbots('https://rpc.flashbots.net/fast?blockRange=5')).toThrow(/not an L1 read RPC/);
+  });
+
+  it('rejects the per-chain Protect hosts, not just the mainnet one', () => {
+    expect(() => assertNotFlashbots('https://rpc-sepolia.flashbots.net')).toThrow(/not an L1 read RPC/);
+  });
+
+  it('accepts a normal RPC and rejects an unparsable one', () => {
+    expect(() => assertNotFlashbots('https://eth-mainnet.example.com/v2/key')).not.toThrow();
+    expect(() => assertNotFlashbots('http://127.0.0.1:8545')).not.toThrow();
+    expect(() => assertNotFlashbots('not a url')).toThrow(/valid URL/);
   });
 });

@@ -13,7 +13,7 @@ const REQUIRED_ARGS = [
   'https://manifest.example/prod.json',
   '--version',
   'v4',
-  '--l1-rpc',
+  '--read-l1-rpc',
   'https://rpc.example',
   '--aztec-node',
   'https://aztec.example',
@@ -54,7 +54,7 @@ describe('createCliProgram', () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
-      L1_RPC_URL: 'https://rpc.example',
+      READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -63,7 +63,7 @@ describe('createCliProgram', () => {
 
     expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
     expect(config.version).toBe('v4');
-    expect(config.l1RpcUrl).toBe('https://rpc.example');
+    expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.proverNodeUrl).toBe('https://prover.example');
     expect(config.signer.backend).toBe('env');
@@ -107,7 +107,7 @@ describe('createCliProgram', () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
-      L1_RPC_URL: 'https://rpc.example',
+      READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
@@ -147,7 +147,7 @@ describe('createCliProgram', () => {
       'https://manifest.example/prod.json',
       '--version',
       'v4',
-      '--l1-rpc',
+      '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',
       'https://aztec.example',
@@ -164,7 +164,7 @@ describe('createCliProgram', () => {
       'https://manifest.example/prod.json',
       '--version',
       'v4',
-      '--l1-rpc',
+      '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',
       'https://aztec.example',

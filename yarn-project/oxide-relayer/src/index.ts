@@ -4,6 +4,7 @@ export * from './config/deployment_env_manifest.js';
 export * from './deposits/deposit_relayer.js';
 export * from './l1_submission_rpc.js';
 export * from './main.js';
+export * from './relayer_submission.js';
 export * from './signers/index.js';
 export * from './state/sqlite_store.js';
 export * from './state/types.js';

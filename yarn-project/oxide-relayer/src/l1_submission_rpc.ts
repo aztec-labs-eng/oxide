@@ -1,114 +1,116 @@
 /**
- * Mainnet submission goes through Flashbots Protect in fast mode (`rpc.flashbots.net/fast`) — the only accepted
- * L1 RPC. The relayer treats a locally expired tx as dead and re-submits its operation at the freed nonce, which
- * is only safe against a revert-protecting private relay with a bounded, documented drop window — and Flashbots
- * is currently the only provider that documents one (`?blockRange=N` blocks, checked 2026-08; MEV Blocker and
- * bloXroute Gas Protect revert-protect but leave their windows undocumented, so they are rejected with named
- * errors below). Fast mode is required because default mode forwards only to the Flashbots builder and routinely
- * burns whole expiry windows waiting for it to win a block.
+ * Resolves the *submission* URL only; reads use `--read-l1-rpc`, which `assertNotFlashbots` keeps off the relay,
+ * and `createRelayerSubmission` routes the two.
  *
- * Every other chain is a dev/test network on a public mempool: the URL is taken as configured and the timeouts
- * are the static values below.
+ * The relayer treats a locally expired tx as dead and re-submits at the freed nonce, which is only safe against a
+ * revert-protecting relay with a bounded, documented drop window. Flashbots is currently the only provider that
+ * documents one (`?blockRange=N`, checked 2026-08), hence the fixed URL and the single operator knob
+ * (`--flashbots-block-range`) that the local expiry derives from. Fast mode is required: default mode forwards
+ * only to the Flashbots builder and burns whole expiry windows waiting for it to win a block.
+ *
+ * Sepolia submits through Protect too, not for revert protection but to exercise the split transport and the
+ * drop-window expiry off mainnet. Its thin builder set makes txs miss the window often — that is the path under
+ * test, not a fault. A chain with no endpoint (local anvil) submits through its read RPC with no split.
  */
-
-const ETHEREUM_MAINNET_CHAIN_ID = 1;
+/** Protect's endpoints all sit under this domain, one host per chain. */
+const FLASHBOTS_DOMAIN = 'flashbots.net';
+/**
+ * The Protect host per chain id; all hosts run the same server, so the chain id only selects the host. A chain
+ * that is absent has no Protect endpoint and submits through its read RPC.
+ */
+const PROTECT_HOSTS = new Map<number, string>([
+  [1, 'rpc.flashbots.net'],
+  [11155111, 'rpc-sepolia.flashbots.net'],
+]);
+/** Sepolia and mainnet both run 12s slots, so one constant serves the expiry maths on either. */
 const SLOT_MS = 12_000;
-/** Dev/test expiry, where txs mine immediately and the window is arbitrary. */
-const DEV_TX_TIMEOUT_MS = 30_000;
 /** Relay drop window in blocks; 5 slots of 12s ≈ 1 minute. Overridable via `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE`. */
 export const DEFAULT_FLASHBOTS_BLOCK_RANGE = 5;
 /**
- * Local expiry must fire only after the relay's last eligible block. The timeout clock is the latest mined
- * block's timestamp (see `isTxTimedOut`); two slots of margin keep the ordering safe short of 4+ consecutive
- * missed slots directly after submission — a residual race between two of the relayer's own revert-protected
- * txs, resolved by whichever nonce mines.
+ * Tags submissions as ours (`X-Flashbots-Origin`), the handle Flashbots supports an integrator by. Txs that
+ * silently miss the drop window leave no queryable trace, so this is the only starting point for an incident
+ * conversation with them.
  */
-const EXPIRY_MARGIN_MS = 2 * SLOT_MS;
+const SUBMISSION_ORIGIN_ID = 'zk_money_relayer';
+/**
+ * Local expiry must fire only after the relay's last eligible block, or the relayer frees a nonce a still-live tx
+ * can spend. Expiry compares mined-block timestamps (`L1TxUtils.isTxTimedOut`) while the relay caps inclusion at
+ * `blockNumber + 1 + blockRange` (`rpc-endpoint`'s `server/request_processor.go`, checked 2026-08), so missed
+ * slots separate the two clocks: timestamps advance per slot, block numbers only per block.
+ *
+ * A margin of `k` slots is therefore exactly the missed-slot budget — `k = 4` is safe unless 4 slots are missed
+ * inside the window, or 3 when the relay's block read runs one ahead of ours.
+ */
+const EXPIRY_MARGIN_MS = 4 * SLOT_MS;
 
-export interface L1SubmissionRpc {
-  /** The submission URL. On mainnet it carries the configured drop window (`?blockRange=N`). */
-  l1RpcUrl: string;
-  /** Local expiry: on mainnet the relay's drop window plus the missed-slot margin. */
+/** How long the relayer lets an L1 tx live, in the two fields `L1TxUtils` reads it from. */
+export interface SubmissionTimeouts {
+  /** Local expiry: against Protect, the relay's drop window plus the missed-slot margin. */
   txTimeoutMs: number;
   /** The priced fee ceiling must survive the whole window the tx is alive for. */
   stallTimeMs: number;
 }
 
-const ACCEPTED = 'https://rpc.flashbots.net/fast';
-const RATIONALE =
-  'the relayer presumes a locally expired tx is dead and re-submits its operation at the freed nonce, which is ' +
-  'only safe against a revert-protecting private relay with a documented, bounded drop window';
+/**
+ * Submission through Protect, on a chain that has an endpoint. The drop window in the URL and the local expiry
+ * are one block range read twice, so they resolve together and never travel apart.
+ */
+export interface ProtectSubmission extends SubmissionTimeouts {
+  /** The URL that receives `eth_sendRawTransaction`, carrying the drop window (`?blockRange=N`). */
+  submissionL1RpcUrl: string;
+}
 
 /**
- * Resolves how this relayer submits L1 txs. On mainnet it validates that `l1RpcUrl` satisfies the submission
- * invariant, applies the configured drop window (`flashbotsBlockRange`, in blocks) to the URL, and derives the
- * local tx timeouts from the same window; it throws when the RPC is unknown or known to violate the invariant.
- * Non-mainnet chains keep the URL untouched and take the static dev/test values.
+ * Timeouts for a chain with no Protect endpoint, which submits through its read RPC. No relay drops a tx there,
+ * so the window is arbitrary and only has to be finite.
  */
-export function resolveL1SubmissionRpc(
-  l1RpcUrl: string,
-  chainId: number | bigint,
-  flashbotsBlockRange: number,
-): L1SubmissionRpc {
-  if (Number(chainId) !== ETHEREUM_MAINNET_CHAIN_ID) {
-    return {
-      l1RpcUrl,
-      txTimeoutMs: DEV_TX_TIMEOUT_MS,
-      stallTimeMs: DEV_TX_TIMEOUT_MS,
-    };
-  }
+export const PUBLIC_MEMPOOL_TIMEOUTS: SubmissionTimeouts = { txTimeoutMs: 30_000, stallTimeMs: 30_000 };
 
+/**
+ * Rejects a Flashbots URL configured as the relayer's read RPC. Protect meters reads (200 / IP / 5 min, checked
+ * 2026-08) while leaving `eth_sendRawTransaction` unlimited, so reading from it is always a misconfiguration —
+ * on every Protect host, not just the mainnet one.
+ */
+export function assertNotFlashbots(readL1RpcUrl: string): void {
   let url: URL;
   try {
-    url = new URL(l1RpcUrl);
+    url = new URL(readL1RpcUrl);
   } catch {
-    throw new Error(`mainnet submission requires a valid L1 RPC URL; got '${l1RpcUrl}'. Accepted: ${ACCEPTED}.`);
+    throw new Error(`the L1 RPC URL must be a valid URL; got '${readL1RpcUrl}'.`);
   }
 
-  switch (url.hostname) {
-    case 'rpc.flashbots.net':
-      return resolveFlashbots(url, flashbotsBlockRange);
-    case 'rpc.mevblocker.io':
-      throw new Error(
-        `MEV Blocker is not an accepted mainnet submission RPC: its revert-protecting endpoints (/noreverts, ` +
-          `/fullprivacy, /maxbackruns) have an undocumented drop window, and the other endpoints do not protect ` +
-          `against reverts — ${RATIONALE}. Use ${ACCEPTED}.`,
-      );
-    case 'eth.rpc.blxrbdn.com':
-      throw new Error(
-        `bloXroute Gas Protect is not an accepted mainnet submission RPC: it protects against reverts but its ` +
-          `drop window is undocumented — ${RATIONALE}. Use ${ACCEPTED}.`,
-      );
-    default:
-      throw new Error(
-        `'${url.hostname}' is not a known revert-protecting private relay — ${RATIONALE}. Use ${ACCEPTED}.`,
-      );
+  if (url.hostname === FLASHBOTS_DOMAIN || url.hostname.endsWith(`.${FLASHBOTS_DOMAIN}`)) {
+    throw new Error(
+      `Flashbots Protect is not an L1 read RPC: it meters reads and exists to accept submissions. Give ` +
+        `--read-l1-rpc (READ_L1_RPC_URL) a normal RPC; submission goes to Protect on its own, on every chain ` +
+        `that has an endpoint.`,
+    );
   }
 }
 
-function resolveFlashbots(url: URL, blockRange: number): L1SubmissionRpc {
-  if (url.pathname !== '/fast' && url.pathname !== '/fast/') {
+/**
+ * Resolves how this relayer submits L1 txs on `chainId`: a fast-mode URL carrying `flashbotsBlockRange` as the
+ * drop window, plus the timeouts derived from that same window. Undefined on a chain with no Protect endpoint,
+ * which submits through its read RPC with no split and takes `PUBLIC_MEMPOOL_TIMEOUTS`.
+ */
+export function resolveProtectSubmission(
+  chainId: number | bigint,
+  flashbotsBlockRange: number,
+): ProtectSubmission | undefined {
+  const host = PROTECT_HOSTS.get(Number(chainId));
+  if (host === undefined) {
+    return undefined;
+  }
+
+  if (!Number.isInteger(flashbotsBlockRange) || flashbotsBlockRange < 1) {
     throw new Error(
-      `Flashbots Protect must be used in fast mode: '${url.pathname}' forwards only to the Flashbots builder, ` +
-        `which routinely burns whole expiry windows waiting for it to win a block. Use ${ACCEPTED}.`,
+      `invalid Flashbots block range '${flashbotsBlockRange}': the drop window must be a positive block count.`,
     );
   }
 
-  // The nonce-reuse safety argument needs the local expiry and the relay window to derive from one value, so
-  // the URL is not a second place to set it.
-  if (url.searchParams.has('blockRange')) {
-    throw new Error(
-      `the L1 RPC URL must not carry its own blockRange: configure the drop window via ` +
-        `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE (or --flashbots-block-range) instead, so the relayer's local tx ` +
-        `expiry stays derived from the same window.`,
-    );
-  }
-
-  if (!Number.isInteger(blockRange) || blockRange < 1) {
-    throw new Error(`invalid Flashbots block range '${blockRange}': the drop window must be a positive block count.`);
-  }
-
-  url.searchParams.set('blockRange', String(blockRange));
-  const txTimeoutMs = blockRange * SLOT_MS + EXPIRY_MARGIN_MS;
-  return { l1RpcUrl: url.toString(), txTimeoutMs, stallTimeMs: txTimeoutMs };
+  const url = new URL(`https://${host}/fast`);
+  url.searchParams.set('blockRange', String(flashbotsBlockRange));
+  url.searchParams.set('originId', SUBMISSION_ORIGIN_ID);
+  const txTimeoutMs = flashbotsBlockRange * SLOT_MS + EXPIRY_MARGIN_MS;
+  return { submissionL1RpcUrl: url.toString(), txTimeoutMs, stallTimeMs: txTimeoutMs };
 }

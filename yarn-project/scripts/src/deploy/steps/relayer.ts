@@ -118,7 +118,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     RELAYER_SERVICE_URI: relayerUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,
     OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: deploymentEnvManifestUrl,
-    L1_RPC_URL: l1RpcUrl,
+    READ_L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
     OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',

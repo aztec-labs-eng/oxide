@@ -19,7 +19,7 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'OXIDE_VERSION',
-  'L1_RPC_URL',
+  'READ_L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
   'AZTEC_NODE_URL',
@@ -84,10 +84,15 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
   { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
-  { flags: '--l1-rpc <url>', description: 'L1 RPC URL', env: 'L1_RPC_URL', fallback: ['ETHEREUM_HOST'] },
+  {
+    flags: '--read-l1-rpc <url>',
+    description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
+    env: 'READ_L1_RPC_URL',
+    fallback: ['ETHEREUM_HOST'],
+  },
   {
     flags: '--flashbots-block-range <blocks>',
-    description: 'Flashbots Protect drop window in blocks of 12s; applied on mainnet submission only',
+    description: 'Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint',
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),

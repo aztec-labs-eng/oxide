@@ -38,8 +38,8 @@ export interface L1OperationRunSummary {
  * An `eth_call` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields right
  * now. The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is
  * sent with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss
- * when raced or when the payout shrinks. Pointing the relayer's L1 RPC at a private mempool (e.g. Flashbots
- * Protect) makes those reverts free.
+ * when raced or when the payout shrinks. Those reverts are free on a chain with a Flashbots Protect endpoint,
+ * because submission routes through it on its own (`relayer_submission.ts`).
  *
  * A submitted operation is awaited to a terminal state before the poll continues, which can block the poll for
  * up to the tx expiry window. Nothing is lost to that: the send queue serializes txs globally, so no other tx
