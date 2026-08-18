@@ -1,5 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import { TimeoutError } from '@aztec/foundation/error';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
@@ -8,7 +9,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Hex, decodeFunctionData } from 'viem';
+import { type Hex, type TransactionReceipt, decodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
@@ -41,10 +42,15 @@ interface GasPrice {
   maxPriorityFeePerGas: bigint;
 }
 
-/** Drives both the QueuedL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
-function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }) {
+interface FakeL1TxUtilsOpts {
+  gasPrice?: GasPrice;
+  /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
+  outcome?: 'success' | 'reverted' | 'timeout';
+}
+
+function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
   let nextId = 0;
-  const states = new Map<number, L1TxState>();
+  const gasPrice = opts.gasPrice ?? { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
 
   const sendTransactionWithGasPrice = jest.fn(
     (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
@@ -64,32 +70,25 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
         lastSentAtL1Ts: new Date(),
         blobInputs: undefined,
       };
-      states.set(id, state);
-      return Promise.resolve({ txHash, state });
+      const outcome = opts.outcome ?? 'success';
+      const settled =
+        outcome === 'timeout'
+          ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
+          : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
+      // Pre-handled branch, like the real QueuedL1TxUtils provides.
+      settled.catch(() => undefined);
+      return Promise.resolve({ txHash, state, settled });
     },
   );
 
   const l1TxUtils = {
     sendTransactionWithGasPrice,
-    monitor: jest.fn(() => new Promise<never>(() => undefined)),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
   } as unknown as QueuedL1TxUtils;
 
-  const l1TxStore = {
-    loadState: jest.fn((_a: string, id: number) => Promise.resolve(states.get(id))),
-  } as unknown as IL1TxStore;
-
-  const setStateOutcome = (id: number, status: TxUtilsState, receipt?: { status: 'success' | 'reverted' }) => {
-    const state = states.get(id)!;
-    state.status = status;
-    if (receipt) {
-      state.receipt = receipt as L1TxState['receipt'];
-    }
-  };
-
-  return { l1TxUtils, l1TxStore, sendTransaction: sendTransactionWithGasPrice, setStateOutcome };
+  return { l1TxUtils, sendTransaction: sendTransactionWithGasPrice };
 }
 
 const identityOracle = {
@@ -102,22 +101,16 @@ function buildSubmitter(
     quote?: () => Promise<{ result: bigint }>;
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
-    /** Account nonces for the NOT_MINED mempool check; defaults model a genuinely dropped tx (nonce free). */
-    latestNonce?: number;
-    pendingNonce?: number;
+    outcome?: FakeL1TxUtilsOpts['outcome'];
   } = {},
 ) {
-  const l1 = fakeL1TxUtilsAndStore(overrides.gasPrice);
+  const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ result: PAYOUT }));
   const simulateContract = jest.fn((_args: unknown) => quote());
-  const getTransactionCount = jest.fn(({ blockTag }: { blockTag: 'latest' | 'pending' }) =>
-    Promise.resolve(blockTag === 'latest' ? (overrides.latestNonce ?? 0) : (overrides.pendingNonce ?? 0)),
-  );
-  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract, getTransactionCount };
+  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract };
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
     l1TxUtils: l1.l1TxUtils,
-    l1TxStore: l1.l1TxStore,
     store,
     priceOracle: identityOracle,
     allowUnprofitable: false,
@@ -135,7 +128,8 @@ describe('L1OperationSubmitter', () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateContract } = buildSubmitter(store);
       const summary = await submitter.runOnce();
-      expect(summary).toMatchObject({ submitted: 1, confirmed: 0, dropped: 0 });
+      // The operation is submitted, awaited to a receipt, and confirmed within the same poll.
+      expect(summary).toMatchObject({ submitted: 1, confirmed: 1, dropped: 0 });
 
       expect(simulateContract).toHaveBeenCalledWith(
         expect.objectContaining({ address: EXECUTOR.toString(), functionName: 'execute' }),
@@ -151,20 +145,17 @@ describe('L1OperationSubmitter', () => {
         PAYOUT_TOKEN.toChecksumString(),
         100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
       ]);
-      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
     });
   });
 
   it('marks the operation executed once its tx mines successfully', async () => {
     await withStore(async store => {
-      const { submitter, setStateOutcome } = buildSubmitter(store);
-      await submitter.runOnce();
-      setStateOutcome(0, TxUtilsState.MINED, { status: 'success' });
+      const { submitter } = buildSubmitter(store);
 
       const summary = await submitter.runOnce();
-      expect(summary).toMatchObject({ confirmed: 1, submitted: 0 });
+
+      expect(summary).toMatchObject({ submitted: 1, confirmed: 1 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
-      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeUndefined();
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
     });
   });
@@ -188,53 +179,16 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('holds the link while a NOT_MINED tx still occupies its nonce in the mempool', async () => {
+  it('defers an expired tx and re-sends it on the next poll', async () => {
     await withStore(async store => {
-      // Nonce 0 is unconsumed on-chain but a tx for it is still pending.
-      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store, {
-        latestNonce: 0,
-        pendingNonce: 1,
+      const { submitter, sendTransaction } = buildSubmitter(store, { outcome: 'timeout' });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 0, deferred: 1 });
+      // The operation stays pending without burning an attempt; the zero backoff makes it due again.
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
       });
-      await submitter.runOnce();
-      expect(sendTransaction).toHaveBeenCalledTimes(1);
-
-      // A cancellation that failed to send records NOT_MINED while the original is still live; re-sending now
-      // would stack a duplicate execute at the next nonce.
-      setStateOutcome(0, TxUtilsState.NOT_MINED);
-      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, dropped: 0 });
-
-      expect(sendTransaction).toHaveBeenCalledTimes(1);
-      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
-      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
-    });
-  });
-
-  it('keeps submitting other operations while one is held on a stuck nonce', async () => {
-    await withStore(async store => {
-      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store, {
-        latestNonce: 0,
-        pendingNonce: 1,
-      });
-      await submitter.runOnce();
-      expect(sendTransaction).toHaveBeenCalledTimes(1);
-      setStateOutcome(0, TxUtilsState.NOT_MINED);
-
-      const otherId = `0x${'cd'.repeat(32)}` as Hex;
-      await store.upsertPendingL1Operation({ ...OPERATION, operationId: otherId });
-
-      // The stuck operation holds its link; the unrelated one is submitted as usual.
-      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, dropped: 0 });
-      expect(sendTransaction).toHaveBeenCalledTimes(2);
-      await expect(store.getL1OperationTxLink(OPERATION_ID)).resolves.toBeDefined();
-      await expect(store.getL1OperationTxLink(otherId)).resolves.toBeDefined();
-    });
-  });
-
-  it('re-sends once a NOT_MINED tx has dropped out of the mempool', async () => {
-    await withStore(async store => {
-      const { submitter, sendTransaction, setStateOutcome } = buildSubmitter(store);
-      await submitter.runOnce();
-      setStateOutcome(0, TxUtilsState.NOT_MINED);
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
       expect(sendTransaction).toHaveBeenCalledTimes(2);

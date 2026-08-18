@@ -6,7 +6,7 @@ Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
 The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`), keeps its cursors, pending work, and in-flight L1 transactions in SQLite (`--sqlite-path`), and resumes monitoring of unconfirmed transactions after a restart.
+It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
 
 Run `oxide-relayer run --help` for the full option list.
 
@@ -18,7 +18,7 @@ The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the
 oxide-relayer run \
   --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
   --version v4 \
-  --l1-rpc https://<ethereum-rpc> \
+  --read-l1-rpc https://<ethereum-rpc> \
   --aztec-node https://<aztec-node> \
   --signer keystore \
   --keystore /data/relayer.json \
@@ -95,7 +95,7 @@ The gas limit is estimated using `eth_estimateGas`.
 Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
 Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
-This is then used along with Flasbots protect that drops reverting transactions to guarantee that a relayer doesn't turn a loss.
+This is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.
 In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.

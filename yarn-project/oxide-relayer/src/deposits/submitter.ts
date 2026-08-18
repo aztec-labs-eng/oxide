@@ -1,6 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
-import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
@@ -10,8 +9,7 @@ import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
-import { txStillOccupiesNonce } from '../tx_still_occupies_nonce.js';
+import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import {
   type ProfitEvaluation,
@@ -33,7 +31,6 @@ const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
   l1TxUtils: QueuedL1TxUtils;
-  l1TxStore: IL1TxStore;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
@@ -115,19 +112,6 @@ export class DepositSweepSubmitter {
       await this.deleteTarget(target);
       summary.deleted++;
       return;
-    }
-
-    // Reconcile an in-flight tx before considering a fresh send.
-    const link = await this.deps.store.getDepositTxLink({
-      sipa: target.sipa,
-      token: target.token,
-    });
-    if (link) {
-      const handled = await this.reconcile(target, known, link, summary);
-      if (handled) {
-        return;
-      }
-      // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
     }
 
     const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
@@ -302,11 +286,12 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, call, gasLimit, gasPrice, summary, balance, deployed);
+    await this.broadcast(target, known, call, gasLimit, gasPrice, summary, balance, deployed);
   }
 
   private async broadcast(
     target: PendingSIPASweep,
+    known: KnownSIPA,
     call: SweepCall,
     gasLimit: bigint,
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
@@ -314,42 +299,13 @@ export class DepositSweepSubmitter {
     balance: bigint,
     deployed: boolean,
   ): Promise<void> {
-    const l1TxUtils = this.deps.l1TxUtils;
+    let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
     try {
-      const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
         { to: call.to, data: call.data },
         { gasLimit },
         gasPrice,
       );
-      await this.deps.store.upsertDepositTxLink({
-        sipa: target.sipa,
-        token: target.token,
-        account: l1TxUtils.getSenderAddress().toString().toLowerCase(),
-        stateId: state.id,
-        txHash,
-        submittedAt: this.now(),
-      });
-      this.log.info('Submitted deposit sweep', {
-        event: 'deposit_sweep_submitted',
-        txHash,
-        nonce: state.nonce,
-        gasLimit: gasLimit.toString(),
-        balance: balance.toString(),
-        sweepPath: deployed ? 'direct' : 'multicall',
-        l1To: call.to.toLowerCase(),
-        ...sweepLogFields(target),
-      });
-      void l1TxUtils.monitor(state).catch(err =>
-        this.log.error('L1 tx monitor failed', err, {
-          event: 'deposit_sweep_monitor_error',
-          txHash,
-          nonce: state.nonce,
-          ...sweepLogFields(target),
-        }),
-      );
-      summary.submitted++;
-      // Back off so the tx has time to confirm before the next reconcile.
-      await this.defer(target, undefined, summary, { countDeferred: false });
     } catch (err) {
       this.log.warn('Sweep broadcast failed; deferring', {
         event: 'deposit_sweep_deferred',
@@ -360,93 +316,82 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
+      return;
     }
-  }
+    const { txHash, state, settled } = sent;
+    this.log.info('Submitted deposit sweep', {
+      event: 'deposit_sweep_submitted',
+      txHash,
+      nonce: state.nonce,
+      gasLimit: gasLimit.toString(),
+      balance: balance.toString(),
+      sweepPath: deployed ? 'direct' : 'multicall',
+      l1To: call.to.toLowerCase(),
+      ...sweepLogFields(target),
+    });
+    summary.submitted++;
 
-  /**
-   * Reconcile a target against its persisted L1TxState. Returns true when the target was handled.
-   * Returns false when the link was cleared.
-   */
-  private async reconcile(
-    target: PendingSIPASweep,
-    known: KnownSIPA,
-    link: DepositTxLink,
-    summary: SweepRunSummary,
-  ): Promise<boolean> {
-    const state = await this.deps.l1TxStore.loadState(link.account, link.stateId);
-    if (!state) {
-      // Lost track of the state. Drop the link to re-evaluate
-      await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
-      return false;
-    }
-
-    if (!TerminalTxUtilsState.includes(state.status)) {
-      this.log.info('Deposit sweep tx still pending', {
-        event: 'deposit_sweep_pending',
-        txHash: link.txHash,
+    let receipt: Awaited<typeof settled>;
+    try {
+      receipt = await settled;
+    } catch (err) {
+      // A TimeoutError is the relay's normal drop outcome; other monitor errors are ambiguous. Either way the
+      // chain is the source of truth: back off and re-evaluate from the balance and swept flag next poll.
+      this.log.warn('Deposit sweep tx finished without success; will retry', {
+        event: 'deposit_sweep_failed',
+        txHash,
         nonce: state.nonce,
-        status: state.status,
+        error: errMessage(err),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary, { countDeferred: false });
-      return true;
+      await this.defer(target, undefined, summary);
+      return;
     }
-
-    // Hold the link while a timed-out tx still occupies its nonce; re-sending would stack a duplicate behind it.
-    if (await txStillOccupiesNonce(this.deps.publicClient, link.account, state)) {
-      await this.defer(target, undefined, summary, { countDeferred: false });
-      return true;
-    }
-
-    // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
-    await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
-
-    if (isMinedSuccess(state)) {
-      summary.confirmed++;
-      const remainingBalance = await this.readBalance(target);
-      this.log.info('Deposit sweep confirmed on L1', {
-        event: 'deposit_sweep_confirmed',
-        txHash: link.txHash,
+    if (receipt.status !== 'success') {
+      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      this.log.warn('Deposit sweep tx reverted; will retry', {
+        event: 'deposit_sweep_failed',
+        txHash,
         nonce: state.nonce,
-        remainingBalance: remainingBalance.toString(),
+        receiptStatus: receipt.status,
         ...sweepLogFields(target),
       });
-      if (!known.resweepable) {
-        // A swept non-resweepable SIPA can never be swept again: stop watching it. Any remaining balance is
-        // only recoverable via the recovery flow.
-        if (remainingBalance > 0n) {
-          this.log.warn('Balance left on swept non-resweepable SIPA; recoverable only via recovery flow', {
-            event: 'deposit_sweep_stranded_balance',
-            remainingBalance: remainingBalance.toString(),
-            ...sweepLogFields(target),
-          });
-        }
-        await this.deps.store.retireKnownSIPA(target.sipa);
-        summary.deleted++;
-      } else if (remainingBalance === 0n) {
-        await this.deleteTarget(target);
-        summary.deleted++;
-      } else {
-        this.log.info('SIPA topped up after sweep; will re-sweep', {
-          event: 'deposit_sweep_requeued',
+      await this.defer(target, undefined, summary);
+      return;
+    }
+
+    summary.confirmed++;
+    const remainingBalance = await this.readBalance(target);
+    this.log.info('Deposit sweep confirmed on L1', {
+      event: 'deposit_sweep_confirmed',
+      txHash,
+      nonce: state.nonce,
+      remainingBalance: remainingBalance.toString(),
+      ...sweepLogFields(target),
+    });
+    if (!known.resweepable) {
+      // A swept non-resweepable SIPA can never be swept again: stop watching it. Any remaining balance is
+      // only recoverable via the recovery flow.
+      if (remainingBalance > 0n) {
+        this.log.warn('Balance left on swept non-resweepable SIPA; recoverable only via recovery flow', {
+          event: 'deposit_sweep_stranded_balance',
           remainingBalance: remainingBalance.toString(),
           ...sweepLogFields(target),
         });
-        await this.defer(target, undefined, summary);
       }
-      return true;
+      await this.deps.store.retireKnownSIPA(target.sipa);
+      summary.deleted++;
+    } else if (remainingBalance === 0n) {
+      await this.deleteTarget(target);
+      summary.deleted++;
+    } else {
+      this.log.info('SIPA topped up after sweep; will re-sweep', {
+        event: 'deposit_sweep_requeued',
+        remainingBalance: remainingBalance.toString(),
+        ...sweepLogFields(target),
+      });
+      await this.defer(target, undefined, summary);
     }
-
-    this.log.warn('Deposit sweep tx finished without success; will retry', {
-      event: 'deposit_sweep_failed',
-      txHash: link.txHash,
-      nonce: state.nonce,
-      status: state.status,
-      receiptStatus: state.receipt?.status,
-      ...sweepLogFields(target),
-    });
-    await this.defer(target, undefined, summary);
-    return true;
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
@@ -511,7 +456,6 @@ export class DepositSweepSubmitter {
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
-    opts: { countDeferred?: boolean } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingSIPASweepRetry(
@@ -522,9 +466,7 @@ export class DepositSweepSubmitter {
         lastReason: reason,
       },
     );
-    if (opts.countDeferred !== false) {
-      summary.deferred++;
-    }
+    summary.deferred++;
   }
 
   private txSenderAddress(): EthAddress {
@@ -538,18 +480,6 @@ export class DepositSweepSubmitter {
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
-}
-
-function isMinedSuccess(state: L1TxState): boolean {
-  if (state.status !== TxUtilsState.MINED) {
-    return false;
-  }
-  // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (retry) to be
-  // safe -- a real success leaves the balance at zero and the next poll cleans the target up.
-  // A same-nonce cancellation (a plain self-transfer) also mines successfully without sweeping anything; the
-  // balance check in `reconcile` still sees a nonzero balance for that case and defers to re-sweep instead of
-  // deleting the target.
-  return state.receipt?.status === 'success';
 }
 
 /**

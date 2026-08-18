@@ -169,7 +169,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, undefined, PROFIT_TX_UTILS_CONFIG);
+    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, PROFIT_TX_UTILS_CONFIG);
     profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
@@ -303,7 +303,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
       const recipient = profitProcessorAddress.toString() as Hex;
 
-      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendAndMonitorTransactionWithGasPrice');
+      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendTransactionWithGasPrice');
 
       const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
       const ethBefore = await l1Client.getBalance({ address: recipient });
@@ -367,7 +367,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const minPayoutProcessorAddress = EthAddress.fromString(minPayoutSigner.account.address);
       await rollupSetup.context.ethCheatCodes.setBalance(minPayoutProcessorAddress, 10n ** 20n);
       const minPayoutStore = new InMemoryWithdrawalJobStore();
-      const minPayoutTxUtils = createQueuedL1TxUtils(minPayoutSigner, undefined, MIN_PAYOUT_TX_UTILS_CONFIG);
+      const minPayoutTxUtils = createQueuedL1TxUtils(minPayoutSigner, MIN_PAYOUT_TX_UTILS_CONFIG);
       const minPayoutProcessor = await createProcessor(minPayoutPortal, minPayoutTxUtils, {
         createStore: () => minPayoutStore,
       });

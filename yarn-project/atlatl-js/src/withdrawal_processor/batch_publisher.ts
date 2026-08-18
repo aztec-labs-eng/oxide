@@ -95,11 +95,12 @@ export class BatchPublisher {
         return;
       }
 
-      await this.options.l1TxUtils.sendAndMonitorTransactionWithGasPrice(
+      const { settled } = await this.options.l1TxUtils.sendTransactionWithGasPrice(
         { to: this.options.operationExecutor.toString(), data: this.#executeCalldata(data, token, minPayout) },
         { gasLimit },
         gasPrice,
       );
+      await settled;
     } catch (error) {
       // An expired tx costs nothing: the private relay drops it rather than landing it at a loss. So this is a price
       // event, like a quote below the floor, and not a submission failure - the batch keeps its full retry budget.

@@ -98,7 +98,7 @@ export class FpcFunderCaller {
       return;
     }
 
-    const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+    const { txHash, state, settled } = await l1TxUtils.sendTransactionWithGasPrice(
       { to, data: this.executeCalldata(inputToken, floor) },
       { gasLimit },
       { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas },
@@ -112,7 +112,7 @@ export class FpcFunderCaller {
       gasLimit: gasLimit.toString(),
     });
     // Wait for the tx to settle so the next poll quotes post-call state and cannot double-submit.
-    await l1TxUtils.monitor(state);
+    await settled;
   }
 
   /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata. */

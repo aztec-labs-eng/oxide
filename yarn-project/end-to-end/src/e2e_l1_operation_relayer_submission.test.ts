@@ -10,7 +10,7 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -49,7 +49,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, rollupVersion } = deployL1ContractsValues;
       const chainId = BigInt(l1Client.chain.id);
-      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const readL1RpcUrl = getL1RpcUrl(rollupSetup);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(9);
 
@@ -93,7 +93,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
-          l1RpcUrl,
+          readL1RpcUrl,
+          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },

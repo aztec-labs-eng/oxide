@@ -1,6 +1,4 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
@@ -15,9 +13,10 @@ import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
-import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
+import { assertNotFlashbots } from './l1_submission_rpc.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
-import { loadSigner } from './signers/index.js';
+import { createRelayerSubmission } from './relayer_submission.js';
+import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawalProcessor } from './withdrawals/index.js';
@@ -30,6 +29,9 @@ export interface RunRelayerOptions {
 }
 
 export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
+  // Assert read URL is not mistakenly set to Flashbots
+  assertNotFlashbots(runConfig.readL1RpcUrl);
+
   const manifest = await resolveDeploymentEnvManifest({
     deploymentEnvManifestUrl: runConfig.deploymentEnvManifestUrl,
     version: runConfig.version,
@@ -37,27 +39,36 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const config = withResolvedSubsidyManagers(runConfig, manifest.publicConfig);
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
-  const { publicClient, chainId } = await getL1PublicClient(config.l1RpcUrl, node);
+  const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
+
+  let signer: LoadedSigner | undefined;
+  let l1TxUtils: QueuedL1TxUtils | undefined;
+  // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
+  let submissionHost: string | undefined;
+  if (!config.disableSubmission) {
+    signer = await loadSigner(config.signer);
+    const submission = createRelayerSubmission({
+      chainId,
+      flashbotsBlockRange: config.flashbotsBlockRange,
+      readL1RpcUrl: config.readL1RpcUrl,
+      account: signer.account,
+      chain: publicClient.chain,
+    });
+    submissionHost = submission.submissionHost;
+    l1TxUtils = createQueuedL1TxUtils(submission.client, submission.txUtilsConfig);
+  }
+
   const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
-    const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
-    const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
-    const l1TxUtils = signer
-      ? createQueuedL1TxUtils(
-          createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
-          l1TxStore,
-          RELAYER_V1_L1_TX_UTILS_CONFIG,
-        )
-      : undefined;
-    if (l1TxUtils) {
-      await l1TxUtils.loadStateAndResumeMonitoring();
-    }
-    const priceOracle = new ChainlinkPriceOracle(l1TxUtils?.client ?? publicClient, { chainId });
+    const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
       [
         `oxide-relayer starting version=${manifest.selectedVersion}`,
         `modes=${config.modes.join(',')}`,
+        // Hostnames only: the read RPC URL embeds a provider API key.
+        `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
+        `l1SubmissionRpc=${submissionHost ?? '(none)'}`,
         `portal=${manifest.publicConfig.portal}`,
         `rollupVersion=${manifest.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
@@ -83,13 +94,12 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           publicClient,
           chainId,
           l1TxUtils,
-          l1TxStore,
           priceOracle,
         )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, l1TxStore, priceOracle)
+      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, priceOracle)
       : undefined;
 
     const withdrawals =
@@ -127,6 +137,11 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   } finally {
     await state.close();
   }
+}
+
+/** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
+function rpcHost(url: string): string {
+  return new URL(url).hostname;
 }
 
 /**
@@ -185,7 +200,6 @@ async function startDepositRelayer(
   publicClient: ViemPublicClient,
   chainId: bigint,
   l1TxUtils: QueuedL1TxUtils | undefined,
-  l1TxStore: IL1TxStore | undefined,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
@@ -195,7 +209,6 @@ async function startDepositRelayer(
     node,
     publicClient,
     l1TxUtils,
-    l1TxStore,
     store: state,
     registry,
     sipaBroadcaster,
@@ -221,7 +234,6 @@ function startL1OperationRelayer(
   state: StateStore,
   node: AztecNode,
   l1TxUtils: QueuedL1TxUtils | undefined,
-  l1TxStore: IL1TxStore | undefined,
   priceOracle: ChainlinkPriceOracle,
 ): L1OperationRelayer {
   const relayer = L1OperationRelayer.create({
@@ -232,7 +244,6 @@ function startL1OperationRelayer(
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
-    l1TxStore,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
     pollIntervalMs: config.l1OperationsPollIntervalMs,
