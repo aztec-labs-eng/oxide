@@ -24,7 +24,7 @@ export async function startEarlyProofStarter(
 
   const subsidyManager = config.withdrawalSubsidyManager;
   if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required when early withdrawal proofs are enabled.');
+    throw new Error('--withdrawal-subsidy-manager is required the epoch-proofs mode is enabled.');
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);

@@ -22,12 +22,12 @@ export async function startProverClaimCollector(
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
-    throw new Error('prover-claims mode requires enclaveUrl in the deployment env manifest public config.');
+    throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
   const subsidyManager = config.withdrawalSubsidyManager;
   if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required when the prover-claims mode submits L1 transactions.');
+    throw new Error('--withdrawal-subsidy-manager is required when the epoch-proofs mode submits L1 transactions.');
   }
 
   const proverId = l1TxUtils.getSenderAddress();
