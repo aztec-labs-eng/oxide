@@ -74,6 +74,11 @@ export class BatchPublisher {
       data,
     });
     const receipt = await settled;
+    // `settled` resolves with the receipt whatever its status, so a mined revert must throw here: reported as
+    // success it would resolve the batch's claims out of the backlog and the tips would be lost.
+    if (receipt.status === 'reverted') {
+      throw new Error(`Prover claim tx ${receipt.transactionHash} reverted`);
+    }
     return {
       blockNumber: receipt.blockNumber,
       transactionHash: receipt.transactionHash,
