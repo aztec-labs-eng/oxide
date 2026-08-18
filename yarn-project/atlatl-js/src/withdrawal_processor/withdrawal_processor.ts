@@ -38,7 +38,8 @@ export interface WithdrawalProcessorCreateOptions {
   profitManagerOptions?: ProfitManagerOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
-  // How long the profit manager holds an unprofitable set out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  // How long a Portal whose proven set did not change is left alone after a declined evaluation. Defaults to
+  // config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -104,7 +105,10 @@ export class WithdrawalProcessor {
       senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle: options.priceOracle,
-      getEffectiveGasPriceWei: () => options.l1TxUtils.client.getGasPrice(),
+      // The max fee, not the network price: it is what the publisher's payout floor is denominated in.
+      // TODO(benesjan): A send pinned by another flow on the shared QueuedL1TxUtils can hand back that flow's price.
+      // The publisher re-quotes at its own price, so a stale read only costs a deferral.
+      getEffectiveGasPriceWei: async () => (await options.l1TxUtils.getGasPrice()).maxFeePerGas,
       deferralBackoffMs,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,

@@ -96,7 +96,7 @@ export interface RunConfig {
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
   withdrawalMaxRetries?: number;
-  /** How long an unprofitable withdrawal batch is held out of re-pricing. */
+  /** How long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation. */
   withdrawalDeferralBackoffMs?: number;
   /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
   withdrawalMinTip?: bigint;
