@@ -262,10 +262,12 @@ export class ProfitableClaimBatchSubmitter {
 
     const rebuilt = await Promise.all(batch.map(claim => this.#build(portal, claim, /* force */ true)));
     if (rebuilt.some(claim => claim === undefined)) {
-      // One claim fell away between selection and send. Release the rest so the next poll re-prices without it.
-      const survivors = rebuilt.filter((claim): claim is PendingProverClaim => claim !== undefined);
+      // One claim fell away between selection and send. Release the whole batch — a claim left 'publishing' would
+      // hold isPublishing true and block this portal's polling forever. A transiently-failed claim goes back under
+      // its original entry; one the rebuild dropped for good is already resolved, and update skips it.
+      const released = rebuilt.map((claim, i) => claim ?? batch[i]);
       this.log.warn('Aborting prover claim batch: a claim stopped being buildable after it was selected');
-      this.options.backlog.update(survivors.map(claim => ({ ...claim, status: 'pending' as const })));
+      this.options.backlog.update(released.map(claim => ({ ...claim, status: 'pending' as const })));
       return;
     }
 
