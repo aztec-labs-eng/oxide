@@ -90,14 +90,14 @@ export class TargetRegistry {
     try {
       await this.fetchTargets();
       if (this.failures > 0) {
-        // Recovery is this log plus the discovery-age gauge returning to normal; no dedicated metric.
+        // Log recovery; discovery-age gauge also reflects lastSuccessAt.
         log.info(`discovery recovered`, { failures: this.failures });
         this.failures = 0;
       }
     } catch (err) {
       this.failures++;
       this.telemetry?.discoveryFailed('cloud_map_error');
-      // Every failure until the first success (nothing is served yet), then only the start of a streak.
+      // Before first success, log every failure; after that, log only the first failure in a streak.
       if (!this.ready() || this.failures === 1) {
         log.error(`discovery failed`, err, { failures: this.failures });
       }

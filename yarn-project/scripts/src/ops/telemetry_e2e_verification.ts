@@ -6,10 +6,9 @@ import { Metrics, initTelemetry } from '@oxide/telemetry';
 //
 // The endpoint is the full metrics URL published at /oxide/<env>/shared/otel/collector-endpoint.
 //
-// @oxide/telemetry contains exporter failures by design (a warning, never a throw), so the script
-// probes the endpoint directly first and fails loudly when the collector is unreachable. A zero exit
-// still only means the collector accepted the datapoint — the verification completes in CloudWatch:
-// namespace `Oxide`, metric `oxide.telemetry.e2e_verification`.
+// @oxide/telemetry logs export errors instead of throwing, so this script probes the collector with HTTP first.
+// A zero exit only means the collector accepted the datapoint; confirm delivery in CloudWatch under namespace
+// `Oxide`, metric `oxide.telemetry.e2e_verification`.
 
 async function main() {
   const endpoint = process.argv[2] ?? process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT;

@@ -48,10 +48,8 @@ export type GatewayDeps = {
   cursorSeen: boolean;
   telemetry?: ResolverTelemetry;
   /**
-   * Option to glush metrics before the HTTP response.
-   *
-   * Set for Lambda (`gateway` mode): AWS can freeze the process as soon as the response is sent, so a later flush may
-   * never run. Leave false for long-lived `all` mode, which already exports on a timer.
+   * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
+   * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
 };
@@ -65,7 +63,7 @@ export class GatewayError extends Error {
   }
 }
 
-/** Tags which resolve stage failed for outcome classification; keeps the cause's message and status semantics. */
+/** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
     readonly stage: 'proof' | 'store',
@@ -75,7 +73,7 @@ export class ResolveStageError extends Error {
   }
 }
 
-/** Maps a resolve failure onto the bounded oxide.resolver.outcome enum. */
+/** Maps errors to the fixed {@link ResolveOutcome} values recorded in metrics. */
 export function classifyResolveError(err: unknown): ResolveOutcome {
   if (err instanceof GatewayError) {
     if (err.status === 429) {

@@ -1,7 +1,7 @@
 # @oxide/telemetry
 
-Oxide's metrics-only OpenTelemetry client. It gives services a small, typed API over a centrally reviewed metric
-registry and exports OTLP/HTTP when an endpoint is configured.
+Oxide's metrics-only OpenTelemetry client. It exposes a typed API over the shared metric registry in this package and
+exports OTLP/HTTP when an endpoint is configured.
 With no endpoint configured, or with `OTEL_SDK_DISABLED=true`, it returns a no-op client.
 
 ## Using the client
@@ -65,19 +65,15 @@ per-interval. Two consequences to know when you read the data in CloudWatch:
 Metric and attribute definitions live in `src/metrics.ts` and `src/attributes.ts`. New definitions need:
 
 - a stable dotted `oxide.<component>.<signal>` metric name, description, unit, value type, and instrument kind
-- reviewed required and optional attributes
+- required and optional attributes with a privacy and cardinality note
 - finite string/boolean attribute domains, or a validator with an explicit cardinality ceiling
-- a privacy/cardinality rationale
 - ascending explicit boundaries for histograms
 
 Do not add raw paths, request IDs, account/TEE/task identifiers, IP addresses, error messages, transaction hashes, or
-other unbounded/private values as metric attributes. Put them in structured logs and correlate through time and
-service identity.
+other unbounded or private values as metric attributes. Use structured logs for those and correlate by time and service.
 
-Reviewed log-side exception: the tee-router's upstream-failure warn log carries the failing enclave's `teeAddress`.
-It names our own infrastructure (which enclave failed is the actionable fact), never a user, and the error path is
-low-volume; the per-request completion log stays identity-free.
+Upstream failure logs: the tee-router warn log on upstream failure includes the failing enclave's `teeAddress` so
+operators know which host broke. The normal per-request completion log omits it.
 
 The wrappers validate measurements again at runtime. Missing, unknown, wrong-type, out-of-domain, or
-over-cardinality attributes drop the complete measurement and emit a bounded diagnostic that excludes the rejected
-value.
+over-cardinality attributes drop the whole measurement and log a warning without the rejected value.

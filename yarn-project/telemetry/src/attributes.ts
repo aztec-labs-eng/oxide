@@ -10,10 +10,10 @@ export const HTTP_REQUEST_METHOD = defineAttribute({
 
 export const HTTP_ROUTE = defineAttribute({
   name: 'http.route',
-  description: 'Normalized route template handled by an Oxide service.',
+  description: 'Fixed HTTP endpoint label handled by an Oxide service.',
   valueType: 'string',
   allowedValues: ['/rpc', '/health', 'other'] as const,
-  privacy: 'Only reviewed route templates are allowed; raw paths and query strings are excluded.',
+  privacy: 'Only fixed endpoint labels (/rpc, /health, other); raw paths and query strings are excluded.',
 });
 
 export const HTTP_RESPONSE_STATUS_CODE = defineAttribute({

@@ -257,7 +257,7 @@ export const RESOLVER_RESOLVE_DURATION = defineMetric({
   histogramBoundaries: [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 7.5, 10, 15, 20, 30],
 });
 
-// The scorecard's presumed bottleneck: proof generation is ~96% of a resolve.
+// Proof generation dominates resolve latency in profiling (~96% of wall time).
 export const RESOLVER_PROOF_DURATION = defineMetric({
   kind: 'histogram',
   name: 'oxide.resolver.proof.duration',

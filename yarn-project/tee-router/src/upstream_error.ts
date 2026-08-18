@@ -1,5 +1,4 @@
-// Pure classification of forwarding failures: one table instead of overlapping catch branches, so
-// every error maps to exactly one response, outcome, and failure-kind. Table-tested.
+// Maps each upstream forwarding failure to one HTTP response, metric outcome, and failure kind.
 import { BodyTooLargeError } from './request_utils.js';
 import type { RouterOutcome, UpstreamFailureKind } from './router_telemetry.js';
 
@@ -23,12 +22,11 @@ export interface UpstreamErrorVerdict {
   outcome: RouterOutcome;
   /** Set when the upstream exchange itself failed; undefined when only the client walked away. */
   failureKind: UpstreamFailureKind | undefined;
-  /** Bounded detail for the response body; never logged at info level. */
+  /** Detail for the response body; not included in info-level logs. */
   detail: string;
 }
 
-/** 499 is the "client closed the connection before a response" convention; the registry bounds the
- *  status attribute to 100-599, and no real response was written. */
+/** Client-closed pseudo-status (499) when no response was sent; still a valid HTTP status for metrics. */
 const CLIENT_CLOSED_STATUS = 499;
 
 export function classifyUpstreamError(err: unknown, ctx: UpstreamErrorContext): UpstreamErrorVerdict {

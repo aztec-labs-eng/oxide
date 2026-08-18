@@ -7,9 +7,7 @@ import type { RouterRoute } from './router_telemetry.js';
 export const TEE_HEADER = 'x-oxide-tee';
 /** Routing verdict on errors (tee-unknown | no-tee-routable | tee-unreachable). */
 export const ERROR_HEADER = 'x-oxide-router-error';
-/** Correlation ID: accepted from the client when well formed, minted at the edge otherwise, echoed on
- *  every response, and stamped on the request's log records. Logs only — never a metric attribute and
- *  never part of the sealed body. */
+/** Correlation ID for logs: accept a well-formed client value or mint one at the edge; echo it on every response. Not used in metrics. */
 export const REQUEST_ID_HEADER = 'x-request-id';
 
 // Mirrors the proxy's frame cap (4-byte header + payload): a protocol constant, not a knob.
@@ -33,7 +31,7 @@ export function setRequestIdHeader(res: ServerResponse, requestId: string): void
   res.setHeader(REQUEST_ID_HEADER, requestId);
 }
 
-/** Normalized route template for telemetry and logs: reviewed values only, never the raw URL. */
+/** Coarse endpoint for metrics and logs (/rpc, /health, or other), not req.url — query strings and unknown paths can carry sensitive data. */
 export function routeOf(req: IncomingMessage): RouterRoute {
   if (req.method === 'POST' && req.url === '/rpc') {
     return '/rpc';

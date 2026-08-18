@@ -187,7 +187,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       fpcFunding?.stop(),
     ]);
   } finally {
-    // stop() force-flushes once and contains failures; the race bounds a hung exporter.
+    // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.race([
       telemetryClient.stop(),
       new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),

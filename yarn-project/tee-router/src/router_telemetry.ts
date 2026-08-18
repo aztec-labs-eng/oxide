@@ -1,7 +1,5 @@
-// Owns every tee-router OTel instrument (the per-component metrics-class pattern), so the routing
-// code records through a handful of methods and never touches OTel or registry types. All methods are
-// fire-and-forget: @oxide/telemetry contains failures, and without a configured endpoint every
-// instrument is a no-op.
+// Tee-router metrics: routing code calls these methods instead of OpenTelemetry types directly.
+// Methods do not throw. With no OTLP endpoint configured, recording is a no-op.
 import { Attributes, type Counter, type Histogram, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
 
 export type RouterRoute = NonNullable<(typeof Attributes.HTTP_ROUTE)['_value']>;
@@ -9,7 +7,7 @@ export type RouterOutcome = NonNullable<(typeof Attributes.TEE_ROUTER_OUTCOME)['
 export type DiscoveryFailureKind = NonNullable<(typeof Attributes.TEE_ROUTER_DISCOVERY_FAILURE_KIND)['_value']>;
 export type UpstreamFailureKind = NonNullable<(typeof Attributes.TEE_ROUTER_UPSTREAM_FAILURE_KIND)['_value']>;
 
-/** How one request ended. handle() records exactly one of these per request. */
+/** Per-request result passed to {@link RouterTelemetry.requestCompleted}. */
 export interface RequestResult {
   route: RouterRoute;
   status: number;
@@ -34,8 +32,7 @@ export class RouterTelemetry {
     this.meter.createObservableGauge(Metrics.TEE_ROUTER_REQUEST_ACTIVE, result => result.observe(this.activeRequests));
   }
 
-  /** Registers the fleet-view gauges. Separate from the constructor because the registry is
-   *  constructed with this adapter (for discovery-failure counting), so neither can own the other. */
+  /** Registers fleet-size and discovery-age gauges. Called after TargetRegistry exists because discovery failures are counted here. */
   observeFleet(fleet: { routable(): unknown[]; ageMs(): number }): void {
     this.meter.createObservableGauge(Metrics.TEE_ROUTER_TARGET_ROUTABLE, result =>
       result.observe(fleet.routable().length),
