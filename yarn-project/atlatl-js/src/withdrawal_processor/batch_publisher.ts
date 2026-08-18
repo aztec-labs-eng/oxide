@@ -7,7 +7,7 @@ import { SerialQueue } from '@aztec/foundation/queue';
 import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
 import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeFunctionData } from 'viem';
+import { type Hex, encodeFunctionData, maxUint256 } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
@@ -71,14 +71,12 @@ export class BatchPublisher {
 
     let chargeRetry = true;
     try {
-      // Get the batch payout, gas price and estimate gas limit
-      const [quotedPayout, gasPrice, estimatedGas] = await Promise.all([
-        this.#quotePayout(data, token),
-        this.options.l1TxUtils.getGasPrice(),
-        this.options.l1TxUtils.estimateGas(this.options.l1TxUtils.getSenderAddress().toString(), {
-          to: this.options.operationExecutor.toString(),
-          data: this.#executeCalldata(data, token, 0n),
-        }),
+      const gasPrice = await this.options.l1TxUtils.getGasPrice();
+      // The subsidy is a function of `tx.gasprice`, so quote and estimate at the max fee the tx carries - the price
+      // the `minPayout` floor below is denominated in. At the default zero price the subsidy quotes to 0.
+      const [quotedPayout, estimatedGas] = await Promise.all([
+        this.#quotePayout(data, token, gasPrice.maxFeePerGas),
+        this.#estimateGas(data, token, gasPrice.maxFeePerGas),
       ]);
       // Non-zero `minPayout` costs extra gas so we need to manually add it here.
       const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
@@ -154,26 +152,51 @@ export class BatchPublisher {
     await this.#deferBatch(toDefer);
   }
 
-  /** Return the batch to the proven pool with the retry budget intact; the jobs are eligible again next poll. */
+  /**
+   * Return the batch to the proven pool with the retry budget intact. The jobs land back in the set the profit
+   * manager evaluates, which backs the Portal off while that set stays the same.
+   */
   async #deferBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
     // updateJobs skips ids no longer in the store (e.g. dropped by a re-org).
     const throwIfMissing = false;
     await this.options.store.updateJobs(
-      batch.map(job => ({ ...job, status: 'proven', deferredUntil: undefined })),
+      batch.map(job => ({ ...job, status: 'proven' })),
       throwIfMissing,
     );
   }
 
-  /** `eth_call` the exact execution with `minPayout = 0`; returns the payout the batch yields now. */
-  async #quotePayout(data: Hex, token: EthAddress): Promise<bigint> {
+  /**
+   * `eth_call` the exact execution with `minPayout = 0` at `gasPriceWei`; returns the payout the batch yields now.
+   * The balance override keeps the priced call from being capped by what the sender can fund.
+   */
+  async #quotePayout(data: Hex, token: EthAddress, gasPriceWei: bigint): Promise<bigint> {
+    const account = this.options.l1TxUtils.getSenderAddress().toString();
     const { result } = await this.options.l1TxUtils.client.simulateContract({
       address: this.options.operationExecutor.toString(),
       abi: OperationExecutorAbi,
       functionName: 'execute',
       args: [this.options.pool.address.toString(), data, token.toString(), 0n],
-      account: this.options.l1TxUtils.getSenderAddress().toString(),
+      account,
+      gasPrice: gasPriceWei,
+      stateOverride: [{ address: account, balance: maxUint256 }],
     });
     return result;
+  }
+
+  /**
+   * Gas for the `minPayout = 0` execute, priced at `gasPriceWei` so the subsidy-release branch is in the estimate. The
+   * estimate is padded by the configured gas limit buffer (20% by default).
+   */
+  async #estimateGas(data: Hex, token: EthAddress, gasPriceWei: bigint): Promise<bigint> {
+    const account = this.options.l1TxUtils.getSenderAddress().toString();
+    const estimate = await this.options.l1TxUtils.client.estimateGas({
+      account,
+      to: this.options.operationExecutor.toString(),
+      data: this.#executeCalldata(data, token, 0n),
+      gasPrice: gasPriceWei,
+      stateOverride: [{ address: account, balance: maxUint256 }],
+    });
+    return this.options.l1TxUtils.bumpGasLimit(estimate);
   }
 
   #executeCalldata(data: Hex, token: EthAddress, minPayout: bigint): Hex {

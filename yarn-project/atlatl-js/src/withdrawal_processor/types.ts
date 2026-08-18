@@ -103,8 +103,6 @@ interface WithdrawalJobBase {
   tx: TxRef;
   updatedAt: number;
   retries: number;
-  // In-memory backoff marker.
-  deferredUntil?: number;
 }
 
 // TODO(benesjan): This type looks bizzare. Why have this union and not just one type with an enum for status and some

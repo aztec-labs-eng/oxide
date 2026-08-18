@@ -234,7 +234,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--withdrawal-deferral-backoff-ms <ms>',
-    description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
+    description:
+      'how long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation',
     env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
   },

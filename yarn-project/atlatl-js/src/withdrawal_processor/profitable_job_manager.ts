@@ -28,12 +28,16 @@ export interface ProfitableJobManagerOptions {
   pool: PoolContract;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  /** The per-gas price the batch tx is expected to pay. */
+  /**
+   * The per-gas price the batch is judged at. Must be the max fee the tx carries, which is what `BatchPublisher`
+   * denominates its payout floor in; anything lower selects batches the publisher then always rejects.
+   */
   getEffectiveGasPriceWei: () => Promise<bigint>;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   allowUnprofitable: boolean;
   intervalMs: number;
+  /** How long a Portal whose proven set did not change is left alone after an evaluation declined to submit it. */
   deferralBackoffMs: number;
   maxRetries: number;
   publisher: { addBatch(batch: CandidateWithdrawalJob[]): void };
@@ -44,6 +48,8 @@ export interface ProfitableJobManagerOptions {
 /** Evaluates stored jobs and emits profitable per-Portal batch candidates. */
 export class ProfitableJobManager {
   private readonly loops: RunningPromise[] = [];
+  /** Per Portal: the proven set the last evaluation ran on, and when an unchanged set may be evaluated again. */
+  private readonly lastEvaluation = new Map<string, { provenSet: string; until: number }>();
   private readonly log: Logger;
 
   constructor(private readonly options: ProfitableJobManagerOptions) {
@@ -79,15 +85,22 @@ export class ProfitableJobManager {
         return;
       }
       const proven = jobs.filter((job): job is ProvenWithdrawalJob => job.status === 'proven');
-      // Only one job needs to be ready (no backoff or its backoff expired) to trigger re-pricing. Always evaluate all
-      // proven jobs together, even if some are currently deferred — sometimes a batch is only profitable if combined,
-      // while the jobs alone would not meet the profit threshold. Splitting them up by backoff timing could stop
-      // profitable batches from ever forming.
-      const now = Date.now();
-      const ready = proven.some(job => job.deferredUntil === undefined || job.deferredUntil <= now);
-      if (ready) {
-        await this.evaluatePortal(portal, proven);
+      if (proven.length === 0) {
+        return;
       }
+      // Selection is deterministic over the whole proven set and trims from the lowest tip down, so re-running it on
+      // an unchanged set gives the same answer until a quote moves. Wait out the backoff in that case. Any change to
+      // the set - a new job, a published one deleted, one pulled out to retry - is new input, so evaluate at once.
+      const provenSet = provenSetKey(proven);
+      const last = this.lastEvaluation.get(portal.context.l1Portal.toString());
+      if (last && last.provenSet === provenSet && Date.now() < last.until) {
+        return;
+      }
+      this.lastEvaluation.set(portal.context.l1Portal.toString(), {
+        provenSet,
+        until: Date.now() + this.options.deferralBackoffMs,
+      });
+      await this.evaluatePortal(portal, proven);
     } catch (error) {
       this.log.error(`Error polling portal: ${error}`);
       if (this.options.onError) {
@@ -116,19 +129,9 @@ export class ProfitableJobManager {
       return;
     }
 
-    let batch: ProvenWithdrawalJob[];
-    let portalFailedJobs: ProvenWithdrawalJob[];
-    let underTippedJobs: ProvenWithdrawalJob[];
-    try {
-      ({ batch, portalFailedJobs, underTippedJobs } = await this.findProfitableJobs(portal, candidates));
-    } catch (error) {
-      // Selection is deterministic over the candidate set, so a persistent failure (e.g. an op that makes gas
-      // estimation revert) would re-select and re-fail the same set every poll. Back the set off so the poller is
-      // not hot-looping on it.
-      await this.deferJobs(candidates);
-      // Rethrow for onError visibility
-      throw error;
-    }
+    // A persistent failure here (e.g. an op that makes gas estimation revert) leaves the set unchanged, so
+    // pollPortal's backoff is what stops it from re-failing every poll. The throw reaches onError.
+    const { batch, portalFailedJobs, underTippedJobs } = await this.findProfitableJobs(portal, candidates);
 
     if (underTippedJobs.length > 0) {
       this.log.warn(
@@ -157,9 +160,8 @@ export class ProfitableJobManager {
       );
     }
 
+    // Nothing submittable: the set is unprofitable, and pollPortal's backoff holds it out of re-pricing.
     if (batch.length === 0) {
-      // Nothing submittable — the set is unprofitable: hold it out of re-pricing until quotes could have moved.
-      await this.deferJobs(candidates.filter(job => !underTippedJobs.includes(job) && !portalFailedJobs.includes(job)));
       return;
     }
 
@@ -174,12 +176,6 @@ export class ProfitableJobManager {
       this.log.warn(`Error staging candidate batch, rolling it back to proven: ${error}`);
       await this.options.store.updateJobs(batch, /* throwIfMissing */ false);
     }
-  }
-
-  // Stamp a backoff on jobs the profit manager declined so they are not re-priced until quotes could have changed.
-  private async deferJobs(jobs: ProvenWithdrawalJob[]): Promise<void> {
-    const deferredUntil = Date.now() + this.options.deferralBackoffMs;
-    await this.options.store.updateJobs(jobs.map(job => ({ ...job, deferredUntil })));
   }
 
   private async findProfitableJobs(
@@ -234,8 +230,14 @@ export class ProfitableJobManager {
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
       ] as const;
+      // Priced, so the estimate covers the subsidy-release branch; at a zero gas price the subsidy quotes to 0 and
+      // that branch is never taken. The balance override keeps the priced call from being capped by the sender.
       const totalGas =
-        (await poolContract.estimateGas.processWithdrawals(args, { account })) + EXECUTOR_MAX_OVERHEAD_GAS;
+        (await poolContract.estimateGas.processWithdrawals(args, {
+          account,
+          gasPrice: effectiveGasPriceWei,
+          stateOverride: [{ address: account, balance: maxUint256 }],
+        })) + EXECUTOR_MAX_OVERHEAD_GAS;
       // Skip the simulation when the relayer submits regardless of profit.
       if (allowUnprofitable) {
         return { totalGas, subsidy: 0n };
@@ -259,8 +261,8 @@ export class ProfitableJobManager {
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // Prices only feed the profitability check, so skip them when the relayer submits regardless of profit.
-    const gasPriceAtSelection = allowUnprofitable ? 0n : await this.options.getEffectiveGasPriceWei();
+    // Needed even under allowUnprofitable: the gas estimate is only correct at the price the batch will pay.
+    const gasPriceAtSelection = await this.options.getEffectiveGasPriceWei();
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
@@ -295,4 +297,12 @@ export class ProfitableJobManager {
 
     return profit * 10_000n >= reward * minProfitMarginBps;
   }
+}
+
+/** Identity of a proven set, so an evaluation can tell whether its input changed. Order-independent. */
+function provenSetKey(jobs: ProvenWithdrawalJob[]): string {
+  return jobs
+    .map(job => job.id)
+    .sort()
+    .join(',');
 }

@@ -4,6 +4,7 @@ import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { retryUntil } from '@aztec/foundation/retry';
+import { sleep } from '@aztec/foundation/sleep';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } from '@oxide/atlatl-oxide/index.js';
@@ -69,6 +70,8 @@ const MIN_PAYOUT_TX_UTILS_CONFIG = {
 const MIN_PAYOUT_PROCESSOR_TIP = 15n * 10n ** 17n;
 const MIN_PAYOUT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MIN_PAYOUT_WITHDRAW_AMOUNT = 1_500n * 10n ** 18n;
+// Several profit-manager poll intervals: long enough that the job was priced and declined, not merely not-yet-seen.
+const DECLINE_OBSERVATION_MS = 10_000;
 
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
@@ -353,11 +356,11 @@ describe('e2e_atlatl_oxide_processor', () => {
   );
 
   it(
-    'defers a batch whose quoted payout is below the executor minPayout, submitting nothing',
+    'defers a batch whose payout is below the executor minPayout, submitting nothing',
     async () => {
-      // Own portal + processor, withdrawals and prover claims priced by the suite's real oracle. The processor floors its priority
-      // fee far above the chain's, so its break-even minPayout sits well above the price the batch is selected
-      // at, and a tip in between is handed to the publisher and then declined by it.
+      // Own portal + processor, withdrawals and prover claims priced by the suite's real oracle. The processor floors
+      // its priority fee far above the chain's, so its break-even payout - what the publisher passes as the
+      // executor's on-chain minPayout - sits above anything this tip can pay.
       const minPayoutPortal = await factory.deployPortal({ mintAmount: MIN_PAYOUT_DEPOSIT_AMOUNT });
       const minPayoutSigner = createExtendedL1Client(
         l1RpcUrls,
@@ -380,11 +383,9 @@ describe('e2e_atlatl_oxide_processor', () => {
         await rollupSetup.makeInboxMessageConsumable(messageKey);
         await minPayoutPortal.storeDeposit(alice, MIN_PAYOUT_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
-        const effectiveGasPriceWei = await rollupSetup.context.deployL1ContractsValues.l1Client.getGasPrice();
         const { maxFeePerGas } = await minPayoutTxUtils.getGasPrice();
         logger.info(
           `[minPayout] tip=${MIN_PAYOUT_PROCESSOR_TIP} ` +
-            `selectionCost~${await priceOracle.weiToUSD(300_000n * effectiveGasPriceWei)} ` +
             `minPayout~${await priceOracle.weiToUSD(300_000n * maxFeePerGas)}`,
         );
 
@@ -398,24 +399,24 @@ describe('e2e_atlatl_oxide_processor', () => {
         );
         await rollupSetup.waitForReceiptProven(init.receipt);
 
-        logger.info('Polling until the executor minPayout sends the batch back to proven');
-        // A staged candidate that reappears as proven was declined by the publisher's minPayout check: a submitted job
-        // would have been deleted (consumed) or marked retrying instead.
-        let sawCandidate = false;
+        logger.info('Polling until the withdrawal is proven and priceable');
         await retryUntil(
-          async () => {
-            const jobs = await minPayoutStore.getJobs();
-            sawCandidate ||= jobs.some(job => job.status === 'candidate');
-            return sawCandidate && jobs.some(job => job.status === 'proven');
-          },
-          'batch declined by executor minPayout',
+          async () => (await minPayoutStore.getJobs())[0]?.status === 'proven',
+          'withdrawal job proven',
           120,
           1,
         );
 
-        // A minPayout miss is a price event, not a submission failure: the retry budget is untouched.
-        const [deferred] = await minPayoutStore.getJobs();
-        expect(deferred.retries).toBe(0);
+        // Give the processor several poll intervals to price the job and decline it. Both stages price at the same
+        // max fee, so the decline lands wherever the shortfall is seen first; either way the job never leaves
+        // `proven`. A submitted one would be deleted (consumed) or marked retrying.
+        logger.info('Holding to confirm the job is priced and declined rather than submitted');
+        await sleep(DECLINE_OBSERVATION_MS);
+
+        // A payout miss is a price event, not a submission failure: the status and retry budget are untouched.
+        const [declined] = await minPayoutStore.getJobs();
+        expect(declined.status).toBe('proven');
+        expect(declined.retries).toBe(0);
         // Nothing was submitted: the recipient is unpaid and no payout moved to the processor or the executor.
         expect(await minPayoutPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
         expect(await minPayoutPortal.getPublicTokenBalance(minPayoutProcessorAddress)).toBe(0n);
