@@ -1,5 +1,4 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { L1BlobInputs, L1TxState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -21,12 +20,9 @@ import {
   SIPA_SWEEP_TRIGGER_SOURCES,
 } from './types.js';
 import type {
-  DepositTxLink,
-  DepositTxLinkTarget,
   KnownSIPA,
   L1LogCursor,
   L1OperationStatus,
-  L1OperationTxLink,
   L2LogCursor,
   LogCursorSource,
   PendingL1Operation,
@@ -78,77 +74,6 @@ export class SqliteStateStore implements StateStore {
       await conn.close();
     }
     await this.db.close();
-  }
-
-  async consumeNextStateId(account: string): Promise<number> {
-    const row = await this.db.get<Row>(
-      `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, 1)
-       ON CONFLICT(account) DO UPDATE SET next_id = next_id + 1
-       RETURNING next_id - 1 AS id`,
-      account.toLowerCase(),
-    );
-    return numberField(row!, 'id');
-  }
-
-  async saveState(account: string, state: L1TxState): Promise<L1TxState> {
-    const key = account.toLowerCase();
-    await this.db.run(
-      `INSERT INTO l1_tx_states (account, id, status, nonce, state_json)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(account, id) DO UPDATE SET
-         status = excluded.status,
-         nonce = excluded.nonce,
-         state_json = excluded.state_json`,
-      key,
-      state.id,
-      state.status,
-      state.nonce,
-      serializeState(state),
-    );
-    return state;
-  }
-
-  // The relayer never sends blob transactions.
-  saveBlobs(_account: string, _stateId: number, _blobInputs: L1BlobInputs | undefined): Promise<void> {
-    return Promise.resolve();
-  }
-
-  async loadStates(account: string): Promise<L1TxState[]> {
-    const rows = await this.db.all<Row[]>(
-      'SELECT state_json FROM l1_tx_states WHERE account = ? ORDER BY id ASC',
-      account.toLowerCase(),
-    );
-    return rows.map(row => deserializeState(stringField(row, 'state_json')));
-  }
-
-  async loadState(account: string, stateId: number): Promise<L1TxState | undefined> {
-    const row = await this.db.get<Row>(
-      'SELECT state_json FROM l1_tx_states WHERE account = ? AND id = ?',
-      account.toLowerCase(),
-      stateId,
-    );
-    return row ? deserializeState(stringField(row, 'state_json')) : undefined;
-  }
-
-  async deleteState(account: string, ...stateId: number[]): Promise<void> {
-    if (stateId.length === 0) {
-      return;
-    }
-    const placeholders = stateId.map(() => '?').join(', ');
-    await this.db.run(
-      `DELETE FROM l1_tx_states WHERE account = ? AND id IN (${placeholders})`,
-      account.toLowerCase(),
-      ...stateId,
-    );
-  }
-
-  async clearStates(account: string): Promise<void> {
-    await this.db.run('DELETE FROM l1_tx_states WHERE account = ?', account.toLowerCase());
-  }
-
-  async getAllAccounts(): Promise<string[]> {
-    const rows = await this.db.all<Row[]>('SELECT DISTINCT account FROM l1_tx_states');
-    return rows.map(row => stringField(row, 'account'));
   }
 
   private async ensureDeployment(deployment: RelayerDeployment): Promise<void> {
@@ -576,9 +501,9 @@ export class SqliteStateStore implements StateStore {
 
   // Build the write-through withdrawal job store for the withdrawal processor over this store's database. It gets a
   // dedicated connection so its multi-statement transactions cannot capture (and roll back) unrelated writes from
-  // the deposit relayer or the L1 tx store, which share the main connection. WAL (set at migrate) lets the two
-  // connections write concurrently, each waiting out the other via busy_timeout. `:memory:` databases cannot be
-  // shared across connections, so those reuse the main one.
+  // the deposit relayer, which shares the main connection. WAL (set at migrate) lets the two connections write
+  // concurrently, each waiting out the other via busy_timeout. `:memory:` databases cannot be shared across
+  // connections, so those reuse the main one.
   async createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore> {
     let db = this.db;
     if (this.filename !== ':memory:') {
@@ -588,45 +513,6 @@ export class SqliteStateStore implements StateStore {
       this.extraConnections.push(db);
     }
     return SqliteWithdrawalJobStore.create(db, portals);
-  }
-
-  async upsertDepositTxLink(link: DepositTxLink): Promise<void> {
-    await this.db.run(
-      `
-        INSERT INTO deposit_tx_link
-          (deposit_address, token, account, state_id, tx_hash, submitted_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(deposit_address, token) DO UPDATE SET
-          account = excluded.account,
-          state_id = excluded.state_id,
-          tx_hash = excluded.tx_hash,
-          submitted_at = excluded.submitted_at
-      `,
-      normalizeAddress(link.sipa),
-      normalizeAddress(link.token),
-      link.account.toLowerCase(),
-      link.stateId,
-      normalizeHash(link.txHash),
-      iso(link.submittedAt),
-    );
-  }
-
-  async getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined> {
-    const row = await this.db.get<Row>(
-      'SELECT * FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
-      normalizeAddress(target.sipa),
-      normalizeAddress(target.token),
-    );
-    return row ? depositTxLinkFromRow(row) : undefined;
-  }
-
-  async deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean> {
-    const result = await this.db.run(
-      'DELETE FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
-      normalizeAddress(target.sipa),
-      normalizeAddress(target.token),
-    );
-    return (result.changes ?? 0) > 0;
   }
 
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
@@ -733,42 +619,6 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async upsertL1OperationTxLink(link: L1OperationTxLink): Promise<void> {
-    await this.db.run(
-      `
-        INSERT INTO l1_operation_tx_link
-          (operation_id, account, state_id, tx_hash, submitted_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(operation_id) DO UPDATE SET
-          account = excluded.account,
-          state_id = excluded.state_id,
-          tx_hash = excluded.tx_hash,
-          submitted_at = excluded.submitted_at
-      `,
-      link.operationId.toLowerCase(),
-      link.account.toLowerCase(),
-      link.stateId,
-      normalizeHash(link.txHash),
-      iso(link.submittedAt),
-    );
-  }
-
-  async getL1OperationTxLink(operationId: Hex): Promise<L1OperationTxLink | undefined> {
-    const row = await this.db.get<Row>(
-      'SELECT * FROM l1_operation_tx_link WHERE operation_id = ?',
-      operationId.toLowerCase(),
-    );
-    return row ? l1OperationTxLinkFromRow(row) : undefined;
-  }
-
-  async deleteL1OperationTxLink(operationId: Hex): Promise<boolean> {
-    const result = await this.db.run(
-      'DELETE FROM l1_operation_tx_link WHERE operation_id = ?',
-      operationId.toLowerCase(),
-    );
-    return (result.changes ?? 0) > 0;
-  }
-
   private async migrate(): Promise<void> {
     await this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -846,33 +696,6 @@ export class SqliteStateStore implements StateStore {
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS l1_tx_states (
-        account TEXT NOT NULL,
-        id INTEGER NOT NULL,
-        status INTEGER NOT NULL,
-        nonce INTEGER NOT NULL,
-        state_json TEXT NOT NULL,
-        PRIMARY KEY (account, id)
-      );
-
-      CREATE TABLE IF NOT EXISTS l1_tx_state_seq (
-        account TEXT PRIMARY KEY,
-        next_id INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS deposit_tx_link (
-        deposit_address TEXT NOT NULL,
-        token TEXT NOT NULL,
-        account TEXT NOT NULL,
-        state_id INTEGER NOT NULL,
-        tx_hash TEXT NOT NULL,
-        submitted_at TEXT NOT NULL,
-        PRIMARY KEY (deposit_address, token)
-      );
-
-      CREATE INDEX IF NOT EXISTS deposit_tx_link_state_idx
-        ON deposit_tx_link(account, state_id);
-
       CREATE TABLE IF NOT EXISTS pending_l1_operations (
         operation_id TEXT PRIMARY KEY,
         sipa_broadcaster TEXT NOT NULL,
@@ -892,14 +715,6 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
-
-      CREATE TABLE IF NOT EXISTS l1_operation_tx_link (
-        operation_id TEXT PRIMARY KEY,
-        account TEXT NOT NULL,
-        state_id INTEGER NOT NULL,
-        tx_hash TEXT NOT NULL,
-        submitted_at TEXT NOT NULL
-      );
     `);
   }
 }
@@ -1001,63 +816,6 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
-}
-
-function l1OperationTxLinkFromRow(row: Row): L1OperationTxLink {
-  return {
-    operationId: stringField(row, 'operation_id') as Hex,
-    account: stringField(row, 'account'),
-    stateId: numberField(row, 'state_id'),
-    txHash: stringField(row, 'tx_hash') as Hex,
-    submittedAt: dateField(row, 'submitted_at'),
-  };
-}
-
-function depositTxLinkFromRow(row: Row): DepositTxLink {
-  return {
-    sipa: EthAddress.fromString(stringField(row, 'deposit_address')),
-    token: EthAddress.fromString(stringField(row, 'token')),
-    account: stringField(row, 'account'),
-    stateId: numberField(row, 'state_id'),
-    txHash: stringField(row, 'tx_hash') as Hex,
-    submittedAt: dateField(row, 'submitted_at'),
-  };
-}
-
-const encodeBigintAndDateJsonTags = function (this: Record<string, unknown>, key: string, value: unknown): unknown {
-  const raw = key === '' ? value : this[key];
-  if (typeof raw === 'bigint') {
-    return { $bigint: raw.toString() };
-  }
-  if (raw instanceof Date) {
-    return { $date: raw.toISOString() };
-  }
-  return value;
-};
-
-function decodeBigintAndDateJsonTags(_key: string, value: unknown): unknown {
-  if (value !== null && typeof value === 'object') {
-    const tagged = value as Record<string, unknown>;
-    if (typeof tagged.$bigint === 'string' && Object.keys(tagged).length === 1) {
-      return BigInt(tagged.$bigint);
-    }
-    if (typeof tagged.$date === 'string' && Object.keys(tagged).length === 1) {
-      return new Date(tagged.$date);
-    }
-  }
-  return value;
-}
-
-function serializeState(state: L1TxState): string {
-  // Drop properties we're not interested in.
-  const { request, blobInputs: _blobInputs, ...rest } = state;
-  const { abi: _abi, ...requestWithoutAbi } = request;
-  return JSON.stringify({ ...rest, request: requestWithoutAbi }, encodeBigintAndDateJsonTags);
-}
-
-function deserializeState(json: string): L1TxState {
-  const parsed = JSON.parse(json, decodeBigintAndDateJsonTags) as Omit<L1TxState, 'blobInputs'>;
-  return { ...parsed, blobInputs: undefined };
 }
 
 function pendingSweepReasonSql(): string {

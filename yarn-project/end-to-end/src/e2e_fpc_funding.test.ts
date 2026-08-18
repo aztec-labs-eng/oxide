@@ -21,7 +21,7 @@ import {
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -62,7 +62,7 @@ describe('e2e_fpc_funding', () => {
       const { accounts, deployL1ContractsValues, aztecNode, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
       const chainId = BigInt(l1Client.chain.id);
-      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const readL1RpcUrl = getL1RpcUrl(rollupSetup);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(9);
       const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
@@ -140,7 +140,8 @@ describe('e2e_fpc_funding', () => {
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
           version: 'local',
-          l1RpcUrl,
+          readL1RpcUrl,
+          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
           modes: ['fpc-funding'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },

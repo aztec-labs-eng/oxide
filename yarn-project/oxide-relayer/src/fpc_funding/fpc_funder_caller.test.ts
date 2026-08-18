@@ -38,12 +38,11 @@ function buildCaller(
   });
 
   const sendTransactionWithGasPrice = jest.fn((_request: unknown, _gas: unknown, _fee: unknown) =>
-    Promise.resolve({ txHash: `0x${'11'.repeat(32)}` as Hex, state: { id: 0, nonce: 0 } }),
+    Promise.resolve({ txHash: `0x${'11'.repeat(32)}` as Hex, state: { id: 0, nonce: 0 }, settled: Promise.resolve() }),
   );
 
   const l1TxUtils = {
     sendTransactionWithGasPrice,
-    monitor: jest.fn(() => Promise.resolve()),
     estimateGas: jest.fn(() => Promise.resolve(overrides.gasLimit ?? 100_000n)),
     getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
@@ -76,7 +75,7 @@ describe('FpcFunderCaller', () => {
   it('submits through the executor with the break-even floor as minPayout', async () => {
     // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
     // maxFeePerGas (1). The 1e18 bounty is far above it.
-    const { caller, sendTransactionWithGasPrice, simulateContract, l1TxUtils } = buildCaller();
+    const { caller, sendTransactionWithGasPrice, simulateContract } = buildCaller();
 
     await caller.runOnce();
 
@@ -97,7 +96,6 @@ describe('FpcFunderCaller', () => {
     expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
     expect(minPayout).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
     expect(gasConfig.gasLimit).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
-    expect(l1TxUtils.monitor as jest.Mock).toHaveBeenCalledTimes(1);
   });
 
   it('estimates gas against a zero floor', async () => {

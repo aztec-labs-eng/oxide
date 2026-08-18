@@ -13,7 +13,7 @@ const REQUIRED_ARGS = [
   'https://manifest.example/prod.json',
   '--version',
   'v4',
-  '--l1-rpc',
+  '--read-l1-rpc',
   'https://rpc.example',
   '--aztec-node',
   'https://aztec.example',
@@ -54,7 +54,7 @@ describe('createCliProgram', () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
-      L1_RPC_URL: 'https://rpc.example',
+      READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -63,11 +63,25 @@ describe('createCliProgram', () => {
 
     expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
     expect(config.version).toBe('v4');
-    expect(config.l1RpcUrl).toBe('https://rpc.example');
+    expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.proverNodeUrl).toBe('https://prover.example');
     expect(config.signer.backend).toBe('env');
     expect(config.disableSubmission).toBe(true);
+  });
+
+  it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
+    const config = await parseRunConfig([], {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_VERSION: 'v4',
+      L1_RPC_URL: 'https://legacy-rpc.example',
+      AZTEC_NODE_URL: 'https://aztec.example',
+      L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
+      OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
+      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
+    });
+
+    expect(config.readL1RpcUrl).toBe('https://legacy-rpc.example');
   });
 
   it('parses the optional prover node URL from CLI flags', async () => {
@@ -107,7 +121,7 @@ describe('createCliProgram', () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
-      L1_RPC_URL: 'https://rpc.example',
+      READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
@@ -147,7 +161,7 @@ describe('createCliProgram', () => {
       'https://manifest.example/prod.json',
       '--version',
       'v4',
-      '--l1-rpc',
+      '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',
       'https://aztec.example',
@@ -164,7 +178,7 @@ describe('createCliProgram', () => {
       'https://manifest.example/prod.json',
       '--version',
       'v4',
-      '--l1-rpc',
+      '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',
       'https://aztec.example',
@@ -286,6 +300,23 @@ describe('createCliProgram', () => {
     await expect(
       parseRunConfig([...REQUIRED_ARGS, '--predicate-verification-hash', 'x-managed-policy-abc'], {}),
     ).rejects.toThrow(/predicate-api-key/);
+  });
+
+  it('defaults the Flashbots block range and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.flashbotsBlockRange).toBe(5);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '10'], {});
+    expect(fromFlag.flashbotsBlockRange).toBe(10);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE: '25' });
+    expect(fromEnv.flashbotsBlockRange).toBe(25);
+  });
+
+  it('rejects a non-positive Flashbots block range', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '0'], {})).rejects.toThrow(
+      /positive integer/,
+    );
   });
 
   it('defaults the deposit poll interval and accepts CLI/env overrides', async () => {

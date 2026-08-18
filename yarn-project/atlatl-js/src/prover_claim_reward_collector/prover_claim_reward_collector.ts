@@ -115,6 +115,8 @@ export class ProverClaimRewardCollector {
   }
 
   static async create(options: ProverClaimRewardCollectorCreateOptions): Promise<ProverClaimRewardCollector> {
+    // TODO(benesjan): base defaults apply here, including `cancelTxOnTimeout: true`; align the config if this
+    // collector ever runs inside the oxide-relayer, which never sends cancellations.
     const l1TxUtils = createL1TxUtils(options.l1Signer);
     const l1Client = l1TxUtils.client;
 

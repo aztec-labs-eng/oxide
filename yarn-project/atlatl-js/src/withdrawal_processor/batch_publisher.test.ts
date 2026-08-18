@@ -126,7 +126,7 @@ describe('BatchPublisher', () => {
     jest.spyOn(l1TxUtils, 'getGasPrice').mockImplementation((() => getGasPrice()) as any);
     jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation(((...args: any[]) => estimateGas(...args)) as any);
     jest
-      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
+      .spyOn(l1TxUtils, 'sendTransactionWithGasPrice')
       .mockImplementation(((...args: any[]) => sendWithGasPrice(...args)) as any);
 
     return new BatchPublisher({
@@ -170,7 +170,7 @@ describe('BatchPublisher', () => {
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
     estimateGas = jest.fn(() => Promise.resolve(MIN_PAYOUT_0_GAS_ESTIMATE));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 5n }));
-    sendWithGasPrice = jest.fn(() => Promise.resolve({ receipt: {}, state: {} }));
+    sendWithGasPrice = jest.fn(() => Promise.resolve({ txHash: '0x1', state: {}, settled: Promise.resolve({}) }));
     weiToUSD = jest.fn(() => Promise.resolve(0n));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onError = jest.fn();
@@ -246,8 +246,15 @@ describe('BatchPublisher', () => {
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
   });
 
+  // An expiry surfaces through `settled`, not the send call: the broadcast succeeds and the tx times out later.
+  const expiredSend = () => {
+    const settled = Promise.reject(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    settled.catch(() => undefined); // pre-handled branch, like the real QueuedL1TxUtils provides
+    return Promise.resolve({ txHash: '0x1', state: {}, settled });
+  };
+
   it('returns the batch to proven without burning a retry when the tx expires before it is included', async () => {
-    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    sendWithGasPrice.mockImplementationOnce(expiredSend);
     const job = await seedCandidate(1n);
 
     await publish([job]);
@@ -261,7 +268,7 @@ describe('BatchPublisher', () => {
   });
 
   it('deletes the jobs of an expired batch whose messages were consumed after the timeout', async () => {
-    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    sendWithGasPrice.mockImplementationOnce(expiredSend);
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
     const job = await seedCandidate(1n);
 
