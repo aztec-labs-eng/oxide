@@ -93,7 +93,7 @@ export class QueuedL1TxUtils extends L1TxUtils {
    * cancellation flow, so it must happen here.
    */
   protected override async attemptTxCancellation(state: L1TxState): Promise<void> {
-    this.logger.warn(`Not cancelling timed out L1 transaction with nonce ${state.nonce}: cancellations are disabled`, {
+    this.logger.warn(`L1 transaction with nonce ${state.nonce} was not mined before it expired`, {
       nonce: state.nonce,
       txHashes: state.txHashes,
     });
