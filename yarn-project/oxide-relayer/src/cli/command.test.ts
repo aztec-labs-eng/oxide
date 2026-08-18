@@ -70,6 +70,20 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
+  it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
+    const config = await parseRunConfig([], {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_VERSION: 'v4',
+      L1_RPC_URL: 'https://legacy-rpc.example',
+      AZTEC_NODE_URL: 'https://aztec.example',
+      L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
+      OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
+      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
+    });
+
+    expect(config.readL1RpcUrl).toBe('https://legacy-rpc.example');
+  });
+
   it('parses the optional prover node URL from CLI flags', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--prover-node-url', 'https://prover.example'], {});
 

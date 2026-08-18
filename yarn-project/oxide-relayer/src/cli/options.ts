@@ -20,6 +20,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'OXIDE_VERSION',
   'READ_L1_RPC_URL',
+  'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
   'AZTEC_NODE_URL',
@@ -88,7 +89,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
     env: 'READ_L1_RPC_URL',
-    fallback: ['ETHEREUM_HOST'],
+    fallback: ['L1_RPC_URL', 'ETHEREUM_HOST'],
   },
   {
     flags: '--flashbots-block-range <blocks>',
