@@ -1,23 +1,9 @@
 /**
  * Builds everything the relayer needs to send an L1 tx: the signing client and the `L1TxUtils` config whose
- * expiry matches the endpoint that client submits to. The two come from one call because they come from one
- * number — the drop window resolved in `l1_submission_rpc.ts`.
+ * expiry matches the endpoint that client submits to.
  *
- * Flashbots Protect exists to accept transactions, not to serve reads: it is a free public endpoint that meters
- * reads and carries no SLA, while the reads around a submission (log ingestion, outbox checks, pricing, gas
- * estimation, the tx monitor loop) are continuous and heavy. So the client splits by RPC method instead of by
- * object: `eth_sendRawTransaction` goes to `submissionL1RpcUrl` and every other call goes to `readL1RpcUrl`.
- *
- * Splitting inside the transport keeps `QueuedL1TxUtils` and everything below it on one client, so no caller has
- * to know which endpoint its read belongs on, and no read can reach the relay by picking the wrong client.
- *
- * Two invariants make the routing safe:
- * - The relayer signs locally (see `resolveSignerSource`), so the send path emits `eth_sendRawTransaction` and
- *   nothing else ever reaches the relay.
- * - The tx monitor loop's `getTransactionCount({ blockTag: 'pending' })` now comes from a public RPC, which
- *   cannot see a private in-flight tx. That count is only read in `L1TxUtils`'s cancellation branch, and this
- *   relayer never sends a cancellation (`cancelTxOnTimeout: false`; `QueuedL1TxUtils` never sends one). The
- *   load-bearing `blockTag: 'latest'` count and the receipt lookups are on-chain state, identical on any RPC.
+ * Flashbots Protect exists to accept transactions while reads are routed through a different RPC. This is done to
+ * avoid rate limitting.
  */
 import { createExtendedL1Client, makeL1HttpTransport } from '@aztec/ethereum/client';
 import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
