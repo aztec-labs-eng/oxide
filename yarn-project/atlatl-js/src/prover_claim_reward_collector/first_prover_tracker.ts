@@ -11,7 +11,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 import { FirstProverRecordedEvent, PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { getFullCheckpoints } from '../node_block_stream_source.js';
-import { ProverClaimStore } from './store.js';
+import { oldestRelevantCaptureTimestamp } from './capture_scan_floor.js';
 
 export interface CapturedRange {
   epoch: EpochNumber;
@@ -22,6 +22,7 @@ export interface CapturedRange {
 }
 
 export interface FirstProverHandlers {
+  /** Accept a captured range. Resolves once the range is taken, not once its claims are done with. */
   onRange(range: CapturedRange): Promise<void>;
 }
 
@@ -30,7 +31,6 @@ export interface FirstProverTrackerOptions {
   pool: PoolContract;
   rollup: RollupContract;
   node: AztecNode;
-  store: ProverClaimStore;
   /** First L1 block to scan FirstProverRecorded events from. */
   fromBlock: bigint;
   /** Only act on events buried at least this many L1 blocks, so shallow reorgs never reach us. */
@@ -39,6 +39,8 @@ export interface FirstProverTrackerOptions {
   maxBlockRange: bigint;
   /** Wait between polls once caught up to the confirmed head. */
   pollIntervalMs: number;
+  /** Size of the rollup's circular checkpoint-log buffer. */
+  roundaboutSize: number;
   log?: Logger;
 }
 
@@ -69,37 +71,9 @@ export class FirstProverTracker {
     const head = await this.options.pool.client.getBlockNumber();
     this.cursor = minBigint(this.cursor, maxBigint(head - this.options.confirmations, -1n));
 
-    const lastProcessed = await this.options.store.getLastProcessedCheckpoint();
-    if (lastProcessed === undefined) {
-      // Fresh start: a capture (by any prover) before fromBlock may be the boundary for the first
-      // range we emit, so seed it from the blocks below fromBlock rather than assuming none.
-      this.highestCaptured = await this.highestCapturedUpTo(0n, this.cursor, this.highestCaptured);
-    } else {
-      const [capture] = await this.options.pool.getFirstProverRecordedEvents({
-        prover: this.options.proverId,
-        checkpointNumber: lastProcessed,
-      });
-      if (!capture) {
-        throw new Error(`No FirstProverRecorded event found for last processed checkpoint ${lastProcessed}`);
-      }
-      if (this.cursor > capture.l1BlockNumber) {
-        this.log.warn(
-          `fromBlock ${this.options.fromBlock} is past the resume point ${capture.l1BlockNumber + 1n}; ` +
-            `captures in the skipped blocks only set the range boundary and their own ranges are not emitted`,
-        );
-        this.highestCaptured = await this.highestCapturedUpTo(capture.l1BlockNumber, this.cursor, lastProcessed);
-      } else {
-        this.cursor = capture.l1BlockNumber;
-        this.highestCaptured = lastProcessed;
-        // The scan resumes at the next block, so replay captures recorded after ours in the same L1 block:
-        // ours emit their ranges, and any prover's advances the boundary for the next range.
-        const sameBlock = await this.options.pool.getFirstProverRecordedEvents({
-          fromBlock: this.cursor,
-          toBlock: this.cursor,
-        });
-        this.processEvents(sameBlock.filter(e => e.checkpointNumber > lastProcessed));
-      }
-    }
+    // A capture (by any prover) before fromBlock may be the boundary for the first range we emit, so seed it
+    // from the blocks below fromBlock rather than assuming none.
+    this.highestCaptured = await this.highestCapturedUpTo(0n, this.cursor, this.highestCaptured);
 
     // Begin emitting ranges. The first poll runs immediately.
     this.queue.start();
@@ -121,19 +95,12 @@ export class FirstProverTracker {
       return floor;
     }
     // A capture only sets the boundary if it can share an epoch with one we later emit, and emitRange clamps any
-    // older boundary to the epoch start. Same-epoch captures land within the epoch's proving lifetime, so stop the
-    // backward scan once a chunk's top block predates that lifetime.
-    const [epochDuration, slotDuration, proofSubmissionEpochs] = await Promise.all([
-      this.options.rollup.getEpochDuration(),
-      this.options.rollup.getSlotDuration(),
-      this.options.rollup.getProofSubmissionEpochs(),
-    ]);
-    const lifetimeSeconds = BigInt(epochDuration * slotDuration * (2 + proofSubmissionEpochs));
-    const topTs = (await this.options.pool.client.getBlock({ blockNumber: toBlock })).timestamp;
-    const floorTs = topTs - lifetimeSeconds;
+    // older boundary to the epoch start. No relevant capture predates the floor, so stop the backward scan once a
+    // chunk's top block does. Pinning at `toBlock` (at most the confirmed head) can only lower the floor.
+    const floorTs = await oldestRelevantCaptureTimestamp(this.options.rollup, this.options.roundaboutSize, toBlock);
 
     for (let to = toBlock; to >= fromBlock; to -= this.options.maxBlockRange) {
-      const toTs = to === toBlock ? topTs : (await this.options.pool.client.getBlock({ blockNumber: to })).timestamp;
+      const toTs = (await this.options.pool.client.getBlock({ blockNumber: to })).timestamp;
       if (toTs < floorTs) {
         return floor;
       }
@@ -196,7 +163,7 @@ export class FirstProverTracker {
       .put(() => this.emitRange(captured, lastCaptured))
       .catch(error => {
         this.log.error(`Failed to process captured range ${captured}: ${error}`);
-        // Halt so progress never advances past a failed range; a restart resumes from the persisted checkpoint.
+        // Halt so no later range is emitted past a failed one; a restart replays the whole claimable window.
         void this.stop();
       });
   }
@@ -205,12 +172,35 @@ export class FirstProverTracker {
     if (this.stopped) {
       return;
     }
-    const epoch = await this.options.rollup.getEpochNumberForCheckpoint(captured);
+
+    // The rollup keeps a checkpoint's log only while `pending < checkpoint + roundaboutSize`. Past that the
+    // epoch lookup below reverts, and so would every claim in this range. Skip it instead of halting: a capture
+    // that can never be read again must not block the captures behind it.
+    if (await this.#isCheckpointLogOverwritten(captured)) {
+      this.log.error(
+        `Skipping capture at checkpoint ${captured}: the rollup has overwritten its checkpoint log, so the ` +
+          `prover tips in this range can no longer be claimed`,
+      );
+      return;
+    }
+
+    let epoch: EpochNumber;
+    try {
+      epoch = await this.options.rollup.getEpochNumberForCheckpoint(captured);
+    } catch (error) {
+      // The pending tip can cross the overwrite boundary between the check above and this call. Re-check, so
+      // that race skips the range rather than halting the tracker.
+      if (await this.#isCheckpointLogOverwritten(captured)) {
+        this.log.error(`Skipping capture at checkpoint ${captured}: its checkpoint log was overwritten mid-read`);
+        return;
+      }
+      throw error;
+    }
     const prefix = (await this.options.node.getCheckpointsData({ epoch })).filter(
       data => data.checkpointNumber <= captured,
     );
     // The capture is on-chain, so the proven prefix must exist. Missing or short data means the node lags L1;
-    // throw so the queue halts and a restart retries from the persisted checkpoint, never skipping a capture.
+    // throw so the queue halts and a restart retries the range, never skipping a capture.
     if (prefix.length === 0 || prefix[prefix.length - 1].checkpointNumber !== captured) {
       throw new Error(`Node has no checkpoint data for epoch ${epoch} up to ${captured}; retry once it catches up`);
     }
@@ -225,5 +215,11 @@ export class FirstProverTracker {
     const range: CapturedRange = { epoch, rangeStartCheckpoint, epochCheckpoints };
     this.log.info(`Captured ${epoch}:[${rangeStartCheckpoint}, ${captured}] for prover ${this.options.proverId}`);
     await this.handlers!.onRange(range);
+  }
+
+  /** True once the rollup's circular buffer has overwritten `checkpoint`'s log, making it unreadable. */
+  async #isCheckpointLogOverwritten(checkpoint: CheckpointNumber): Promise<boolean> {
+    const pending = await this.options.rollup.getCheckpointNumber();
+    return pending >= checkpoint + this.options.roundaboutSize;
   }
 }

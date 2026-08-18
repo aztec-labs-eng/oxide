@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding'] as const;
+export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding', 'prover-claims'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */

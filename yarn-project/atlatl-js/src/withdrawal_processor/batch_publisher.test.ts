@@ -303,7 +303,7 @@ describe('BatchPublisher', () => {
     expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
     // A payout below break-even is a price event: the job goes back to proven with its retry budget intact. The
-    // profit manager sees an unchanged proven set and backs the Portal off, so it is not re-quoted every poll.
+    // batch submitter sees an unchanged proven set and backs the Portal off, so it is not re-quoted every poll.
     const [deferred] = await store.getJobs();
     expect(deferred.status).toBe('proven');
     expect(deferred.retries).toBe(0);

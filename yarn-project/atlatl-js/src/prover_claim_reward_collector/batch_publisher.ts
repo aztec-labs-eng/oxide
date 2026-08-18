@@ -1,4 +1,3 @@
-import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
@@ -9,12 +8,15 @@ import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contract
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
+import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
 export interface BatchPublisherOptions {
   pool: PoolContract;
-  l1TxUtils: L1TxUtils;
+  // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
+  // to be the address captured in `$firstProver`.
+  l1TxUtils: QueuedL1TxUtils;
   // Block depth a claim tx must reach before its `confirmed` promise resolves. 0n confirms at the first mined receipt
   // (dev/e2e).
   confirmations: bigint;
@@ -28,8 +30,6 @@ export class BatchPublisher {
   private readonly queue = new SerialQueue();
   private readonly log: Logger;
   private stopped = false;
-  // Confirmations are observed serially in submission order; an earlier failure poisons every later `confirmed`.
-  private confirmationChain: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BatchPublisherOptions) {
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
@@ -48,9 +48,8 @@ export class BatchPublisher {
   // The returned `confirmed` resolves once the tx is `confirmations` deep.
   async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
     const receipt = await this.queue.put(() => this.submit(portal, claims));
-    this.confirmationChain = this.confirmationChain.then(() => this.awaitConfirmations(receipt));
-    const confirmed = this.confirmationChain;
-    // Keep an abandoned chain from surfacing as an unhandled rejection; the returned promise still rejects for callers.
+    const confirmed = this.awaitConfirmations(receipt);
+    // Keep an unawaited `confirmed` from surfacing as an unhandled rejection; the returned promise still rejects.
     void confirmed.catch(() => {});
     return { confirmed };
   }
@@ -70,21 +69,22 @@ export class BatchPublisher {
     const data: Hex = encodeFunctionData({ abi: PoolAbi, functionName: 'processProverClaims', args });
 
     this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
-    const { receipt } = await this.options.l1TxUtils.sendAndMonitorTransaction({
+    const { settled } = await this.options.l1TxUtils.sendTransaction({
       to: this.options.pool.address.toString(),
       data,
     });
-    return receipt;
+    const receipt = await settled;
+    return {
+      blockNumber: receipt.blockNumber,
+      transactionHash: receipt.transactionHash,
+      status: receipt.status,
+    };
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
-  // reorg that drops or reverts it throws (halting the builder before it persists the checkpoint) and a re-mine into a
-  // different block restarts the depth count from there.
-  private async awaitConfirmations(receipt: {
-    blockNumber: bigint;
-    transactionHash: Hex;
-    status: 'success' | 'reverted';
-  }): Promise<void> {
+  // reorg that drops or reverts it throws (so the pool re-claims its batch) and a re-mine into a different block
+  // restarts the depth count from there.
+  private async awaitConfirmations(receipt: MinedReceipt): Promise<void> {
     if (this.options.confirmations === 0n) {
       return;
     }
@@ -103,7 +103,7 @@ export class BatchPublisher {
         if (fresh.blockNumber === receipt.blockNumber) {
           return;
         }
-        receipt = fresh;
+        receipt = { blockNumber: fresh.blockNumber, transactionHash: fresh.transactionHash, status: fresh.status };
       } else {
         await sleep(pollIntervalMs);
       }

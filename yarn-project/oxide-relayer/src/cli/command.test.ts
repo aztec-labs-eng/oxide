@@ -24,6 +24,12 @@ const REQUIRED_ARGS = [
 ];
 
 describe('createCliProgram', () => {
+  it('accepts the prover-claims mode', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'prover-claims'], {});
+
+    expect(config.modes).toEqual(['prover-claims']);
+  });
+
   it('parses public docker one-liner flags', async () => {
     const config = await parseRunConfig(
       [

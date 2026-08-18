@@ -1,51 +1,47 @@
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { RollupContract } from '@aztec/ethereum/contracts/rollup';
+import { ViemClient } from '@aztec/ethereum/types';
+import { maxBigint } from '@aztec/foundation/bigint';
 import { Logger, createLogger } from '@aztec/foundation/log';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
-
-import { ProverClaimStore } from './store.js';
+import { oldestRelevantCaptureTimestamp } from './capture_scan_floor.js';
 
 export interface ResolveStartBlockOptions {
-  pool: PoolContract;
-  store: ProverClaimStore;
-  proverId: EthAddress;
-  /** Capture to start from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
-  startCheckpoint?: CheckpointNumber;
+  client: ViemClient;
+  rollup: RollupContract;
+  /** Size of the rollup's circular checkpoint-log buffer. */
+  roundaboutSize: number;
+  /** Blocks stepped per probe. The block returned can be up to one step below the window it looks for. */
+  maxBlockRange: bigint;
   log?: Logger;
 }
 
 /**
  * The L1 block the FirstProverTracker should scan from.
- * Picked from `startCheckpoint` > persisted state > earliest capture > current head.
+ *
+ * The collector keeps no progress across restarts: a claim outlives at most one checkpoint-log window, so every
+ * start replays whatever is still claimable and rediscovers it. Replay costs nothing but RPC reads, since the
+ * batch submitter drops claims already recorded on chain before it builds a batch.
+ *
+ * The walk steps back from the head until a block predates the floor: the epoch start of the oldest checkpoint
+ * the rollup can still read. Starting a step early only lengthens the first scan; starting late would forfeit a
+ * claimable capture.
  */
 export async function resolveStartBlock(opts: ResolveStartBlockOptions): Promise<bigint> {
-  const { pool, store, proverId, startCheckpoint } = opts;
+  const { client, maxBlockRange } = opts;
   const log = opts.log ?? createLogger('atlatl:start-block-resolver');
 
-  if (startCheckpoint !== undefined) {
-    const [capture] = await pool.getFirstProverRecordedEvents({ prover: proverId, checkpointNumber: startCheckpoint });
-    if (!capture) {
-      throw new Error(
-        `No FirstProverRecorded capture for prover ${proverId} at checkpoint ${startCheckpoint}; ` +
-          `startCheckpoint must be one of the prover's own captures`,
-      );
+  const head = await client.getBlockNumber();
+  const floorTs = await oldestRelevantCaptureTimestamp(opts.rollup, opts.roundaboutSize, head);
+
+  let block = head;
+  while (block > 0n) {
+    block = maxBigint(block - maxBlockRange, 0n);
+    const { timestamp } = await client.getBlock({ blockNumber: block });
+    if (timestamp <= floorTs) {
+      break;
     }
-    return capture.l1BlockNumber;
   }
 
-  if ((await store.getLastProcessedCheckpoint()) !== undefined) {
-    // When a persisted checkpoint exists and is used in the tracker's resume path, any fromBlock at or below the
-    // resume point is ignored. Returning 0 so it won't surpass the resume point.
-    return 0n;
-  }
-
-  const captures = await pool.getFirstProverRecordedEvents({ prover: proverId });
-  // No captures means no historical rewards; skip all history and start at the head.
-  if (captures.length === 0) {
-    log.debug(`No captures for prover ${proverId}; starting from the current head`);
-    return await pool.client.getBlockNumber();
-  }
-
-  return captures[0].l1BlockNumber;
+  log.debug(`Scanning first-prover captures from L1 block ${block} (head ${head})`);
+  return block;
 }

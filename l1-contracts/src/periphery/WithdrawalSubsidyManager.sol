@@ -125,8 +125,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   /// @notice Quote the subsidy for a batch of prover claims: a flat configured amount per claim.
-  /// @dev Prover claims do not use the gas-cost model as the prover claim submitter waits for a low gas price, where
-  ///      a claim batch costs almost nothing. The flat amount is the incentive solely for early proof submission.
   function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
     uint256 quoted = _numClaims * $subsidyPerProverClaim;
     return Math.min(TOKEN.balanceOf(address(this)), quoted);

@@ -1,6 +1,7 @@
 import {
   type GasPrice,
   type L1BlobInputs,
+  type L1SignerSource,
   type L1TxConfig,
   type L1TxRequest,
   type L1TxState,
@@ -9,7 +10,6 @@ import {
   TxUtilsState,
   resolveSignerSource,
 } from '@aztec/ethereum/l1-tx-utils';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
 import type { Hex, TransactionReceipt } from 'viem';
 
@@ -116,10 +116,7 @@ export class QueuedL1TxUtils extends L1TxUtils {
   }
 }
 
-export function createQueuedL1TxUtils(
-  wallet: ExtendedViemWalletClient,
-  config?: Partial<L1TxUtilsConfig>,
-): QueuedL1TxUtils {
+export function createQueuedL1TxUtils(wallet: L1SignerSource, config?: Partial<L1TxUtilsConfig>): QueuedL1TxUtils {
   const { client, address, signingCallback } = resolveSignerSource(wallet);
   // This class never sends cancellations; force the config off regardless of what the caller supplies.
   const mergedConfig = { ...config, cancelTxOnTimeout: false };

@@ -1,91 +1,82 @@
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 
 import { resolveStartBlock } from './start_block_resolver.js';
 
-interface Recorded {
-  checkpointNumber: CheckpointNumber;
-  prover: EthAddress;
-  l1BlockNumber: bigint;
-}
-
 describe('resolveStartBlock', () => {
-  let prover: EthAddress;
+  const ROUNDABOUT_SIZE = 9;
 
-  beforeEach(() => {
-    prover = EthAddress.random();
-  });
-
-  const capture = (checkpoint: number, block: bigint, p = prover): Recorded => ({
-    checkpointNumber: CheckpointNumber(checkpoint),
-    prover: p,
-    l1BlockNumber: block,
-  });
-
-  const HEAD = 5000n;
-
-  // Serves FirstProverRecorded events filtered like the real Pool query. Every query is pushed to `queries`.
-  const makePool = (events: Recorded[]) => {
-    const queries: any[] = [];
+  // Serves one L1 second per block, so a timestamp floor translates to the same block number. Every probed block
+  // is pushed to `probes`.
+  const makeClient = (head: bigint) => {
+    const probes: bigint[] = [];
     return {
-      queries,
-      client: { getBlockNumber: () => Promise.resolve(HEAD) },
-      getFirstProverRecordedEvents: (args: any = {}) => {
-        queries.push(args);
-        const { prover: p, checkpointNumber } = args;
-        return Promise.resolve(
-          events.filter(
-            e =>
-              (p === undefined || e.prover.equals(p)) &&
-              (checkpointNumber === undefined || e.checkpointNumber === checkpointNumber),
-          ),
-        );
+      probes,
+      getBlockNumber: () => Promise.resolve(head),
+      getBlock: ({ blockNumber }: any) => {
+        probes.push(blockNumber);
+        return Promise.resolve({ timestamp: blockNumber });
       },
     } as any;
   };
 
-  const makeStore = (lastProcessed?: number) =>
-    ({
-      getLastProcessedCheckpoint: () =>
-        Promise.resolve(lastProcessed === undefined ? undefined : CheckpointNumber(lastProcessed)),
-    }) as any;
+  // Slot k starts at timestamp k * 10, an epoch holds 4 slots, and `checkpointSlots` maps a checkpoint to its
+  // slot. Every pinned rollup read is pushed to `calls`.
+  const makeRollup = (pending: number, checkpointSlots: Record<number, number>) => {
+    const calls: any[] = [];
+    return {
+      calls,
+      getCheckpointNumber: (opts: any) => {
+        calls.push(['getCheckpointNumber', opts]);
+        return Promise.resolve(pending);
+      },
+      getEpochDuration: () => Promise.resolve(4),
+      getCheckpoint: (n: number, opts: any) => {
+        calls.push(['getCheckpoint', n, opts]);
+        return Promise.resolve({ slotNumber: checkpointSlots[n] });
+      },
+      getEpochNumberForSlotNumber: (s: number) => Promise.resolve(Math.floor(s / 4)),
+      getTimestampForSlot: (s: number) => Promise.resolve(BigInt(s) * 10n),
+    } as any;
+  };
 
-  it('returns 0n and issues no pool query when a checkpoint is persisted and no startCheckpoint is given', async () => {
-    const pool = makePool([capture(5, 100n)]);
-    const block = await resolveStartBlock({ pool, store: makeStore(5), proverId: prover });
-    expect(block).toBe(0n);
-    expect(pool.queries).toHaveLength(0);
+  // Pending 20 puts the oldest readable checkpoint at 20 - 9 + 1 = 12. Its slot 50 sits in epoch 12, whose first
+  // slot 48 starts at timestamp 480: the floor. The chain checkpoints once per ~4 slots — the pace the old
+  // wall-clock heuristic misjudged.
+  const makeSlowRollup = () => makeRollup(20, { 12: 50 });
+
+  it('returns the first probe at or below the floor', async () => {
+    const client = makeClient(1000n);
+
+    // The step reaches below the floor of 480 on its own, so one probe below the head is enough.
+    const opts = { client, rollup: makeSlowRollup(), roundaboutSize: ROUNDABOUT_SIZE, maxBlockRange: 600n };
+    expect(await resolveStartBlock(opts)).toBe(400n);
+    expect(client.probes).toEqual([400n]);
   });
 
-  it('returns the capture block for a matching startCheckpoint', async () => {
-    const pool = makePool([capture(5, 100n), capture(15, 200n)]);
-    const block = await resolveStartBlock({
-      pool,
-      store: makeStore(),
-      proverId: prover,
-      startCheckpoint: CheckpointNumber(15),
-    });
-    expect(block).toBe(200n);
+  it('steps back until it is past the floor when one step is not enough', async () => {
+    const client = makeClient(1000n);
+
+    // Blocks 800 and 600 are still above the floor of 480; 400 is the first one at or below it.
+    const opts = { client, rollup: makeSlowRollup(), roundaboutSize: ROUNDABOUT_SIZE, maxBlockRange: 200n };
+    expect(await resolveStartBlock(opts)).toBe(400n);
+    expect(client.probes).toEqual([800n, 600n, 400n]);
   });
 
-  it('throws when startCheckpoint has no matching capture', async () => {
-    const pool = makePool([capture(5, 100n)]);
-    await expect(
-      resolveStartBlock({ pool, store: makeStore(), proverId: prover, startCheckpoint: CheckpointNumber(99) }),
-    ).rejects.toThrow(/99/);
+  it('floors at the rollup genesis on a young chain', async () => {
+    const client = makeClient(30n);
+
+    // With pending 3 every checkpoint is readable, so the oldest clamps to genesis checkpoint 0 at slot 0.
+    const rollup = makeRollup(3, { 0: 0 });
+    expect(await resolveStartBlock({ client, rollup, roundaboutSize: ROUNDABOUT_SIZE, maxBlockRange: 50n })).toBe(0n);
   });
 
-  it('auto: returns the earliest capture block when the prover has captures', async () => {
-    const pool = makePool([capture(5, 100n), capture(15, 200n), capture(25, 300n)]);
-    const block = await resolveStartBlock({ pool, store: makeStore(), proverId: prover });
-    expect(block).toBe(100n);
-  });
+  it('pins the pending read and the log read to the same block', async () => {
+    const client = makeClient(1000n);
+    const rollup = makeSlowRollup();
 
-  it('auto: returns the current head when the prover has no captures', async () => {
-    const pool = makePool([]);
-    const block = await resolveStartBlock({ pool, store: makeStore(), proverId: prover });
-    expect(block).toBe(HEAD);
+    await resolveStartBlock({ client, rollup, roundaboutSize: ROUNDABOUT_SIZE, maxBlockRange: 600n });
+
+    expect(rollup.calls).toContainEqual(['getCheckpointNumber', { blockNumber: 1000n }]);
+    expect(rollup.calls).toContainEqual(['getCheckpoint', 12, { blockNumber: 1000n }]);
   });
 });
