@@ -79,9 +79,7 @@ export async function resolveDeploymentEnvManifest(
   for (const deployment of [current, ...history]) {
     const portal = deployment.portal.toString().toLowerCase();
     if (portals.has(portal)) {
-      throw new Error(
-        `deployment env manifest ${opts.deploymentEnvManifestUrl} contains duplicate portal ${portal}.`,
-      );
+      throw new Error(`deployment env manifest ${opts.deploymentEnvManifestUrl} contains duplicate portal ${portal}.`);
     }
     portals.add(portal);
   }
