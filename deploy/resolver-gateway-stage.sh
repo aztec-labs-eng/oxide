@@ -26,9 +26,11 @@
 #                                values in function config would be readable via GetFunctionConfiguration)
 #   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
-#   MEMORY_SIZE_MB               default 5307 (3 vCPU; the proving budget)
+#   MEMORY_SIZE_MB               default 3008 (~1.7 vCPU; the proving budget). New AWS accounts cap Lambda
+#                                memory at 3008 MB until a quota increase, so the default must stay at or
+#                                below that mark or create-function fails on a fresh account
 #   TIMEOUT_S                    default 30 (the HTTP API ceiling)
-#   PROVER_THREADS               default 3 (one per vCPU at the memory above)
+#   PROVER_THREADS               default 2 (one per vCPU at the memory above, rounded up)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
@@ -40,9 +42,9 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
-MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-5307}"
+MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
-PROVER_THREADS="${PROVER_THREADS:-3}"
+PROVER_THREADS="${PROVER_THREADS:-2}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
