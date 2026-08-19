@@ -168,6 +168,8 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     uint256 badLength = Constants.MAX_CHECKPOINTS_PER_EPOCH + 1;
     claim.proofLength = badLength;
     uint256 proofCheckpointNumber = CHECKPOINT_NUMBER + badLength - PROOF_LENGTH;
+    // The checkpoint exists and its log is readable; it just belongs to a later epoch than the claim.
+    rollup.setCheckpoint(proofCheckpointNumber, bytes32(0), CLAIM_EPOCH + 1);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
@@ -409,5 +411,54 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     vm.prank(PROVER);
     pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
   }
-}
 
+  /// @dev The rollup keeps a checkpoint's log in a circular buffer. `assertFirstCheckpointInEpoch` reads the
+  ///      checkpoint before the epoch's first, so that predecessor decides how long a claim stays submittable:
+  ///      it works while `pending < (firstCheckpointInEpoch - 1) + ROUNDABOUT_SIZE`.
+  uint256 internal constant OLDEST_READ_CHECKPOINT = FIRST_CHECKPOINT_IN_EPOCH - 1;
+
+  function test_GivenPendingAtTheEdgeOfTheWindow_WhenProcessProverClaims_ThenStillClaims()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-claim-edge")
+  {
+    uint256 proverTip = 4 ether;
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0x1);
+    underlying.mint(address(portal), proverTip);
+
+    // The last pending tip that still keeps the epoch-boundary checkpoint's log readable.
+    rollup.setPendingCheckpointNumber(OLDEST_READ_CHECKPOINT + rollup.ROUNDABOUT_SIZE() - 1);
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
+
+    assertEq(underlying.balanceOf(PROVER), proverTip, "the last claimable checkpoint still pays");
+  }
+
+  function test_GivenPendingPastTheWindow_WhenProcessProverClaims_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-claim-expired")
+  {
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(4 ether, 0x1);
+    underlying.mint(address(portal), 4 ether);
+
+    // One past the edge: the epoch-boundary checkpoint has been overwritten, so the claim can never land again.
+    uint256 upperLimit = OLDEST_READ_CHECKPOINT + rollup.ROUNDABOUT_SIZE();
+    rollup.setPendingCheckpointNumber(upperLimit);
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+
+    vm.prank(PROVER);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.Rollup__UnavailableTempCheckpointLog.selector, OLDEST_READ_CHECKPOINT, upperLimit, upperLimit
+      )
+    );
+    pool.processProverClaims(portal, withdrawalSubsidyManager, batch);
+  }
+}

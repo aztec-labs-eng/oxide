@@ -70,7 +70,7 @@ const MIN_PAYOUT_TX_UTILS_CONFIG = {
 const MIN_PAYOUT_PROCESSOR_TIP = 15n * 10n ** 17n;
 const MIN_PAYOUT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MIN_PAYOUT_WITHDRAW_AMOUNT = 1_500n * 10n ** 18n;
-// Several profit-manager poll intervals: long enough that the job was priced and declined, not merely not-yet-seen.
+// Several batch-submitter poll intervals: long enough that the job was priced and declined, not merely not-yet-seen.
 const DECLINE_OBSERVATION_MS = 10_000;
 
 describe('e2e_atlatl_oxide_processor', () => {
@@ -116,7 +116,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
-      profitManagerOptions: { intervalMs: 500 },
+      jobBatchSubmitterOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
       ...overrides,
     });

@@ -24,6 +24,25 @@ const REQUIRED_ARGS = [
 ];
 
 describe('createCliProgram', () => {
+  it('accepts the epoch-proofs mode when a prover node URL is given', async () => {
+    const config = await parseRunConfig(
+      [...REQUIRED_ARGS, '--modes', 'epoch-proofs', '--prover-node-url', 'https://prover.example'],
+      {},
+    );
+
+    expect(config.modes).toEqual(['epoch-proofs']);
+  });
+
+  it('rejects the epoch-proofs mode without a prover node URL', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'epoch-proofs'], {})).rejects.toThrow(/prover-node-url/);
+  });
+
+  it('rejects the removed prover-claims mode', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'prover-claims'], {})).rejects.toThrow(
+      /invalid relayer mode/,
+    );
+  });
+
   it('parses public docker one-liner flags', async () => {
     const config = await parseRunConfig(
       [

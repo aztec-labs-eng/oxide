@@ -10,11 +10,10 @@ import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.j
 import type { QueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
 import {
   BatchingPolicy,
+  JobBatchSubmitterOptions,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
-  ProfitManagerOptions,
-  TransactionPolicy,
   TxSourceOptions,
   WithdrawalJobStore,
   WithdrawalProcessor,
@@ -24,12 +23,6 @@ import {
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
-
-// Cap withdrawal batches at 100 items unless the operator overrides it. Under this policy every
-// withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
-// that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
-// quotes. A fixed cap keeps the starting batch well inside the gas limit.
-const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
@@ -44,9 +37,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   batchingPolicy?: Partial<BatchingPolicy>;
   // Batch withdrawals even when the reward does not cover gas.
   allowUnprofitable: boolean;
-  transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
-  profitManagerOptions?: ProfitManagerOptions;
+  jobBatchSubmitterOptions?: JobBatchSubmitterOptions;
   // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
   sanctionsScreening?: PredicateScreenerConfig;
   // Times a job may be re-queued after a failed build or submission before it is dropped.
@@ -87,7 +79,7 @@ export class OxideTippedWithdrawalProcessor {
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...omitUndefined(config.batchingPolicy ?? {}) },
+      policy: omitUndefined(config.batchingPolicy ?? {}),
     };
 
     const processor = await WithdrawalProcessor.create({
@@ -98,9 +90,8 @@ export class OxideTippedWithdrawalProcessor {
       l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
       allowUnprofitable: config.allowUnprofitable,
-      transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,
-      profitManagerOptions: config.profitManagerOptions,
+      jobBatchSubmitterOptions: config.jobBatchSubmitterOptions,
       maxRetries: config.maxRetries,
       deferralBackoffMs: config.deferralBackoffMs,
       store: await config.createStore?.(context),

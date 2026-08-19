@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding'] as const;
+export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
@@ -66,7 +66,6 @@ export interface RunConfig {
   /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
   flashbotsBlockRange: number;
   aztecNodeUrl: string;
-  /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
    *  fall back to the atlatl-js defaults. */

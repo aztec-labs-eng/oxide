@@ -1,10 +1,9 @@
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { CapturedRange, FirstProverTracker } from './first_prover_tracker.js';
-import { ProverClaimStore } from './store.js';
 
 interface Recorded {
   checkpointNumber: CheckpointNumber;
@@ -15,13 +14,15 @@ interface Recorded {
 // The epoch model shared by every test: epoch 0 holds checkpoints 1..EPOCH_LEN.
 const EPOCH_LEN = 10;
 
-describe('FirstProverTracker resume', () => {
+describe('FirstProverTracker', () => {
   let ours: EthAddress;
   let other: EthAddress;
 
   beforeEach(() => {
     ours = EthAddress.random();
     other = EthAddress.random();
+    // Far below every capture in these tests, so no checkpoint log reads as overwritten unless a test says so.
+    pendingCheckpoint = CheckpointNumber(0);
   });
 
   let tracker: FirstProverTracker | undefined;
@@ -38,7 +39,7 @@ describe('FirstProverTracker resume', () => {
 
   // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Pool query. Every event
   // query's args are pushed to `recordedQueries` so a test can inspect the scan. getBlock maps block -> timestamp
-  // 1:1, so a timestamp lifetime bound translates to the same number of blocks.
+  // 1:1, so a timestamp floor translates to the same block number.
   const makePool = (events: Recorded[], head: bigint) => {
     const recordedQueries: any[] = [];
     let currentHead = head;
@@ -67,13 +68,23 @@ describe('FirstProverTracker resume', () => {
     } as any;
   };
 
-  // lifetime = epochDuration(4) * slotDuration(10) * (2 + proofSubmissionEpochs(1)) = 120s = 120 blocks here.
+  // Pending tip the overwrite check reads. Tests that exercise an overwritten log override it.
+  let pendingCheckpoint = CheckpointNumber(0);
+
+  // The seed-scan floor is the epoch start of the oldest readable checkpoint `pendingCheckpoint - 8`. Here a
+  // checkpoint sits at the slot of its own number, an epoch holds 4 slots, and a slot lasts 10s = 10 blocks.
+
   const rollup = {
     getEpochNumberForCheckpoint: () => Promise.resolve(EpochNumber(0)),
     getEpochDuration: () => Promise.resolve(4),
-    getSlotDuration: () => Promise.resolve(10),
-    getProofSubmissionEpochs: () => Promise.resolve(1),
+    getCheckpointNumber: () => Promise.resolve(pendingCheckpoint),
+    getCheckpoint: (n: CheckpointNumber) => Promise.resolve({ slotNumber: SlotNumber(Number(n)) }),
+    getEpochNumberForSlotNumber: (s: SlotNumber) => Promise.resolve(EpochNumber(Math.floor(s / 4))),
+    getTimestampForSlot: (s: SlotNumber) => Promise.resolve(BigInt(s) * 10n),
   } as any;
+
+  // roundaboutSize = epochDuration(4) * (proofSubmissionEpochs(1) + 1) + 1 = 9.
+  const ROUNDABOUT_SIZE = 9;
 
   const node = {
     getCheckpointsData: ({ epoch: _epoch }: any) =>
@@ -90,36 +101,26 @@ describe('FirstProverTracker resume', () => {
       ),
   } as any;
 
-  const makeStore = (lastProcessed?: number) => {
-    let value = lastProcessed === undefined ? undefined : CheckpointNumber(lastProcessed);
-    return {
-      getLastProcessedCheckpoint: () => Promise.resolve(value),
-      setLastProcessedCheckpoint: (c: CheckpointNumber) => {
-        value = c;
-        return Promise.resolve();
-      },
-    } as unknown as ProverClaimStore;
-  };
-
   interface StartOptions {
     events: Recorded[];
     head: bigint;
-    store: ProverClaimStore;
     fromBlock: bigint;
     maxBlockRange?: bigint;
+    rollup?: any;
+    roundaboutSize?: number;
   }
 
   const newTracker = (options: StartOptions) =>
     new FirstProverTracker({
       proverId: ours,
       pool: makePool(options.events, options.head),
-      rollup,
+      rollup: options.rollup ?? rollup,
       node,
-      store: options.store,
       fromBlock: options.fromBlock,
       confirmations: 0n,
       maxBlockRange: options.maxBlockRange ?? 10_000n,
       pollIntervalMs: 10,
+      roundaboutSize: options.roundaboutSize ?? ROUNDABOUT_SIZE,
     });
 
   // Start the tracker and resolve once it has emitted `count` ranges, returning them in emission order.
@@ -144,59 +145,72 @@ describe('FirstProverTracker resume', () => {
 
   const firstRange = async (options: StartOptions): Promise<CapturedRange> => (await collectRanges(options, 1))[0];
 
-  it('excludes another prover who captured a higher checkpoint in the same L1 block as our last processed capture', async () => {
-    // Shutdown state: block 100 recorded our capture at 3, then another prover at 5; we persisted 3.
+  it('starts a range above another prover who captured in the same L1 block', async () => {
+    // Block 100 recorded our capture at 3, then another prover at 5; block 200 recorded ours at 8.
     const events = [capture(3, ours, 100n), capture(5, other, 100n), capture(8, ours, 200n)];
 
-    const range = await firstRange({ events, head: 1000n, store: makeStore(3), fromBlock: 0n });
+    const ranges = await collectRanges({ events, head: 1000n, fromBlock: 0n }, 2);
 
-    // The next range must start above the other prover's exclusive [4, 5], not at 4.
-    expect(range.epoch).toBe(0);
-    expect(range.rangeStartCheckpoint).toBe(6);
+    // Our second range must start above the other prover's exclusive [4, 5], not at 4.
+    expect(ranges[1].epoch).toBe(0);
+    expect(ranges[1].rangeStartCheckpoint).toBe(6);
   });
 
-  it('resumes from our own progress when no other prover shared the last processed block', async () => {
+  it('starts a range above our own previous capture', async () => {
     const events = [capture(3, ours, 100n), capture(8, ours, 200n)];
 
-    const range = await firstRange({ events, head: 1000n, store: makeStore(3), fromBlock: 0n });
+    const ranges = await collectRanges({ events, head: 1000n, fromBlock: 0n }, 2);
 
-    expect(range.rangeStartCheckpoint).toBe(4);
+    expect(ranges[0].rangeStartCheckpoint).toBe(1);
+    expect(ranges[1].rangeStartCheckpoint).toBe(4);
   });
 
-  it('scans back through the resume block when fromBlock is configured past it', async () => {
-    // Same same-block race, but fromBlock is set beyond the resume point so start() rescans the gap.
+  it('seeds the boundary from captures below fromBlock', async () => {
+    // The captures in block 100 are below fromBlock, so only the backward seed scan can find the boundary.
     const events = [capture(3, ours, 100n), capture(5, other, 100n), capture(8, ours, 200n)];
 
-    const range = await firstRange({ events, head: 1000n, store: makeStore(3), fromBlock: 150n });
+    const range = await firstRange({ events, head: 1000n, fromBlock: 150n });
 
     expect(range.rangeStartCheckpoint).toBe(6);
   });
 
-  it('seeds the boundary from a live capture by another prover on a fresh start', async () => {
+  it('seeds the boundary from a capture by another prover', async () => {
     const events = [capture(5, other, 100n), capture(8, ours, 200n)];
 
-    const range = await firstRange({ events, head: 1000n, store: makeStore(), fromBlock: 0n });
+    const range = await firstRange({ events, head: 1000n, fromBlock: 0n });
 
     expect(range.rangeStartCheckpoint).toBe(6);
   });
 
-  it('re-emits our own later capture recorded after our persisted one in the same L1 block', async () => {
-    // Block 100 recorded ours@3, other@5, ours@7; block 200 recorded ours@9. We persisted 3.
+  it('emits every one of our captures recorded in the same L1 block', async () => {
+    // Block 100 recorded ours@3, other@5, ours@7; block 200 recorded ours@9.
     const events = [capture(3, ours, 100n), capture(5, other, 100n), capture(7, ours, 100n), capture(9, ours, 200n)];
 
-    const ranges = await collectRanges({ events, head: 1000n, store: makeStore(3), fromBlock: 0n }, 2);
+    const ranges = await collectRanges({ events, head: 1000n, fromBlock: 0n }, 3);
 
-    // Replay of block 100 re-emits ours@7 above the other prover's boundary; the poll then emits ours@9.
-    expect(ranges).toHaveLength(2);
-    expect(ranges[0].rangeStartCheckpoint).toBe(6);
-    expect(ranges[0].epochCheckpoints.at(-1)!.number).toBe(7);
-    expect(ranges[1].rangeStartCheckpoint).toBe(8);
-    expect(ranges[1].epochCheckpoints.at(-1)!.number).toBe(9);
+    expect(ranges[1].rangeStartCheckpoint).toBe(6);
+    expect(ranges[1].epochCheckpoints.at(-1)!.number).toBe(7);
+    expect(ranges[2].rangeStartCheckpoint).toBe(8);
+    expect(ranges[2].epochCheckpoints.at(-1)!.number).toBe(9);
   });
 
-  it('bounds the fresh-start backward scan to the epoch proving lifetime', async () => {
-    // Fresh store, no captures ever, and fromBlock configured far above genesis. The backward seed scan must
-    // stop once past the 120-block lifetime instead of walking down to block 0.
+  it('emits a range again after a restart, since nothing is remembered across one', async () => {
+    const events = [capture(3, ours, 100n)];
+    const options = { events, head: 1000n, fromBlock: 0n };
+
+    const first = await firstRange(options);
+    await tracker!.stop();
+    const second = await firstRange(options);
+
+    expect(second.rangeStartCheckpoint).toBe(first.rangeStartCheckpoint);
+    expect(second.epochCheckpoints.at(-1)!.number).toBe(3);
+  });
+
+  it('bounds the fresh-start backward scan to the oldest readable epoch start', async () => {
+    // No captures ever, and fromBlock configured far above genesis. Pending 10_000 puts the oldest readable
+    // checkpoint at 9992, in the epoch starting at slot 9992, so the floor is timestamp 99_920. The backward
+    // seed scan must stop there instead of walking down to block 0.
+    pendingCheckpoint = CheckpointNumber(10_000);
     const fromBlock = 100_000n;
     const pool = makePool([], 101_000n);
     tracker = new FirstProverTracker({
@@ -204,11 +218,11 @@ describe('FirstProverTracker resume', () => {
       pool,
       rollup,
       node,
-      store: makeStore(),
       fromBlock,
       confirmations: 0n,
       maxBlockRange: 50n,
       pollIntervalMs: 1_000_000,
+      roundaboutSize: ROUNDABOUT_SIZE,
     });
     await tracker.start({ onRange: () => Promise.resolve() });
 
@@ -217,7 +231,42 @@ describe('FirstProverTracker resume', () => {
       .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
       .map((q: any) => q.fromBlock);
     expect(backwardFromBlocks.length).toBeLessThan(10);
-    expect(Math.min(...backwardFromBlocks.map(Number))).toBeGreaterThanOrEqual(Number(fromBlock - 1n - 120n - 50n));
+    // The scan may overshoot the floor block 99_920 by at most one chunk.
+    expect(Math.min(...backwardFromBlocks.map(Number))).toBeGreaterThanOrEqual(99_920 - 50);
+
+    await tracker.stop();
+  });
+
+  it('scans back past the wall-clock heuristic floor on a slow chain', async () => {
+    // One checkpoint per 4 slots: with pending 2500 the oldest readable checkpoint 2492 sits at slot 9968, so
+    // the floor is timestamp 99_680. A wall-clock guess from the chain's one-checkpoint-per-slot pace would put
+    // the floor 120 blocks below the cursor 99_999 and stop the scan far too early.
+    pendingCheckpoint = CheckpointNumber(2500);
+    const slowRollup = {
+      ...rollup,
+      getCheckpoint: (n: CheckpointNumber) => Promise.resolve({ slotNumber: SlotNumber(Number(n) * 4) }),
+    };
+    const fromBlock = 100_000n;
+    const pool = makePool([], 101_000n);
+    tracker = new FirstProverTracker({
+      proverId: ours,
+      pool,
+      rollup: slowRollup,
+      node,
+      fromBlock,
+      confirmations: 0n,
+      maxBlockRange: 50n,
+      pollIntervalMs: 1_000_000,
+      roundaboutSize: ROUNDABOUT_SIZE,
+    });
+    await tracker.start({ onRange: () => Promise.resolve() });
+
+    const backwardFromBlocks = pool.recordedQueries
+      .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
+      .map((q: any) => q.fromBlock)
+      .map(Number);
+    expect(Math.min(...backwardFromBlocks)).toBeLessThan(99_999 - 120 - 50);
+    expect(Math.min(...backwardFromBlocks)).toBeGreaterThanOrEqual(99_680 - 50);
 
     await tracker.stop();
   });
@@ -227,7 +276,7 @@ describe('FirstProverTracker resume', () => {
     const events = [capture(5, ours, 300n), capture(4, ours, 301n)];
 
     let called = false;
-    tracker = newTracker({ events, head: 1000n, store: makeStore(), fromBlock: 0n });
+    tracker = newTracker({ events, head: 1000n, fromBlock: 0n });
     await tracker.start({
       onRange: () => {
         called = true;
@@ -250,11 +299,11 @@ describe('FirstProverTracker resume', () => {
       pool,
       rollup,
       node,
-      store: makeStore(),
       fromBlock: 1000n,
       confirmations: 15n,
       maxBlockRange: 10_000n,
       pollIntervalMs: 10,
+      roundaboutSize: ROUNDABOUT_SIZE,
     });
 
     let range: CapturedRange | undefined;
@@ -293,11 +342,11 @@ describe('FirstProverTracker resume', () => {
       pool,
       rollup,
       node,
-      store: makeStore(),
       fromBlock: 100n,
       confirmations: 15n,
       maxBlockRange: 10_000n,
       pollIntervalMs: 10,
+      roundaboutSize: ROUNDABOUT_SIZE,
     });
 
     let range: CapturedRange | undefined;
@@ -320,5 +369,94 @@ describe('FirstProverTracker resume', () => {
         expect(q.fromBlock).toBeGreaterThanOrEqual(0n);
       }
     }
+  });
+  describe('overwritten checkpoint logs', () => {
+    // Wait until `check` holds, or give up after ~500ms so a failure reports the assertion, not a timeout.
+    const until = async (check: () => boolean | Promise<boolean>): Promise<void> => {
+      for (let i = 0; i < 50; i++) {
+        if (await check()) {
+          return;
+        }
+        await new Promise(r => setTimeout(r, 10));
+      }
+    };
+
+    it('skips a capture the rollup can no longer read, and keeps the ones behind it', async () => {
+      // Capture at 3 is unreadable once pending reaches 3 + roundaboutSize(9) = 12; capture at 4 still reads.
+      pendingCheckpoint = CheckpointNumber(12);
+      const ranges: CapturedRange[] = [];
+
+      tracker = newTracker({ events: [capture(3, ours, 100n), capture(4, ours, 200n)], head: 1000n, fromBlock: 0n });
+      await tracker.start({
+        onRange: range => {
+          ranges.push(range);
+          return Promise.resolve();
+        },
+      });
+
+      await until(() => ranges.length > 0);
+      // The tips at 3 are gone, but the capture must not block the ones behind it.
+      expect(ranges).toHaveLength(1);
+      expect(ranges[0].epochCheckpoints.at(-1)!.number).toBe(4);
+    });
+
+    it('skips when the checkpoint log is overwritten between the check and the read', async () => {
+      // The pre-check sees a live tip, then the tip crosses the boundary before the epoch lookup lands.
+      let reads = 0;
+      const racing = {
+        ...rollup,
+        getCheckpointNumber: () => Promise.resolve(CheckpointNumber(reads++ === 0 ? 5 : 12)),
+        getEpochNumberForCheckpoint: (checkpoint: CheckpointNumber) =>
+          checkpoint === 3
+            ? Promise.reject(new Error('Rollup__UnavailableTempCheckpointLog'))
+            : Promise.resolve(EpochNumber(0)),
+      };
+      const ranges: CapturedRange[] = [];
+
+      tracker = newTracker({
+        events: [capture(3, ours, 100n), capture(4, ours, 200n)],
+        head: 1000n,
+        fromBlock: 0n,
+        rollup: racing,
+      });
+      await tracker.start({
+        onRange: range => {
+          ranges.push(range);
+          return Promise.resolve();
+        },
+      });
+
+      // The skip must not halt the tracker: the capture behind the skipped one still emits.
+      await until(() => ranges.length > 0);
+      expect(ranges).toHaveLength(1);
+      expect(ranges[0].epochCheckpoints.at(-1)!.number).toBe(4);
+    });
+
+    it('still halts on a read failure that is not an overwritten log', async () => {
+      // The tip stays well inside the window, so the failure is a real fault and must stop progress.
+      const failing = {
+        ...rollup,
+        getCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
+        getEpochNumberForCheckpoint: () => Promise.reject(new Error('node is lagging')),
+      };
+      const ranges: CapturedRange[] = [];
+
+      tracker = newTracker({
+        events: [capture(3, ours, 100n), capture(4, ours, 200n)],
+        head: 1000n,
+        fromBlock: 0n,
+        rollup: failing,
+      });
+      await tracker.start({
+        onRange: range => {
+          ranges.push(range);
+          return Promise.resolve();
+        },
+      });
+
+      // Neither the failed capture nor the one behind it is handed on.
+      await new Promise(r => setTimeout(r, 100));
+      expect(ranges).toHaveLength(0);
+    });
   });
 });

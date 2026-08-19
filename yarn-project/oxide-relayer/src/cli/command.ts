@@ -72,6 +72,11 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
+  if (modes.includes('epoch-proofs') && !opts.proverNodeUrl) {
+    throw new Error(
+      '--prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL is required when the epoch-proofs mode is enabled.',
+    );
+  }
 
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;

@@ -1,10 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { selectProfitableBatch } from './batch_selection.js';
+import { MAX_ITEMS_PER_BATCH, selectProfitableBatch } from './batch_selection.js';
 import { L1_TRANSACTION_GAS_CAP } from './types.js';
 
-// Minimal stand-in for a batch candidate — selectProfitableBatch only reads the tip (via tipOf) and otherwise
-// treats candidates opaquely. `id` captures submission order so tests can assert it is preserved.
+// Minimal stand-in for a batch candidate — selection only reads the tip (via tipOf) and otherwise treats
+// candidates opaquely. `id` captures submission order so tests can assert it is preserved.
 interface Job {
   tip: bigint;
   id: number;
@@ -22,78 +22,103 @@ describe('selectProfitableBatch', () => {
   const PER_ITEM_GAS = 150_000n;
   const gasQuote = (batch: readonly Job[]) =>
     Promise.resolve({ totalGas: BASE_GAS + PER_ITEM_GAS * BigInt(batch.length), subsidy: 0n });
-  const alwaysProfitable = () => Promise.resolve(true);
+
+  // Price gas at 1 per unit, so profit is just tips minus gas.
+  const profitOf = (gas: bigint, reward: bigint) => Promise.resolve(reward - gas);
+  // Profit is not modelled: nothing is ever trimmed for profitability, only for gas.
+  const unpriced = () => Promise.resolve(0n);
 
   it('never selects a batch whose total gas exceeds the tx gas cap', async () => {
-    const { batch, quote } = await selectProfitableBatch(jobs(500), gasQuote, {
+    // Items dear enough that the gas cap bites well before the item cap does.
+    const EXPENSIVE_ITEM_GAS = 1_000_000n;
+    const expensive = (batch: readonly Job[]) =>
+      Promise.resolve({ totalGas: BASE_GAS + EXPENSIVE_ITEM_GAS * BigInt(batch.length), subsidy: 0n });
+
+    const { batch, quote } = await selectProfitableBatch(jobs(500), expensive, {
       tipOf,
-      maxItemsPerBatch: Number.MAX_SAFE_INTEGER,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf: unpriced,
+      minProfit: 0n,
     });
 
+    expect(batch.length).toBeLessThan(MAX_ITEMS_PER_BATCH);
     expect(quote.totalGas).toBeLessThanOrEqual(L1_TRANSACTION_GAS_CAP);
     // Maximal: one more item would cross the cap.
-    expect(BASE_GAS + PER_ITEM_GAS * BigInt(batch.length + 1)).toBeGreaterThan(L1_TRANSACTION_GAS_CAP);
+    expect(BASE_GAS + EXPENSIVE_ITEM_GAS * BigInt(batch.length + 1)).toBeGreaterThan(L1_TRANSACTION_GAS_CAP);
   });
 
-  it('caps the batch at maxItemsPerBatch when gas is not the binding constraint', async () => {
+  it('caps the batch at the item limit when gas is not the binding constraint', async () => {
     const cheap = (batch: readonly Job[]) =>
       Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length), subsidy: 0n });
+
     const { batch, quote } = await selectProfitableBatch(jobs(500), cheap, {
       tipOf,
-      maxItemsPerBatch: 100,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf: unpriced,
+      minProfit: 0n,
     });
 
-    expect(batch.length).toBe(100);
+    expect(batch.length).toBe(MAX_ITEMS_PER_BATCH);
     expect(quote.totalGas).toBeLessThanOrEqual(L1_TRANSACTION_GAS_CAP);
   });
 
-  it('fills all candidates when no item cap is set', async () => {
+  it('takes every candidate when there are fewer than the item limit', async () => {
     const cheap = (batch: readonly Job[]) =>
       Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length), subsidy: 0n });
-    const { batch } = await selectProfitableBatch(jobs(500), cheap, {
+
+    const { batch } = await selectProfitableBatch(jobs(MAX_ITEMS_PER_BATCH - 1), cheap, {
       tipOf,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf: unpriced,
+      minProfit: 0n,
     });
 
-    expect(batch.length).toBe(500);
+    expect(batch.length).toBe(MAX_ITEMS_PER_BATCH - 1);
   });
 
-  it('honours both caps: the item cap and the gas cap are each respected', async () => {
-    const { batch, quote } = await selectProfitableBatch(jobs(500), gasQuote, {
+  it('drops a candidate whose own tip does not cover its own marginal gas', async () => {
+    // One fat tip beside three below the 150k marginal cost. All four clear a zero floor together (profit 1.5M),
+    // but the fat one alone is worth more (1.65M), so the dust must not ride along.
+    const fatPlusDust = [{ tip: 2_000_000n, id: 0 }, ...jobs(3, () => 100_000n).map(j => ({ ...j, id: j.id + 1 }))];
+
+    const { batch } = await selectProfitableBatch(fatPlusDust, gasQuote, {
       tipOf,
-      maxItemsPerBatch: 100,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf,
+      minProfit: 0n,
     });
 
-    expect(batch.length).toBeLessThanOrEqual(100);
-    expect(quote.totalGas).toBeLessThanOrEqual(L1_TRANSACTION_GAS_CAP);
+    expect(batch.map(job => job.id)).toEqual([0]);
   });
 
-  it('trims the lowest-tip jobs until the batch clears the profit floor', async () => {
-    // Model an all-or-nothing reserve that only covers 3 items: profitable only at <= 3 items.
-    const profitableItems = 3;
-    const threshold = BASE_GAS + PER_ITEM_GAS * BigInt(profitableItems);
-    const isBatchProfitable = (gas: bigint) => Promise.resolve(gas <= threshold);
-
+  it('keeps every candidate that pays for its own marginal gas', async () => {
     const { batch } = await selectProfitableBatch(
-      jobs(10, i => BigInt(i)),
+      jobs(4, () => 200_000n),
       gasQuote,
-      {
-        tipOf,
-        maxItemsPerBatch: Number.MAX_SAFE_INTEGER,
-        maxBatchGas: L1_TRANSACTION_GAS_CAP,
-        isBatchProfitable,
-      },
+      { tipOf, profitOf, minProfit: 0n },
     );
 
-    // Keeps the three highest-tip jobs, in tip-descending order.
-    expect(batch.map(tipOf)).toEqual([9n, 8n, 7n]);
+    expect(batch).toHaveLength(4);
+  });
+
+  it('returns an empty batch when no sub-batch clears the profit floor', async () => {
+    const { batch, quote } = await selectProfitableBatch(
+      jobs(4, () => 1n),
+      gasQuote,
+      { tipOf, profitOf, minProfit: 0n },
+    );
+
+    expect(batch).toEqual([]);
+    expect(quote).toEqual({ totalGas: 0n, subsidy: 0n });
+  });
+
+  it('returns an empty batch when the best batch clears the floor but misses the margin floor', async () => {
+    // Four equal tips: the full batch profits 3.2M on a 4M reward, an 8000bps margin. Nothing reaches 9000bps,
+    // since dropping items only amortizes the base gas over fewer of them.
+    const equalTips = jobs(4, () => 1_000_000n);
+    const opts = { tipOf, profitOf, minProfit: 0n };
+
+    const withoutMargin = await selectProfitableBatch(equalTips, gasQuote, opts);
+    expect(withoutMargin.batch).toHaveLength(4);
+
+    const withMargin = await selectProfitableBatch(equalTips, gasQuote, { ...opts, minProfitMarginBps: 9_000n });
+    expect(withMargin.batch).toEqual([]);
   });
 
   it('keeps equal-tip jobs in submission order (stable sort), so an earlier submission processes first', async () => {
@@ -108,9 +133,8 @@ describe('selectProfitableBatch', () => {
 
     const { batch } = await selectProfitableBatch(candidates, gasQuote, {
       tipOf,
-      maxItemsPerBatch: Number.MAX_SAFE_INTEGER,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf: unpriced,
+      minProfit: 0n,
     });
 
     // Sorted by tip descending, but within each tip the original submission order is preserved: the tip-5
@@ -118,45 +142,13 @@ describe('selectProfitableBatch', () => {
     expect(batch.map(job => job.id)).toEqual([0, 2, 4, 1, 3]);
   });
 
-  it('returns an empty batch when no sub-batch is profitable', async () => {
-    const { batch } = await selectProfitableBatch(
-      jobs(5, i => BigInt(i)),
-      gasQuote,
-      {
-        tipOf,
-        maxItemsPerBatch: 100,
-        maxBatchGas: L1_TRANSACTION_GAS_CAP,
-        isBatchProfitable: () => Promise.resolve(false),
-      },
-    );
-
-    expect(batch).toEqual([]);
-  });
-
   it('returns the selected batch alongside its final quote, so callers need not re-quote', async () => {
     const { batch, quote } = await selectProfitableBatch(jobs(3), gasQuote, {
       tipOf,
-      maxItemsPerBatch: Number.MAX_SAFE_INTEGER,
-      maxBatchGas: L1_TRANSACTION_GAS_CAP,
-      isBatchProfitable: alwaysProfitable,
+      profitOf: unpriced,
+      minProfit: 0n,
     });
 
     expect(quote).toEqual(await gasQuote(batch));
-  });
-
-  it('returns a zero quote for an empty batch', async () => {
-    const { batch, quote } = await selectProfitableBatch(
-      jobs(2, i => BigInt(i)),
-      gasQuote,
-      {
-        tipOf,
-        maxItemsPerBatch: 100,
-        maxBatchGas: L1_TRANSACTION_GAS_CAP,
-        isBatchProfitable: () => Promise.resolve(false),
-      },
-    );
-
-    expect(batch).toEqual([]);
-    expect(quote).toEqual({ totalGas: 0n, subsidy: 0n });
   });
 });

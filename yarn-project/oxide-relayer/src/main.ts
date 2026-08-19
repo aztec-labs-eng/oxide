@@ -15,6 +15,7 @@ import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { assertNotFlashbots } from './l1_submission_rpc.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
+import { startProverClaimCollector } from './prover/start_prover_claim_collector.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -111,11 +112,23 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
 
     const earlyProofs =
-      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
+      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
         ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils, priceOracle)
         : undefined;
-    if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
-      console.log('early withdrawal proofs disabled; no prover node URL configured.');
+
+    const proverClaims =
+      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils
+        ? await startProverClaimCollector(config, manifest.publicConfig, l1TxUtils, priceOracle)
+        : undefined;
+    if (config.modes.includes('epoch-proofs') && config.disableSubmission) {
+      console.log(
+        'epoch-proofs mode is enabled but submission is disabled; early proof starter and claim collector will not start.',
+      );
+    }
+    if (config.proverNodeUrl && !config.modes.includes('epoch-proofs')) {
+      console.log(
+        'prover node URL is configured but the epoch-proofs mode is not enabled; early epoch proofs will not run.',
+      );
     }
 
     const fpcFunding =
@@ -132,6 +145,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       l1Operations?.stop(),
       withdrawals?.stop(),
       earlyProofs?.stop(),
+      proverClaims?.stop(),
       fpcFunding?.stop(),
     ]);
   } finally {
@@ -146,8 +160,8 @@ function rpcHost(url: string): string {
 
 /**
  * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the deployment env manifest's
- * published defaults. Only resolves (and requires) the withdrawal manager when withdrawals mode is active
- * and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
+ * published defaults. Only resolves (and requires) the withdrawal manager when the withdrawals or epoch-proofs
+ * mode is active and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
  */
 function withResolvedSubsidyManagers(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
@@ -159,15 +173,16 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
       envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     }),
   };
-  const withdrawalSubsidyManager =
-    config.modes.includes('withdrawals') && !config.disableSubmission
-      ? resolveSubsidyManager({
-          cliValue: config.withdrawalSubsidyManager,
-          manifestValue: publicConfig.withdrawalSubsidyManager,
-          flag: '--withdrawal-subsidy-manager',
-          envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-        })
-      : config.withdrawalSubsidyManager;
+  const needsWithdrawalSubsidyManager =
+    (config.modes.includes('withdrawals') || config.modes.includes('epoch-proofs')) && !config.disableSubmission;
+  const withdrawalSubsidyManager = needsWithdrawalSubsidyManager
+    ? resolveSubsidyManager({
+        cliValue: config.withdrawalSubsidyManager,
+        manifestValue: publicConfig.withdrawalSubsidyManager,
+        flag: '--withdrawal-subsidy-manager',
+        envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+      })
+    : config.withdrawalSubsidyManager;
   return { ...config, depositSubmission, withdrawalSubsidyManager };
 }
 

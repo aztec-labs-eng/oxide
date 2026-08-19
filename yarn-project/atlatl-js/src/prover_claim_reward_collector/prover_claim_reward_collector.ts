@@ -1,65 +1,71 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { L1SignerSource, L1TxUtils, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
-import { AztecAsyncKVStore } from '@aztec/kv-store';
-import { openTmpStore } from '@aztec/kv-store/lmdb-v2';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
-import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
+import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { FirstProverTracker, FirstProverTrackerOptions } from './first_prover_tracker.js';
-import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
+import {
+  ProfitableClaimBatchSubmitter,
+  ProfitableClaimBatchSubmitterOptions,
+} from './profitable_claim_batch_submitter.js';
+import { ProverClaimBacklog } from './prover_claim_backlog.js';
+import { ProverClaimIngester } from './prover_claim_ingester.js';
 import { resolveStartBlock } from './start_block_resolver.js';
-import { ProverClaimStore } from './store.js';
 
 export type TrackerOptions = Pick<
   FirstProverTrackerOptions,
   'confirmations' | 'maxBlockRange' | 'pollIntervalMs' | 'fromBlock'
 >;
+export type ClaimBatchSubmitterOptions = Partial<Pick<ProfitableClaimBatchSubmitterOptions, 'intervalMs'>>;
 
 export interface ProverClaimRewardCollectorCreateOptions {
   proverId: EthAddress;
-  pool?: PoolContract;
-  poolAddress?: EthAddress;
-  l1Signer: L1SignerSource;
+  pool: PoolContract;
+  rollup: RollupContract;
+  /**
+   * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
+   * queue and nonces cannot race. Its sender must be `proverId`.
+   */
+  l1TxUtils: QueuedL1TxUtils;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx.
+  /** Minimum batch profit in the oracle's common quote currency.
    *  Defaults to PROVER_CLAIM__MIN_BATCH_PROFIT. */
   minBatchProfit?: bigint;
-  batchGasLimit?: bigint;
-  /** Gas price ceiling for claiming: the collector waits while the network price is above it. Defaults to
-   *  PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI; pass a very large value to claim at any price. */
-  maxClaimGasPriceWei?: bigint;
-  /** How often the waiting collector re-reads the gas price. */
-  gasPricePollIntervalMs?: number;
-  /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
-  startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
-  store?: AztecAsyncKVStore;
+  claimBatchSubmitterOptions?: ClaimBatchSubmitterOptions;
   log?: Logger;
 }
 
 export interface ProverClaimRewardCollectorOptions extends ProverClaimRewardCollectorCreateOptions {
-  pool: PoolContract;
-  rollup: RollupContract;
   binding: Binding;
-  l1TxUtils: L1TxUtils;
-  store: AztecAsyncKVStore;
+  /** `epochDuration * (proofSubmissionEpochs + 1) + 1`: the rollup's checkpoint-log window. */
+  roundaboutSize: number;
 }
 
+/**
+ * Collects prover claim rewards for `proverId`: it finds the prover's first-prover captures on L1, discovers the
+ * claims behind each capture, and submits the profitable ones to the Pool in batches.
+ *
+ * The class is the composition root of that pipeline. It only builds the components and forwards `start`/`stop`;
+ * at runtime the components drive each other: the tracker hands each captured range to the ingester, the ingester
+ * fills the backlog, and the submitter drains the backlog into the publisher.
+ */
 export class ProverClaimRewardCollector {
   private readonly tracker: FirstProverTracker;
-  private readonly builder: ProverClaimBatchBuilder;
+  private readonly ingester: ProverClaimIngester;
+  private readonly submitter: ProfitableClaimBatchSubmitter;
+  private readonly backlog: ProverClaimBacklog;
   private readonly publisher: BatchPublisher;
   private readonly log: Logger;
 
@@ -75,27 +81,28 @@ export class ProverClaimRewardCollector {
       log: this.log,
     });
 
-    const store = new ProverClaimStore(options.store);
+    this.backlog = new ProverClaimBacklog();
 
-    this.builder = new ProverClaimBatchBuilder({
+    this.ingester = new ProverClaimIngester({
+      discoverer,
+      backlog: this.backlog,
+      roundaboutSize: options.roundaboutSize,
+      log: this.log,
+    });
+
+    this.submitter = new ProfitableClaimBatchSubmitter({
+      intervalMs: config.PROVER_CLAIM__BATCH_SUBMITTER_POLL_INTERVAL_MS,
+      ...options.claimBatchSubmitterOptions,
       pool: options.pool,
+      rollup: options.rollup,
       portals: options.portals,
+      backlog: this.backlog,
       priceOracle: options.priceOracle,
       getEffectiveGasPriceWei: () => options.pool.client.getGasPrice(),
-      binding: options.binding,
-      discoverer,
       publisher: this.publisher,
-      store,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       minBatchProfit: options.minBatchProfit ?? config.PROVER_CLAIM__MIN_BATCH_PROFIT,
-      batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
-      maxClaimGasPriceWei: options.maxClaimGasPriceWei ?? config.PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI,
-      gasPricePollIntervalMs: options.gasPricePollIntervalMs,
-      // A background persist failure is unrecoverable: stop so an un-persisted range re-emits on restart.
-      onFatal: err => {
-        this.log.error(`Prover claim checkpoint persist failed: ${err}`);
-        void this.stop();
-      },
+      onError: error => this.log.error(`Prover claim batch submitter error: ${error}`),
       log: this.log,
     });
 
@@ -109,53 +116,44 @@ export class ProverClaimRewardCollector {
       pool: options.pool,
       rollup: options.rollup,
       node: options.node,
-      store,
+      roundaboutSize: options.roundaboutSize,
       log: this.log,
     });
   }
 
   static async create(options: ProverClaimRewardCollectorCreateOptions): Promise<ProverClaimRewardCollector> {
-    // TODO(benesjan): base defaults apply here, including `cancelTxOnTimeout: true`; align the config if this
-    // collector ever runs inside the oxide-relayer, which never sends cancellations.
-    const l1TxUtils = createL1TxUtils(options.l1Signer);
-    const l1Client = l1TxUtils.client;
+    const l1Client = options.l1TxUtils.client;
 
-    const sender = l1TxUtils.getSenderAddress();
+    const sender = options.l1TxUtils.getSenderAddress();
     if (!sender.equals(options.proverId)) {
       throw new Error(
-        `Prover claim collector must sign with the prover's key: l1Signer is ${sender}, proverId is ${options.proverId}`,
+        `Prover claim collector must sign with the prover's key: sender is ${sender}, proverId is ${options.proverId}`,
       );
     }
 
-    let pool = options.pool;
-    if (!pool) {
-      if (!options.poolAddress) {
-        throw new Error('poolAddress is required when pool is not provided');
-      }
-      pool = new PoolContract(l1Client, options.poolAddress);
-    }
-
-    const rollup = new RollupContract(l1Client, await pool.rollup());
-    const [rollupVersion, chainId, epochDuration] = await Promise.all([
+    const rollup = options.rollup;
+    const [rollupVersion, chainId, epochDuration, proofSubmissionEpochs] = await Promise.all([
       rollup.getVersion(),
       l1Client.getChainId(),
       rollup.getEpochDuration(),
+      rollup.getProofSubmissionEpochs(),
     ]);
     const binding = {
       rollupVersion: new Fr(rollupVersion),
       chainId: new Fr(chainId),
       epochDuration,
     };
-
-    const store = options.store ?? (await openTmpStore('atlatl-prover-claim-collector'));
+    // Mirrors `STFLib.roundaboutSize()`: the rollup keeps a checkpoint's log while
+    // `pending < checkpointNumber + roundaboutSize`, and every claim reads one.
+    const roundaboutSize = epochDuration * (proofSubmissionEpochs + 1) + 1;
 
     const trackerFromBlock =
       options.trackerOptions?.fromBlock ??
       (await resolveStartBlock({
-        pool,
-        store: new ProverClaimStore(store),
-        proverId: options.proverId,
-        startCheckpoint: options.startCheckpoint,
+        client: l1Client,
+        rollup,
+        roundaboutSize,
+        maxBlockRange: options.trackerOptions?.maxBlockRange ?? config.FIRST_PROVER_TRACKER__MAX_BLOCK_RANGE,
         log: options.log,
       }));
     const trackerOptions = {
@@ -163,20 +161,28 @@ export class ProverClaimRewardCollector {
       fromBlock: trackerFromBlock,
     };
 
-    return new ProverClaimRewardCollector({ ...options, pool, rollup, binding, l1TxUtils, store, trackerOptions });
+    return new ProverClaimRewardCollector({
+      ...options,
+      binding,
+      trackerOptions,
+      roundaboutSize,
+    });
   }
 
   async start(): Promise<void> {
     this.log.info('Starting prover claim collector');
+    // Downstream components start first, so the tracker never emits a range with nothing to receive it.
     this.publisher.start();
+    this.submitter.start();
     await this.tracker.start({
-      onRange: range => this.builder.onRange(range),
+      onRange: range => this.ingester.onRange(range),
     });
   }
 
   async stop(): Promise<void> {
+    // Reverse order: silence the source first, then drain the components behind it.
     await this.tracker.stop();
+    await this.submitter.stop();
     await this.publisher.stop();
-    await this.builder.stop();
   }
 }

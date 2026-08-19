@@ -106,7 +106,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--prover-node-url <url>',
-    description: 'ProverNode RPC URL used to request early withdrawal proofs',
+    description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
   },
   {
