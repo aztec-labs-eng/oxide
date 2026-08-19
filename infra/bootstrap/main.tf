@@ -12,6 +12,8 @@ locals {
   # state isolated from the legacy `oxide-tfstate-*` bucket during migration.
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
+  registration_ui_bucket_name = var.registration_ui_bucket_name != "" ? var.registration_ui_bucket_name : "oxide-registration-ui-${var.deployment_env_name}"
+
   # Naming.
   host_name         = "tee-${var.deployment_env_name}"     # → oxide-tee-<deployment-env>-host
   svc_host_name     = "svc-${var.deployment_env_name}"     # → oxide-svc-<deployment-env>-host
@@ -466,7 +468,7 @@ module "registration_ui" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
   purpose             = "registration-ui"
-  bucket_name         = "oxide-registration-ui-${var.deployment_env_name}"
+  bucket_name         = local.registration_ui_bucket_name
   kms_key_arn         = module.app_kms.arn
   writer_role_arn     = local.deploy_role_arn
 }
