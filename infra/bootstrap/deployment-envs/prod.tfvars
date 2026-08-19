@@ -24,12 +24,4 @@ svc_host_instance_type = "t3.2xlarge"
 # Always-on per-task router metrics; dev/staging toggle this by hand around load tests.
 tee_fleet_container_insights = true
 
-# From the compliance policy.
-geo_blocked_countries = [
-  "IR", # Iran
-  "KP", # North Korea
-  "CU", # Cuba
-  "MM", # Myanmar
-  "MT", # Malta
-  "GB", # Great Britain
-]
+geo_blocked_countries = []
