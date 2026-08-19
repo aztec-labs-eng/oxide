@@ -37,7 +37,7 @@ describe('BatchPublisher', () => {
   let head: bigint;
   let getBlockNumber: jest.Mock<() => Promise<bigint>>;
   let getTransactionReceipt: jest.Mock<(arg: { hash: `0x${string}` }) => Promise<MinedReceipt>>;
-  let sendAndMonitorTransaction: jest.Mock<() => Promise<{ receipt: MinedReceipt }>>;
+  let sendTransaction: jest.Mock<() => Promise<{ txHash: `0x${string}`; settled: Promise<MinedReceipt> }>>;
 
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
@@ -48,7 +48,8 @@ describe('BatchPublisher', () => {
     } as any;
     const l1TxUtils = {
       getSenderAddress: () => EthAddress.random(),
-      sendAndMonitorTransaction: (...a: any[]) => (sendAndMonitorTransaction as any)(...a),
+      // The queued utils monitor their own sends, so `settled` is the mined receipt.
+      sendTransaction: (...a: any[]) => (sendTransaction as any)(...a),
       client: {
         getBlockNumber: () => getBlockNumber(),
         getTransactionReceipt: (arg: any) => getTransactionReceipt(arg),
@@ -80,7 +81,9 @@ describe('BatchPublisher', () => {
     head = 100n;
     getBlockNumber = jest.fn(() => Promise.resolve(head));
     getTransactionReceipt = jest.fn(() => Promise.resolve(minedReceipt));
-    sendAndMonitorTransaction = jest.fn(() => Promise.resolve({ receipt: minedReceipt }));
+    sendTransaction = jest.fn(() =>
+      Promise.resolve({ txHash: '0xabc' as const, settled: Promise.resolve(minedReceipt) }),
+    );
   });
 
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {
@@ -133,16 +136,17 @@ describe('BatchPublisher', () => {
     expect(getTransactionReceipt).not.toHaveBeenCalled();
   });
 
-  it("poisons a later publish's confirmed when an earlier tx fails to confirm", async () => {
-    getTransactionReceipt.mockRejectedValue(new Error('not found'));
+  it("keeps a later publish's confirmed independent of an earlier tx that fails to confirm", async () => {
     const publisher = build();
     head = 102n;
 
+    // The first tx is reorged out; the second confirms normally.
+    getTransactionReceipt.mockRejectedValueOnce(new Error('not found'));
     const first = await publisher.publish(portal, [claim]);
-    const second = await publisher.publish(portal, [claim]);
-
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
-    // The chain is fail-stop: the second's confirmation never runs, it inherits the earlier rejection.
-    await expect(second.confirmed).rejects.toThrow(/reorged out or reverted/);
+
+    const second = await publisher.publish(portal, [claim]);
+    // Confirmations are not chained: the claim pool re-pools the first batch, so a later batch must still settle.
+    await expect(second.confirmed).resolves.toBeUndefined();
   });
 });

@@ -7,21 +7,14 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { maxUint256 } from 'viem';
 
-import { selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
+import { MAX_ITEMS_PER_BATCH, selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { toWithdrawalRequest } from './batch_publisher.js';
 import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
-import {
-  BatchingPolicy,
-  CandidateWithdrawalJob,
-  PortalConfig,
-  ProvenWithdrawalJob,
-  TransactionPolicy,
-  omitUndefined,
-} from './types.js';
+import { BatchingPolicy, CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, omitUndefined } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
-export interface ProfitableJobManagerOptions {
+export interface ProfitableJobBatchSubmitterOptions {
   portals: PortalConfig[];
   store: WithdrawalJobStore;
   outbox: OutboxContract;
@@ -33,7 +26,6 @@ export interface ProfitableJobManagerOptions {
    * denominates its payout floor in; anything lower selects batches the publisher then always rejects.
    */
   getEffectiveGasPriceWei: () => Promise<bigint>;
-  transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   allowUnprofitable: boolean;
   intervalMs: number;
@@ -46,21 +38,21 @@ export interface ProfitableJobManagerOptions {
 }
 
 /** Evaluates stored jobs and emits profitable per-Portal batch candidates. */
-export class ProfitableJobManager {
+export class ProfitableJobBatchSubmitter {
   private readonly loops: RunningPromise[] = [];
   /** Per Portal: the proven set the last evaluation ran on, and when an unchanged set may be evaluated again. */
   private readonly lastEvaluation = new Map<string, { provenSet: string; until: number }>();
   private readonly log: Logger;
 
-  constructor(private readonly options: ProfitableJobManagerOptions) {
-    this.log = options.log ?? createLogger('atlatl:profit-manager');
+  constructor(private readonly options: ProfitableJobBatchSubmitterOptions) {
+    this.log = options.log ?? createLogger('atlatl:withdrawal-batch-submitter');
   }
 
   start(): Promise<void> {
     if (this.loops.length > 0) {
-      throw new Error('ProfitableJobManager already started');
+      throw new Error('ProfitableJobBatchSubmitter already started');
     }
-    const logger = this.options.log ?? createLogger('atlatl:profit-manager');
+    const logger = this.options.log ?? createLogger('atlatl:withdrawal-batch-submitter');
     for (const portal of this.options.portals) {
       const loop = new RunningPromise(() => this.pollPortal(portal), logger, this.options.intervalMs);
       loop.start();
@@ -201,10 +193,7 @@ export class ProfitableJobManager {
 
     if (eligibleJobs.length > 0) {
       // Simulate to find the jobs whose Portal call the Pool would skip, and exclude them from the eligible jobs.
-      const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(
-        0,
-        policy.maxItemsPerBatch ?? eligibleJobs.length,
-      );
+      const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(0, MAX_ITEMS_PER_BATCH);
       const { result } = await poolContract.simulate.processWithdrawals(
         [context.l1Portal.toString(), context.subsidyManager.toString(), screened.map(toWithdrawalRequest)],
         { account },
@@ -250,52 +239,27 @@ export class ProfitableJobManager {
       return { totalGas, subsidy: result[1] };
     };
 
-    const isBatchProfitable = (gas: bigint, reward: bigint, effectiveGasPriceWei: bigint): Promise<boolean> =>
-      allowUnprofitable
-        ? Promise.resolve(true)
-        : this.isProfitable({
-            gas,
-            effectiveGasPriceWei,
-            reward,
-            minProfit: policy.minBatchProfit,
-            minProfitMarginBps: policy.minBatchProfitMarginBps,
-          });
-
     // Needed even under allowUnprofitable: the gas estimate is only correct at the price the batch will pay.
     const gasPriceAtSelection = await this.options.getEffectiveGasPriceWei();
+
+    // Under allowUnprofitable the batch is not priced at all: profit reads as zero everywhere, so no candidate
+    // is ever trimmed for profitability and only the gas cap bounds the batch.
+    const pricing = allowUnprofitable
+      ? { profitOf: () => Promise.resolve(0n), minProfit: 0n, minProfitMarginBps: 0n }
+      : {
+          // The reward is in the 18-decimal USD-pegged Portal underlying, already on the oracle's quote scale.
+          profitOf: async (gas: bigint, reward: bigint) =>
+            reward - (await this.options.priceOracle.weiToUSD(gas * gasPriceAtSelection)),
+          minProfit: policy.minBatchProfit,
+          minProfitMarginBps: policy.minBatchProfitMarginBps,
+        };
+
     const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
-      maxItemsPerBatch: policy.maxItemsPerBatch,
-      maxBatchGas: this.options.transactionPolicy.maxBatchGas,
-      isBatchProfitable: (gas, reward) => isBatchProfitable(gas, reward, gasPriceAtSelection),
+      ...pricing,
     });
 
     return { batch, portalFailedJobs, underTippedJobs };
-  }
-
-  private async isProfitable({
-    gas,
-    effectiveGasPriceWei,
-    reward,
-    minProfit,
-    minProfitMarginBps,
-  }: {
-    gas: bigint;
-    /** Same price the batch was quoted at; keeps this check consistent with the quote. */
-    effectiveGasPriceWei: bigint;
-    reward: bigint;
-    minProfit: bigint;
-    minProfitMarginBps: bigint;
-  }): Promise<boolean> {
-    // The reward is in the 18-decimal USD-pegged Portal underlying, so it is already on the oracle's quote scale.
-    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
-    const profit = reward - gasCostValue;
-
-    if (profit < minProfit) {
-      return false;
-    }
-
-    return profit * 10_000n >= reward * minProfitMarginBps;
   }
 }
 

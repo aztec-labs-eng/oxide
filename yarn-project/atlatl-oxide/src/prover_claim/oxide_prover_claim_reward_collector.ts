@@ -1,9 +1,6 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { L1SignerSource, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger } from '@aztec/foundation/log';
-import { AztecAsyncKVStore } from '@aztec/kv-store';
 import { createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -11,7 +8,12 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
-import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
+import {
+  ClaimBatchSubmitterOptions,
+  ProverClaimRewardCollector,
+  TrackerOptions,
+} from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
 
 import { ProverClaimAdaptor } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
@@ -23,23 +25,19 @@ export interface OxideProverClaimRewardCollectorConfig {
   portalAddresses: EthAddress[];
   /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
   subsidyManagerAddresses: EthAddress[];
-  l1Signer: L1SignerSource;
+  /**
+   * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
+   * queue and nonces cannot race. Its sender must be `proverId`.
+   */
+  l1TxUtils: QueuedL1TxUtils;
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
   priceOracle: ChainlinkPriceOracle;
   /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
   minBatchProfit?: bigint;
-  batchGasLimit?: bigint;
-  /** Gas price ceiling for claiming: the collector waits while the network price is above it. Defaults to
-   *  PROVER_CLAIM__MAX_CLAIM_GAS_PRICE_WEI; pass a very large value to claim at any price. */
-  maxClaimGasPriceWei?: bigint;
-  /** How often the waiting collector re-reads the gas price. */
-  gasPricePollIntervalMs?: number;
-  /** Capture to start scanning from, overriding a persisted checkpoint. Must be one of the prover's own captures. */
-  startCheckpoint?: CheckpointNumber;
   trackerOptions?: Partial<TrackerOptions>;
-  store?: AztecAsyncKVStore;
+  claimBatchSubmitterOptions?: ClaimBatchSubmitterOptions;
   log?: Logger;
 }
 
@@ -53,7 +51,7 @@ export class OxideProverClaimRewardCollector {
     if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
-    const l1Client = createL1TxUtils(config.l1Signer).client;
+    const l1Client = config.l1TxUtils.client;
     const node = createAztecNodeClient(config.nodeUrl);
     const pool = new PoolContract(l1Client, config.poolAddress);
     const rollup = new RollupContract(l1Client, await pool.rollup());
@@ -72,18 +70,15 @@ export class OxideProverClaimRewardCollector {
 
     const collector = await ProverClaimRewardCollector.create({
       proverId: config.proverId,
-      poolAddress: config.poolAddress,
-      l1Signer: config.l1Signer,
+      pool,
+      rollup,
+      l1TxUtils: config.l1TxUtils,
       node,
       portals,
       priceOracle: config.priceOracle,
       minBatchProfit: config.minBatchProfit,
-      batchGasLimit: config.batchGasLimit,
-      maxClaimGasPriceWei: config.maxClaimGasPriceWei,
-      gasPricePollIntervalMs: config.gasPricePollIntervalMs,
-      startCheckpoint: config.startCheckpoint,
       trackerOptions: config.trackerOptions,
-      store: config.store,
+      claimBatchSubmitterOptions: config.claimBatchSubmitterOptions,
       log: config.log,
     });
 
