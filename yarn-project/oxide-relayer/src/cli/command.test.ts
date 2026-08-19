@@ -63,7 +63,7 @@ describe('createCliProgram', () => {
     expect(config.signer.keystorePath).toBe('/data/relayer.json');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
-    expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
+    expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
     expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
     expect(config.allowUnprofitable).toBe(false);
@@ -348,6 +348,7 @@ describe('createCliProgram', () => {
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
     expect(fromEnv.depositPollIntervalMs).toBe(30_000);
   });
+
 });
 
 async function parseRunConfig(args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<RunConfig> {

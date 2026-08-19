@@ -1,5 +1,9 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import { createLogger } from '@aztec/foundation/log';
+import { tryStop } from '@aztec/stdlib/interfaces/server';
+
+import type { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 
 import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -18,33 +22,54 @@ import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { startProverClaimCollector } from './prover/start_prover_claim_collector.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
-import { openSqliteStateStore } from './state/sqlite_store.js';
+import { statePathForPortal } from './state/path.js';
+import { type SqliteStateStore, openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawalProcessor } from './withdrawals/index.js';
 
-/**
- * Bootstrap the long-running relayer process.
- */
+const log = createLogger('oxide-relayer');
+
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
 }
 
+interface HistoricalWithdrawal {
+  portal: string;
+  state: SqliteStateStore;
+  withdrawals: OxideTippedWithdrawalProcessor;
+}
+
+/**
+ * Start the current deployment and every historical withdrawal deployment.
+ * The manifest is read only at startup. Operators have to restart the relayer after a new version is published.
+ */
 export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
-  // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(runConfig.readL1RpcUrl);
 
   const manifest = await resolveDeploymentEnvManifest({
     deploymentEnvManifestUrl: runConfig.deploymentEnvManifestUrl,
     version: runConfig.version,
   });
-  const config = withResolvedSubsidyManagers(runConfig, manifest.publicConfig);
+  const config = withResolvedSubsidyManagers(runConfig, manifest.current);
+  const historicalConfigs =
+    config.modes.includes('withdrawals') && !config.disableSubmission
+      ? manifest.history.map(publicConfig => ({
+          publicConfig,
+          config: historicalWithdrawalConfig(config, publicConfig),
+        }))
+      : [];
+  const deploymentCount = 1 + historicalConfigs.length;
+  const currentStatePath = statePathForPortal(config.state.sqlitePath, manifest.current.portal, deploymentCount);
+  const histories = historicalConfigs.map(history => ({
+    ...history,
+    statePath: statePathForPortal(config.state.sqlitePath, history.publicConfig.portal, deploymentCount),
+  }));
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;
   let l1TxUtils: QueuedL1TxUtils | undefined;
-  // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
   let submissionHost: string | undefined;
   if (!config.disableSubmission) {
     signer = await loadSigner(config.signer);
@@ -59,110 +84,173 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     l1TxUtils = createQueuedL1TxUtils(submission.client, submission.txUtilsConfig);
   }
 
-  const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
-  const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
+  const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
+  const currentState = await openSqliteStateStore(
+    currentStatePath,
+    relayerDeploymentFromConfig(manifest.current, chainId, config.modes),
+  );
+
+  let deposits: DepositRelayer | undefined;
+  let l1Operations: L1OperationRelayer | undefined;
+  let withdrawals: OxideTippedWithdrawalProcessor | undefined;
+  let earlyProofs: Awaited<ReturnType<typeof startEarlyProofStarter>> | undefined;
+  let proverClaims: Awaited<ReturnType<typeof startProverClaimCollector>> | undefined;
+  let fpcFunding: FpcFunderCaller | undefined;
+  const historicalWithdrawals: HistoricalWithdrawal[] = [];
+
+  log.info('Starting Oxide relayer', {
+    version: manifest.selectedVersion,
+    modes: config.modes,
+    deployments: deploymentCount,
+    historicalWithdrawals: historicalConfigs.length,
+    l1ReadRpc: rpcHost(config.readL1RpcUrl),
+    l1SubmissionRpc: submissionHost ?? '(none)',
+    currentPortal: manifest.current.portal.toString(),
+    rollupVersion: manifest.current.rollupVersion.toString(),
+    aztecNodeUrl: config.aztecNodeUrl,
+    proverNodeConfigured: Boolean(config.proverNodeUrl),
+    state: config.state.sqlitePath,
+    signer: signer ? `${signer.backend}:${signer.address}` : 'disabled',
+    submission: config.disableSubmission ? 'disabled' : 'enabled',
+    priceFeed: priceOracle.feed.toString(),
+  });
+
   try {
-    const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
-    console.log(
-      [
-        `oxide-relayer starting version=${manifest.selectedVersion}`,
-        `modes=${config.modes.join(',')}`,
-        // Hostnames only: the read RPC URL embeds a provider API key.
-        `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
-        `l1SubmissionRpc=${submissionHost ?? '(none)'}`,
-        `portal=${manifest.publicConfig.portal}`,
-        `rollupVersion=${manifest.publicConfig.rollupVersion}`,
-        `aztecNodeUrl=${config.aztecNodeUrl}`,
-        `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
-        `enclaveUrl=${manifest.publicConfig.enclaveUrl || '(none)'}`,
-        `state=${config.state.sqlitePath}`,
-        signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
-        `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
-        `priceFeed=${priceOracle.feed.toString()}`,
-      ].join(' '),
-    );
-
     if (config.disableSubmission) {
-      console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
+      log.warn('Submission kill switch is active; the relayer will not sign or broadcast L1 transactions');
     }
 
-    const deposits = config.modes.includes('deposits')
-      ? await startDepositRelayer(
-          config,
-          manifest.publicConfig,
-          state,
-          node,
-          publicClient,
-          chainId,
-          l1TxUtils,
-          priceOracle,
-        )
-      : undefined;
-
-    const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, priceOracle)
-      : undefined;
-
-    const withdrawals =
-      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node, priceOracle)
-        : undefined;
-    if (config.modes.includes('withdrawals') && config.disableSubmission) {
-      console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
-    }
-
-    const earlyProofs =
-      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofStarter(config, manifest.publicConfig, l1TxUtils, priceOracle)
-        : undefined;
-
-    const proverClaims =
-      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils
-        ? await startProverClaimCollector(config, manifest.publicConfig, l1TxUtils, priceOracle)
-        : undefined;
-    if (config.modes.includes('epoch-proofs') && config.disableSubmission) {
-      console.log(
-        'epoch-proofs mode is enabled but submission is disabled; early proof starter and claim collector will not start.',
+    if (config.modes.includes('deposits')) {
+      deposits = await startDepositRelayer(
+        config,
+        manifest.current,
+        currentState,
+        node,
+        publicClient,
+        chainId,
+        l1TxUtils,
+        priceOracle,
       );
+    }
+
+    if (config.modes.includes('l1-operations')) {
+      l1Operations = startL1OperationRelayer(config, manifest.current, currentState, node, l1TxUtils, priceOracle);
+    }
+
+    if (config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils) {
+      withdrawals = await startWithdrawalProcessor(
+        config,
+        manifest.current,
+        currentState,
+        l1TxUtils,
+        node,
+        priceOracle,
+      );
+    }
+
+    if (config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl) {
+      earlyProofs = await startEarlyProofStarter(config, manifest.current, l1TxUtils, priceOracle);
+    }
+
+    if (config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils) {
+      proverClaims = await startProverClaimCollector(config, manifest.current, l1TxUtils, priceOracle);
+    }
+    if (config.modes.includes('epoch-proofs') && config.disableSubmission) {
+      log.info('Epoch proofs are disabled because submission is disabled');
     }
     if (config.proverNodeUrl && !config.modes.includes('epoch-proofs')) {
-      console.log(
-        'prover node URL is configured but the epoch-proofs mode is not enabled; early epoch proofs will not run.',
-      );
+      log.info('Early epoch proofs are disabled because epoch-proofs mode is not enabled');
     }
 
-    const fpcFunding =
-      config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils
-        ? startFpcFunderCaller(config, manifest.publicConfig, l1TxUtils, priceOracle)
-        : undefined;
-    if (config.modes.includes('fpc-funding') && config.disableSubmission) {
-      console.log('fpc-funding mode is enabled but submission is disabled; FPC funder caller will not start.');
+    if (config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils) {
+      fpcFunding = startFpcFunderCaller(config, manifest.current, l1TxUtils, priceOracle);
+    }
+
+    log.info('Started current Oxide deployment', {
+      portal: manifest.current.portal.toString(),
+      l2Token: manifest.current.l2Token.toString(),
+      modes: config.modes,
+      state: currentStatePath,
+    });
+
+    for (const history of histories) {
+      if (!l1TxUtils) {
+        throw new Error('Historical withdrawals require L1 submission to be enabled.');
+      }
+      const state = await openSqliteStateStore(
+        history.statePath,
+        relayerDeploymentFromConfig(history.publicConfig, chainId, ['withdrawals']),
+      );
+      try {
+        const historicalProcessor = await startWithdrawalProcessor(
+          history.config,
+          history.publicConfig,
+          state,
+          l1TxUtils,
+          node,
+          priceOracle,
+        );
+        historicalWithdrawals.push({
+          portal: history.publicConfig.portal.toString(),
+          state,
+          withdrawals: historicalProcessor,
+        });
+      } catch (err) {
+        await state.close();
+        throw err;
+      }
+      log.info('Started historical Oxide withdrawals', {
+        portal: history.publicConfig.portal.toString(),
+        l2Token: history.publicConfig.l2Token.toString(),
+        state: history.statePath,
+      });
     }
 
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([
-      deposits?.stop(),
-      l1Operations?.stop(),
-      withdrawals?.stop(),
-      earlyProofs?.stop(),
-      proverClaims?.stop(),
-      fpcFunding?.stop(),
-    ]);
   } finally {
-    await state.close();
+    log.info('Stopping Oxide relayer');
+
+    await tryStop(fpcFunding, log);
+    await tryStop(proverClaims, log);
+    await tryStop(earlyProofs, log);
+    await tryStop(withdrawals, log);
+    await tryStop(l1Operations, log);
+    await tryStop(deposits, log);
+    for (const history of historicalWithdrawals) {
+      await tryStop(history.withdrawals, log);
+    }
+
+    for (const history of historicalWithdrawals) {
+      try {
+        await history.state.close();
+      } catch (err) {
+        log.error(`Error closing state for historical portal ${history.portal}: ${err}`);
+      }
+    }
+    try {
+      await currentState.close();
+    } catch (err) {
+      log.error(`Error closing state for current portal ${manifest.current.portal}: ${err}`);
+    }
+
+    log.info('Stopped Oxide relayer');
   }
 }
 
-/** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
-function rpcHost(url: string): string {
-  return new URL(url).hostname;
+function historicalWithdrawalConfig(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
+  return withResolvedSubsidyManagers(
+    {
+      ...config,
+      modes: ['withdrawals'],
+      depositSubmission: undefined,
+      withdrawalSubsidyManager: undefined,
+      withdrawalStartCheckpoint: undefined,
+    },
+    publicConfig,
+  );
 }
 
-/**
- * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the deployment env manifest's
- * published defaults. Only resolves (and requires) the withdrawal manager when the withdrawals or epoch-proofs
- * mode is active and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
- */
+/** Resolve deployment-specific subsidy managers for the enabled modes. */
 function withResolvedSubsidyManagers(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,
@@ -206,7 +294,6 @@ function relayerDeploymentFromConfig(
   return deployment;
 }
 
-/** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */
 async function startDepositRelayer(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
@@ -217,16 +304,13 @@ async function startDepositRelayer(
   l1TxUtils: QueuedL1TxUtils | undefined,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<DepositRelayer> {
-  const registry = publicConfig.registry;
-  const sipaBroadcaster = publicConfig.sipaBroadcaster;
-
   const depositRelayer = await DepositRelayer.create({
     node,
     publicClient,
     l1TxUtils,
     store: state,
-    registry,
-    sipaBroadcaster,
+    registry: publicConfig.registry,
+    sipaBroadcaster: publicConfig.sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
     priceOracle,
@@ -242,7 +326,6 @@ async function startDepositRelayer(
   return depositRelayer;
 }
 
-/** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
 function startL1OperationRelayer(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
@@ -283,6 +366,11 @@ function startFpcFunderCaller(
   });
   caller.start();
   return caller;
+}
+
+/** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
+function rpcHost(url: string): string {
+  return new URL(url).hostname;
 }
 
 function waitForShutdown(signal?: AbortSignal): Promise<void> {

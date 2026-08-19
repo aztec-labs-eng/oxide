@@ -68,12 +68,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!portal) {
     throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
   }
-  // Bind the relayer's SQLite path to the deployment's portal. An ordinary restage then reuses the existing DB —
-  // preserving in-flight L1 txs, retry counts, and tombstones, none of which are rederivable from chain — while a
-  // genuine binding change (redeployed contracts => new portal) resolves to a fresh path instead of opening
-  // against mismatched contracts and crash-looping. Staging never deletes the store. An explicit
-  // OXIDE_RELAYER_STATE_PATH in the environment wins.
-  const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
+  // `{portal}` is a placeholder. The relayer replaces it with each deployment's portal address when it opens that
+  // deployment's SQLite file, so current and history do not share a database. Staging never deletes those files.
+  // If OXIDE_RELAYER_STATE_PATH is already set, the code below skips this default and uses that value.
+  const scopedStatePath = '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3';
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
   if (plan) {

@@ -48,9 +48,10 @@ function resolve(body: string) {
 
 describe('resolveDeploymentEnvManifest', () => {
   it('reads the fields the relayer uses for the selected version', async () => {
-    const { selectedVersion, publicConfig } = await resolve(document());
+    const { selectedVersion, current: publicConfig, history } = await resolve(document());
 
     expect(selectedVersion).toBe('v4');
+    expect(history).toEqual([]);
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
@@ -75,7 +76,7 @@ describe('resolveDeploymentEnvManifest', () => {
         },
       },
     });
-    const { publicConfig } = await resolve(body);
+    const { current: publicConfig } = await resolve(body);
     expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
     expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
@@ -91,7 +92,7 @@ describe('resolveDeploymentEnvManifest', () => {
       shared: { accountRegistry: REGISTRY },
       versions: { v4: { current: currentWithoutSubsidy, history: [] } },
     });
-    const { publicConfig } = await resolve(body);
+    const { current: publicConfig } = await resolve(body);
     expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
     expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
   });
@@ -115,6 +116,37 @@ describe('resolveDeploymentEnvManifest', () => {
       },
     });
     await expect(resolve(body)).resolves.toBeDefined();
+  });
+
+  it('reads historical deployments', async () => {
+    const historical = {
+      ...CURRENT,
+      portal: '0x0000000000000000000000000000000000000010',
+      l2Token: `0x${'00'.repeat(31)}33`,
+      l2SipaBroadcaster: `0x${'00'.repeat(31)}44`,
+      enclaveUrl: 'https://old-enclave.example/rpc',
+    };
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: { v4: { current: CURRENT, history: [historical] } },
+    });
+
+    const manifest = await resolve(body);
+    expect(manifest.current.portal.toString()).toBe(PORTAL);
+    expect(manifest.history).toHaveLength(1);
+    expect(manifest.history[0].portal.toString()).toBe(historical.portal);
+  });
+
+  it('rejects duplicate portal entries', async () => {
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: {
+        v4: { current: CURRENT, history: [CURRENT] },
+      },
+    });
+    await expect(resolve(body)).rejects.toThrow(/duplicate portal/);
   });
 
   it('rejects an unsupported schemaVersion', async () => {

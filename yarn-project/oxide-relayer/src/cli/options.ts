@@ -10,7 +10,7 @@ import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_oper
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
-const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
+const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
@@ -165,7 +165,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--state <path>',
-    description: 'state path',
+    description: 'state path; use {portal} when the selected manifest record has history',
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
   },

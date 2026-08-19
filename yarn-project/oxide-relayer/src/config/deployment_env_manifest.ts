@@ -26,7 +26,8 @@ export interface DeploymentEnvManifestPublicConfig {
 
 export interface ResolvedDeploymentEnvManifest {
   selectedVersion: string;
-  publicConfig: DeploymentEnvManifestPublicConfig;
+  current: DeploymentEnvManifestPublicConfig;
+  history: DeploymentEnvManifestPublicConfig[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -40,7 +41,7 @@ export interface ResolveDeploymentEnvManifestOptions {
 interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
   shared: { accountRegistry: string };
-  versions?: Record<string, { current?: VersionEntry }>;
+  versions?: Record<string, { current?: VersionEntry; history?: VersionEntry[] }>;
 }
 interface VersionEntry {
   portal: string;
@@ -54,14 +55,14 @@ interface VersionEntry {
   fpcFunder: string;
 }
 
-/** Fetch `<deployment-env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
+/** Fetch the current and historical Oxide deployments recorded under the selected rollup version. */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const doc = await readDocument(opts.deploymentEnvManifestUrl, opts.fetch ?? fetch);
 
-  const current = doc.versions?.[opts.version]?.current;
-  if (!current) {
+  const record = doc.versions?.[opts.version];
+  if (!record?.current) {
     const available =
       Object.keys(doc.versions ?? {})
         .sort()
@@ -71,20 +72,39 @@ export async function resolveDeploymentEnvManifest(
     );
   }
 
+  const registry = EthAddress.fromString(doc.shared.accountRegistry);
+  const current = parseDeployment(record.current, registry);
+  const history = (record.history ?? []).map(entry => parseDeployment(entry, registry));
+  const portals = new Set<string>();
+  for (const deployment of [current, ...history]) {
+    const portal = deployment.portal.toString().toLowerCase();
+    if (portals.has(portal)) {
+      throw new Error(
+        `deployment env manifest ${opts.deploymentEnvManifestUrl} contains duplicate portal ${portal}.`,
+      );
+    }
+    portals.add(portal);
+  }
+
   return {
     selectedVersion: opts.version,
-    publicConfig: {
-      portal: EthAddress.fromString(current.portal),
-      l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
-      rollupVersion: BigInt(current.rollupVersion),
-      enclaveUrl: current.enclaveUrl,
-      registry: EthAddress.fromString(doc.shared.accountRegistry),
-      sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
-      depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
-      withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
-      operationExecutor: EthAddress.fromString(current.operationExecutor),
-      fpcFunder: EthAddress.fromString(current.fpcFunder),
-    },
+    current,
+    history,
+  };
+}
+
+function parseDeployment(entry: VersionEntry, registry: EthAddress): DeploymentEnvManifestPublicConfig {
+  return {
+    portal: EthAddress.fromString(entry.portal),
+    l2Token: AztecAddress.fromStringUnsafe(entry.l2Token),
+    rollupVersion: BigInt(entry.rollupVersion),
+    enclaveUrl: entry.enclaveUrl,
+    registry,
+    sipaBroadcaster: AztecAddress.fromStringUnsafe(entry.l2SipaBroadcaster),
+    depositSubsidyManager: parseAddressOrZero(entry.depositSubsidyManager),
+    withdrawalSubsidyManager: parseAddressOrZero(entry.withdrawalSubsidyManager),
+    operationExecutor: EthAddress.fromString(entry.operationExecutor),
+    fpcFunder: EthAddress.fromString(entry.fpcFunder),
   };
 }
 

@@ -5,8 +5,9 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
+The relayer is a single long-running process. At startup it reads the selected rollup record from the deployment env manifest (`--deployment-env-manifest`, `--version`), runs every enabled mode for its `current` Oxide deployment, and keeps processing withdrawals for every deployment in the manifest's `history`. Operators restart the relayer after publishing a manifest change.
+
+Each deployment keeps independent cursors and pending work in SQLite. The default state path contains a `{portal}` placeholder (`/data/oxide-relayer-{portal}.sqlite3`).
 
 Run `oxide-relayer run --help` for the full option list.
 
