@@ -58,14 +58,6 @@ export interface BatchingPolicy {
   minBatchProfit: bigint;
   // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
   minBatchProfitMarginBps: bigint;
-  // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
-  // bound the batch.
-  maxItemsPerBatch?: number;
-}
-
-export interface TransactionPolicy {
-  // The maximum gas that can be used for a batch. Default to config.TRANSACTION_POLICY__MAX_BATCH_GAS.
-  maxBatchGas: bigint;
 }
 
 export interface PortalConfig {
@@ -103,8 +95,6 @@ interface WithdrawalJobBase {
   tx: TxRef;
   updatedAt: number;
   retries: number;
-  // In-memory backoff marker.
-  deferredUntil?: number;
 }
 
 // TODO(benesjan): This type looks bizzare. Why have this union and not just one type with an enum for status and some

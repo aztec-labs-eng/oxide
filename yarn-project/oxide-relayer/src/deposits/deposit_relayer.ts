@@ -1,6 +1,5 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
@@ -25,7 +24,6 @@ export interface DepositRelayerConfig {
   publicClient: ViemPublicClient;
   /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
   l1TxUtils?: QueuedL1TxUtils;
-  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -35,9 +33,9 @@ export interface DepositRelayerConfig {
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   /**
-   * Deposit-sweep submission policy; `l1TxUtils`, `l1TxStore`, and its `depositSubsidyManager` are required
-   * alongside it. Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas
-   * estimation, profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
+   * Deposit-sweep submission policy; `l1TxUtils` and its `depositSubsidyManager` are required alongside it.
+   * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
+   * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
   priceOracle: ChainlinkPriceOracle;
@@ -116,14 +114,13 @@ export class DepositRelayer {
     let submitter: DepositSweepSubmitter | undefined;
     if (config.depositSubmission) {
       const { depositSubsidyManager } = config.depositSubmission;
-      if (!config.l1TxUtils || !config.l1TxStore || !depositSubsidyManager) {
-        throw new Error('deposit submission requires l1TxUtils, l1TxStore, and a depositSubsidyManager');
+      if (!config.l1TxUtils || !depositSubsidyManager) {
+        throw new Error('deposit submission requires l1TxUtils and a depositSubsidyManager');
       }
       const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
         l1TxUtils: config.l1TxUtils,
-        l1TxStore: config.l1TxStore,
         store: config.store,
         resolverReader,
         registry: config.registry,

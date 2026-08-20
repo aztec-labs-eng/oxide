@@ -8,7 +8,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { type Hex, decodeFunctionData } from 'viem';
+import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
@@ -17,13 +17,13 @@ import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const MAX_RETRIES = 3;
-/** What `estimateGas` returns: the estimate for the `minPayout = 0` execute the publisher quotes with. */
+const GAS_LIMIT_BUFFER_PERCENTAGE = 25;
+/** What `eth_estimateGas` returns for the `minPayout = 0` execute the publisher quotes with. */
 const MIN_PAYOUT_0_GAS_ESTIMATE = 100_000n;
-/**
- * The gas limit the batch is sent with: the `minPayout = 0` estimate plus the gas the real minPayout adds to calldata.
- */
-const SENT_GAS_LIMIT = MIN_PAYOUT_0_GAS_ESTIMATE + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+/** The gas limit sent: the buffered estimate plus the gas the real minPayout adds to calldata. */
+const SENT_GAS_LIMIT = 125_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
 const QUOTED_PAYOUT = 500n;
+const MAX_FEE_PER_GAS = 10n;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
   checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -114,19 +114,21 @@ describe('BatchPublisher', () => {
   const makePublisher = (overrides: Partial<BatchPublisherOptions> = {}) => {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
     const l1TxUtils = new QueuedL1TxUtils(
-      { simulateContract: (...args: any[]) => (simulateContract as any)(...args) } as any,
+      {
+        simulateContract: (...args: any[]) => (simulateContract as any)(...args),
+        estimateGas: (...args: any[]) => (estimateGas as any)(...args),
+      } as any,
       EthAddress.random(),
       signer,
       undefined,
       undefined,
-      {},
+      { gasLimitBufferPercentage: GAS_LIMIT_BUFFER_PERCENTAGE },
       false,
       undefined,
     );
     jest.spyOn(l1TxUtils, 'getGasPrice').mockImplementation((() => getGasPrice()) as any);
-    jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation(((...args: any[]) => estimateGas(...args)) as any);
     jest
-      .spyOn(l1TxUtils, 'sendAndMonitorTransactionWithGasPrice')
+      .spyOn(l1TxUtils, 'sendTransactionWithGasPrice')
       .mockImplementation(((...args: any[]) => sendWithGasPrice(...args)) as any);
 
     return new BatchPublisher({
@@ -169,8 +171,8 @@ describe('BatchPublisher', () => {
     poolAddress = EthAddress.random();
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
     estimateGas = jest.fn(() => Promise.resolve(MIN_PAYOUT_0_GAS_ESTIMATE));
-    getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 5n }));
-    sendWithGasPrice = jest.fn(() => Promise.resolve({ receipt: {}, state: {} }));
+    getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: MAX_FEE_PER_GAS, maxPriorityFeePerGas: 5n }));
+    sendWithGasPrice = jest.fn(() => Promise.resolve({ txHash: '0x1', state: {}, settled: Promise.resolve({}) }));
     weiToUSD = jest.fn(() => Promise.resolve(0n));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
     onError = jest.fn();
@@ -210,13 +212,27 @@ describe('BatchPublisher', () => {
     expect(call.args[3]).toBe(0n);
   });
 
-  it('pins the minPayout-0 gas estimate plus the minPayout calldata gas on the send', async () => {
+  // The subsidy is a function of `tx.gasprice`: at the default zero price the quote would report tips only.
+  it('quotes and estimates at the max fee the tx carries, with the sender balance overridden', async () => {
+    const job = await seedCandidate(1n);
+
+    await publish([job]);
+
+    const [quoteCall] = simulateContract.mock.calls[0] as [any];
+    expect(quoteCall.gasPrice).toBe(MAX_FEE_PER_GAS);
+    expect(quoteCall.stateOverride).toEqual([{ address: quoteCall.account, balance: maxUint256 }]);
+    const [estimateCall] = estimateGas.mock.calls[0] as [any];
+    expect(estimateCall.gasPrice).toBe(MAX_FEE_PER_GAS);
+    expect(estimateCall.stateOverride).toEqual([{ address: estimateCall.account, balance: maxUint256 }]);
+  });
+
+  it('pins the buffered minPayout-0 gas estimate plus the minPayout calldata gas on the send', async () => {
     const job = await seedCandidate(1n);
 
     await publish([job]);
 
     // The estimate targets the executor with a `minPayout = 0` execute, so it covers the wrapper's overhead.
-    const [, estimateRequest] = estimateGas.mock.calls[0] as [unknown, { to: string; data: Hex }];
+    const [estimateRequest] = estimateGas.mock.calls[0] as [{ to: string; data: Hex }];
     expect(estimateRequest.to.toLowerCase()).toBe(operationExecutor.toString());
     expect(decodeExecute(estimateRequest.data).minPayout).toBe(0n);
     const [, gasConfig] = sendWithGasPrice.mock.calls[0] as [unknown, { gasLimit: bigint }];
@@ -246,8 +262,15 @@ describe('BatchPublisher', () => {
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
   });
 
+  // An expiry surfaces through `settled`, not the send call: the broadcast succeeds and the tx times out later.
+  const expiredSend = () => {
+    const settled = Promise.reject(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    settled.catch(() => undefined); // pre-handled branch, like the real QueuedL1TxUtils provides
+    return Promise.resolve({ txHash: '0x1', state: {}, settled });
+  };
+
   it('returns the batch to proven without burning a retry when the tx expires before it is included', async () => {
-    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    sendWithGasPrice.mockImplementationOnce(expiredSend);
     const job = await seedCandidate(1n);
 
     await publish([job]);
@@ -257,11 +280,10 @@ describe('BatchPublisher', () => {
     const [deferred] = await store.getJobs();
     expect(deferred.status).toBe('proven');
     expect(deferred.retries).toBe(0);
-    expect(deferred.deferredUntil).toBeUndefined();
   });
 
   it('deletes the jobs of an expired batch whose messages were consumed after the timeout', async () => {
-    sendWithGasPrice.mockRejectedValueOnce(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
+    sendWithGasPrice.mockImplementationOnce(expiredSend);
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
     const job = await seedCandidate(1n);
 
@@ -280,11 +302,11 @@ describe('BatchPublisher', () => {
 
     expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
-    // A payout below break-even is a price event: the job goes back to proven with the retry budget intact.
+    // A payout below break-even is a price event: the job goes back to proven with its retry budget intact. The
+    // batch submitter sees an unchanged proven set and backs the Portal off, so it is not re-quoted every poll.
     const [deferred] = await store.getJobs();
     expect(deferred.status).toBe('proven');
     expect(deferred.retries).toBe(0);
-    expect(deferred.deferredUntil).toBeUndefined();
   });
 
   it('does nothing for an empty batch', async () => {
@@ -313,7 +335,6 @@ describe('BatchPublisher', () => {
     const [reconciled] = await store.getJobs();
     expect(reconciled.status).toBe('proven');
     expect(reconciled.retries).toBe(0);
-    expect(reconciled.deferredUntil).toBeUndefined();
     expect(onError).not.toHaveBeenCalled();
   });
 

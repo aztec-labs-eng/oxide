@@ -7,6 +7,7 @@ import { type Command, InvalidArgumentError } from 'commander';
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
@@ -18,8 +19,10 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'OXIDE_VERSION',
+  'READ_L1_RPC_URL',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
+  'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'OXIDE_RELAYER_PROVER_NODE_URL',
@@ -82,7 +85,19 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
   { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
-  { flags: '--l1-rpc <url>', description: 'L1 RPC URL', env: 'L1_RPC_URL', fallback: ['ETHEREUM_HOST'] },
+  {
+    flags: '--read-l1-rpc <url>',
+    description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
+    env: 'READ_L1_RPC_URL',
+    fallback: ['L1_RPC_URL', 'ETHEREUM_HOST'],
+  },
+  {
+    flags: '--flashbots-block-range <blocks>',
+    description: 'Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint',
+    env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
+    defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+    parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
+  },
   {
     flags: '--aztec-node <url>',
     description: 'Aztec node URL',
@@ -91,7 +106,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--prover-node-url <url>',
-    description: 'ProverNode RPC URL used to request early withdrawal proofs',
+    description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
   },
   {
@@ -219,7 +234,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--withdrawal-deferral-backoff-ms <ms>',
-    description: 'how long an unprofitable withdrawal batch is held out of re-pricing before the next attempt',
+    description:
+      'how long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation',
     env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
     parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
   },

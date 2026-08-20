@@ -387,32 +387,6 @@ describe('PortalJobBuilder', () => {
     expect(job.processData).toBe('0xfresh');
   });
 
-  it('clears an inherited deferral backoff when rebuilding a retrying job to proven', async () => {
-    // A retrying job can carry a `deferredUntil` copied from an earlier profitability decline; a rebuild should reset
-    // it so the freshly proven job is immediately eligible rather than parked behind a stale backoff.
-    await builder.discoverJobs(cursor(5), [observedTx(5)]);
-    const [discovered] = await store.getJobs();
-    await store.updateJobs([
-      {
-        ...discovered,
-        status: 'retrying',
-        deferredUntil: Date.now() + 60_000,
-        processData: '0xstale',
-        message: {
-          ...discovered.message,
-          leafId: 1n,
-          membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } },
-        },
-      } as any,
-    ]);
-
-    await builder.processProven({ toBlock: BlockNumber(100) });
-
-    const [job] = await store.getJobs();
-    expect(job.status).toBe('proven');
-    expect(job.deferredUntil).toBeUndefined();
-  });
-
   it('prunes jobs past the last surviving block and keeps earlier ones', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5, /* checkpoint */ 1)]);
     await builder.discoverJobs(cursor(10), [observedTx(10, /* checkpoint */ 2)]);

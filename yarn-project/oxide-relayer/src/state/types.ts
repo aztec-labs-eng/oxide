@@ -1,5 +1,4 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -151,24 +150,6 @@ export interface SIPASweepTrigger {
 }
 
 /**
- * Per sweep-target link to the in-flight L1TxState.
- */
-export interface DepositTxLink {
-  sipa: EthAddress;
-  token: EthAddress;
-  account: string;
-  /** L1TxState.id assigned at send time. */
-  stateId: number;
-  txHash: Hex;
-  submittedAt: Date;
-}
-
-export interface DepositTxLinkTarget {
-  sipa: EthAddress;
-  token: EthAddress;
-}
-
-/**
  * An L1 operation recovered from a broadcast tx's public call arguments. Keyed by the content hash of
  * `(target, payoutToken, calldata)` so rebroadcasts collapse into one work item.
  */
@@ -202,16 +183,6 @@ export interface PendingL1OperationFilter {
   limit?: number;
 }
 
-/** Per-operation link to the in-flight L1TxState. */
-export interface L1OperationTxLink {
-  operationId: Hex;
-  account: string;
-  /** L1TxState.id assigned at send time. */
-  stateId: number;
-  txHash: Hex;
-  submittedAt: Date;
-}
-
 /** Deployment-env manifest Oxide deployment coordinates persisted with relayer state. */
 export interface RelayerDeployment {
   chainId: bigint;
@@ -223,9 +194,9 @@ export interface RelayerDeployment {
 }
 
 /**
- * Relayer operational state, including the L1TxUtils transaction state.
+ * Relayer operational state.
  */
-export interface StateStore extends IL1TxStore {
+export interface StateStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
@@ -248,9 +219,6 @@ export interface StateStore extends IL1TxStore {
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   deleteSIPASweepTriggersFromBlock(block: bigint): Promise<number>;
-  upsertDepositTxLink(link: DepositTxLink): Promise<void>;
-  getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
-  deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;
   /** Insert-if-absent: terminal rows are never resurrected by a re-scan. */
   upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
   getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
@@ -258,9 +226,6 @@ export interface StateStore extends IL1TxStore {
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
-  upsertL1OperationTxLink(link: L1OperationTxLink): Promise<void>;
-  getL1OperationTxLink(operationId: Hex): Promise<L1OperationTxLink | undefined>;
-  deleteL1OperationTxLink(operationId: Hex): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
   createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }

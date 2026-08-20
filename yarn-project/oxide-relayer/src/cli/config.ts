@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding'] as const;
+export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
@@ -39,8 +39,8 @@ export interface DepositSubmissionConfig {
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled and submission is not disabled.
  *
- * Operations submit through the deployment env manifest's published OperationExecutor for the version. Routing
- * submission through a private mempool (set the relayer's L1 RPC to e.g. Flashbots Protect) makes lost
+ * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
+ * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
@@ -58,9 +58,14 @@ export interface L1OperationsSubmissionConfig {
 export interface RunConfig {
   deploymentEnvManifestUrl: string;
   version: string;
-  l1RpcUrl: string;
+  /**
+   * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
+   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
+   */
+  readL1RpcUrl: string;
+  /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
+  flashbotsBlockRange: number;
   aztecNodeUrl: string;
-  /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
   proverNodeUrl?: string;
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
    *  fall back to the atlatl-js defaults. */
@@ -90,7 +95,7 @@ export interface RunConfig {
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
   withdrawalMaxRetries?: number;
-  /** How long an unprofitable withdrawal batch is held out of re-pricing. */
+  /** How long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation. */
   withdrawalDeferralBackoffMs?: number;
   /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
   withdrawalMinTip?: bigint;
@@ -120,7 +125,8 @@ export interface StateConfig {
 export interface CommanderRunOptions {
   deploymentEnvManifest?: string;
   version?: string;
-  l1Rpc?: string;
+  readL1Rpc?: string;
+  flashbotsBlockRange?: number;
   aztecNode?: string;
   proverNodeUrl?: string;
   earlyProofMinProfit?: string;

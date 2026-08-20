@@ -12,16 +12,16 @@ import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
-import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
+import { ProfitableJobBatchSubmitter, ProfitableJobBatchSubmitterOptions } from './profitable_job_batch_submitter.js';
 import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
-import { Binding, PortalConfig, TransactionPolicy } from './types.js';
+import { Binding, PortalConfig } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export type TxSourceOptions = Partial<
   Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
 >;
-export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'intervalMs' | 'log'>>;
+export type JobBatchSubmitterOptions = Partial<Pick<ProfitableJobBatchSubmitterOptions, 'intervalMs' | 'log'>>;
 
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
@@ -31,14 +31,14 @@ export interface WithdrawalProcessorCreateOptions {
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1TxUtils: QueuedL1TxUtils;
-  transactionPolicy?: Partial<TransactionPolicy>;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
-  profitManagerOptions?: ProfitManagerOptions;
+  jobBatchSubmitterOptions?: JobBatchSubmitterOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
-  // How long the profit manager holds an unprofitable set out of re-pricing. Defaults to config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS.
+  // How long a Portal whose proven set did not change is left alone after a declined evaluation. Defaults to
+  // config.BATCH_SUBMITTER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
@@ -54,7 +54,7 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
 export class WithdrawalProcessor {
   readonly txSource: TxSource;
   readonly jobBuilder: PortalJobBuilder;
-  readonly manager: ProfitableJobManager;
+  readonly submitter: ProfitableJobBatchSubmitter;
   readonly publisher: BatchPublisher;
   private readonly log: Logger;
   private readonly userOnError?: (error: unknown) => void | Promise<void>;
@@ -74,13 +74,8 @@ export class WithdrawalProcessor {
 
     const store = options.store ?? new InMemoryWithdrawalJobStore();
 
-    const transactionPolicy = {
-      maxBatchGas: config.TRANSACTION_POLICY__MAX_BATCH_GAS,
-      ...options.transactionPolicy,
-    };
-
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
-    const deferralBackoffMs = options.deferralBackoffMs ?? config.PROFIT_MANAGER__DEFERRAL_BACKOFF_MS;
+    const deferralBackoffMs = options.deferralBackoffMs ?? config.BATCH_SUBMITTER__DEFERRAL_BACKOFF_MS;
 
     this.publisher = new BatchPublisher({
       store,
@@ -94,17 +89,19 @@ export class WithdrawalProcessor {
       onError: options.onError,
     });
 
-    this.manager = new ProfitableJobManager({
-      intervalMs: config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
-      ...options.profitManagerOptions,
+    this.submitter = new ProfitableJobBatchSubmitter({
+      intervalMs: config.BATCH_SUBMITTER__POLLING_INTERVAL_MS,
+      ...options.jobBatchSubmitterOptions,
       portals: options.portals,
       store,
       outbox: options.outbox,
       pool: options.pool,
       senderAddress: options.l1TxUtils.getSenderAddress(),
-      transactionPolicy,
       priceOracle: options.priceOracle,
-      getEffectiveGasPriceWei: () => options.l1TxUtils.client.getGasPrice(),
+      // The max fee, not the network price: it is what the publisher's payout floor is denominated in.
+      // TODO(benesjan): A send pinned by another flow on the shared QueuedL1TxUtils can hand back that flow's price.
+      // The publisher re-quotes at its own price, so a stale read only costs a deferral.
+      getEffectiveGasPriceWei: async () => (await options.l1TxUtils.getGasPrice()).maxFeePerGas,
       deferralBackoffMs,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
@@ -124,7 +121,7 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
-      retryIntervalMs: options.profitManagerOptions?.intervalMs ?? config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
+      retryIntervalMs: options.jobBatchSubmitterOptions?.intervalMs ?? config.BATCH_SUBMITTER__POLLING_INTERVAL_MS,
       maxRetries,
       onError: options.onError,
     });
@@ -181,7 +178,7 @@ export class WithdrawalProcessor {
       throw new Error('WithdrawalProcessor cannot be restarted after stop');
     }
     this.publisher.start();
-    await this.manager.start();
+    await this.submitter.start();
     this.jobBuilder.start();
     await this.txSource.start({
       onBlocksAdded: async () => {
@@ -204,7 +201,7 @@ export class WithdrawalProcessor {
     try {
       await this.txSource.stop();
       await this.jobBuilder.stop();
-      await this.manager.stop();
+      await this.submitter.stop();
       await this.publisher.stop();
     } catch (error) {
       this.log.error(`Error stopping withdrawal processor: ${error}`);

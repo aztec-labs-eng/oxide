@@ -6,7 +6,7 @@ Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
 The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`), keeps its cursors, pending work, and in-flight L1 transactions in SQLite (`--sqlite-path`), and resumes monitoring of unconfirmed transactions after a restart.
+It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
 
 Run `oxide-relayer run --help` for the full option list.
 
@@ -18,7 +18,7 @@ The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the
 oxide-relayer run \
   --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
   --version v4 \
-  --l1-rpc https://<ethereum-rpc> \
+  --read-l1-rpc https://<ethereum-rpc> \
   --aztec-node https://<aztec-node> \
   --signer keystore \
   --keystore /data/relayer.json \
@@ -58,15 +58,15 @@ The relayer:
 
 The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
 
-### 3. Early epoch proofs (`--modes withdrawals` with `--prover-node-url`)
+### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 
 A withdrawal can only be finalized once the epoch that contains it is proven. Waiting for the full epoch delays every withdrawal in it.
 
 A partial epoch proof covers the epoch from its first checkpoint to the most recent one, and not the full epoch. The withdrawals in those checkpoints are then finalized before the epoch closes.
 
-The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the relayer collects the prover claim reward.
+The relayer watches the prover tips that accumulate in the current epoch and, when they plus the subsidy cover the proving and `submitEpochProof` cost, asks the configured prover node to prove those checkpoints now. The user gets paid earlier, and the prover the relayer is connected to via `--prover-node-url` becomes the first prover of those checkpoints.
 
-This runs inside the withdrawals mode. Without `--prover-node-url` the relayer does not start it and withdrawals wait for the normal epoch proof.
+The relayer then automatically claims the prover tips.
 
 ### 4. L1 operations (`--modes l1-operations`)
 
@@ -95,7 +95,7 @@ The gas limit is estimated using `eth_estimateGas`.
 Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
 Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
-This is then used along with Flasbots protect that drops reverting transactions to guarantee that a relayer doesn't turn a loss.
+This is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.
 In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.
@@ -108,4 +108,3 @@ There is no on-chain `minPayout` that can make that spend conditional, so the re
 The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
 
 The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
-

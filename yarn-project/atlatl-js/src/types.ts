@@ -4,6 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
+/// EIP-7825 L1 tx cap.
 export const L1_TRANSACTION_GAS_CAP = 2n ** 24n;
 
 /**
