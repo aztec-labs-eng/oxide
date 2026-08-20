@@ -3,8 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {Fp, InverseOfZero, ModExpFailed, P, R} from "@periphery/lib/bn254/Fp.sol";
-
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract FpHarness {
   function inv(uint256 a) external view returns (uint256) {
     return Fp.inv(a);
@@ -35,7 +33,7 @@ contract FpTest is Test {
     assertEq(Fp.inv(1), 1);
   }
 
-  /// @dev Matches noble, which throws `invert: expected non-zero number` rather than answering with zero.
+  /// @dev Reverts on 0, matches noble.
   function test_invOfZeroReverts() public {
     vm.expectRevert(InverseOfZero.selector);
     harness.inv(0);

@@ -5,7 +5,6 @@ import {TowerTestBase} from "./TowerTestBase.sol";
 import {InverseOfZero} from "@periphery/lib/bn254/Fp.sol";
 import {Fp2} from "@periphery/lib/bn254/Fp2.sol";
 
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract Fp2Harness {
   function inv(uint256 a0, uint256 a1) external view returns (uint256, uint256) {
     return Fp2.inv(a0, a1);
@@ -82,7 +81,7 @@ contract Fp2Test is TowerTestBase {
     _assertFp2Eq(s0, s1, m0, m1, "mulByFp(a, k) vs a * (k, 0)");
   }
 
-  /// @dev The Fp2 norm `a0^2 + a1^2` vanishes only at zero, so the base field guard covers this layer.
+  /// @dev Reverts on 0, matches noble.
   function test_invOfZeroReverts() public {
     vm.expectRevert(InverseOfZero.selector);
     harness.inv(0, 0);

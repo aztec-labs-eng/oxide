@@ -13,9 +13,6 @@ import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
  *
  * The vectors come from `yarn-project/resolver-lib/src/bn254.test.ts`. Regenerate them with
  * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace oxide/resolver-lib test bn254`.
- *
- * The layers are tested bottom up, so a tower bug reports against the layer that owns it rather than
- * against the pairing.
  */
 contract PairingTest is Test {
   string private json;

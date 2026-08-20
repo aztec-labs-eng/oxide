@@ -5,7 +5,6 @@ import {TowerTestBase} from "./TowerTestBase.sol";
 import {InverseOfZero, UnsupportedFrobeniusPower} from "@periphery/lib/bn254/Fp.sol";
 import {Fp6} from "@periphery/lib/bn254/Fp6.sol";
 
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract Fp6Harness {
   function frobenius(uint256[6] memory a, uint256 power) external pure returns (uint256[6] memory) {
     return Fp6.frobenius(a, power);
