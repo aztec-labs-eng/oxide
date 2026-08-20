@@ -21,6 +21,11 @@
 #   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
 #                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
+#                                waits on the account-concurrency quota increase (new accounts start at 10, which
+#                                admits no reservation at all). Set the cap by hand when the increase lands:
+#                                  aws lambda put-function-concurrency --function-name <fn> \
+#                                    --reserved-concurrent-executions <n>
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
@@ -141,10 +146,14 @@ else
 fi
 
 # The spend cap. Set after the function exists so a create failure never leaves an unbounded function.
-oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
-aws lambda put-function-concurrency \
-  --function-name "$FUNCTION_NAME" \
-  --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+if [ "${SKIP_RESERVED_CONCURRENCY:-false}" = true ]; then
+  oxide::log "== SKIPPING reserved concurrency — the function has NO spend cap; set it by hand (see header) =="
+else
+  oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
+  aws lambda put-function-concurrency \
+    --function-name "$FUNCTION_NAME" \
+    --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+fi
 
 # Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
 # statement id whatever the rest of the statement says, so a statement left over from a replaced API (whose id matches
