@@ -32,17 +32,23 @@ library Pairing {
   uint256 private constant BN_X = 0x44e992b44a6909f1;
   uint256 private constant BN_X_BITS = 63;
 
+  /// @dev `6x^2`, and its bit length. `P` reduces to this mod `R`, so `psi` acts as `[6x^2]` on the subgroup.
+  uint256 private constant SIX_X_SQUARED = 0x6f4d8248eeb859fbf83e9682e87cfd46;
+  uint256 private constant SIX_X_SQUARED_BITS = 127;
+
   /// @dev The G1 point is not on the curve, or is the point at infinity.
   error InvalidG1Point();
   /// @dev The G2 point is not on the twist curve, or is the point at infinity.
   error InvalidG2Point();
+  /// @dev The G2 point is on the twist curve but outside the order-`R` subgroup.
+  error G2PointOutsideSubgroup();
 
   /// @notice Compute the pairing of `p` and `q`, and return the twelve limbs of the Fp12 result.
   /// @dev Reverts unless both points are on their curve and neither is the point at infinity.
   function pairing(uint256[2] memory p, uint256[4] memory q) public view returns (uint256[12] memory) {
     requireG1(p);
-    requireG2(q);
-    return _finalExponentiate(_millerLoop(p, q));
+    requireG2InSubgroup(q);
+    return finalExponentiate(millerLoop(p, q));
   }
 
   /// @notice Compute the pairing and return the 384 serialized bytes that the salt derivation hashes.
@@ -71,8 +77,8 @@ library Pairing {
   }
 
   /// @notice Reverts unless `q` is on the twist curve and is not the point at infinity.
-  /// @dev The twist has a large cofactor, so this on-curve check does not put `q` in the order-`R` subgroup. A
-  /// caller that needs the subgroup must check it separately.
+  /// @dev The twist has a large cofactor, so this on-curve check does not put `q` in the order-`R` subgroup. Use
+  /// `requireG2InSubgroup` where `q` is untrusted.
   function requireG2(uint256[4] memory q) internal pure {
     if (q[0] >= P || q[1] >= P || q[2] >= P || q[3] >= P) revert InvalidG2Point();
     if (q[0] == 0 && q[1] == 0 && q[2] == 0 && q[3] == 0) revert InvalidG2Point();
@@ -81,6 +87,35 @@ library Pairing {
     (xx0, xx1) = Fp2.mul(xx0, xx1, q[0], q[1]);
     (xx0, xx1) = Fp2.add(xx0, xx1, TWIST_B0, TWIST_B1);
     if (yy0 != xx0 || yy1 != xx1) revert InvalidG2Point();
+  }
+
+  /// @notice Reverts unless `q` is on the twist curve and in the order-`R` subgroup.
+  /// @dev Tests `psi(q) == [6x^2]q`, which holds exactly on the subgroup. From noble's `isTorsionFree`:
+  /// https://github.com/paulmillr/noble-curves/blob/a0ac59846ee76c52f7c18886f4963e1211345d48/src/bn254.ts#L205
+  function requireG2InSubgroup(uint256[4] memory q) internal pure {
+    requireG2(q);
+    uint256[6] memory t = _mulBySixXSquared(q);
+    // `t` is projective and `psi(q)` is affine, so scale `psi(q)` by `t`'s z before comparing.
+    if (t[4] == 0 && t[5] == 0) revert G2PointOutsideSubgroup();
+    (uint256 ex0, uint256 ex1, uint256 ey0, uint256 ey1) = _psi(q[0], q[1], q[2], q[3]);
+    (ex0, ex1) = Fp2.mul(ex0, ex1, t[4], t[5]);
+    (ey0, ey1) = Fp2.mul(ey0, ey1, t[4], t[5]);
+    if (t[0] != ex0 || t[1] != ex1 || t[2] != ey0 || t[3] != ey1) revert G2PointOutsideSubgroup();
+  }
+
+  /// @dev `[6x^2]q` in projective coordinates, over the Miller loop's own steps with their lines discarded.
+  function _mulBySixXSquared(uint256[4] memory q) private pure returns (uint256[6] memory t) {
+    // The top bit of `6x^2` is implicit, because `t` starts at `q`.
+    t = [q[0], q[1], q[2], q[3], 1, 0];
+    for (uint256 i = SIX_X_SQUARED_BITS - 1; i > 0; i--) {
+      _double(t);
+      if ((SIX_X_SQUARED >> (i - 1)) & 1 == 1) {
+        uint256[6] memory l = _add(t, q);
+        // `l[4..5]` is `x - qx*z`, which vanishes only where the mixed addition has no answer. A point of order
+        // `R` never reaches that, so reverting cannot reject a subgroup member.
+        if (l[4] == 0 && l[5] == 0) revert G2PointOutsideSubgroup();
+      }
+    }
   }
 
   /// @dev Raise `a` to `BN_X`, with cyclotomic squarings.
@@ -99,9 +134,9 @@ library Pairing {
     return Fp12.conjugate(_cyclotomicExp(a));
   }
 
-  /// @dev Raise the Miller loop output to `gamma*(P^12 - 1)/R`, for gamma = 2x(6x^2 + 3x + 1), so the result is
+  /// @notice Raise `f` to `gamma*(P^12 - 1)/R`, for gamma = 2x(6x^2 + 3x + 1), so a Miller loop output becomes
   /// `e(p, q)^gamma`. A fixed power of the pairing is still bilinear and non-degenerate.
-  function _finalExponentiate(uint256[12] memory f) private view returns (uint256[12] memory) {
+  function finalExponentiate(uint256[12] memory f) internal view returns (uint256[12] memory) {
     // Easy part, the exponent `(P^6 - 1)(P^2 + 1)`: r = frobenius(s, 2) * s, for s = conjugate(f) / f.
     uint256[12] memory r;
     {
@@ -128,8 +163,11 @@ library Pairing {
     return Fp12.mul(Fp12.frobenius(Fp12.mul(Fp12.conjugate(r), y9), 3), acc);
   }
 
-  /// @dev The optimal ate Miller loop. `t` holds the running projective point `[x0, x1, y0, y1, z0, z1]`.
-  function _millerLoop(uint256[2] memory p, uint256[4] memory q) private pure returns (uint256[12] memory f) {
+  /// @notice The optimal ate Miller loop, without the final exponentiation. A product of pairings shares one
+  /// `finalExponentiate` across several of these.
+  /// @dev Performs no point validation; `pairing` checks `p` and `q` first. `t` holds the running projective
+  /// point `[x0, x1, y0, y1, z0, z1]`.
+  function millerLoop(uint256[2] memory p, uint256[4] memory q) internal pure returns (uint256[12] memory f) {
     f = Fp12.one();
     uint256[6] memory t = [q[0], q[1], q[2], q[3], 1, 0];
 

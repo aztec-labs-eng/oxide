@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {Fp, InverseOfZero, ModExpFailed, P, R} from "@periphery/lib/bn254/Fp.sol";
+
 contract FpHarness {
   function inv(uint256 a) external view returns (uint256) {
     return Fp.inv(a);

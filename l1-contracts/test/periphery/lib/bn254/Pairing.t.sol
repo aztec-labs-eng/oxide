@@ -12,13 +12,22 @@ import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
  * @notice Tests the BN254 tower and pairing against vectors that noble-curves produced.
  *
  * The vectors come from `yarn-project/resolver-lib/src/bn254.test.ts`. Regenerate them with
- * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace oxide/resolver-lib test bn254`.
+ * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/resolver-lib test bn254`.
  */
+/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
+contract PairingHarness {
+  function requireG2InSubgroup(uint256[4] memory q) external pure {
+    Pairing.requireG2InSubgroup(q);
+  }
+}
+
 contract PairingTest is Test {
   string private json;
+  PairingHarness private harness;
 
   function setUp() public {
     json = vm.readFile("test/fixtures/bn254_vectors.json");
+    harness = new PairingHarness();
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -167,13 +176,30 @@ contract PairingTest is Test {
 
   /// @dev Entries 1, 5 and 6 are `[2]g1 x [3]g2`, `[6]g1 x [1]g2` and `[1]g1 x [6]g2`. All three have the
   /// scalar product 6, so all three pairings must agree. No single recorded vector can show this.
+  function test_millerLoopMatchesVectors() public view {
+    for (uint256 i = 0; i < _pairingCount(); i++) {
+      uint256[12] memory got = Pairing.millerLoop(_read2(_key(i, "g1")), _read4(_key(i, "g2")));
+      _assertFp12(_key(i, "miller"), got);
+    }
+  }
+
+  function test_finalExponentiateMatchesVectors() public view {
+    _assertFp12(".fp12.finalExponentiate", Pairing.finalExponentiate(_read12(".fp12.a")));
+  }
+
+  /// @dev `e([a]g1, [b]g2)` depends only on `a*b`, so the three entries must share one scalar product. Reading
+  /// `scalars` keeps that tie to the fixture explicit instead of hiding it in the indices.
   function test_pairingIsBilinear() public view {
+    uint256 product = _scalarProduct(1);
+    assertEq(_scalarProduct(5), product, "fixture 5 has a different scalar product");
+    assertEq(_scalarProduct(6), product, "fixture 6 has a different scalar product");
+
     uint256[12] memory a = Pairing.pairing(_read2(_key(1, "g1")), _read4(_key(1, "g2")));
     uint256[12] memory b = Pairing.pairing(_read2(_key(5, "g1")), _read4(_key(5, "g2")));
     uint256[12] memory c = Pairing.pairing(_read2(_key(6, "g1")), _read4(_key(6, "g2")));
     for (uint256 j = 0; j < 12; j++) {
-      assertEq(a[j], b[j], "e([2]g1,[3]g2) != e([6]g1,[1]g2)");
-      assertEq(a[j], c[j], "e([2]g1,[3]g2) != e([1]g1,[6]g2)");
+      assertEq(a[j], b[j], "pairings with equal scalar products disagree");
+      assertEq(a[j], c[j], "pairings with equal scalar products disagree");
     }
   }
 
@@ -223,11 +249,48 @@ contract PairingTest is Test {
   }
 
   // ---------------------------------------------------------------------------------------------------------
+  // G2 subgroup
+  // ---------------------------------------------------------------------------------------------------------
+
+  /// @dev On the twist curve, so `requireG2` accepts it, but of composite order.
+  uint256 private constant OFF_SUBGROUP_X0 = 2;
+  uint256 private constant OFF_SUBGROUP_X1 = 1;
+  uint256 private constant OFF_SUBGROUP_Y0 = 0x101f7278419308b95099eca02dcee0c5381f4d26d1d62313f057167f064101ce;
+  uint256 private constant OFF_SUBGROUP_Y1 = 0x2b76c179599bb92a963dac85546a005a777f7c13f6a7b75d5918b6b5808f5fde;
+
+  function test_requireG2InSubgroupAcceptsEveryFixturePoint() public view {
+    for (uint256 i = 0; i < _pairingCount(); i++) {
+      Pairing.requireG2InSubgroup(_read4(_key(i, "g2")));
+    }
+  }
+
+  function test_requireG2InSubgroupRejectsAnOffSubgroupPoint() public {
+    uint256[4] memory q = [OFF_SUBGROUP_X0, OFF_SUBGROUP_X1, OFF_SUBGROUP_Y0, OFF_SUBGROUP_Y1];
+    Pairing.requireG2(q);
+    vm.expectRevert(Pairing.G2PointOutsideSubgroup.selector);
+    harness.requireG2InSubgroup(q);
+  }
+
+  function test_requireG2InSubgroupRejectsAnOffCurvePoint() public {
+    uint256[4] memory q = _read4(_key(0, "g2"));
+    q[0] = addmod(q[0], 1, P);
+    vm.expectRevert(Pairing.InvalidG2Point.selector);
+    harness.requireG2InSubgroup(q);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
   // Fixture helpers
   // ---------------------------------------------------------------------------------------------------------
 
   function _key(uint256 i, string memory field) private pure returns (string memory) {
     return string.concat(".pairings[", vm.toString(i), "].", field);
+  }
+
+  /// @dev `a * b` for the fixture entry, where `g1 = [a]G1` and `g2 = [b]G2`.
+  function _scalarProduct(uint256 i) private view returns (uint256) {
+    uint256[] memory s = _read(_key(i, "scalars"));
+    require(s.length == 2, "expected 2 scalars");
+    return s[0] * s[1];
   }
 
   function _pairingCount() private view returns (uint256) {
