@@ -8,7 +8,7 @@ uint256 constant R = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f
 
 /// @dev The `0x05` modexp precompile call failed.
 error ModExpFailed();
-/// @dev The Frobenius power is not 1, 2, 3 or 6. Shared by Fp6 and Fp12.
+/// @dev The Frobenius power is unsupported: Fp6 takes 1, 2 or 3, and Fp12 also takes 6.
 error UnsupportedFrobeniusPower();
 /// @dev Zero has no inverse. A zero Fp2, Fp6 or Fp12 element reaches this through its zero norm.
 error InverseOfZero();

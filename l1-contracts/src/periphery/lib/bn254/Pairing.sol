@@ -95,9 +95,9 @@ library Pairing {
   function requireG2InSubgroup(uint256[4] memory q) internal pure {
     requireG2(q);
     uint256[6] memory t = _mulBySixXSquared(q);
-    // `t` is projective and `psi(q)` is affine, so scale `psi(q)` by `t`'s z before comparing.
     if (t[4] == 0 && t[5] == 0) revert G2PointOutsideSubgroup();
     (uint256 ex0, uint256 ex1, uint256 ey0, uint256 ey1) = _psi(q[0], q[1], q[2], q[3]);
+    // `t` is projective and `psi(q)` is affine, so scale `psi(q)` by `t`'s z before comparing.
     (ex0, ex1) = Fp2.mul(ex0, ex1, t[4], t[5]);
     (ey0, ey1) = Fp2.mul(ey0, ey1, t[4], t[5]);
     if (t[0] != ex0 || t[1] != ex1 || t[2] != ey0 || t[3] != ey1) revert G2PointOutsideSubgroup();

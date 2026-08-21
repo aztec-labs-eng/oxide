@@ -194,7 +194,7 @@ library Fp6 {
     (r[4], r[5]) = Fp2.mul(a[2], a[3], b10, b11);
   }
 
-  /// @dev Raise to `P^power`, for power 1, 2 or 3. Power 6 acts as the identity on Fp6.
+  /// @dev Raise to `P^power`, for power 1, 2 or 3.
   function frobenius(uint256[6] memory a, uint256 power) internal pure returns (uint256[6] memory r) {
     (uint256 k0, uint256 k1, uint256 m0, uint256 m1) = _frobeniusCoefficients(power);
     if (power % 2 == 1) {

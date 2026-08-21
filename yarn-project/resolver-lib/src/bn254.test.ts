@@ -3,7 +3,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { bn254 } from '@noble/curves/bn254.js';
 import { createHash } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import {
@@ -181,13 +181,16 @@ describe('bn254 reference', () => {
     expect(Fp12.eql(lhs as Fp12, rhs)).toBe(true);
   });
 
-  it('writes the Solidity fixture when asked', () => {
+  it('matches the committed Solidity fixture', () => {
     const fixture = buildFixture();
     expect(fixture.pairings.length).toBeGreaterThan(0);
-    if (process.env['OXIDE_GENERATE_TEST_DATA'] !== '1') {
+    const file = join(findRepoRoot(), 'l1-contracts', 'test', 'fixtures', 'bn254_vectors.json');
+    if (process.env['OXIDE_GENERATE_TEST_DATA'] === '1') {
+      writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
       return;
     }
-    const file = join(findRepoRoot(), 'l1-contracts', 'test', 'fixtures', 'bn254_vectors.json');
-    writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
+    // Without this the committed vectors drift from @noble/curves unnoticed, because the Solidity tests keep
+    // passing against the stale file.
+    expect(fixture).toEqual(JSON.parse(readFileSync(file, 'utf8')));
   });
 });

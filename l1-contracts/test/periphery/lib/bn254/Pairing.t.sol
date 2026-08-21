@@ -174,8 +174,6 @@ contract PairingTest is Test {
     }
   }
 
-  /// @dev Entries 1, 5 and 6 are `[2]g1 x [3]g2`, `[6]g1 x [1]g2` and `[1]g1 x [6]g2`. All three have the
-  /// scalar product 6, so all three pairings must agree. No single recorded vector can show this.
   function test_millerLoopMatchesVectors() public view {
     for (uint256 i = 0; i < _pairingCount(); i++) {
       uint256[12] memory got = Pairing.millerLoop(_read2(_key(i, "g1")), _read4(_key(i, "g2")));
