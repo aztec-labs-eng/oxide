@@ -13,6 +13,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   drainFleetToZero,
   ensureFleetFloorAlarm,
+  ensureTeeRoutableAlarm,
   fleetClients,
   fleetNames,
   setFleetCapacity,
@@ -126,6 +127,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   await waitForInService(clients, names.asg, min, 45 * 60, console.log);
+
+  // Only now that the fleet is up: the alarm breaches on missing data and on routable < 1, so creating
+  // it before the ramp would page on every first deploy.
+  await ensureTeeRoutableAlarm(clients, {
+    deploymentEnvName: deploymentEnv,
+    version,
+    topicArn: shared.alarmsTopicArn,
+  });
 
   const routable = await routableInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);
   console.log(`Fleet up: ${routable} enclave(s) routable in Cloud Map.`);

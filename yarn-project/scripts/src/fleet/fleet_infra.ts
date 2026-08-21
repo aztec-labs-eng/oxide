@@ -969,7 +969,19 @@ export function fleetAlarmNames(env: string, version: string) {
     belowFloor: `${prefix}-below-floor`,
     alb5xx: `${prefix}-alb-5xx`,
     feeJuiceLow: `${prefix}-fee-juice-low`,
+    teeRoutable: `${prefix}-tee-routable`,
+    discoveryStale: `${prefix}-discovery-stale`,
   };
+}
+
+/** The version's router metrics in the `Oxide` namespace carry these dimensions (the awsemf base set;
+ *  see infra/modules/otel-collector/config.yaml.tftpl). */
+function routerMetricDims(env: string, version: string) {
+  return [
+    { Name: 'service.name', Value: 'oxide-tee-router' },
+    { Name: 'deployment.environment.name', Value: env },
+    { Name: 'service.version', Value: version },
+  ];
 }
 
 /** Cutover sweep for the retired router custom-metric alarms (`-unroutable`, `-stale-discovery`): the
@@ -1048,6 +1060,26 @@ export async function ensureFleetAlarms(
   await c.cw.send(
     new PutMetricAlarmCommand({
       ...actions,
+      AlarmName: names.discoveryStale,
+      AlarmDescription:
+        'A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead ' +
+        'IPs. First response: read the router logs for discovery errors and check Cloud Map API health.',
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_router.discovery.age',
+      Dimensions: routerMetricDims(opts.deploymentEnvName, opts.version),
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 60,
+      ComparisonOperator: 'GreaterThanThreshold',
+      // Absent telemetry pages through the tee-routable alarm (breaching); notBreaching here avoids a second
+      // page for the same outage and cannot freeze in ALARM the way the retired `ignore` alarms could.
+      TreatMissingData: 'notBreaching',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
       AlarmName: names.feeJuiceLow,
       AlarmDescription:
         "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
@@ -1063,6 +1095,45 @@ export async function ensureFleetAlarms(
       Threshold: opts.feeJuiceLowThreshold,
       ComparisonOperator: 'LessThanThreshold',
       TreatMissingData: 'ignore',
+    }),
+  );
+}
+
+/**
+ * No routable enclave, as the routers themselves see it. Created by 04-register only after
+ * waitForInService, so a first deploy does not page during the up-to-45-minute ramp.
+ *
+ * TreatMissingData breaching is deliberate: the router exports this gauge every minute even with zero
+ * traffic, so a missing datapoint means the version's telemetry is gone (router down, exporter broken,
+ * or collector unreachable) — this alarm doubles as the per-version missing-telemetry alert.
+ *
+ * Known and accepted: on a redeploy of an existing version the alarm already exists, and the deploy
+ * drains the fleet to zero before bringing it back, so the alarm fires during that window. The retired
+ * `unroutable` alarm behaved the same way; treat it as expected during a redeploy.
+ */
+export async function ensureTeeRoutableAlarm(
+  c: FleetClients,
+  opts: { deploymentEnvName: string; version: string; topicArn: string },
+): Promise<void> {
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ActionsEnabled: true,
+      AlarmActions: [opts.topicArn],
+      OKActions: [opts.topicArn],
+      AlarmName: fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutable,
+      AlarmDescription:
+        'No healthy non-draining enclave in the fleet, or router telemetry is missing; round-robin requests fail ' +
+        'no-tee-routable. Expected during a redeploy of this version. First response: check the ASG and the router ' +
+        'service, then the OTel collector if the routers are healthy.',
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_router.target.routable',
+      Dimensions: routerMetricDims(opts.deploymentEnvName, opts.version),
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 1,
+      ComparisonOperator: 'LessThanThreshold',
+      TreatMissingData: 'breaching',
     }),
   );
 }
