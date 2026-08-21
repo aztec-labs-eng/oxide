@@ -35,6 +35,7 @@ export const TEE_ROUTER_OUTCOME = defineAttribute({
     'no_tee_routable',
     'tee_unreachable',
     'request_too_large',
+    'budget_denied',
     'client_aborted',
     'invalid_request',
     'internal_error',

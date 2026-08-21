@@ -11,7 +11,12 @@ import {
   PutLifecycleHookCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
-import { CloudWatchClient, DeleteAlarmsCommand, PutMetricAlarmCommand } from '@aws-sdk/client-cloudwatch';
+import {
+  CloudWatchClient,
+  DeleteAlarmsCommand,
+  DescribeAlarmsCommand,
+  PutMetricAlarmCommand,
+} from '@aws-sdk/client-cloudwatch';
 import {
   CreateLaunchTemplateCommand,
   CreateLaunchTemplateVersionCommand,
@@ -603,8 +608,10 @@ export async function ensureRouterService(
               name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE',
               value: fleetNames(opts.deploymentEnvName, opts.version).cloudMapService,
             },
-            { name: 'OXIDE_ROUTER_METRIC_DEPLOYMENT_ENV', value: opts.deploymentEnvName },
-            { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            // Standard OTel producer wiring: the private collector's OTLP endpoint plus the version
+            // resource attribute. The collector stamps deployment.environment.name itself.
+            { name: 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', value: shared.otelCollectorEndpoint },
+            { name: 'OTEL_RESOURCE_ATTRIBUTES', value: `service.version=${opts.version}` },
             // Bootstrap-created substrate (modules/tee-fleet); names by convention, like l1LockTable().
             { name: 'OXIDE_ROUTER_IP_BUDGET_TABLE', value: `oxide-tee-ip-budget-${opts.deploymentEnvName}` },
             {
@@ -958,8 +965,6 @@ export async function setFleetCapacity(c: FleetClients, asgName: string, min: nu
 export function fleetAlarmNames(env: string, version: string) {
   const prefix = `oxide-tee-${env}-${version}`;
   return {
-    unroutable: `${prefix}-unroutable`,
-    staleDiscovery: `${prefix}-stale-discovery`,
     registrarErrors: `${prefix}-registrar-errors`,
     belowFloor: `${prefix}-below-floor`,
     alb5xx: `${prefix}-alb-5xx`,
@@ -967,14 +972,29 @@ export function fleetAlarmNames(env: string, version: string) {
   };
 }
 
+/** Cutover sweep for the retired router custom-metric alarms (`-unroutable`, `-stale-discovery`): the
+ *  router exports OTel metrics now, their Oxide/TeeFleet source metrics are gone, and with
+ *  `TreatMissingData: ignore` the deployed instances would freeze in their last state forever. Sweeps
+ *  every version in the env, so versions still running the old router are cleaned too. */
+async function deleteRetiredRouterAlarms(c: FleetClients, env: string): Promise<void> {
+  const { MetricAlarms } = await c.cw.send(
+    new DescribeAlarmsCommand({ AlarmNamePrefix: `oxide-tee-${env}-`, MaxRecords: 100 }),
+  );
+  const retired = (MetricAlarms ?? [])
+    .map(alarm => alarm.AlarmName!)
+    .filter(name => name.endsWith('-unroutable') || name.endsWith('-stale-discovery'));
+  if (retired.length > 0) {
+    await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: retired }));
+  }
+}
+
 /**
- * Version-scoped alarms on the router metrics, the registrar Lambda, the ALB, and the version's fee
- * payer. PutMetricAlarm is an upsert, so re-running converges.
+ * Version-scoped alarms on the registrar Lambda, the ALB, and the version's fee payer. PutMetricAlarm
+ * is an upsert, so re-running converges.
  *
- * Missing-data policy: the router metrics flow continuously while any task lives, and the fee-juice
- * gauge's last reading stands until a registrar runs again — keep the alarm's last state (`ignore`).
- * Lambda Errors and ALB 5xx publish nothing when idle, so `ignore` would freeze an ALARM forever
- * after one burst — those recover via `notBreaching`.
+ * Missing-data policy: the fee-juice gauge's last reading stands until a registrar runs again — keep
+ * the alarm's last state (`ignore`). Lambda Errors and ALB 5xx publish nothing when idle, so `ignore`
+ * would freeze an ALARM forever after one burst — those recover via `notBreaching`.
  */
 export async function ensureFleetAlarms(
   c: FleetClients,
@@ -987,46 +1007,11 @@ export async function ensureFleetAlarms(
     feeJuiceLowThreshold: number;
   },
 ): Promise<void> {
+  await deleteRetiredRouterAlarms(c, opts.deploymentEnvName);
+
   const names = fleetAlarmNames(opts.deploymentEnvName, opts.version);
-  const versionDims = [
-    { Name: 'DeploymentEnv', Value: opts.deploymentEnvName },
-    { Name: 'Version', Value: opts.version },
-  ];
   const actions = { ActionsEnabled: true, AlarmActions: [opts.topicArn], OKActions: [opts.topicArn] };
 
-  await c.cw.send(
-    new PutMetricAlarmCommand({
-      ...actions,
-      AlarmName: names.unroutable,
-      AlarmDescription: 'No healthy non-draining enclave in the fleet; round-robin requests fail no-tee-routable.',
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'RoutableTargets',
-      Dimensions: versionDims,
-      Statistic: 'Maximum',
-      Period: 60,
-      EvaluationPeriods: 3,
-      Threshold: 1,
-      ComparisonOperator: 'LessThanThreshold',
-      TreatMissingData: 'ignore',
-    }),
-  );
-  await c.cw.send(
-    new PutMetricAlarmCommand({
-      ...actions,
-      AlarmName: names.staleDiscovery,
-      AlarmDescription:
-        'A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead IPs.',
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'TargetsAgeSeconds',
-      Dimensions: versionDims,
-      Statistic: 'Maximum',
-      Period: 60,
-      EvaluationPeriods: 3,
-      Threshold: 60,
-      ComparisonOperator: 'GreaterThanThreshold',
-      TreatMissingData: 'ignore',
-    }),
-  );
   await c.cw.send(
     new PutMetricAlarmCommand({
       ...actions,
@@ -1068,7 +1053,10 @@ export async function ensureFleetAlarms(
         "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
       Namespace: 'Oxide/TeeFleet',
       MetricName: 'FeeJuiceBalance',
-      Dimensions: versionDims,
+      Dimensions: [
+        { Name: 'DeploymentEnv', Value: opts.deploymentEnvName },
+        { Name: 'Version', Value: opts.version },
+      ],
       Statistic: 'Minimum',
       Period: 300,
       EvaluationPeriods: 1,

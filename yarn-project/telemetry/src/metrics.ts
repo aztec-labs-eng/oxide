@@ -31,13 +31,16 @@ export const TEE_ROUTER_REQUEST_DURATION = defineMetric({
   histogramBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 180, 200],
 });
 
+// An observable gauge, not an up-down counter: awsemf renders cumulative sums as per-interval deltas,
+// which would turn "current active requests" into "change in active requests". No route attribute —
+// only /rpc requests are counted.
 export const TEE_ROUTER_REQUEST_ACTIVE = defineMetric({
-  kind: 'up-down-counter',
+  kind: 'observable-gauge',
   name: 'oxide.tee_router.request.active',
   description: 'Number of tee-router requests currently in progress.',
   unit: '{request}',
   valueType: 'int',
-  requiredAttributes: [HTTP_ROUTE] as const,
+  requiredAttributes: [],
   optionalAttributes: [],
 });
 
