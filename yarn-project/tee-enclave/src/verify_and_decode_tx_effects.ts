@@ -6,7 +6,41 @@ import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/constrained.js';
 import { verifyBlockHeaderInArchive } from '@oxide/oxide-lib/membership.js';
-import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
+import type {
+  ArchivedTxEffectsHints,
+  TxBlockAnchorRelation,
+  TxEffectsAtAnchorHints,
+  TxEffectsHints,
+} from '@oxide/oxide-lib/types.js';
+
+/**
+ * Proves that the tx block is either the anchor block itself or one of the anchor block's ancestors, and returns the
+ * constrained tx block header.
+ */
+export async function verifyTxBlockAnchorRelation(
+  anchorRelation: TxBlockAnchorRelation,
+  txBlockHeader: BlockHeader,
+  anchorBlockHeader: Constrained<BlockHeader>,
+): Promise<Constrained<BlockHeader>> {
+  const archiveRoot = derive(anchorBlockHeader, h => h.lastArchive.root);
+  switch (anchorRelation.kind) {
+    case 'txBlockIsAnchor': {
+      const anchorBlockHash = await anchorBlockHeader.hash();
+      const txBlockHash = await txBlockHeader.hash();
+      if (!anchorBlockHash.equals(txBlockHash)) {
+        throw new Error('Tx block claims to be the anchor block but its hash differs from the anchor block hash');
+      }
+      return markConstrained(txBlockHeader, 'hash equals anchor block hash');
+    }
+    case 'txBlockIsAncestorOfAnchor':
+      return verifyBlockHeaderInArchive(txBlockHeader, anchorRelation.archiveMembershipWitness, archiveRoot);
+    default: {
+      // Just to be sure we don't accidentally introduce a typo which would result in the check being skipped.
+      const unknownRelation: never = anchorRelation;
+      throw new Error(`Unknown anchor relation kind: ${JSON.stringify(unknownRelation)}`);
+    }
+  }
+}
 
 /**
  * Proves that the tx was included in the chain at anchor block or one of its ancestors, and returns its effects
@@ -20,30 +54,11 @@ export async function verifyAndDecodeTxEffectsAtAnchor(
 
   // 1. Verify that the block in which the tx was included is either the anchor block or is one of the anchor block's
   // ancestors.
-  let txBlockHeader: Constrained<BlockHeader>;
-  switch (hints.anchorRelation.kind) {
-    case 'txBlockIsAnchor': {
-      const anchorBlockHash = await anchorBlockHeader.hash();
-      const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
-      if (!anchorBlockHash.equals(txBlockHash)) {
-        throw new Error('Tx block claims to be the anchor block but its hash differs from the anchor block hash');
-      }
-      txBlockHeader = markConstrained(hints.txEffectsHints.txBlockHeader, 'hash equals anchor block hash');
-      break;
-    }
-    case 'txBlockIsAncestorOfAnchor':
-      txBlockHeader = await verifyBlockHeaderInArchive(
-        hints.txEffectsHints.txBlockHeader,
-        hints.anchorRelation.archiveMembershipWitness,
-        archiveRoot,
-      );
-      break;
-    default: {
-      // Just to be sure we don't accidentally introduce a typo which would result in the check being skipped.
-      const unknownRelation: never = hints.anchorRelation;
-      throw new Error(`Unknown anchor relation kind: ${JSON.stringify(unknownRelation)}`);
-    }
-  }
+  const txBlockHeader = await verifyTxBlockAnchorRelation(
+    hints.anchorRelation,
+    hints.txEffectsHints.txBlockHeader,
+    anchorBlockHeader,
+  );
 
   // 2. Authenticate the blob field stream against the block's sponge blob hash and decode the tx effect from it
   return authenticateBlobFieldsAndDecodeTxEffect(hints.txEffectsHints, txBlockHeader, archiveRoot);

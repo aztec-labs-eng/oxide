@@ -2,6 +2,7 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
@@ -21,6 +22,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import type { PublicKey } from '@aztec/stdlib/keys';
+import { CheckpointHeader } from '@aztec/stdlib/rollup';
 import {
   NullifierLeafPreimage,
   NullifierMembershipWitness,
@@ -32,6 +34,12 @@ import { BlockHeader } from '@aztec/stdlib/tx';
 import { z } from 'zod';
 
 import { P256PublicKey } from './encryption.js';
+import {
+  DATA_CELLS_PER_BLOB,
+  KZG_BYTES_PER_CELL,
+  KZG_BYTES_PER_CELL_PROOF,
+  KZG_BYTES_PER_COMMITMENT,
+} from './kzg_cells.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
 
 export { P256PublicKey } from './encryption.js';
@@ -243,6 +251,88 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
   z.object({
     archiveMembershipWitness: archiveMembershipWitnessSchema,
     txEffectsHints: TxEffectsHintsSchema,
+  }),
+);
+
+/** Maximum number of prefix cells across a full checkpoint (6 blobs x 64 data cells). */
+const MAX_PREFIX_CELLS = BLOBS_PER_CHECKPOINT * DATA_CELLS_PER_BLOB;
+
+/**
+ * KZG material authenticating a contiguous prefix of one checkpoint's blob field stream.
+ *
+ * The `checkpointHeader` is the trust boundary of the KZG path: the verifier must authenticate it before it uses the
+ * commitments (see `CheckpointHeaderAuthenticator` in the enclave). Everything else is bound cryptographically:
+ * the commitments must hash into `checkpointHeader.blobsHash`, and the cells must pass a batched KZG cell proof
+ * verification against the commitments.
+ */
+export interface KzgCheckpointHints {
+  /** Header of the checkpoint that contains the tx block. */
+  checkpointHeader: CheckpointHeader;
+  /** One 48-byte KZG commitment per blob of the checkpoint, in blob order. */
+  blobCommitments: Buffer[];
+  /**
+   * Contiguous prefix of the checkpoint's blob field stream as EIP-7594 data cells: blob 0 cells 0..63, then blob 1
+   * cells 0..63, and so on. The prefix must reach at least to the end of the tx block's field range.
+   */
+  cells: Buffer[];
+  /** One 48-byte KZG cell proof per entry of `cells`. */
+  cellProofs: Buffer[];
+}
+
+export const KzgCheckpointHintsSchema = zodFor<KzgCheckpointHints>()(
+  z.object({
+    checkpointHeader: CheckpointHeader.schema,
+    blobCommitments: boundedArray(
+      fixedSizeBufferSchema(KZG_BYTES_PER_COMMITMENT, 'blobCommitments[]'),
+      BLOBS_PER_CHECKPOINT,
+      'blobCommitments',
+    ),
+    cells: boundedArray(fixedSizeBufferSchema(KZG_BYTES_PER_CELL, 'cells[]'), MAX_PREFIX_CELLS, 'cells'),
+    cellProofs: boundedArray(
+      fixedSizeBufferSchema(KZG_BYTES_PER_CELL_PROOF, 'cellProofs[]'),
+      MAX_PREFIX_CELLS,
+      'cellProofs',
+    ),
+  }),
+);
+
+/**
+ * Hints proving a specific tx effect lives at a given index in a target block, authenticated through KZG cell openings
+ * against the checkpoint's blob commitments instead of the Poseidon2 sponge replay of `TxEffectsHints`.
+ */
+export interface KzgTxEffectsHints {
+  /** Header of the block containing the target tx. */
+  txBlockHeader: BlockHeader;
+  /** KZG material for the checkpoint that contains the tx block. */
+  checkpoint: KzgCheckpointHints;
+  /** Index of the target tx within the block's body. */
+  txIndexInBlock: number;
+}
+
+export const KzgTxEffectsHintsSchema = zodFor<KzgTxEffectsHints>()(
+  z.object({
+    txBlockHeader: BlockHeader.schema,
+    checkpoint: KzgCheckpointHintsSchema,
+    txIndexInBlock: schemas.Integer,
+  }),
+);
+
+/** Hints for proving through KZG that a tx's effects are in the anchor block or one of its ancestors. */
+export interface KzgTxEffectsAtAnchorHints {
+  anchorRelation: TxBlockAnchorRelation;
+  txEffectsHints: KzgTxEffectsHints;
+}
+
+export const KzgTxEffectsAtAnchorHintsSchema = zodFor<KzgTxEffectsAtAnchorHints>()(
+  z.object({
+    anchorRelation: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('txBlockIsAnchor') }),
+      z.object({
+        kind: z.literal('txBlockIsAncestorOfAnchor'),
+        archiveMembershipWitness: archiveMembershipWitnessSchema,
+      }),
+    ]),
+    txEffectsHints: KzgTxEffectsHintsSchema,
   }),
 );
 
