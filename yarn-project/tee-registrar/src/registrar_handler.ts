@@ -55,7 +55,7 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
 
   // Gas gauges for the low-balance alarms; never blocks a registration.
   try {
-    await publishFleetBalanceMetrics(deploymentEnv, version, region);
+    await publishFleetBalanceMetrics(deploymentEnv, version);
   } catch (err) {
     console.warn(`balance metrics skipped: ${(err as Error).message}`);
   }

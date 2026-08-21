@@ -188,6 +188,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     cloudMapServiceId,
     subnetIds: shared.privateSubnetIds,
     securityGroupId: shared.registrarSecurityGroupId,
+    otelCollectorEndpoint: shared.otelCollectorEndpoint,
   });
   await ensureLifecycleRule(clients, {
     ruleName: names.eventRule,

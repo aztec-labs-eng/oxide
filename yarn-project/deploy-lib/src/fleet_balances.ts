@@ -2,7 +2,8 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 
-import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
+import { Metrics, initTelemetry } from '@oxide/telemetry';
+
 import { createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -12,36 +13,25 @@ import type { DeploymentEnv } from './state.js';
 
 /**
  * Registration gas gauges, published at the start of each registrar run. The registrar key is
- * shared env-wide, so its ETH gauge is per [Env]; the fee payer — the version's operator account —
- * is per [Env, Version].
+ * shared env-wide, so its ETH gauge is alarmed per [Env]; the fee payer — the version's operator
+ * account — is per [Env, Version].
+ *
+ * Record then flush, never stop(): the telemetry client must survive warm Lambda re-invocations.
  */
-export async function publishFleetBalanceMetrics(
-  deploymentEnv: DeploymentEnv,
-  version: string,
-  region: string,
-): Promise<void> {
-  const deploymentEnvDim = { Name: 'DeploymentEnv', Value: deploymentEnv };
-  const data: { MetricName: string; Value: number; Dimensions: { Name: string; Value: string }[] }[] = [];
+export async function publishFleetBalanceMetrics(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
+  const telemetry = await initTelemetry({ serviceName: 'oxide-tee-registrar', serviceVersion: version });
+  const meter = telemetry.getMeter('oxide-tee-registrar');
 
   const l1 = createPublicClient({ transport: http(ethereumHost()) });
   const wei = await l1.getBalance({ address: privateKeyToAccount(l1PrivateKey()).address });
-  data.push({ MetricName: 'RegistrarEthBalance', Value: Number(wei) / 1e18, Dimensions: [deploymentEnvDim] });
+  meter.createGauge(Metrics.TEE_REGISTRAR_ETH_BALANCE).record(Number(wei) / 1e18);
 
   const operator = await readDevL2AccountAddress(deploymentEnv, version, 'operator');
   const feePayer = operator && AztecAddress.fromStringUnsafe(operator);
   if (feePayer) {
     const balance = await getFeeJuiceBalance(feePayer, createAztecNodeClient(nodeUrl()));
-    data.push({
-      MetricName: 'FeeJuiceBalance',
-      Value: Number(balance) / 1e18,
-      Dimensions: [deploymentEnvDim, { Name: 'Version', Value: version }],
-    });
+    meter.createGauge(Metrics.TEE_REGISTRAR_FEE_JUICE_BALANCE).record(Number(balance) / 1e18);
   }
 
-  await new CloudWatchClient({ region }).send(
-    new PutMetricDataCommand({
-      Namespace: 'Oxide/TeeFleet',
-      MetricData: data.map(d => ({ ...d, Unit: 'None' as const })),
-    }),
-  );
+  await telemetry.flush();
 }
