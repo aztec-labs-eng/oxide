@@ -8,6 +8,7 @@ import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type Queue
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
@@ -19,6 +20,7 @@ export interface L1OperationSubmitterDeps {
   /** Submit operations even when unprofitable; shared with the other submission policies. */
   allowUnprofitable: boolean;
   config: L1OperationsSubmissionConfig;
+  telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -160,6 +162,7 @@ export class L1OperationSubmitter {
       ...operationLogFields(operation),
     });
     summary.submitted++;
+    this.deps.telemetry?.l1OperationOutcome('submitted');
 
     let receipt: Awaited<typeof settled>;
     try {
@@ -174,7 +177,9 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary);
+      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      this.deps.telemetry?.l1OperationOutcome('failed');
+      await this.defer(operation, undefined, summary, { countDeferred: false });
       return;
     }
     if (receipt.status !== 'success') {
@@ -186,12 +191,16 @@ export class L1OperationSubmitter {
         receiptStatus: receipt.status,
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary);
+      this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
+      this.deps.telemetry?.l1OperationOutcome('failed');
+      await this.defer(operation, undefined, summary, { countDeferred: false });
       return;
     }
 
     await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
     summary.confirmed++;
+    this.deps.telemetry?.l1OperationOutcome('confirmed');
+    this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
     this.log.info('L1 operation executed on L1', {
       event: 'l1_operation_executed',
       txHash,
@@ -213,6 +222,7 @@ export class L1OperationSubmitter {
     if (attempts >= this.deps.config.maxRetries) {
       await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
       summary.dropped++;
+      this.deps.telemetry?.l1OperationOutcome('dropped');
       this.log.warn('L1 operation dropped after exhausting simulation retries', {
         event: 'l1_operation_dropped',
         attempts,
@@ -265,7 +275,7 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     reason: PendingL1OperationReason | undefined,
     summary: L1OperationRunSummary,
-    opts: { incrementAttempts?: boolean } = {},
+    opts: { countDeferred?: boolean; incrementAttempts?: boolean } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
@@ -275,6 +285,10 @@ export class L1OperationSubmitter {
       incrementAttempts: opts.incrementAttempts,
     });
     summary.deferred++;
+    // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
+    if (opts.countDeferred !== false) {
+      this.deps.telemetry?.l1OperationOutcome('deferred', reason ?? 'other');
+    }
   }
 
   private now(): Date {
