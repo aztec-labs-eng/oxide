@@ -114,6 +114,15 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.job_status]
         metric_name_selectors: ["^oxide\\.relayer\\.withdrawal\\.jobs$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
+        metric_name_selectors: ["^oxide\\.resolver\\.resolve\\.(count|duration)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.resolver.broadcast_outcome]
+        metric_name_selectors: ["^oxide\\.resolver\\.broadcast\\.count$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
+        metric_name_selectors: ["^oxide\\.resolver\\.resolutions$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
   awsemf/internal:

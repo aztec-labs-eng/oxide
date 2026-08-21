@@ -281,7 +281,7 @@ export function createOpenTelemetryClient(
   dependencies: OpenTelemetryDependencies = {},
 ): TelemetryClient {
   const log = dependencies.logger ?? createLogger('oxide:telemetry');
-  // Delta temporality because for CloudWatch EMF. Per the OTel spec the delta preference still exports up-down counters cumulatively.
+  // Delta temporality for CloudWatch EMF. Up-down counters still export cumulatively per the OTel spec.
   const exporter = dependencies.reader
     ? undefined
     : new OTLPMetricExporter({

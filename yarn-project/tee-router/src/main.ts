@@ -107,7 +107,7 @@ const shutdown = async (signal: string): Promise<void> => {
   const drainTimer = setTimeout(() => server.closeAllConnections(), SHUTDOWN_DRAIN_MS);
   await closed;
   clearTimeout(drainTimer);
-  // stop() force-flushes once and contains failures; the race bounds a hung exporter.
+  // stop() with a timeout so shutdown does not hang if the exporter stalls.
   await Promise.race([
     telemetryClient.stop(),
     new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),

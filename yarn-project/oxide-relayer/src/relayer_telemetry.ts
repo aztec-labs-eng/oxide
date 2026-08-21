@@ -1,6 +1,5 @@
-// Owns every relayer OTel instrument (the per-component metrics-class pattern), so relayer code records
-// through a handful of methods and never touches OTel or registry types. All methods are fire-and-forget:
-// @oxide/telemetry contains failures, and without a configured endpoint every instrument is a no-op.
+// Relayer metrics: application code calls these methods instead of OpenTelemetry types directly.
+// Methods do not throw. With no OTLP endpoint configured, recording is a no-op.
 import { Attributes, type Counter, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
 
 import type { BatchReconciliation } from '@atlatl/atlatl-js/withdrawal_processor/index.js';

@@ -243,6 +243,13 @@ export class PgResolverStore implements ResolverStore {
     return this.#resolutionsInState(SIPAState.BROADCASTED);
   }
 
+  async countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>> {
+    const res = await this.pool.query<{ sipa_state: SIPAState; n: string }>({
+      text: `SELECT sipa_state, count(*) AS n FROM resolutions GROUP BY sipa_state`,
+    });
+    return Object.fromEntries(res.rows.map(row => [row.sipa_state, Number(row.n)]));
+  }
+
   async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {
     await this.pool.query({
       text: `

@@ -22,6 +22,8 @@ export interface ResolverSipaBroadcasterBlock {
   l2AccountSalt: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
+  /** Cutover version, stamped as service.version on metrics and as the CloudWatch log stream. */
+  version: string;
 }
 
 /**
@@ -50,6 +52,7 @@ export async function stageServices(
     chainId,
     redisUrl,
     dbUrl,
+    otelEndpoint,
   ] = await Promise.all([
     state.ecrResolverServiceUri(),
     state.svcHostLaunchTemplateId(),
@@ -60,6 +63,7 @@ export async function stageServices(
     state.chainId(),
     state.resolverRedisUrl(),
     state.resolverDbUrl(),
+    state.getOtelCollectorEndpoint(),
   ]);
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
@@ -112,6 +116,14 @@ export async function stageServices(
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
+    if (otelEndpoint) {
+      env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
+      env.OTEL_RESOURCE_ATTRIBUTES = `service.version=${opts.resolver.version}`;
+    } else {
+      console.error(`WARNING: no shared otel/collector-endpoint param — the resolver watcher will export no metrics.`);
+    }
+    env.OXIDE_HOST_LOG_GROUP = `/oxide/${state.deploymentEnv}/resolver-watcher`;
+    env.OXIDE_HOST_LOG_STREAM = opts.resolver.version;
   }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'deployment-env-services-stage.sh')], {

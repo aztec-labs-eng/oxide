@@ -275,6 +275,17 @@ if [ -n "${OXIDE_RESOLVER_POLL_INTERVAL_MS:-}" ]; then
   resolver_env="${resolver_env}
 OXIDE_RESOLVER_POLL_INTERVAL_MS=${OXIDE_RESOLVER_POLL_INTERVAL_MS}"
 fi
+# Optional observability wiring: OTel export and CloudWatch log shipping (host_stage's LOG_OPTS branch).
+for optional in \
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT \
+  OTEL_RESOURCE_ATTRIBUTES \
+  OXIDE_HOST_LOG_GROUP \
+  OXIDE_HOST_LOG_STREAM; do
+  if [ -n "${!optional:-}" ]; then
+    resolver_env="${resolver_env}
+${optional}=${!optional}"
+  fi
+done
 if [ "$RESOLVER_START" = true ]; then
   resolver_env="$(cat <<EOF
 ${resolver_env}

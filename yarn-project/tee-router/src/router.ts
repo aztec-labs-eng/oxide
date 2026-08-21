@@ -22,9 +22,8 @@
 // refusals deliberately do not: a retry cannot help until the window turns.
 // Forwarded responses echo `x-oxide-tee` so callers can see who answered.
 //
-// Observability: handle() records exactly one request metric and one completion log per request
-// (router_telemetry.ts owns the instruments). Every response carries an `x-request-id`; the ID lives
-// in logs only, never in metric attributes or the sealed body.
+// Observability: one request metric and one /rpc completion log per request (see router_telemetry.ts).
+// Every response carries x-request-id for log correlation; metrics use route and outcome, not the ID.
 import { createLogger } from '@aztec/foundation/log';
 
 import { type IncomingMessage, type ServerResponse, request as httpRequest } from 'node:http';
@@ -132,8 +131,7 @@ export class Router {
 
   private async routeRpc(req: IncomingMessage, res: ServerResponse, requestId: string): Promise<RequestResult> {
     const route = '/rpc' as const;
-    // Before the first successful discovery every identity would look unknown; say so honestly
-    // instead, so a client backs off to its own retry loop rather than spending attempts on a 404.
+    // No fleet snapshot yet: 503 no-tee-routable so clients retry attestation instead of 404 tee-unknown.
     if (!this.registry.ready()) {
       sendRoutingError(res, 503, 'no-tee-routable', 'fleet view not yet available');
       return { route, status: 503, outcome: 'no_tee_routable' };
@@ -185,7 +183,7 @@ export class Router {
     }
     const result = await this.options.budget.reserve(clientIpOf(req), declared);
     if (!result.allowed) {
-      // Deliberately terse: the mechanism and the window timing are nobody's business but ours.
+      // Generic 429 text: do not expose bucket mechanics or window timing to clients.
       send(res, 429, 'too many requests\n');
       return { refused: { route, status: 429, outcome: 'budget_denied' } };
     }
@@ -259,9 +257,8 @@ export class Router {
       });
       if (verdict.failureKind) {
         this.options.telemetry.upstreamFailed(verdict.failureKind);
-        // The reviewed exception to identity-free logs, documented in the @oxide/telemetry README:
-        // which enclave failed is the actionable fact, and the error path is low-volume. teeAddress
-        // stays out of the per-request completion log.
+        // Upstream failures include teeAddress so operators know which enclave broke; the normal
+        // per-request completion log omits it.
         log.warn(`upstream failure`, { requestId, teeAddress: target.teeAddress, kind: verdict.failureKind });
       }
       if (verdict.action === 'destroy') {

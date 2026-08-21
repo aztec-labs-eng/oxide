@@ -78,7 +78,11 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
   if (telemetryClient.isEnabled() && (config.modes.includes('deposits') || config.modes.includes('withdrawals'))) {
-    telemetry.setTipTokenDecimals(await readPortalTokenDecimals(publicClient, manifest.publicConfig.portal));
+    // Default 18 until the read lands. Tips recorded before that use the same scale as the failure fallback
+    // This is to ensure that a delayed L1 RPC does not delay main work loop.
+    void readPortalTokenDecimals(publicClient, manifest.publicConfig.portal).then(decimals =>
+      telemetry.setTipTokenDecimals(decimals),
+    );
   }
 
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
@@ -183,7 +187,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       fpcFunding?.stop(),
     ]);
   } finally {
-    // stop() force-flushes once and contains failures; the race bounds a hung exporter.
+    // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.race([
       telemetryClient.stop(),
       new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),

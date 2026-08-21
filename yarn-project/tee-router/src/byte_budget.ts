@@ -68,7 +68,7 @@ export class ByteBudget {
             ':headroom': { N: String(budget - bytes) },
             ':expiry': { N: String(expiry) },
           },
-          // The old item rides back on the refusal, so the deny cache learns the headroom for free.
+          // ConditionalCheckFailed returns the current item so denyCache can update without another read.
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         }),
       );

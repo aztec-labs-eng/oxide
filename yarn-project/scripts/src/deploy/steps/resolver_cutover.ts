@@ -118,12 +118,13 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
+      version,
     },
   });
 
   // 4. Gateway fleet, after the watcher: until the watcher has seeded its scan cursor the gateway refuses to hand out
   // SIPAs, since a resolution predating the cursor could receive a deposit nothing ever scans for.
-  await stageResolverGateway(deploymentEnvState, { force });
+  await stageResolverGateway(deploymentEnvState, { force, serviceVersion: version });
 
   // 5. Point the resolver record at whichever gateway the deployment env's infra currently publishes.
   //    Idempotent, and it is this write that performs (or rolls back) the cutover: on prod an unsequenced flip

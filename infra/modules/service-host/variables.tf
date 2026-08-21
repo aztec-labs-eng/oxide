@@ -107,3 +107,12 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "deployment_env_name" {
+  description = "Deployment env this substrate belongs to. Names the resolver-watcher log group."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.deployment_env_name))
+    error_message = "deployment_env_name must be a short lowercase slug."
+  }
+}
