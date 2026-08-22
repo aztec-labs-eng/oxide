@@ -42,14 +42,15 @@ export async function liveResolverBlock(
   version: string,
 ): Promise<ResolverSipaBroadcasterBlock> {
   const versionState = VersionState.forEnv(env, version);
+  const resolverState = ResolverState.forEnv(env);
   const [aztecNodeUrl, sipaBroadcasterAddress, account] = await Promise.all([
-    versionState.aztecNodeUrl(),
-    versionState.getL2SipaBroadcaster(),
+    resolverState.aztecNodeUrl(),
+    resolverState.getSipaBroadcaster(),
     versionState.getL2AccountSecret('resolver'),
   ]);
   if (!sipaBroadcasterAddress || !account) {
     throw new Error(
-      `'${version}' is recorded live but has no L2 SIPABroadcaster or no resolver L2 account — ` +
+      `'${version}' is recorded live but the env has no SIPABroadcaster, or it has no resolver L2 account — ` +
         `re-run \`oxide resolver cutover --version ${version}\`.`,
     );
   }

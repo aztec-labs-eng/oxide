@@ -6,21 +6,21 @@ import { Ledger, type LedgerStore, hashInputs } from './ledger.js';
 class FakeStore implements LedgerStore {
   readonly params = new Map<string, string>();
 
-  getVersionParam(key: string): Promise<string | undefined> {
+  getParam(key: string): Promise<string | undefined> {
     return Promise.resolve(this.params.get(key));
   }
-  putVersionParam(key: string, value: string): Promise<void> {
+  putParam(key: string, value: string): Promise<void> {
     this.params.set(key, value);
     return Promise.resolve();
   }
-  putVersionParamIfAbsent(key: string, value: string): Promise<boolean> {
+  putParamIfAbsent(key: string, value: string): Promise<boolean> {
     if (this.params.has(key)) {
       return Promise.resolve(false);
     }
     this.params.set(key, value);
     return Promise.resolve(true);
   }
-  deleteVersionParam(key: string): Promise<boolean> {
+  deleteParam(key: string): Promise<boolean> {
     return Promise.resolve(this.params.delete(key));
   }
 }
@@ -108,7 +108,7 @@ describe('Ledger claim', () => {
   it('fails a claim lost to a concurrent run rather than racing it', async () => {
     const { ledger, store } = newLedger();
     // Another runner wins between this run's read and its write.
-    store.putVersionParamIfAbsent = () => Promise.resolve(false);
+    store.putParamIfAbsent = () => Promise.resolve(false);
 
     await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(/claimed by another run/);
   });

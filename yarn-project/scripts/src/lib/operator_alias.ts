@@ -2,7 +2,9 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { type Env, readDevL2AccountAddress, readDevL2AccountSecret } from '@oxide/deploy-lib/env.js';
+import type { Env } from '@oxide/deploy-lib/env.js';
+import type { L2AccountRole, L2AccountStore } from '@oxide/deploy-lib/state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 
 /**
  * Mirror a version's SSM-pinned L2 operator into `.accounts/operator-<version>.json` and return the
@@ -15,16 +17,27 @@ import { type Env, readDevL2AccountAddress, readDevL2AccountSecret } from '@oxid
  */
 export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<string> {
   const alias = `operator-${version}`;
-  const [address, secret] = await Promise.all([
-    readDevL2AccountAddress(env, version, 'operator'),
-    readDevL2AccountSecret(env, version, 'operator'),
-  ]);
-  if (!address || !secret) {
+  try {
+    await mirrorL2AccountFromStore(VersionState.forEnv(env, version), 'operator', alias);
+  } catch {
     throw new Error(
       `SSM has no cached L2 operator for ${version}. Run the fleet-launch step ` +
         `(deploy/version --env ${env} --only fleet-launch --version ${version}, or ` +
         `deploy:ensure-l2-account --env ${env} --version ${version}) first.`,
     );
+  }
+  return alias;
+}
+
+/** The scope-agnostic mirror: any {@link L2AccountStore} that has provisioned `role` can be loaded this way. */
+export async function mirrorL2AccountFromStore(
+  store: L2AccountStore,
+  role: L2AccountRole,
+  alias: string,
+): Promise<void> {
+  const [address, secret] = await Promise.all([store.getL2AccountAddress(role), store.getL2AccountSecret(role)]);
+  if (!address || !secret) {
+    throw new Error(`SSM ${store.l2AccountParam(role)} has no cached L2 ${role} account.`);
   }
   accountStore.save(
     alias,
@@ -32,6 +45,5 @@ export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<
     Fr.fromHexString(secret.salt),
     AztecAddress.fromStringUnsafe(address),
   );
-  console.log(`Mirrored SSM-cached operator → .accounts/${alias}.json (${address}).`);
-  return alias;
+  console.log(`Mirrored SSM-cached ${role} → .accounts/${alias}.json (${address}).`);
 }

@@ -115,7 +115,6 @@ export const L1_L2_OUTPUT_KEYS = [
   'verifiers',
   'aztec-deployment',
   'l2-token',
-  'l2-sipa-broadcaster',
 ] as const;
 
 /**
@@ -128,7 +127,6 @@ export const L1_L2_OUTPUT_KEYS = [
  * so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
-  aztecNodeUrl: 'aztec-node-url',
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
@@ -138,7 +136,21 @@ export const SEED_INPUT_KEYS = {
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
-export type L2AccountRole = 'operator' | 'resolver';
+export type L2AccountRole = 'operator' | 'resolver' | 'broadcaster';
+
+/**
+ * What `ensure_l2_account` needs of a state scope. `VersionState` and `ResolverState` both satisfy it, so the
+ * same provisioning path serves a version's operator account and the resolver's env-scoped one.
+ */
+export interface L2AccountStore {
+  l2AccountParam(role: L2AccountRole): string;
+  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined>;
+  getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined>;
+  writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void>;
+  repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void>;
+  claimStore(role: L2AccountRole): ClaimStore;
+  getFeeJuiceBridgeAmount(): Promise<string | undefined>;
+}
 
 /** A version's L2 account keypair, pinned so every run of that version reuses one account per role. */
 export interface CachedL2Account {
@@ -157,7 +169,6 @@ export interface VersionDeployment {
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   l2Token: string;
-  l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -303,12 +314,12 @@ export class VersionState {
   }
 
   /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
-  getVersionParam(key: string): Promise<string | undefined> {
+  getParam(key: string): Promise<string | undefined> {
     return this.getOptional(this.versionParam(key));
   }
 
   /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
-  putVersionParam(key: string, value: string): Promise<void> {
+  putParam(key: string, value: string): Promise<void> {
     return this.put(this.versionParam(key), value);
   }
 
@@ -316,7 +327,7 @@ export class VersionState {
    * Write a version-scoped parameter only if it is absent, returning false when it already exists. This is the
    * one compare-and-set SSM offers, and it is what the ledger claims a task with.
    */
-  async putVersionParamIfAbsent(key: string, value: string): Promise<boolean> {
+  async putParamIfAbsent(key: string, value: string): Promise<boolean> {
     try {
       await this.put(this.versionParam(key), value, false, false);
       return true;
@@ -329,7 +340,7 @@ export class VersionState {
   }
 
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
-  async deleteVersionParam(key: string): Promise<boolean> {
+  async deleteParam(key: string): Promise<boolean> {
     try {
       await this.ssm.send(new DeleteParameterCommand({ Name: this.versionParam(key) }));
       return true;
@@ -345,7 +356,7 @@ export class VersionState {
   async clearVersionParams(keys: readonly string[]): Promise<string[]> {
     const cleared: string[] = [];
     for (const key of keys) {
-      if (await this.deleteVersionParam(key)) {
+      if (await this.deleteParam(key)) {
         cleared.push(this.versionParam(key));
       }
     }
@@ -496,8 +507,16 @@ export class VersionState {
 
   // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
 
-  aztecNodeUrl(): Promise<string> {
-    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
+  /** Env-scoped: an environment targets one Aztec network. What varies per version is the pin below. */
+  async aztecNodeUrl(): Promise<string> {
+    const param = this.resolverParam('aztec-node-url');
+    const value = await this.getOptional(param);
+    if (!value) {
+      throw new Error(
+        `no Aztec node for '${this.env}' — set it: oxide resolver contracts --env ${this.env} --aztec-node-url <url>`,
+      );
+    }
+    return value;
   }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
@@ -507,9 +526,9 @@ export class VersionState {
   getFeeJuiceBridgeAmount(): Promise<string | undefined> {
     return this.getOptional(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount));
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string }> {
-    const aztecNodeUrl = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
-    return { aztecNodeUrl };
+  async seedInputs(): Promise<{ rollupVersion?: string }> {
+    const rollupVersion = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion));
+    return { rollupVersion };
   }
   /** The version's FPC beneficiary (bytes32 L2 address), or undefined until seeded. */
   async getFpcBeneficiary(): Promise<string | undefined> {
@@ -533,12 +552,7 @@ export class VersionState {
   writeFpcBeneficiary(value: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), value);
   }
-  async writeSeedInputs(input: {
-    aztecNodeUrl: string;
-    rollupVersion?: string;
-    feeJuiceBridgeAmount?: string;
-  }): Promise<void> {
-    await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
+  async writeSeedInputs(input: { rollupVersion?: string; feeJuiceBridgeAmount?: string }): Promise<void> {
     if (input.rollupVersion) {
       await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
@@ -580,7 +594,7 @@ export class VersionState {
       },
       set: claim => this.put(param, JSON.stringify(claim), true),
       clear: async () => {
-        await this.deleteVersionParam(key);
+        await this.deleteParam(key);
       },
     };
   }
@@ -797,13 +811,6 @@ export class VersionState {
   setFpcFunder(address: string): Promise<void> {
     return this.put(this.versionParam('fpc-funder'), address);
   }
-  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
-  getL2SipaBroadcaster(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
-  }
-  setL2SipaBroadcaster(address: string): Promise<void> {
-    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
-  }
 
   getPcr0(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('pcr0'));
@@ -890,7 +897,6 @@ export class VersionState {
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
-      l2SipaBroadcaster,
       verifiers,
       pcr0,
       enclaveUrl,
@@ -901,7 +907,6 @@ export class VersionState {
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
-      this.getRequired(this.versionParam('l2-sipa-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
       this.getRequired(this.versionParam('pcr0')),
       this.getRequired(this.versionParam('enclave-url')),
@@ -922,7 +927,6 @@ export class VersionState {
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
-      l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,

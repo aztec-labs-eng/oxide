@@ -13,7 +13,6 @@ import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import { mirrorOperatorFromSsm } from '../../lib/operator_alias.js';
@@ -21,16 +20,13 @@ import type { StepOpts } from '../cli_args.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
 /**
- * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
- * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
- * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
- * broadcasts funded SIPAs through. Every L2 tx here is paid from the sender's own bridged fee-juice
- * balance. The L1 tuple is deployed in forge by the portal-contracts step.
+ * The L2 half of the per-version deploy: this version's L2 `OxideToken`, bound to the already-deployed L1
+ * portal and mirroring the L1 underlying's name/symbol/decimals, then `portal.initialize(l2Token)` to close
+ * the binding from the other side. Every L2 tx here is paid from the sender's own bridged fee-juice balance.
+ * The L1 tuple is deployed in forge by the portal-contracts step.
  *
- * Token and SIPABroadcaster are gated independently, so a re-run only deploys what's missing. The token is
- * ledgered on the portal it binds and the rollup version it bakes into its domain separator: `initialize` is
- * one-shot per portal, so the task must not re-run for the same binding, and must re-run for a new one. The
- * SIPABroadcaster binds neither, so it keeps its plain `l2-sipa-broadcaster` gate.
+ * Ledgered on the portal it binds and the rollup version it bakes into its domain separator: `initialize` is
+ * one-shot per portal, so the task must not re-run for the same binding, and must re-run for a new one.
  *
  *   --env dev --version v4 [--force] [--plan]
  *       portal address comes from /oxide/<env>/versions/v4/portal via hydrate.
@@ -55,25 +51,24 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run ' +
-        'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
-        'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
+      '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run portal.initialize(l2Token), ' +
+        'and record the address. No L2/L1 txs, no SSM writes. (The L2 deploy has no on-chain dry-run; ' +
+        '--plan only reports intent.)',
     );
     return;
   }
 
-  // Token and SIPABroadcaster are independently idempotent. Both inputs come from SSM rather than the live
-  // node: the ledger re-runs a task whenever its inputs move, so a live-discovered value here would re-deploy
-  // the token on every rollup-version wobble. `aztec-deployment` is what portal-contracts recorded the portal as bound to.
+  // Both inputs come from SSM rather than the live node: the ledger re-runs a task whenever its inputs move,
+  // so a live-discovered value here would re-deploy the token on every rollup-version wobble.
+  // `aztec-deployment` is what portal-contracts recorded the portal as bound to.
   const ledger = new Ledger(state);
   const tokenInputs = {
     portal: (await state.getPortal()) ?? '',
     rollupVersion: (await state.getAztecDeployment())?.rollupVersion ?? '',
   };
   const needToken = await ledger.pending('deploy-l2-token', tokenInputs, { force });
-  const needSipaBroadcaster = force || !(await state.getL2SipaBroadcaster());
-  if (!needToken && !needSipaBroadcaster) {
-    console.log(`L2 token + SIPABroadcaster for '${version}' already deployed. Re-deploy with --force.`);
+  if (!needToken) {
+    console.log(`The L2 token for '${version}' already binds portal ${tokenInputs.portal}. Re-deploy with --force.`);
     return;
   }
 
@@ -82,9 +77,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
   const expectedRollupVersion = config.l2RollupVersion || undefined;
 
-  // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
-  // deploy needs neither the portal nor the token.
-  const ctx = await setupContext({ l1: true, portal: needToken });
+  // `initialize` needs the portal handle.
+  const ctx = await setupContext({ l1: true, portal: true });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
   // Every L2 tx here is sent from the version's `operator-<version>` account, which the l2-contracts step's
@@ -146,21 +140,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
   } else {
     console.log(`Reusing the L2 token already bound to portal ${tokenInputs.portal}.`);
-  }
-
-  if (needSipaBroadcaster) {
-    console.log('Deploying L2 SIPABroadcasterContract (real proof, ~10s)...');
-    const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
-      from: deployer.address,
-    });
-    const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
-    console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);
-    await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
-    console.log(
-      `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
-    );
-  } else {
-    console.log('Reusing existing L2 SIPABroadcaster.');
   }
 }
 

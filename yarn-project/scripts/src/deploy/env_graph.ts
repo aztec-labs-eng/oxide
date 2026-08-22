@@ -10,6 +10,7 @@ import { preconditions as l1Preconditions } from './steps/portal_contracts.js';
 import { preconditions as publishPreconditions } from './steps/publish_version.js';
 import { preconditions as cutoverPreconditions } from './steps/resolver_cutover.js';
 import { preconditions as signupPreconditions } from './steps/resolver_record.js';
+import { preconditions as broadcasterPreconditions } from './steps/sipa_broadcaster.js';
 
 /**
  * Bringing an environment up is a graph, and until now it lived in a runbook. Ordering is the one thing the
@@ -28,6 +29,9 @@ export type Preconditions = (opts: { env: Env; version?: string }) => Preconditi
 /** `resolver apply` runs both steps that read the env's contracts, so it declares what the two of them need. */
 const resolverApply: Preconditions = ({ env }) => [...ensPreconditions({ env }), ...signupPreconditions({ env })];
 
+/** Its own node: the broadcaster is one per rollup, so it neither takes a version nor waits for one. */
+const sipaBroadcaster: Preconditions = ({ env }) => broadcasterPreconditions({ env });
+
 /** Per release rather than per environment, so a plan with no `--version` lists these and moves on. */
 const PER_VERSION = /^(protocol:|relayer:|env:fund-fpc$|resolver:cutover$)/;
 
@@ -42,6 +46,9 @@ const ROWS: Row[] = [
   ['env:contracts', ['env:secrets'], 'contracts'],
   ['resolver:contracts', ['env:contracts'], 'resolver contracts'],
   ['resolver:apply', ['resolver:contracts'], 'resolver apply', resolverApply],
+  // No protocol edge and no version: the contract takes no constructor args and every version-specific address
+  // travels per call. It needs the env's Aztec node, which `resolver contracts` persists.
+  ['resolver:sipa-broadcaster', ['resolver:contracts'], 'resolver apply --only sipa-broadcaster', sipaBroadcaster],
   // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.
   [
     'protocol:portal-contracts',
@@ -61,9 +68,16 @@ const ROWS: Row[] = [
   ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke'],
   ['protocol:publish-version', ['protocol:smoke'], 'version deploy --only publish-version', publishPreconditions],
   ['relayer:seed', ['bootstrap:relayer'], 'relayer seed --relayer-key 0x…'],
-  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch'], 'relayer apply'],
+  // The relayer pages the broadcaster's logs for deposits and L1 operations, so it waits on the resolver for
+  // its feed rather than on the protocol.
+  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch', 'resolver:sipa-broadcaster'], 'relayer apply'],
   ['env:fund-fpc', ['relayer:apply', 'protocol:fund-subsidies'], 'env fund-fpc'],
-  ['resolver:cutover', ['protocol:publish-version', 'resolver:apply'], 'resolver cutover', cutoverPreconditions],
+  [
+    'resolver:cutover',
+    ['protocol:publish-version', 'resolver:apply', 'resolver:sipa-broadcaster'],
+    'resolver cutover',
+    cutoverPreconditions,
+  ],
 ];
 
 export interface GraphNode {

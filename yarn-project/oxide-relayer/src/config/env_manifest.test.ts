@@ -22,7 +22,6 @@ const CURRENT = {
   l2Token: L2_TOKEN,
   rollupVersion: '4',
   enclaveUrl: ENCLAVE_URL,
-  l2SipaBroadcaster: SIPA_BROADCASTER,
   depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
   withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
   operationExecutor: OPERATION_EXECUTOR,
@@ -32,7 +31,7 @@ const CURRENT = {
 function document(): string {
   return JSON.stringify({
     schemaVersion: '3',
-    shared: { accountRegistry: REGISTRY },
+    shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
     versions: { v4: { current: CURRENT, history: [] } },
   });
 }
@@ -57,7 +56,7 @@ describe('resolveEnvManifest', () => {
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
-    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
+    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `shared.sipaBroadcaster`
     expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
     expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
@@ -67,7 +66,7 @@ describe('resolveEnvManifest', () => {
   it('reads an unprovisioned subsidy manager as the zero address', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY },
+      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
       versions: {
         v4: {
           current: { ...CURRENT, depositSubsidyManager: ZERO_ADDRESS, withdrawalSubsidyManager: ZERO_ADDRESS },
@@ -88,7 +87,7 @@ describe('resolveEnvManifest', () => {
     } = CURRENT;
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY },
+      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
       versions: { v4: { current: currentWithoutSubsidy, history: [] } },
     });
     const { publicConfig } = await resolve(body);
@@ -99,7 +98,7 @@ describe('resolveEnvManifest', () => {
   it('throws when the requested version is absent', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY },
+      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
       versions: { v3: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/no versions\.v4/);
@@ -108,7 +107,7 @@ describe('resolveEnvManifest', () => {
   it('reads only the selected version, ignoring unrelated records', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY },
+      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
       versions: {
         v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read
         v4: { current: CURRENT, history: [] },
@@ -120,7 +119,7 @@ describe('resolveEnvManifest', () => {
   it('rejects an unsupported schemaVersion', async () => {
     const body = JSON.stringify({
       schemaVersion: '1',
-      shared: { accountRegistry: REGISTRY },
+      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
       versions: { v4: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/schemaVersion/);

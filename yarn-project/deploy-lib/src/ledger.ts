@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
  * reading as done.
  */
 
-/** Version-scoped key prefix — records land at `/oxide/<env>/versions/<v>/ledger/<task>`. */
+/** Key prefix under the store's own scope — `…/versions/<v>/ledger/<task>` or `…/resolver/ledger/<task>`. */
 const LEDGER_PREFIX = 'ledger';
 
 /** SSM's standard-tier value limit. A record over this keeps its gate and drops its outputs. */
@@ -16,7 +16,12 @@ const MAX_PARAM_CHARS = 4096;
  * Every ledgered task, in the order the protocol runs them. Teardown clears these, so a task that is not named
  * here survives a teardown and blocks the next deploy.
  */
-export const LEDGER_TASKS = ['deploy-portal', 'deploy-withdrawal-subsidy-manager', 'deploy-l2-token'] as const;
+export const LEDGER_TASKS = [
+  'deploy-portal',
+  'deploy-withdrawal-subsidy-manager',
+  'deploy-l2-token',
+  'deploy-sipa-broadcaster',
+] as const;
 
 export type LedgerTask = (typeof LEDGER_TASKS)[number];
 
@@ -31,12 +36,13 @@ export interface LedgerEntry {
   runId: string;
 }
 
-/** The parameter operations the ledger needs. `VersionState` satisfies this structurally. */
+/** The parameter operations the ledger needs, in whatever scope the store owns. `VersionState` and
+ *  `ResolverState` both satisfy this structurally, so a task can be version- or env-scoped. */
 export interface LedgerStore {
-  getVersionParam(key: string): Promise<string | undefined>;
-  putVersionParam(key: string, value: string): Promise<void>;
-  putVersionParamIfAbsent(key: string, value: string): Promise<boolean>;
-  deleteVersionParam(key: string): Promise<boolean>;
+  getParam(key: string): Promise<string | undefined>;
+  putParam(key: string, value: string): Promise<void>;
+  putParamIfAbsent(key: string, value: string): Promise<boolean>;
+  deleteParam(key: string): Promise<boolean>;
 }
 
 /** A held task. Call `complete` after the irreversible work succeeds, and never before. */
@@ -53,7 +59,7 @@ export class Ledger {
   }
 
   async read(task: LedgerTask): Promise<LedgerEntry | undefined> {
-    const raw = await this.store.getVersionParam(this.key(task));
+    const raw = await this.store.getParam(this.key(task));
     return raw ? (JSON.parse(raw) as LedgerEntry) : undefined;
   }
 
@@ -106,8 +112,8 @@ export class Ledger {
 
     // Only the first claim is compare-and-set; retaking a finished task races if two runs force at once.
     if (existing) {
-      await this.store.putVersionParam(this.key(task), JSON.stringify(entry));
-    } else if (!(await this.store.putVersionParamIfAbsent(this.key(task), JSON.stringify(entry)))) {
+      await this.store.putParam(this.key(task), JSON.stringify(entry));
+    } else if (!(await this.store.putParamIfAbsent(this.key(task), JSON.stringify(entry)))) {
       throw new Error(`${task} was claimed by another run while this one was starting.`);
     }
 
@@ -125,7 +131,7 @@ export class Ledger {
           );
           body = JSON.stringify({ ...done, outputs: { truncated: true, chars: body.length } });
         }
-        await this.store.putVersionParam(this.key(task), body);
+        await this.store.putParam(this.key(task), body);
       },
     };
   }
@@ -134,7 +140,7 @@ export class Ledger {
   async clear(tasks: readonly LedgerTask[] = LEDGER_TASKS): Promise<LedgerTask[]> {
     const cleared: LedgerTask[] = [];
     for (const task of tasks) {
-      if (await this.store.deleteVersionParam(this.key(task))) {
+      if (await this.store.deleteParam(this.key(task))) {
         cleared.push(task);
       }
     }

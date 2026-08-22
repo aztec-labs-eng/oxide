@@ -54,7 +54,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const [registry, pool, l2SipaBroadcaster] = await Promise.all([
     resolverState.getAccountRegistry(),
     versionState.getPool(),
-    versionState.getL2SipaBroadcaster(),
+    resolverState.getSipaBroadcaster(),
   ]);
   if (!registry) {
     throw new Error('no app AccountRegistry recorded — run `oxide resolver contracts` first.');
@@ -63,7 +63,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`no Pool for '${version}' — run the portal-contracts step first.`);
   }
   if (!l2SipaBroadcaster) {
-    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the l2-contracts step first.`);
+    throw new Error(`no SIPABroadcaster for '${env}' — run \`oxide resolver apply --only sipa-broadcaster\` first.`);
   }
 
   if (plan) {
@@ -191,11 +191,11 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'sipa-broadcaster-recorded',
-      producedBy: 'l2-contracts',
+      producedBy: 'sipa-broadcaster',
       check: async () =>
-        (await versionState.getL2SipaBroadcaster())
+        (await resolverState.getSipaBroadcaster())
           ? undefined
-          : `no L2 SIPABroadcaster for '${opts.version}' — run the l2-contracts step first.`,
+          : `no SIPABroadcaster for '${opts.env}' — run the sipa-broadcaster step first.`,
     },
     {
       name: 'services-staged',

@@ -15,19 +15,26 @@ import type { StepOpts } from '../cli_args.js';
  * oxide's protocol SSM to announce its own endpoints. {@link publishResolverEndpoints} is that publish.
  */
 
-/** The two keys the resolver owns. Empty until the gateway and the account service are provisioned. */
+/** The keys the resolver owns. Empty until the gateway, the account service and the broadcaster exist. */
 export interface ResolverEndpoints {
   resolverGatewayUrl: string;
   accountServiceUrl: string;
+  /** Published here rather than in a version entry: one broadcaster serves every version on a rollup. */
+  sipaBroadcaster: string;
 }
 
 /** Read the resolver's endpoints from its own scope. The gateway's base URL becomes the EIP-3668
  *  template the AccountRegistry hands back, which is the form the manifest publishes. */
 export async function readResolverEndpoints(state: ResolverState): Promise<ResolverEndpoints> {
-  const [resolverBase, accountUrl] = await Promise.all([state.getResolverServiceUrl(), state.accountServiceUrl()]);
+  const [resolverBase, accountUrl, sipaBroadcaster] = await Promise.all([
+    state.getResolverServiceUrl(),
+    state.accountServiceUrl(),
+    state.getSipaBroadcaster(),
+  ]);
   return {
     resolverGatewayUrl: resolverBase ? ccipGatewayUrl(resolverBase) : '',
     accountServiceUrl: accountUrl ?? '',
+    sipaBroadcaster: sipaBroadcaster ?? '',
   };
 }
 
@@ -120,7 +127,7 @@ export async function publishManifest(
 }
 
 /**
- * The resolver's publish: its two endpoints and nothing else. Every other key in `shared` is carried
+ * The resolver's publish: the keys it owns and nothing else. Every other key in `shared` is carried
  * through as published, so this runs without reading a single protocol handle.
  */
 export async function publishResolverEndpoints(
@@ -144,6 +151,7 @@ export async function publishResolverEndpoints(
   console.log(`\nPublished the app endpoints to s3://${bucket}/${key}:`);
   console.log(`  resolverGatewayUrl = ${endpoints.resolverGatewayUrl || '(unprovisioned)'}`);
   console.log(`  accountServiceUrl  = ${endpoints.accountServiceUrl || '(unprovisioned)'}`);
+  console.log(`  sipaBroadcaster    = ${endpoints.sipaBroadcaster || '(unprovisioned)'}`);
 }
 
 /** The contracts unit's publish step: refresh `shared`, leave every version entry as it stands. */

@@ -28,9 +28,7 @@ export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
   const version = parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v5).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v5).`);
   }
 
   const st = VersionState.forEnv(env, version);
@@ -63,7 +61,7 @@ export async function run(): Promise<void> {
     st.optionalL1('nitro-validator'),
     st.getPortal(),
     st.getL2Token(),
-    st.getL2SipaBroadcaster(),
+    ResolverState.forEnv(env).getSipaBroadcaster(),
     st.getEnclaveUrl(),
     st.getVerifiers(),
     resolverState.getContracts(),

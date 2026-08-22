@@ -14,6 +14,7 @@ import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.j
 import { publishResolverEndpoints } from './steps/publish_manifest.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
 import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_record.js';
+import { preconditions as broadcasterPreconditions, run as sipaBroadcasterStep } from './steps/sipa_broadcaster.js';
 
 /**
  * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its `apply`
@@ -27,7 +28,7 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  *
  * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
  *
- * Steps: ens, resolver-record, services, publish-endpoints. The profile skips ens where the
+ * Steps: ens, sipa-broadcaster, resolver-record, services, publish-endpoints. The profile skips ens where the
  * env has no name of its own. `services` applies the `infra/resolver/services` Terraform root, records the
  * host and images it produced, and stages the units; the resolver watcher is staged *disabled* before the
  * first cutover and re-staged against whichever version is live after one. `publish-endpoints` announces this
@@ -39,7 +40,7 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  * Hand-run under an admin session today. `oxide-resolver-deploy` carries the grants for everything here.
  */
 
-const APPLY_STEPS = ['ens', 'resolver-record', 'services', 'publish-endpoints'] as const;
+const APPLY_STEPS = ['ens', 'sipa-broadcaster', 'resolver-record', 'services', 'publish-endpoints'] as const;
 type ApplyStep = (typeof APPLY_STEPS)[number];
 
 function log(msg: string): void {
@@ -55,6 +56,9 @@ async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: Re
   switch (step) {
     case 'ens':
       await ensStep({ env, force });
+      break;
+    case 'sipa-broadcaster':
+      await sipaBroadcasterStep({ env, force });
       break;
     case 'resolver-record':
       await resolverSignupStep({ env, force });
@@ -111,6 +115,9 @@ function preconditionsFor(steps: readonly ApplyStep[], env: Env): StepPreconditi
   return steps.flatMap((step): StepPreconditions[] => {
     if (step === 'ens') {
       return [{ step, preconditions: [...ensPreconditions({ env }), ...signupPreconditions({ env })] }];
+    }
+    if (step === 'sipa-broadcaster') {
+      return [{ step, preconditions: broadcasterPreconditions({ env }) }];
     }
     return step === 'resolver-record' ? [{ step, preconditions: signupPreconditions({ env }) }] : [];
   });

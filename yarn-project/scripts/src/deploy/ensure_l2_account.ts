@@ -1,20 +1,10 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import {
-  type CachedL2Account,
-  type L2AccountRole,
-  devL2AccountParam,
-  hydrateProcessEnvFor,
-  parseEnvFlag,
-  parseStringFlag,
-  readDevL2AccountAddress,
-  readDevL2AccountSecret,
-  repinDevL2AccountAddress,
-  writeDevL2Account,
-} from '@oxide/deploy-lib/env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
+import type { CachedL2Account, L2AccountRole, L2AccountStore } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
@@ -43,24 +33,32 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error(
-      `--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
-    );
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const role = opts?.role ?? (parseStringFlag(process.argv, 'role') as L2AccountRole | undefined) ?? 'operator';
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }
-  const alias = `${role}-${version}`;
-  const accountParam = devL2AccountParam(env, version, role);
-
   console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
   await hydrateProcessEnvFor(env, version);
 
-  const state = VersionState.forEnv(env, version);
+  return ensureL2AccountIn(VersionState.forEnv(env, version), role, `${role}-${version}`);
+}
+
+/**
+ * The scope-agnostic core: everything above only resolves which store and alias to drive. A version passes its
+ * `VersionState`, the resolver its `ResolverState` — the provisioning, the drift re-pin and the fee-juice
+ * bridge are identical, and duplicating them would be two copies of a path that moves real funds.
+ */
+export async function ensureL2AccountIn(
+  store: L2AccountStore,
+  role: L2AccountRole,
+  alias: string,
+): Promise<CachedL2Account> {
+  const accountParam = store.l2AccountParam(role);
   const [cachedAddress, cachedSecret] = await Promise.all([
-    readDevL2AccountAddress(env, version, role),
-    readDevL2AccountSecret(env, version, role),
+    store.getL2AccountAddress(role),
+    store.getL2AccountSecret(role),
   ]);
 
   if (cachedAddress && cachedSecret) {
@@ -80,11 +78,11 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
     // Consumers (resolver record, balance gauge) read the pin — follow the derivation.
     if (!account.address.equals(pinned)) {
       console.log(`Pinned address is stale (artifact drift); re-pinning ${accountParam} → ${account.address}`);
-      await repinDevL2AccountAddress(env, version, role, account.address.toString());
+      await store.repinL2AccountAddress(role, account.address.toString());
     }
 
-    await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
-      bridgeAmount: await feeJuiceBridgeAmount(state),
+    await ensureAccountFunded(alias, account, ctx, store.claimStore(role), {
+      bridgeAmount: await feeJuiceBridgeAmount(store),
     });
     return { address: account.address.toString(), secret: cachedSecret.secret, salt: cachedSecret.salt };
   }
@@ -115,11 +113,11 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
   // is the only spend path for the funds it moves. SSM PutParameter with Overwrite=false means a
   // concurrent runner that already pinned a different account surfaces the race here, before any
   // L1 funds move, instead of after.
-  await writeDevL2Account(env, version, role, cached);
+  await store.writeL2Account(role, cached);
   console.log(`Pinned new L2 ${role} to SSM (${accountParam} + -secret).`);
 
-  await ensureAccountFunded(alias, account, ctx, state.claimStore(role), {
-    bridgeAmount: await feeJuiceBridgeAmount(state),
+  await ensureAccountFunded(alias, account, ctx, store.claimStore(role), {
+    bridgeAmount: await feeJuiceBridgeAmount(store),
   });
   return cached;
 }

@@ -39,7 +39,7 @@ export interface ResolveEnvManifestOptions {
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface EnvManifestDocument {
   schemaVersion?: unknown;
-  shared: { accountRegistry: string };
+  shared: { accountRegistry: string; sipaBroadcaster?: string };
   versions?: Record<string, { current?: VersionEntry }>;
 }
 interface VersionEntry {
@@ -47,17 +47,23 @@ interface VersionEntry {
   l2Token: string;
   rollupVersion: string;
   enclaveUrl: string;
-  l2SipaBroadcaster: string;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
   operationExecutor: string;
   fpcFunder: string;
 }
 
+/** A `shared` key the relayer needs but the schema cannot make required, since older documents predate it. */
+function requireShared(doc: EnvManifestDocument, key: 'sipaBroadcaster', url: string): string {
+  const value = doc.shared[key];
+  if (!value) {
+    throw new Error(`env manifest ${url} has no shared.${key} — re-run \`oxide resolver apply\` to publish it.`);
+  }
+  return value;
+}
+
 /** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
-export async function resolveEnvManifest(
-  opts: ResolveEnvManifestOptions,
-): Promise<ResolvedEnvManifest> {
+export async function resolveEnvManifest(opts: ResolveEnvManifestOptions): Promise<ResolvedEnvManifest> {
   const doc = await readDocument(opts.envManifestUrl, opts.fetch ?? fetch);
 
   const current = doc.versions?.[opts.version]?.current;
@@ -66,9 +72,7 @@ export async function resolveEnvManifest(
       Object.keys(doc.versions ?? {})
         .sort()
         .join(', ') || '(none)';
-    throw new Error(
-      `env manifest ${opts.envManifestUrl} has no versions.${opts.version} (available: ${available}).`,
-    );
+    throw new Error(`env manifest ${opts.envManifestUrl} has no versions.${opts.version} (available: ${available}).`);
   }
 
   return {
@@ -79,7 +83,7 @@ export async function resolveEnvManifest(
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.accountRegistry),
-      sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
+      sipaBroadcaster: AztecAddress.fromStringUnsafe(requireShared(doc, 'sipaBroadcaster', opts.envManifestUrl)),
       depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
       withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
       operationExecutor: EthAddress.fromString(current.operationExecutor),
@@ -100,9 +104,7 @@ async function readDocument(url: string, fetchFn: typeof fetch): Promise<EnvMani
   try {
     doc = JSON.parse(raw) as EnvManifestDocument;
   } catch (err: unknown) {
-    throw new Error(
-      `env manifest ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    throw new Error(`env manifest ${url} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (doc?.schemaVersion !== '3') {
     throw new Error(

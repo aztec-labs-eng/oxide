@@ -1,10 +1,4 @@
-import {
-  type CachedL2Account,
-  type Env,
-  type L2AccountRole,
-  type VersionDeployment,
-  VersionState,
-} from './state.js';
+import { type CachedL2Account, type Env, type L2AccountRole, type VersionDeployment, VersionState } from './state.js';
 
 /**
  * The env axis — `dev` / `staging` / `prod`, one AWS account each — plus the `process.env` hydration that lets
@@ -83,6 +77,41 @@ export interface DevConfig {
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
  */
+/**
+ * The env-scoped half of {@link hydrateProcessEnvFor}, for the resolver's nodes: they have no version, so they
+ * cannot read a version's node URL or outputs. Sets only what an L1 tx and an Aztec client need.
+ */
+export async function hydrateProcessEnvForResolver(state: {
+  chainId(): Promise<string>;
+  l1RpcUrl(): Promise<string>;
+  aztecNodeUrl(): Promise<string>;
+  deployerKey(): Promise<string>;
+  signingKeyArn(id: string): Promise<string | undefined>;
+  signingKeyAddress(id: string): Promise<string | undefined>;
+}): Promise<void> {
+  const signerPinned = Boolean(process.env.L1_PRIVATE_KEY || process.env.OXIDE_L1_KMS_KEY_ID);
+  const [kmsKeyId, kmsAddress] = await Promise.all([
+    state.signingKeyArn('resolver-deployer'),
+    state.signingKeyAddress('resolver-deployer'),
+  ]);
+  const [l1ChainId, l1RpcUrl, nodeUrl, deployerKey] = await Promise.all([
+    state.chainId(),
+    state.l1RpcUrl(),
+    state.aztecNodeUrl(),
+    signerPinned || kmsKeyId ? Promise.resolve(undefined) : state.deployerKey(),
+  ]);
+  setIfUnset('ETHEREUM_HOST', l1RpcUrl);
+  setIfUnset('AZTEC_NODE_URL', nodeUrl);
+  setIfUnset('L1_CHAIN_ID', l1ChainId);
+  if (deployerKey) {
+    setIfUnset('L1_PRIVATE_KEY', deployerKey);
+  }
+  if (!signerPinned && kmsKeyId && kmsAddress) {
+    setIfUnset('OXIDE_L1_KMS_KEY_ID', kmsKeyId);
+    setIfUnset('OXIDE_L1_KMS_ADDRESS', kmsAddress);
+  }
+}
+
 export async function hydrateProcessEnvFor(env: Env, version: string): Promise<DevConfig> {
   const st = VersionState.forEnv(env, version);
 
@@ -178,11 +207,7 @@ export function devL2AccountSecretParam(env: Env, version: string, role: L2Accou
   return VersionState.forEnv(env, version).l2AccountSecretParam(role);
 }
 
-export function readDevL2AccountAddress(
-  env: Env,
-  version: string,
-  role: L2AccountRole,
-): Promise<string | undefined> {
+export function readDevL2AccountAddress(env: Env, version: string, role: L2AccountRole): Promise<string | undefined> {
   return VersionState.forEnv(env, version).getL2AccountAddress(role);
 }
 

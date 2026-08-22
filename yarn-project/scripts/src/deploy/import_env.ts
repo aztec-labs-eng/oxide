@@ -15,7 +15,7 @@ import { withVersionState } from './guards.js';
  *
  * What is copied: the shared L1 handles (cert-manager, nitro-validator, the token address, price-feed) and the
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
- * aztec-node-url, rollup-version). What is not: pcr0, enclave-url, and the
+ * rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * enclave-fleet / fleet-launch steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
@@ -45,7 +45,6 @@ export const VERSION_IMPORT_KEYS = [
   'l2-token',
   'verifiers',
   'aztec-deployment',
-  SEED_INPUT_KEYS.aztecNodeUrl,
   SEED_INPUT_KEYS.rollupVersion,
   SEED_INPUT_KEYS.fpcBeneficiary,
 ] as const;
@@ -104,7 +103,7 @@ export async function planImport(source: VersionState, target: VersionState): Pr
   }
 
   for (const key of VERSION_IMPORT_KEYS) {
-    const [value, current] = await Promise.all([source.getVersionParam(key), target.getVersionParam(key)]);
+    const [value, current] = await Promise.all([source.getParam(key), target.getParam(key)]);
     if (!value) {
       if (!OPTIONAL_KEYS.has(key)) {
         missing.push(source.versionParam(key));
@@ -141,7 +140,7 @@ export async function applyImport(target: VersionState, items: readonly ImportIt
     if (item.scope === 'l1') {
       await target.putL1Param(item.key, item.value);
     } else {
-      await target.putVersionParam(item.key, item.value);
+      await target.putParam(item.key, item.value);
     }
   }
 }

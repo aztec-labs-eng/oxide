@@ -54,6 +54,8 @@ export interface SharedConfig {
   ensNode: string;
   resolverGatewayUrl: string;
   accountServiceUrl: string;
+  /** L2 SIPABroadcaster. Env-level because it is one per rollup, not one per release. */
+  sipaBroadcaster: string;
 }
 
 /** The published per-version entry: on-chain tuple + the provenance the deploy can't read from chain. */
@@ -104,6 +106,7 @@ export function zeroShared(): SharedConfig {
     ensNode: '',
     resolverGatewayUrl: '',
     accountServiceUrl: '',
+    sipaBroadcaster: '',
   };
 }
 

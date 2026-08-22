@@ -9,37 +9,29 @@ function args(overrides: Partial<SeedArgs>): SeedArgs {
 }
 
 describe('validateSeedInputs', () => {
-  it('accepts a node URL alone (the happy path on every env)', () => {
-    expect(validateSeedInputs(args({ aztecNodeUrl: 'https://node.example/' }))).toEqual({
-      aztecNodeUrl: 'https://node.example/',
-      feeJuiceAmount: undefined,
-    });
+  it('accepts an empty seed (a version needs nothing of its own on the happy path)', () => {
+    expect(validateSeedInputs(args({}))).toEqual({ feeJuiceAmount: undefined });
   });
 
-  it('requires a node URL', () => {
-    expect(() => validateSeedInputs(args({}))).toThrow(/aztec-node-url is required/);
-  });
-
-  it('rejects a non-http node URL', () => {
-    expect(() => validateSeedInputs(args({ aztecNodeUrl: 'ws://n/' }))).toThrow(/http/);
+  // The node moved to the env, so a version passing one is a stale command, not a valid override.
+  it('rejects a node URL and says where it went', () => {
+    expect(() => validateSeedInputs(args({ aztecNodeUrl: 'https://node.example/' }))).toThrow(
+      /aztec-node-url is env-scoped/,
+    );
   });
 
   it('accepts an explicit bridge amount', () => {
-    expect(
-      validateSeedInputs(args({ aztecNodeUrl: 'https://n/', feeJuiceAmount: '100000000000000000000' })),
-    ).toMatchObject({ feeJuiceAmount: '100000000000000000000' });
+    expect(validateSeedInputs(args({ feeJuiceAmount: '100000000000000000000' }))).toMatchObject({
+      feeJuiceAmount: '100000000000000000000',
+    });
   });
 
   it('rejects a malformed bridge amount', () => {
-    expect(() => validateSeedInputs(args({ aztecNodeUrl: 'https://n/', feeJuiceAmount: '1e18' }))).toThrow(
-      /non-negative integer/,
-    );
+    expect(() => validateSeedInputs(args({ feeJuiceAmount: '1e18' }))).toThrow(/non-negative integer/);
   });
 
   it('rejects a non-integer rollup-version pin', () => {
-    expect(() => validateSeedInputs(args({ aztecNodeUrl: 'https://n/', rollupVersion: 'x' }))).toThrow(
-      /non-negative integer/,
-    );
+    expect(() => validateSeedInputs(args({ rollupVersion: 'x' }))).toThrow(/non-negative integer/);
   });
 });
 

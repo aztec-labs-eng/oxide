@@ -1,9 +1,17 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
+import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
 import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_layer_config.js';
-import { type Env, isParameterNotFound, isSecretNotFound } from './state.js';
+import {
+  type CachedL2Account,
+  type Env,
+  type L2AccountRole,
+  isParameterAlreadyExists,
+  isParameterNotFound,
+  isSecretNotFound,
+} from './state.js';
 
 /**
  * SSM-backed state for the resolver — the shared, version-independent deploy in front of the protocol — and
@@ -140,6 +148,18 @@ export class ResolverState {
 
   private put(name: string, value: string): Promise<unknown> {
     return this.ssm.send(new PutParameterCommand({ Name: name, Value: value, Type: 'String', Overwrite: true }));
+  }
+
+  /** `put` with the two axes the account and ledger writes need: SecureString, and refuse-if-present. */
+  private async putRaw(name: string, value: string, secure = false, overwrite = true): Promise<void> {
+    await this.ssm.send(
+      new PutParameterCommand({
+        Name: name,
+        Value: value,
+        Type: secure ? 'SecureString' : 'String',
+        Overwrite: overwrite,
+      }),
+    );
   }
 
   private async getSecret(id: string): Promise<string | undefined> {
@@ -472,6 +492,137 @@ export class ResolverState {
       throw new Error(`Secret ${id} is not an http(s) URL. Re-seed it.`);
     }
     return value;
+  }
+
+  // ── Aztec network (env-scoped: an environment targets one Aztec node) ────────
+  //
+  // The rollup-version *pin* stays per-version — that is the thing that legitimately differs between two
+  // releases against the same node. The node itself does not.
+
+  async aztecNodeUrl(): Promise<string> {
+    const value = await this.getOptional(this.resolverParam('aztec-node-url'));
+    if (!value) {
+      throw new Error(
+        `no Aztec node for '${this.env}' — set it: oxide resolver contracts --env ${this.env} --aztec-node-url <url>`,
+      );
+    }
+    return value;
+  }
+  getAztecNodeUrl(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('aztec-node-url'));
+  }
+  writeAztecNodeUrl(url: string): Promise<void> {
+    return this.putRaw(this.resolverParam('aztec-node-url'), url);
+  }
+
+  // ── L2 SIPABroadcaster (one per rollup, not one per release) ─────────────────
+
+  getSipaBroadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('l2-sipa-broadcaster'));
+  }
+  setSipaBroadcaster(address: string): Promise<void> {
+    return this.putRaw(this.resolverParam('l2-sipa-broadcaster'), address);
+  }
+
+  // ── Ledger store (env-scoped sibling of VersionState's) ──────────────────────
+
+  getParam(key: string): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam(key));
+  }
+  putParam(key: string, value: string): Promise<void> {
+    return this.putRaw(this.resolverParam(key), value);
+  }
+  async putParamIfAbsent(key: string, value: string): Promise<boolean> {
+    try {
+      await this.putRaw(this.resolverParam(key), value, false, false);
+      return true;
+    } catch (err: unknown) {
+      if (isParameterAlreadyExists(err)) {
+        return false;
+      }
+      throw err;
+    }
+  }
+  async deleteParam(key: string): Promise<boolean> {
+    try {
+      await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam(key) }));
+      return true;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  // ── L2 account (satisfies L2AccountStore, so ensure_l2_account drives it unchanged) ──
+
+  l2AccountParam(role: L2AccountRole): string {
+    return this.resolverParam(`l2-${role}-account`);
+  }
+  l2AccountSecretParam(role: L2AccountRole): string {
+    return this.resolverParam(`l2-${role}-account-secret`);
+  }
+  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined> {
+    return this.getOptional(this.l2AccountParam(role));
+  }
+  async getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
+    const value = await this.getOptional(this.l2AccountSecretParam(role));
+    if (!value) {
+      return undefined;
+    }
+    const parsed = JSON.parse(value) as { secret?: string; salt?: string };
+    if (!parsed.secret || !parsed.salt) {
+      throw new Error(`SSM ${this.l2AccountSecretParam(role)} JSON missing secret/salt fields`);
+    }
+    return { secret: parsed.secret, salt: parsed.salt };
+  }
+  /** Overwrite=false on both writes, so a concurrent runner loses the race loudly instead of silently. */
+  async writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void> {
+    await this.putRaw(this.l2AccountParam(role), account.address, false, false);
+    await this.putRaw(
+      this.l2AccountSecretParam(role),
+      JSON.stringify({ secret: account.secret, salt: account.salt }),
+      true,
+      false,
+    );
+  }
+  repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void> {
+    return this.putRaw(this.l2AccountParam(role), address);
+  }
+
+  /** The claim secret is spend authority over bridged funds until claimed, so the slot is a SecureString. */
+  claimStore(role: L2AccountRole): ClaimStore {
+    const key = `${role}-fee-juice-pending-claim`;
+    const param = this.resolverParam(key);
+    return {
+      location: param,
+      get: async () => {
+        const raw = await this.getOptional(param);
+        if (!raw) {
+          return undefined;
+        }
+        const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
+        if (
+          !parsed.claimAmount ||
+          !parsed.claimSecret ||
+          !parsed.messageHash ||
+          parsed.messageLeafIndex === undefined
+        ) {
+          throw new Error(`SSM ${param} JSON is missing claim fields`);
+        }
+        return parsed as FeeJuicePendingClaim;
+      },
+      set: claim => this.putRaw(param, JSON.stringify(claim), true).then(() => undefined),
+      clear: async () => {
+        await this.deleteParam(key);
+      },
+    };
+  }
+
+  /** The resolver bridges the default amount; only a version can override its own. */
+  getFeeJuiceBridgeAmount(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('fee-juice-bridge-amount'));
   }
 
   /** Takes a resolved secret id, because the caller knows which side of the seam its key sits on. */

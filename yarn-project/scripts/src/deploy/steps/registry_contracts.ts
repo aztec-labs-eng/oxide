@@ -44,6 +44,9 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * shared `domain-owner` param): we deploy the registry and hold no authority inside it. It is recorded to
  * SSM either way, so a re-run and the source verification bind the same address without reading a key.
  *
+ * `--aztec-node-url <url>` persists the env's Aztec node here on first run; everything downstream reads it
+ * back from SSM. An environment targets one Aztec network, so it is env state, not version state.
+ *
  * Idempotent: a no-op once all six addresses are recorded, unless --force.
  */
 export async function run(opts?: StepOpts): Promise<void> {
@@ -52,6 +55,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   const verify = process.argv.includes('--verify');
   const profile = profileFor(env);
   const state = ResolverState.forEnv(env);
+
+  // `--aztec-node-url` persists the env's Aztec node on first run and is read back from SSM thereafter — the
+  // same first-run-persist shape as `ens`'s `--ens-domain`. It is env-scoped because an environment targets
+  // one Aztec network; what varies per release is the rollup-version pin, which stays with the version.
+  const nodeUrlFlag = parseStringFlag(process.argv, 'aztec-node-url');
+  if (nodeUrlFlag) {
+    if (!/^https?:\/\//.test(nodeUrlFlag)) {
+      throw new Error('--aztec-node-url must be an http(s) URL.');
+    }
+    await state.writeAztecNodeUrl(nodeUrlFlag);
+  }
 
   if (!force && (await state.hasContracts())) {
     console.log('Env contracts already deployed (use --force to redeploy):', await state.getContracts());

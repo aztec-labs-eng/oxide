@@ -37,7 +37,7 @@ import { teardown } from './teardown.js';
  * `oxide version deploy` entrypoint.
  *
  *   oxide version deploy   --env <name> --version v4 [--only <step>] [--plan] [--force] [--yes]
- *   oxide version seed     --env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
+ *   oxide version seed     --env <name> --version v4 [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]   (portal-contracts requires the FPC beneficiary)
  *   oxide version import   --env <name> --version v4 --from-env <name> [--from-profile <p>]
  *     [--plan] [--force]

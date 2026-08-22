@@ -261,7 +261,13 @@ describe('VersionState fee-juice claim store', () => {
 describe('VersionState required reads + deletes', () => {
   it('throws a pointed error on a missing required value', async () => {
     const { st } = newState();
-    await expect(st.aztecNodeUrl()).rejects.toThrow(/empty or missing/);
+    await expect(st.relayerKey()).rejects.toThrow(/relayer seed/);
+  });
+
+  // The node moved to the env, so a version asking for one names the env-level command that sets it.
+  it('points at the env-scoped command when no Aztec node is set', async () => {
+    const { st } = newState();
+    await expect(st.aztecNodeUrl()).rejects.toThrow(/resolver contracts --env dev --aztec-node-url/);
   });
 
   it('throws a bootstrap pointer on a missing shared handle', async () => {
@@ -269,21 +275,21 @@ describe('VersionState required reads + deletes', () => {
     await expect(st.chainId()).rejects.toThrow(/oxide-infra/);
   });
 
-  it('deleteVersionParam returns true when present and false when absent', async () => {
+  it('deleteParam returns true when present and false when absent', async () => {
     const { st } = newState();
     await st.setPortal('0x1');
-    expect(await st.deleteVersionParam('portal')).toBe(true);
-    expect(await st.deleteVersionParam('portal')).toBe(false);
+    expect(await st.deleteParam('portal')).toBe(true);
+    expect(await st.deleteParam('portal')).toBe(false);
     expect(await st.getPortal()).toBeUndefined();
   });
 
   // The ledger's lock is this and nothing else, so the request has to carry Overwrite: false.
-  it('putVersionParamIfAbsent writes once, refuses the second write, and never overwrites', async () => {
+  it('putParamIfAbsent writes once, refuses the second write, and never overwrites', async () => {
     const { st, ssm } = newState();
-    expect(await st.putVersionParamIfAbsent('ledger/deploy-portal', 'first')).toBe(true);
-    expect(await st.putVersionParamIfAbsent('ledger/deploy-portal', 'second')).toBe(false);
+    expect(await st.putParamIfAbsent('ledger/deploy-portal', 'first')).toBe(true);
+    expect(await st.putParamIfAbsent('ledger/deploy-portal', 'second')).toBe(false);
 
-    expect(await st.getVersionParam('ledger/deploy-portal')).toBe('first');
+    expect(await st.getParam('ledger/deploy-portal')).toBe('first');
     expect(ssm.puts.every(p => p.overwrite === false)).toBe(true);
   });
 
@@ -493,7 +499,6 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
-    ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
     ssm.seed(
       st.versionParam('verifiers'),
       JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
@@ -521,7 +526,6 @@ describe('VersionState.readDeployment', () => {
       depositSubsidyManager: '0xsubsidy',
       withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',
-      l2SipaBroadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
       frozenDepositRefundVerifier: '0xfm',
       unprocessedDepositRefundVerifier: '0xfu',

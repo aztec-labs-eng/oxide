@@ -19,7 +19,6 @@ function entry(version: string, timestamp: string, portal = '0xportal'): Deploym
     depositSubsidyManager: '0xdsm',
     withdrawalSubsidyManager: '0xwsm',
     l2Token: '0xl2',
-    l2SipaBroadcaster: '0xbroadcaster',
     frozenNotesRefundVerifier: '0xfn',
     frozenDepositRefundVerifier: '0xfd',
     unprocessedDepositRefundVerifier: '0xud',

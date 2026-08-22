@@ -7,7 +7,6 @@ import { withVersionState } from './guards.js';
  * Seed the one-time per-version protocol inputs into SSM, before that version's first deploy. These are
  * the only values a deploy can't discover for itself:
  *
- *   /oxide/<env>/versions/<version>/aztec-node-url          the version's Aztec L2 node RPC
  *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
  *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
  *   /oxide/<env>/versions/<version>/fpc-beneficiary         bytes32 L2 address the version's FPCFunder
@@ -23,12 +22,11 @@ import { withVersionState } from './guards.js';
  * beneficiary can be added to an already-seeded version by re-running with just `--fpc-beneficiary`;
  * replacing an existing one requires `--force`.
  */
-export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; feeJuiceAmount?: string } {
-  if (!a.aztecNodeUrl) {
-    throw new Error('--aztec-node-url is required.');
-  }
-  if (!/^https?:\/\//.test(a.aztecNodeUrl)) {
-    throw new Error('--aztec-node-url must be an http(s) URL.');
+export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
+  // The Aztec node is env-scoped now (`oxide resolver contracts --aztec-node-url`), so a version seeds only
+  // what actually differs between two releases against it.
+  if (a.aztecNodeUrl) {
+    throw new Error('--aztec-node-url is env-scoped: oxide resolver contracts --env <e> --aztec-node-url <url>.');
   }
   if (a.feeJuiceAmount !== undefined && !/^[0-9]+$/.test(a.feeJuiceAmount)) {
     throw new Error('--fee-juice-amount must be a non-negative integer (base units).');
@@ -36,7 +34,7 @@ export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; feeJuic
   if (a.rollupVersion !== undefined && !/^[0-9]+$/.test(a.rollupVersion)) {
     throw new Error('--rollup-version must be a non-negative integer.');
   }
-  return { aztecNodeUrl: a.aztecNodeUrl, feeJuiceAmount: a.feeJuiceAmount };
+  return { feeJuiceAmount: a.feeJuiceAmount };
 }
 
 export function validateFpcBeneficiary(a: SeedArgs): string | undefined {
@@ -56,7 +54,6 @@ export async function seed(args: readonly string[]): Promise<void> {
     banner: env => `oxide seed-version: env=${env} version=${a.version}`,
   });
 
-  const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
   const fjParam = state.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount);
   const fpcParam = state.versionParam(SEED_INPUT_KEYS.fpcBeneficiary);
@@ -74,9 +71,9 @@ export async function seed(args: readonly string[]): Promise<void> {
   }
 
   // Base inputs already seeded: leave them untouched, but still allow adding the FPC beneficiary.
-  if (existing.aztecNodeUrl && !a.force) {
+  if (existing.rollupVersion && !a.force) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
-    console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
+    console.log(`  ${rvParam} = ${existing.rollupVersion}`);
     if (!fpcBeneficiary) {
       reportFpcBeneficiaryStatus(fpcParam, existingFpcBeneficiary);
       return;
@@ -95,7 +92,6 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   if (a.plan) {
     console.log('\n--plan: would write');
-    console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
     if (valid.feeJuiceAmount) {
       console.log(`  ${fjParam} = ${valid.feeJuiceAmount}`);
     }
@@ -109,17 +105,12 @@ export async function seed(args: readonly string[]): Promise<void> {
     return;
   }
 
-  await state.writeSeedInputs({
-    aztecNodeUrl: valid.aztecNodeUrl,
-    rollupVersion: a.rollupVersion,
-    feeJuiceBridgeAmount: valid.feeJuiceAmount,
-  });
+  await state.writeSeedInputs({ rollupVersion: a.rollupVersion, feeJuiceBridgeAmount: valid.feeJuiceAmount });
   if (fpcBeneficiary) {
     await state.writeFpcBeneficiary(fpcBeneficiary);
   }
 
   console.log(`\nSeeded version '${a.version}' for '${state.env}'.`);
-  console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
   if (valid.feeJuiceAmount) {
     console.log(`  ${fjParam} = ${valid.feeJuiceAmount}`);
   }
