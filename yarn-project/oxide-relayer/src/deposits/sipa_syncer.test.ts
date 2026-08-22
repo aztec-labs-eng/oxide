@@ -32,6 +32,7 @@ const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 const TX_HASH = TxHash.random();
 const BROADCAST_BLOCK = 5;
+const L1_TIP = 4_321n;
 
 // A deposit intent: intentData is the abi-encoded recipient commitment, proofs empty.
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
@@ -68,7 +69,12 @@ function fakeNode(head: number, proven: number, opts: { txAvailable?: boolean } 
   } as unknown as AztecNode;
 }
 
-const fakePublicClient = () => ({ readContract: jest.fn(() => Promise.resolve(SIPA.toString())) }) as any;
+function fakePublicClient() {
+  return {
+    readContract: jest.fn(() => Promise.resolve(SIPA.toString())),
+    getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
+  } as any;
+}
 
 function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   return {
@@ -79,10 +85,10 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildSyncer(store: StateStore, node: AztecNode, inScope = true): SIPASyncer {
+function buildSyncer(store: StateStore, node: AztecNode, inScope = true, publicClient = fakePublicClient()): SIPASyncer {
   return new SIPASyncer({
     node,
-    publicClient: fakePublicClient(),
+    publicClient,
     store,
     resolverReader: fakeResolverReader(inScope),
     registry: REGISTRY,
@@ -121,6 +127,25 @@ describe('SIPASyncer', () => {
       expect(`0x${known!.intentPayload.toString('hex')}`).toBe(INTENT_PAYLOAD);
 
       await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
+    });
+  });
+
+  it('anchors a discovered SIPA to the L1 tip, read once per poll', async () => {
+    await withStore(async store => {
+      const publicClient = fakePublicClient();
+      await buildSyncer(store, fakeNode(10, 4), true, publicClient).runOnce();
+
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ discoveryL1Block: L1_TIP });
+      expect(publicClient.getBlockNumber).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not read the L1 tip when there is no broadcast to process', async () => {
+    await withStore(async store => {
+      const publicClient = fakePublicClient();
+      await buildSyncer(store, fakeNode(10, 6), true, publicClient).runOnce();
+
+      expect(publicClient.getBlockNumber).not.toHaveBeenCalled();
     });
   });
 

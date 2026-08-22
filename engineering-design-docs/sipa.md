@@ -355,6 +355,8 @@ contract SIPA {
 
 The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
 
+Before it sweeps, the relayer applies the same OFAC SDN screen as the resolver to the SIPA's funders and recovery address. It reads that funder history over a fixed window of L1 blocks ending at the block where it discovered the SIPA, which is after the SIPA was funded, so the screen cannot be defeated by delaying the sweep. A match blocks the SIPA permanently, and while the funder history cannot be read the sweep waits; it never proceeds unscreened. This is the second, independent gate: it also covers SIPAs broadcast by third-party resolvers.
+
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient

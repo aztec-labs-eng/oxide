@@ -5,6 +5,7 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
+import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -14,11 +15,13 @@ import path from 'node:path';
 import type { Hex, TransactionReceipt } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitter.js';
+import { UnscreenableSipaError } from './sipa_screening.js';
+import { DepositSweepSubmitter } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
@@ -54,6 +57,8 @@ const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
 const SWAP_INPUT_TOKEN = EthAddress.random();
 const SWAP_SWEEP_TARGET = { sipa: SIPA, token: SWAP_INPUT_TOKEN };
 const NOW = new Date('2026-06-22T00:00:00.000Z');
+const CLEAN_SCREENER: SipaScreener = { isSanctioned: () => Promise.resolve(false) };
+const LISTED_SCREENER: SipaScreener = { isSanctioned: () => Promise.resolve(true) };
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
   return {
@@ -250,7 +255,8 @@ function makeSubmitter(
     allowUnprofitable?: boolean;
     dateProvider?: ManualDateProvider;
     priceOracle?: ChainlinkPriceOracle;
-    isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
+    sipaScreener?: SipaScreener;
+    telemetry?: RelayerTelemetry;
   } = {},
 ): DepositSweepSubmitter {
   const l1 = opts.l1 ?? fakeL1TxUtils();
@@ -268,7 +274,8 @@ function makeSubmitter(
     allowUnprofitable: opts.allowUnprofitable ?? true,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
-    isCompliant: opts.isCompliant,
+    sipaScreener: opts.sipaScreener ?? CLEAN_SCREENER,
+    telemetry: opts.telemetry,
   });
 }
 
@@ -870,33 +877,32 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('discards a non-compliant sweep and never broadcasts', async () => {
+  it('blocks a sanctioned SIPA and never broadcasts', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
+      const sweepOutcome = jest.fn();
+      const telemetry = { sweepOutcome } as unknown as RelayerTelemetry;
 
-      const summary = await makeSubmitter(store, { l1, isCompliant: () => false }).runOnce();
+      const summary = await makeSubmitter(store, { l1, sipaScreener: LISTED_SCREENER, telemetry }).runOnce();
 
       expect(summary.deleted).toBe(1);
       expect(summary.submitted).toBe(0);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
-      // A definitive non-compliant verdict is terminal: the target is removed and the SIPA is blocked so
-      // discovery never recreates it.
+      expect(sweepOutcome).toHaveBeenCalledWith('blocked');
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
       const blocked = await store.listBlockedSIPAs();
       expect(blocked.map(a => a.toString())).toContain(SIPA.toString());
     });
   });
 
-  it('defers (keeps for retry) when the compliance check errors', async () => {
+  it('defers (keeps for retry) when sanctions screening errors', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
-      const isCompliant = () => {
-        throw new Error('screening API unavailable');
-      };
+      const sipaScreener: SipaScreener = { isSanctioned: () => Promise.reject(new Error('rpc down')) };
 
-      const summary = await makeSubmitter(store, { l1, isCompliant }).runOnce();
+      const summary = await makeSubmitter(store, { l1, sipaScreener }).runOnce();
 
       expect(summary.deferred).toBe(1);
       expect(summary.deleted).toBe(0);
@@ -907,12 +913,32 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('submits a compliant sweep', async () => {
+  it('defers an unscreenable SIPA under its own defer reason', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtils();
+      const sweepOutcome = jest.fn();
+      const sipaScreener: SipaScreener = { isSanctioned: () => Promise.reject(new UnscreenableSipaError(SIPA)) };
+
+      const summary = await makeSubmitter(store, {
+        l1,
+        sipaScreener,
+        telemetry: { sweepOutcome } as unknown as RelayerTelemetry,
+      }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      expect(sweepOutcome).toHaveBeenCalledWith('deferred', 'unscreenable');
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({ lastReason: 'screening_error' });
+    });
+  });
+
+  it('submits a sweep the screener passes', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
 
-      const summary = await makeSubmitter(store, { l1, isCompliant: () => true }).runOnce();
+      const summary = await makeSubmitter(store, { l1, sipaScreener: CLEAN_SCREENER }).runOnce();
 
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
@@ -922,12 +948,12 @@ describe('DepositSweepSubmitter', () => {
   it('screens the sipa and recovery address of the target', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const isCompliant = jest.fn((_input: { sipa: EthAddress; recoveryAddress: EthAddress }) => true);
+      const isSanctioned = jest.fn<SipaScreener['isSanctioned']>().mockResolvedValue(false);
 
-      await makeSubmitter(store, { l1: fakeL1TxUtils(), isCompliant }).runOnce();
+      await makeSubmitter(store, { l1: fakeL1TxUtils(), sipaScreener: { isSanctioned } }).runOnce();
 
-      expect(isCompliant).toHaveBeenCalledTimes(1);
-      const input = isCompliant.mock.calls[0][0];
+      expect(isSanctioned).toHaveBeenCalledTimes(1);
+      const input = isSanctioned.mock.calls[0][0];
       expect(input.sipa.equals(SIPA)).toBe(true);
       expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
     });

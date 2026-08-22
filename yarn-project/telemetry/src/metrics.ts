@@ -231,6 +231,16 @@ export const RELAYER_ETH_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
+export const RELAYER_SDN_LIST_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.relayer.sdn_list.age',
+  description: 'Age of the OFAC SDN list the relayer screens SIPA funders against, since its last successful download.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 // ── Resolver ──────────────────────────────────────────────────────────────────
 // Two processes share the oxide.resolver.* prefix and split on service.name: the CCIP gateway
 // (oxide-resolver-gateway, a Lambda that flushes per invocation) and the singleton deposit watcher
@@ -380,6 +390,7 @@ export const METRIC_DEFINITIONS = [
   RELAYER_GAS_SPENT,
   RELAYER_TIPS_RECEIVED,
   RELAYER_ETH_BALANCE,
+  RELAYER_SDN_LIST_AGE,
   RESOLVER_RESOLVE_COUNT,
   RESOLVER_RESOLVE_DURATION,
   RESOLVER_PROOF_DURATION,

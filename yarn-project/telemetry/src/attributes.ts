@@ -77,7 +77,7 @@ export const RELAYER_OUTCOME = defineAttribute({
   name: 'oxide.relayer.outcome',
   description: 'Normalized outcome of one relayer work item check.',
   valueType: 'string',
-  allowedValues: ['submitted', 'confirmed', 'settled', 'deferred', 'failed', 'dropped'] as const,
+  allowedValues: ['submitted', 'confirmed', 'settled', 'deferred', 'failed', 'dropped', 'blocked'] as const,
   privacy: 'A fixed operational enum; SIPA, operation, and withdrawal identifiers are excluded.',
 });
 
@@ -85,7 +85,14 @@ export const RELAYER_DEFER_REASON = defineAttribute({
   name: 'oxide.relayer.defer_reason',
   description: 'Persisted reason a deferred relayer work item stayed pending.',
   valueType: 'string',
-  allowedValues: ['unprofitable', 'gas_too_high', 'screening_error', 'simulation_reverted', 'other'] as const,
+  allowedValues: [
+    'unprofitable',
+    'gas_too_high',
+    'screening_error',
+    'unscreenable',
+    'simulation_reverted',
+    'other',
+  ] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
 });
 

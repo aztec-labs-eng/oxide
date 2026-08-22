@@ -90,6 +90,11 @@ export interface KnownSIPA {
   resweepable: boolean;
   retiredAt?: Date;
   sipa: EthAddress;
+  /**
+   * L1 block observed when this SIPA was first discovered. Funding a SIPA precedes broadcasting it, so this is an
+   * upper bound on the block that funded it, and the fixed anchor for the funder screen's scan range.
+   */
+  discoveryL1Block?: bigint;
   createdAt?: Date;
   updatedAt?: Date;
   lastBalanceCheckedAt?: Date;

@@ -6,6 +6,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
 
 import {
   type ChainlinkPriceOracle,
@@ -19,7 +20,7 @@ import {
 import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { RelayerTelemetry } from '../relayer_telemetry.js';
+import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import {
@@ -29,6 +30,7 @@ import {
   evaluateProfit,
 } from './profitability.js';
 import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
+import { UnscreenableSipaError } from './sipa_screening.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
@@ -63,7 +65,7 @@ export interface DepositSweepSubmitterDeps {
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
   config: DepositSubmissionConfig;
-  isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
+  sipaScreener: SipaScreener;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -212,31 +214,8 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    if (this.deps.isCompliant) {
-      let compliant: boolean;
-      try {
-        compliant = await this.deps.isCompliant({ sipa: target.sipa, recoveryAddress: known.recoveryAddress });
-      } catch (err) {
-        this.log.warn('Compliance check errored; deferring sweep', {
-          event: 'deposit_sweep_deferred',
-          cause: 'screening_error',
-          error: errMessage(err),
-          ...sweepLogFields(target),
-        });
-        await this.defer(target, 'screening_error', summary);
-        return;
-      }
-      if (!compliant) {
-        this.log.warn('Blocking non-compliant SIPA', {
-          event: 'deposit_sweep_blocked',
-          cause: 'non_compliant',
-          recoveryAddress: known.recoveryAddress.toString().toLowerCase(),
-          ...sweepLogFields(target),
-        });
-        await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
-        summary.deleted++;
-        return;
-      }
+    if (!(await this.passesScreening(target, known, summary))) {
+      return;
     }
 
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
@@ -489,6 +468,45 @@ export class DepositSweepSubmitter {
     }
   }
 
+  private async passesScreening(
+    target: PendingSIPASweep,
+    known: KnownSIPA,
+    summary: SweepRunSummary,
+  ): Promise<boolean> {
+    let sanctioned: boolean;
+    try {
+      sanctioned = await this.deps.sipaScreener.isSanctioned({
+        sipa: target.sipa,
+        recoveryAddress: known.recoveryAddress,
+      });
+    } catch (err) {
+      const unscreenable = err instanceof UnscreenableSipaError;
+      this.log.warn('Sanctions screening errored; deferring sweep', {
+        event: 'deposit_sweep_deferred',
+        cause: unscreenable ? 'unscreenable' : 'screening_error',
+        error: errMessage(err),
+        ...sweepLogFields(target),
+      });
+      await this.defer(target, 'screening_error', summary, {
+        deferReason: unscreenable ? 'unscreenable' : 'screening_error',
+      });
+      return false;
+    }
+    if (sanctioned) {
+      this.log.warn('Blocking sanctioned SIPA', {
+        event: 'deposit_sweep_blocked',
+        cause: 'non_compliant',
+        recoveryAddress: known.recoveryAddress.toString().toLowerCase(),
+        ...sweepLogFields(target),
+      });
+      await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
+      summary.deleted++;
+      this.deps.telemetry?.sweepOutcome('blocked');
+      return false;
+    }
+    return true;
+  }
+
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
     // The intent is opaque to the relayer: decode `(intentData, proofs)` out of the stored payload and feed them
     // straight to `sweep`. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
@@ -557,7 +575,7 @@ export class DepositSweepSubmitter {
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
-    opts: { countDeferred?: boolean; backoffMs?: number } = {},
+    opts: { countDeferred?: boolean; backoffMs?: number; deferReason?: RelayerDeferReason } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingSIPASweepRetry(
@@ -571,7 +589,7 @@ export class DepositSweepSubmitter {
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
-      this.deps.telemetry?.sweepOutcome('deferred', reason ?? 'other');
+      this.deps.telemetry?.sweepOutcome('deferred', opts.deferReason ?? reason ?? 'other');
     }
   }
 

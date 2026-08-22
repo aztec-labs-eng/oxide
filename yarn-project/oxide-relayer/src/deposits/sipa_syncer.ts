@@ -117,9 +117,13 @@ export class SIPASyncer {
       return 0;
     }
 
+    // The anchor of the funder screen: the screen reads L1 from `lookbackBlocks` below this block, so it must not
+    // postdate the discovery. A later observation never replaces it.
+    const discoveryL1Block = await this.deps.publicClient.getBlockNumber();
+
     let discovered = 0;
     for (let index = 0; index < broadcasts.length; index++) {
-      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index)) {
+      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
         discovered++;
       }
     }
@@ -132,6 +136,7 @@ export class SIPASyncer {
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,
+    discoveryL1Block: bigint,
   ): Promise<boolean> {
     const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
       broadcast;
@@ -175,6 +180,7 @@ export class SIPASyncer {
       depositFeeStore,
       resweepable,
       sipa,
+      discoveryL1Block,
     };
     await this.deps.store.upsertKnownSIPA(known);
     this.log.info('Discovered SIPA from L2 broadcast', {
@@ -187,6 +193,7 @@ export class SIPASyncer {
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,
       resweepable,
+      l1Block: Number(discoveryL1Block),
       l2LogId: known.l2LogId,
     });
     return true;

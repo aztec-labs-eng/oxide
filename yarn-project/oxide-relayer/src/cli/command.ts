@@ -113,6 +113,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,
+    sdnUrl: opts.sdnUrl,
+    funderLookbackBlocks: BigInt(opts.funderLookbackBlocks!),
+    logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
@@ -126,7 +129,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
     withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
     withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
-    sanctionsScreening: toSanctionsScreeningConfig(opts),
+    predicate: toPredicateConfig(opts),
   };
 }
 
@@ -135,7 +138,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
  * it stays off unless a Predicate option is set, and once any is set the api key, verification hash, and chain
  * are all required.
  */
-function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
+function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
   const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
   const configured =
     predicateApiKey !== undefined ||

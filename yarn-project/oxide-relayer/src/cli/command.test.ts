@@ -1,6 +1,9 @@
+import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
+
 import { describe, expect, it } from '@jest/globals';
 import { type Command, CommanderError } from 'commander';
 
+import { DEFAULT_FUNDER_LOOKBACK_BLOCKS, DEFAULT_LOG_SCAN_WINDOW } from '../deposits/deposit_relayer.js';
 import { createCliProgram } from './command.js';
 import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
@@ -273,7 +276,7 @@ describe('createCliProgram', () => {
 
   it('leaves sanctions screening off when no Predicate options are set', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(config.sanctionsScreening).toBeUndefined();
+    expect(config.predicate).toBeUndefined();
   });
 
   it('builds the sanctions screening config from Predicate flags', async () => {
@@ -293,7 +296,7 @@ describe('createCliProgram', () => {
       ],
       {},
     );
-    expect(config.sanctionsScreening).toEqual({
+    expect(config.predicate).toEqual({
       apiKey: 'secret-key',
       verificationHash: 'x-managed-policy-abc',
       chain: 'ethereum-mainnet',
@@ -308,7 +311,7 @@ describe('createCliProgram', () => {
       OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH: 'x-managed-policy-env',
       OXIDE_RELAYER_PREDICATE_CHAIN: 'ethereum-sepolia',
     });
-    expect(config.sanctionsScreening).toMatchObject({
+    expect(config.predicate).toMatchObject({
       apiKey: 'env-key',
       verificationHash: 'x-managed-policy-env',
       chain: 'ethereum-sepolia',
@@ -347,6 +350,33 @@ describe('createCliProgram', () => {
 
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
     expect(fromEnv.depositPollIntervalMs).toBe(30_000);
+  });
+
+  it('defaults the SDN list URL to the OFAC export and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.sdnUrl).toBe(OFAC_SDN_LIST_URL);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--sdn-url', 'http://sdn.flag/SDN.XML'], {});
+    expect(fromFlag.sdnUrl).toBe('http://sdn.flag/SDN.XML');
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_SDN_URL: 'http://sdn.env/SDN.XML' });
+    expect(fromEnv.sdnUrl).toBe('http://sdn.env/SDN.XML');
+  });
+
+  it('defaults the funder lookback and log scan window, and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.funderLookbackBlocks).toBe(DEFAULT_FUNDER_LOOKBACK_BLOCKS);
+    expect(defaults.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--funder-lookback-blocks', '7200'], {});
+    expect(fromFlag.funderLookbackBlocks).toBe(7_200n);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_LOG_SCAN_WINDOW: '500' });
+    expect(fromEnv.logScanWindow).toBe(500n);
+
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--funder-lookback-blocks', '0'], {})).rejects.toThrow(
+      /funder lookback blocks/,
+    );
   });
 });
 

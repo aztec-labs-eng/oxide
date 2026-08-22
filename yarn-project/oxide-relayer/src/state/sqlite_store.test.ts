@@ -6,6 +6,8 @@ import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { open } from 'sqlite';
+import sqlite3Driver from 'sqlite3';
 
 import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
@@ -165,6 +167,43 @@ describe('SqliteStateStore', () => {
         resweepable: false,
       });
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('pins the discovery block of a known SIPA to its first observation', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+      // A broadcast-log rescan re-observes the SIPA at a later L1 tip; the anchor the funder scan reads must not move.
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 1_500n });
+
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: 900n });
+    });
+  });
+
+  it('adds the discovery block column to a database created before it existed', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
+    const filename = path.join(dir, 'state.sqlite3');
+    try {
+      const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      await first.close();
+      await dropColumn(filename, 'known_sipas', 'discovery_l1_block');
+
+      const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      try {
+        await migrated.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 77n });
+        await expect(migrated.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: 77n });
+      } finally {
+        await migrated.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the discovery block unset for a SIPA recorded without one', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: undefined });
     });
   });
 
@@ -408,6 +447,14 @@ describe('SqliteStateStore', () => {
     });
   });
 });
+
+/** Rewinds a schema change so the next open exercises the upgrade path an already-deployed database takes. */
+async function dropColumn(filename: string, table: string, column: string): Promise<void> {
+  // eslint-disable-next-line import-x/no-named-as-default-member
+  const db = await open({ filename, driver: sqlite3Driver.Database });
+  await db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  await db.close();
+}
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));

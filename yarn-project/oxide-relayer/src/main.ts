@@ -4,6 +4,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import { initTelemetry } from '@oxide/telemetry';
+import { OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
 import {
   ChainlinkPriceOracle,
@@ -291,7 +292,7 @@ function relayerDeploymentFromConfig(
   return deployment;
 }
 
-/** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */
+/** Load the SDN list, build deposit-mode clients, start the deposit poll loop, and return a stop handle for both. */
 async function startDepositRelayer(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
@@ -303,9 +304,9 @@ async function startDepositRelayer(
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
-): Promise<DepositRelayer> {
-  const registry = publicConfig.registry;
-  const sipaBroadcaster = publicConfig.sipaBroadcaster;
+): Promise<{ stop(): Promise<void> }> {
+  const sdn = await OfacSdnList.start(config.sdnUrl);
+  telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -324,12 +325,20 @@ async function startDepositRelayer(
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
     allowUnprofitable: config.allowUnprofitable,
-    sanctionsScreening: config.sanctionsScreening,
+    sanctionsList: sdn,
+    funderLookbackBlocks: config.funderLookbackBlocks,
+    logScanWindow: config.logScanWindow,
+    predicate: config.predicate,
     telemetry,
     pollIntervalMs: config.depositPollIntervalMs,
   });
   depositRelayer.start();
-  return depositRelayer;
+  return {
+    stop: async () => {
+      await depositRelayer.stop();
+      sdn.stop();
+    },
+  };
 }
 
 /** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
