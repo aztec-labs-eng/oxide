@@ -141,6 +141,23 @@ export const SEED_INPUT_KEYS = {
   fpcBeneficiary: 'fpc-beneficiary',
 } as const;
 
+/** One `(beneficiary, portal)` pair a 01-l1 broadcast baked in. Env-scoped, not version-scoped:
+ *  teardown clears version params, and this log has to outlive the bringup it records. */
+export interface FpcBeneficiaryBurn {
+  beneficiary: string;
+  portal: string;
+  fpcFunder: string;
+  version: string;
+  /** AccountRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
+  accountRegistry?: string;
+  /** `AccountRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
+  domainOwner?: string;
+}
+
+/** Shared key holding the JSON `FpcBeneficiaryBurn[]`. A String param caps at 4096 chars, so this
+ *  log holds roughly twenty bringups per deployment env before it needs an Advanced tier. */
+export const FPC_BENEFICIARY_BURNS_KEY = 'fpc-beneficiary-burns';
+
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
 export type L2AccountRole = 'operator' | 'resolver';
@@ -514,6 +531,33 @@ export class VersionState {
   }
   writeFpcBeneficiary(value: string): Promise<void> {
     return this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), value);
+  }
+
+  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 01-l1. */
+  async getFpcBeneficiaryBurns(): Promise<FpcBeneficiaryBurn[]> {
+    const raw = (await this.getOptional(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)))?.trim();
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`SSM ${this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)} is not a JSON array.`);
+    }
+    return parsed as FpcBeneficiaryBurn[];
+  }
+
+  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 01-l1 --verify never duplicates. */
+  async recordFpcBeneficiaryBurn(burn: FpcBeneficiaryBurn): Promise<void> {
+    const burns = await this.getFpcBeneficiaryBurns();
+    const already = burns.some(
+      b =>
+        b.beneficiary?.toLowerCase() === burn.beneficiary.toLowerCase() &&
+        b.portal?.toLowerCase() === burn.portal.toLowerCase(),
+    );
+    if (already) {
+      return;
+    }
+    await this.put(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY), JSON.stringify([...burns, burn]));
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
