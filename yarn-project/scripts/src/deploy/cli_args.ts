@@ -149,6 +149,8 @@ export interface SeedArgs {
   feeJuiceAmount?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. */
   fpcBeneficiary?: string;
+  /** Acknowledge seeding a beneficiary an earlier portal already baked in. */
+  reuseFpcBeneficiary: boolean;
   plan: boolean;
   force: boolean;
 }
@@ -161,6 +163,7 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     relayerKey: parseStringFlag(args, 'relayer-key'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
     fpcBeneficiary: parseStringFlag(args, 'fpc-beneficiary'),
+    reuseFpcBeneficiary: args.includes('--reuse-fpc-beneficiary'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };

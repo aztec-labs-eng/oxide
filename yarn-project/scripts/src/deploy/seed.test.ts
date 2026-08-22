@@ -4,7 +4,7 @@ import type { SeedArgs } from './cli_args.js';
 import { validateFpcBeneficiary, validateRelayerKey, validateSeedInputs } from './seed.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
-  return { version: 'v4', plan: false, force: false, ...overrides };
+  return { version: 'v4', plan: false, force: false, reuseFpcBeneficiary: false, ...overrides };
 }
 
 describe('validateSeedInputs', () => {

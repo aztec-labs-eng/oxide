@@ -4,6 +4,7 @@ import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
+import { assertFpcBeneficiaryFresh } from './fpc_beneficiary.js';
 import { withVersionState } from './guards.js';
 
 /**
@@ -88,10 +89,11 @@ export async function seed(args: readonly string[]): Promise<void> {
     );
   }
   let fpcBeneficiary = validateFpcBeneficiary(a);
-  const [existing, existingRelayerAddress, existingFpcBeneficiary] = await Promise.all([
+  const [existing, existingRelayerAddress, existingFpcBeneficiary, fpcBurns] = await Promise.all([
     state.seedInputs(),
     state.getRelayerAddress(),
     state.getFpcBeneficiary(),
+    state.getFpcBeneficiaryBurns(),
   ]);
 
   // Re-seeding the key already in place is a no-op; swapping in a different one is a rotation of a
@@ -110,6 +112,13 @@ export async function seed(args: readonly string[]): Promise<void> {
     } else if (!a.force) {
       throw new Error(`FPC beneficiary already seeded (${existingFpcBeneficiary}) — replace with --force.`);
     }
+  }
+  // 01-l1 gates on this too; catching it here is what leaves the operator somewhere to act.
+  if (fpcBeneficiary) {
+    assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, {
+      deploymentEnv: state.deploymentEnv,
+      acknowledged: a.reuseFpcBeneficiary,
+    });
   }
 
   // Base inputs already seeded: leave them untouched, but still allow adding the relayer key and the

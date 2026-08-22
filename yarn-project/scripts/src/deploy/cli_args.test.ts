@@ -183,6 +183,7 @@ describe('parseSeedArgs', () => {
       rollupVersion: undefined,
       relayerKey: undefined,
       feeJuiceAmount: '42',
+      reuseFpcBeneficiary: false,
       plan: false,
       force: true,
     });

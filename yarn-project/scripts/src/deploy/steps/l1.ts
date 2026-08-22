@@ -14,6 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { assertFpcBeneficiaryFresh } from '../fpc_beneficiary.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
@@ -80,6 +81,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
+  const reuseFpcBeneficiary = process.argv.includes('--reuse-fpc-beneficiary');
 
   if (!version) {
     throw new Error(
@@ -125,6 +127,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     l1RpcUrl,
     etherscanKey,
     fpcBeneficiary,
+    fpcBurns,
   ] = await Promise.all([
     state.token(),
     state.certManager(),
@@ -137,7 +140,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.fpcBeneficiary(),
+    state.getFpcBeneficiaryBurns(),
   ]);
+
+  // Immutable all the way down (portal -> funder -> beneficiary), so this is the last point a
+  // beneficiary a retired deployment already burned can be caught.
+  assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, acknowledged: reuseFpcBeneficiary });
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
@@ -258,6 +266,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setFpcFunder(manifest.fpcFunder);
+    await state.recordFpcBeneficiaryBurn({
+      beneficiary: fpcBeneficiary,
+      portal: manifest.portal,
+      fpcFunder: manifest.fpcFunder,
+      version,
+    });
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
