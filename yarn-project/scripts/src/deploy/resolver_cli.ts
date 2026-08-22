@@ -13,7 +13,7 @@ import { preflight } from './preflight.js';
 import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.js';
 import { publishResolverEndpoints } from './steps/publish_manifest.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
-import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_signup.js';
+import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_record.js';
 
 /**
  * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its `apply`
@@ -27,10 +27,10 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  *
  * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
  *
- * Steps: 01-ens, 02-resolver-signup, 03-services, 04-publish. The profile skips 01-ens where the
- * env has no name of its own. `03-services` applies the `infra/resolver/services` Terraform root, records the
+ * Steps: ens, resolver-record, services, publish-endpoints. The profile skips ens where the
+ * env has no name of its own. `services` applies the `infra/resolver/services` Terraform root, records the
  * host and images it produced, and stages the units; the resolver watcher is staged *disabled* before the
- * first cutover and re-staged against whichever version is live after one. `04-publish` announces this
+ * first cutover and re-staged against whichever version is live after one. `publish-endpoints` announces this
  * unit's two endpoints into the env manifest and touches no other key in it.
  *
  * The two commands are cleanly split: `apply` builds images and applies Terraform, `cutover` does
@@ -39,7 +39,7 @@ import { run as resolverSignupStep, preconditions as signupPreconditions } from 
  * Hand-run under an admin session today. `oxide-resolver-deploy` carries the grants for everything here.
  */
 
-const APPLY_STEPS = ['01-ens', '02-resolver-signup', '03-services', '04-publish'] as const;
+const APPLY_STEPS = ['ens', 'resolver-record', 'services', 'publish-endpoints'] as const;
 type ApplyStep = (typeof APPLY_STEPS)[number];
 
 function log(msg: string): void {
@@ -48,18 +48,18 @@ function log(msg: string): void {
 
 /** The steps a profile runs. Only ENS is optional — an env without a name of its own skips it. */
 function applyStepsFor(profile: EnvProfile): ApplyStep[] {
-  return APPLY_STEPS.filter(s => s !== '01-ens' || profile.doesEns);
+  return APPLY_STEPS.filter(s => s !== 'ens' || profile.doesEns);
 }
 
 async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: ResolverState): Promise<void> {
   switch (step) {
-    case '01-ens':
+    case 'ens':
       await ensStep({ env, force });
       break;
-    case '02-resolver-signup':
+    case 'resolver-record':
       await resolverSignupStep({ env, force });
       break;
-    case '03-services': {
+    case 'services': {
       // Images, then the stack that runs them, then the units on the host. The host and the images
       // are recorded so a cutover can restage without re-applying the root.
       //
@@ -77,7 +77,7 @@ async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: Re
       });
       break;
     }
-    case '04-publish':
+    case 'publish-endpoints':
       await publishResolverEndpoints({ env });
       break;
   }
@@ -106,13 +106,13 @@ function selectApplySteps(args: readonly string[], profile: EnvProfile): ApplySt
   return [only as ApplyStep];
 }
 
-/** Declared per step; a step with none contributes nothing. `01-ens` reads what `02-resolver-signup` reads. */
+/** Declared per step; a step with none contributes nothing. `ens` reads what `resolver-record` reads. */
 function preconditionsFor(steps: readonly ApplyStep[], env: Env): StepPreconditions[] {
   return steps.flatMap((step): StepPreconditions[] => {
-    if (step === '01-ens') {
+    if (step === 'ens') {
       return [{ step, preconditions: [...ensPreconditions({ env }), ...signupPreconditions({ env })] }];
     }
-    return step === '02-resolver-signup' ? [{ step, preconditions: signupPreconditions({ env }) }] : [];
+    return step === 'resolver-record' ? [{ step, preconditions: signupPreconditions({ env }) }] : [];
   });
 }
 

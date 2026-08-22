@@ -406,7 +406,7 @@ resource "aws_lambda_permission" "registrar_events" {
 #  ASG
 # =============================================================================
 #
-# Born at 0 capacity. 04-register approves the locally-measured PCR0 on the portal, renounces
+# Born at 0 capacity. fleet-launch approves the locally-measured PCR0 on the portal, renounces
 # ownership, and only then raises the floor — so no enclave ever boots before its image is
 # allow-listed. That raise is a deliberate out-of-band write, hence the ignore_changes below: this
 # root owns the group's shape, the deploy owns its capacity.

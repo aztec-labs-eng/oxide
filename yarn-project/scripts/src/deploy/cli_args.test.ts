@@ -39,16 +39,16 @@ describe('parseDeployArgs', () => {
   });
 
   it('parses --only / --plan / --force / --yes', () => {
-    expect(parseDeployArgs(['--version', 'v4', '--only', '03-enclave-fleet', '--force', '--yes'])).toMatchObject({
-      only: '03-enclave-fleet',
+    expect(parseDeployArgs(['--version', 'v4', '--only', 'enclave-fleet', '--force', '--yes'])).toMatchObject({
+      only: 'enclave-fleet',
       force: true,
       yes: true,
     });
   });
 
   it('sends --from and --to to the orchestrator, which owns resuming now', () => {
-    expect(() => parseDeployArgs(['--version', 'v4', '--from', '01-l1'])).toThrow(/oxide env apply/);
-    expect(() => parseDeployArgs(['--version', 'v4', '--to', '02-l2'])).toThrow(/oxide env apply/);
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', 'portal-contracts'])).toThrow(/oxide env apply/);
+    expect(() => parseDeployArgs(['--version', 'v4', '--to', 'l2-contracts'])).toThrow(/oxide env apply/);
   });
 
   it('rejects an unknown --only step', () => {
@@ -64,12 +64,12 @@ describe('stepsFor', () => {
   });
   it('excludes only the subsidy funding on prod — it owns no token to mint', () => {
     expect(stepsFor(profileFor('prod'))).toEqual([
-      '01-l1',
-      '02-l2',
-      '03-enclave-fleet',
-      '04-register',
-      '06-smoke',
-      '07-publish',
+      'portal-contracts',
+      'l2-contracts',
+      'enclave-fleet',
+      'fleet-launch',
+      'smoke',
+      'publish-version',
     ]);
   });
 
@@ -83,7 +83,7 @@ describe('stepsFor', () => {
 
   it('smoke-tests the version before publishing it', () => {
     const steps = stepsFor(profileFor('prod'));
-    expect(steps.indexOf('06-smoke')).toBeLessThan(steps.indexOf('07-publish'));
+    expect(steps.indexOf('smoke')).toBeLessThan(steps.indexOf('publish-version'));
   });
 });
 
@@ -95,19 +95,19 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base }, dev)).toEqual([...STEPS]);
   });
   it('runs a single step with --only', () => {
-    expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
+    expect(selectSteps({ ...base, only: 'l2-contracts' }, dev)).toEqual(['l2-contracts']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
-    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['01-l1', '02-l2', '05-fund-subsidies']);
+    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['portal-contracts', 'l2-contracts', 'fund-subsidies']);
   });
   it('rejects --plan on a step with no dry-run', () => {
-    expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
+    expect(() => selectSteps({ ...base, plan: true, only: 'fleet-launch' }, dev)).toThrow(/has no dry-run/);
   });
   it('runs the profile sequence on prod', () => {
     expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
   });
   it('errors on an explicit --only naming a profile-excluded step', () => {
-    expect(() => selectSteps({ ...base, only: '05-fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
+    expect(() => selectSteps({ ...base, only: 'fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
   });
 });
 

@@ -33,7 +33,7 @@ variable "instance_type" {
 }
 
 variable "max_size" {
-  description = "Ceiling on fleet capacity. The floor is raised by 04-register after it approves the PCR0, never here."
+  description = "Ceiling on fleet capacity. The floor is raised by fleet-launch after it approves the PCR0, never here."
   type        = number
   validation {
     condition     = var.max_size >= 1
@@ -42,7 +42,7 @@ variable "max_size" {
 }
 
 variable "min_capacity" {
-  description = "Capacity floor 04-register raises the group to. Read here only as the below-floor alarm's threshold — the ASG is created at 0 and this root never sets its min."
+  description = "Capacity floor fleet-launch raises the group to. Read here only as the below-floor alarm's threshold — the ASG is created at 0 and this root never sets its min."
   type        = number
   validation {
     condition     = var.min_capacity >= 1

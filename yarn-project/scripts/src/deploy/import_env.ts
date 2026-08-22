@@ -17,7 +17,7 @@ import { withVersionState } from './guards.js';
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
  * aztec-node-url, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
- * 03-enclave-fleet / 04-register steps — and the relayer key: the target seeds its own (`seed
+ * enclave-fleet / fleet-launch steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
  * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
  * mismatch means the envs are on different L1s.
@@ -151,9 +151,7 @@ export async function importEnv(args: readonly string[]): Promise<void> {
   const env = parseEnvFlag(args);
   const fromEnv = requireEnv(a.fromEnv);
   if (fromEnv === env && !a.fromProfile) {
-    throw new Error(
-      '--from-env equals --env with no --from-profile — there is nothing to import.',
-    );
+    throw new Error('--from-env equals --env with no --from-profile — there is nothing to import.');
   }
 
   const target = await withVersionState(args, {
@@ -178,5 +176,5 @@ export async function importEnv(args: readonly string[]): Promise<void> {
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
   console.log(`\nImported ${written} parameter(s) into '${env}' (${items.length - written} already equal).`);
-  console.log(`Next: oxide version deploy --env ${env} --version ${a.version} --from 03-enclave-fleet`);
+  console.log(`Next: oxide version deploy --env ${env} --version ${a.version} --from enclave-fleet`);
 }

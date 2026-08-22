@@ -60,10 +60,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error('no app AccountRegistry recorded — run `oxide resolver contracts` first.');
   }
   if (!pool) {
-    throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no Pool for '${version}' — run the portal-contracts step first.`);
   }
   if (!l2SipaBroadcaster) {
-    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
+    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the l2-contracts step first.`);
   }
 
   if (plan) {
@@ -183,17 +183,19 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'pool-recorded',
-      producedBy: '01-l1',
+      producedBy: 'portal-contracts',
       check: async () =>
-        (await versionState.getPool()) ? undefined : `no Pool for '${opts.version}' — run the 01-l1 step first.`,
+        (await versionState.getPool())
+          ? undefined
+          : `no Pool for '${opts.version}' — run the portal-contracts step first.`,
     },
     {
       name: 'sipa-broadcaster-recorded',
-      producedBy: '02-l2',
+      producedBy: 'l2-contracts',
       check: async () =>
         (await versionState.getL2SipaBroadcaster())
           ? undefined
-          : `no L2 SIPABroadcaster for '${opts.version}' — run the 02-l2 step first.`,
+          : `no L2 SIPABroadcaster for '${opts.version}' — run the l2-contracts step first.`,
     },
     {
       name: 'services-staged',
@@ -219,7 +221,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
         const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
         const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
         const record = await readResolver(publicClient, registry as Address, owner as Address);
-        return record.url ? undefined : `no resolver record for ${owner} — run the 02-resolver-signup step first.`;
+        return record.url ? undefined : `no resolver record for ${owner} — run the resolver-record step first.`;
       },
     },
   ];

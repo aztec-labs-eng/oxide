@@ -1,8 +1,10 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
-import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { CANONICAL_ENTRY_POINT_V08, ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import {
   DepositFeeStoreAbi,
@@ -20,8 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { type Address, type Hex, createPublicClient, createWalletClient, encodeAbiParameters, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { ZERO_ADDRESS } from '../../lib/env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
+import { ZERO_ADDRESS } from '../../lib/env_manifest.js';
 import type { StepOpts } from '../cli_args.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -33,7 +35,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * ZKTranscriptLib, AccountRegistry + SIPAFactory, DepositFeeStore) on every env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
- * version-scoped and deployed by the per-version `01-l1` step, not here.
+ * version-scoped and deployed by the per-version `portal-contracts` step, not here.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -75,9 +77,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  console.error(
-    `Deploying env contracts on chain ${chainId} as ${deployer.address}, domainOwner=${domainOwner}`,
-  );
+  console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address}, domainOwner=${domainOwner}`);
 
   // ── AccountRegistry stack (every env) ────────────────────────────────────────────────
   const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
@@ -115,9 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
     accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
-    console.error(
-      `Account abstraction not provisioned (env profile: ${env}) — recording zero-address sentinels.`,
-    );
+    console.error(`Account abstraction not provisioned (env profile: ${env}) — recording zero-address sentinels.`);
   }
 
   await state.writeDomainOwner(domainOwner);
@@ -174,7 +172,7 @@ async function resolveDomainOwner(state: ResolverState, profile: EnvProfile): Pr
 async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded to verify — run 01-contracts first.');
+    throw new Error('no env contracts recorded to verify — run registry-contracts first.');
   }
   const [chainId, l1RpcUrl, etherscanKey, domainOwner] = await Promise.all([
     state.chainId(),
@@ -236,7 +234,7 @@ async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Pr
   }
   if (!contracts.sipaFactory || !contracts.zkTranscriptLib) {
     console.error(
-      '  NOTE: linked-library addresses not recorded for this env — re-deploy 01-contracts (or backfill ' +
+      '  NOTE: linked-library addresses not recorded for this env — re-deploy registry-contracts (or backfill ' +
         'shared/sipa-factory + shared/zk-transcript-lib) to verify the AccountRegistry + resolver verifier.',
     );
   }
@@ -262,6 +260,25 @@ function forgeVerify(
   } catch {
     console.error(`  WARNING: verification of ${source} @ ${address} did not complete.`);
   }
+}
+
+/** The resolver deployer pays for every contract here, and this is the first thing it pays for. */
+export function preconditions(opts: { env: Env }): Precondition[] {
+  const state = ResolverState.forEnv(opts.env);
+  return [
+    {
+      name: 'resolver-deployer-funded',
+      check: async () => {
+        const address = await state.signingKeyAddress('deployer');
+        if (!address) {
+          return undefined; // No KMS key here: the raw-key path supplies the deployer instead.
+        }
+        return (await isUnfunded(await state.l1RpcUrl(), address))
+          ? `resolver deployer ${address} is unfunded — it broadcasts every contract in this step.`
+          : undefined;
+      },
+    },
+  ];
 }
 
 runAsScript(import.meta.url, run);

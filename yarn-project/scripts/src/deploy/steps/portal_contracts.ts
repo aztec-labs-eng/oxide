@@ -4,6 +4,7 @@ import { approvalFor } from '@oxide/deploy-lib/approval.js';
 import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import { Ledger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -22,7 +23,7 @@ import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
 
 /**
- * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
+ * The `portal-contracts` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
  * (DeployOxide.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
@@ -91,7 +92,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const profile = profileFor(env);
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
-    throw new Error(`01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`);
+    throw new Error(
+      `portal-contracts: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`,
+    );
   }
   const pricingConfigEnv = readPricingConfigEnv(
     process.argv,
@@ -586,10 +589,18 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   }
 }
 
-/** What must hold before this step broadcasts. Both are also checked inline, since a balance can move. */
+/** What must hold before this step broadcasts. All are also checked inline, since a balance can move. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
+    {
+      name: 'account-registry',
+      producedBy: 'resolver:contracts',
+      check: async () =>
+        (await state.accountRegistry().catch(() => undefined))
+          ? undefined
+          : `no AccountRegistry for '${opts.env}' — the Pool binds it immutably.`,
+    },
     {
       name: 'chain-id',
       check: async () => {
@@ -605,9 +616,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
           state.chainId(),
           deployerAddress(state),
         ]);
-        const client = createPublicClient({ transport: http(rpcUrl) });
-        const balance = await client.getBalance({ address: address as `0x${string}` });
-        return balance === 0n
+        return (await isUnfunded(rpcUrl, address))
           ? `deployer ${address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`
           : undefined;
       },

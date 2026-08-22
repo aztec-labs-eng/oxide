@@ -16,7 +16,7 @@ const MAX_PARAM_CHARS = 4096;
  * Every ledgered task, in the order the protocol runs them. Teardown clears these, so a task that is not named
  * here survives a teardown and blocks the next deploy.
  */
-export const LEDGER_TASKS = ['deploy-portal', 'deploy-withdrawal-subsidy-manager'] as const;
+export const LEDGER_TASKS = ['deploy-portal', 'deploy-withdrawal-subsidy-manager', 'deploy-l2-token'] as const;
 
 export type LedgerTask = (typeof LEDGER_TASKS)[number];
 

@@ -13,7 +13,7 @@ variable "resolver_gateway_image" {
 }
 
 variable "account_registry_address" {
-  description = "Env AccountRegistry the gateway resolves against, from the 01-contracts step."
+  description = "Env AccountRegistry the gateway resolves against, from the registry-contracts step."
   type        = string
   validation {
     condition     = can(regex("^0x[0-9a-fA-F]{40}$", var.account_registry_address))

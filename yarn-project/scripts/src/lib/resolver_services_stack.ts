@@ -18,7 +18,7 @@ import { requireOutput, runTerraform } from '../deploy/terraform.js';
  * the bootstrap's template and configured afterwards over SSM — but both live in one root, so one
  * apply covers them.
  *
- * Run by `oxide resolver apply` (03-services) and by nothing else. A cutover restages from the
+ * Run by `oxide resolver apply` (services) and by nothing else. A cutover restages from the
  * record this leaves behind: the image tag is (env, commit) and never (env, version), so an apply on
  * a cutover either changes nothing or swaps the gateway's image under a go-live.
  *
@@ -42,7 +42,7 @@ export async function applyResolverServicesStack(
 ): Promise<StagedServices> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env 01-contracts step first.');
+    throw new Error('no env contracts recorded — run the env registry-contracts step first.');
   }
   const profile = profileFor(state.env);
   const [accountUri, resolverUri, l1RpcUrl, portalToken, chainId] = await Promise.all([

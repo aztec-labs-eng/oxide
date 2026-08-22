@@ -22,7 +22,7 @@ import type { VersionState } from './state.js';
  * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, `registerTee`,
  * then consume the resulting L1→L2 message into the L2 token's `approved_signers` map. This is the
  * permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
- * runs once in 04-register before any instance comes up.
+ * runs once in fleet-launch before any instance comes up.
  *
  * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
  * process.env for the version first.
@@ -61,11 +61,11 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   console.log(`  enclave: eth=${ethAddress} secp256k1X=${publicKeyX.toString()}`);
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the
-  // deploy staged (and 04-register approved). A mismatch means the host is running different bytes.
+  // deploy staged (and fleet-launch approved). A mismatch means the host is running different bytes.
   const pcr0Hash = getPcr0Hash(attestation);
   const expectedPcr0Hex = await state.getPcr0();
   if (!expectedPcr0Hex) {
-    throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run 03-enclave-fleet first.`);
+    throw new Error(`register_instance: no pcr0 in SSM for '${version}'. Run enclave-fleet first.`);
   }
   const actualPcr0 = getPcr0(attestation);
   if (!Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex').equals(actualPcr0)) {
@@ -76,7 +76,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   }
   if (!(await portal.isPcr0Approved(pcr0Hash))) {
     throw new Error(
-      'register_instance: PCR0 not in the portal allow-list. Run 04-register first — it approves the ' +
+      'register_instance: PCR0 not in the portal allow-list. Run fleet-launch first — it approves the ' +
         'locally-measured PCR0 (owner op) before raising fleet capacity.',
     );
   }
@@ -232,7 +232,7 @@ async function getOperatorAccount(version: string, ctx: ScriptContext, state: Ve
   ]);
   if (!address || !secretPair) {
     throw new Error(
-      `register_instance: no operator-${version} account in SSM. 04-register provisions it (ensure_l2_account) ` +
+      `register_instance: no operator-${version} account in SSM. fleet-launch provisions it (ensure_l2_account) ` +
         'before any instance registration runs.',
     );
   }

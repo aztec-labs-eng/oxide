@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { Ledger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { type FleetOutputs, VersionState } from '@oxide/deploy-lib/state.js';
@@ -16,13 +17,13 @@ import type { StepOpts } from '../cli_args.js';
 import { requireOutput, runTerraform } from '../terraform.js';
 
 /**
- * 03-enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
+ * enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
  *
  * Three halves, in order. `deploy/build/enclave-fleet.sh` builds: docker images, the nitro-cli EIF assembly
  * and its local PCR0 measurement, the ECR/S3 pushes. `infra/oxide/version` then converges the AWS resource
  * graph from those artifacts. This module owns the version state either side of them.
  *
- * The fleet is created at capacity 0 — 04-register approves the locally-measured PCR0 and only then
+ * The fleet is created at capacity 0 — fleet-launch approves the locally-measured PCR0 and only then
  * raises the minimum, so no enclave ever boots before its image is allow-listed.
  *
  * Idempotent on the `fleet` version param: re-running is a no-op unless --force (which rebuilds the
@@ -72,7 +73,9 @@ export async function run(opts?: StepOpts): Promise<void> {
       state.fleetShared(),
     ]);
   if (!portal || !l2Token || !aztecDeployment) {
-    throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
+    throw new Error(
+      `enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run portal-contracts + l2-contracts.`,
+    );
   }
 
   // ── Shell half: build + measure + push ──────────────────────────────────────
@@ -132,7 +135,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const enclaveUrl = requireOutput<string>(outputs, 'enclave_url', 'version');
   const fleet = requireOutput<Omit<FleetOutputs, 'tag'>>(outputs, 'fleet', 'version');
-  console.log(`Fleet converged: asg=${fleet.asgName} (capacity 0 until 04-register approves the PCR0)`);
+  console.log(`Fleet converged: asg=${fleet.asgName} (capacity 0 until fleet-launch approves the PCR0)`);
 
   await state.setPcr0(staged.pcr0);
   await state.setEnclaveUrl(enclaveUrl);
@@ -145,7 +148,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 /**
  * Refuse to point a live version at an enclave image its portal can never accept.
  *
- * A portal renounces ownership at 04-register, freezing its allow-listed PCR0 set for good, so an
+ * A portal renounces ownership at fleet-launch, freezing its allow-listed PCR0 set for good, so an
  * enclave change needs a new version (new portal). Without this gate the step would happily rewrite
  * the launch template and the version's expected PCR0: running instances keep serving, but every
  * replacement boots the unapprovable image and churns — a fleet that looks healthy right up until a
@@ -213,7 +216,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'l1-l2-tuple-recorded',
-      producedBy: '02-l2',
+      producedBy: 'l2-contracts',
       check: async () => {
         const [portal, l2Token, aztecDeployment] = await Promise.all([
           state.getPortal(),
@@ -225,7 +228,24 @@ export function preconditions(opts: StepOpts): Precondition[] {
           l2Token ? '' : 'l2-token',
           aztecDeployment ? '' : 'aztec-deployment',
         ].filter(Boolean);
-        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run 01-l1 + 02-l2.`;
+        return missing.length === 0
+          ? undefined
+          : `missing ${missing.join(', ')} — run portal-contracts + l2-contracts.`;
+      },
+    },
+    {
+      // Presence is not agreement: a redeployed portal leaves the recorded token bound to its predecessor,
+      // and the fleet would be staged against a portal that was never initialized with it.
+      name: 'l2-token-binds-this-portal',
+      producedBy: 'l2-contracts',
+      check: async () => {
+        const [portal, bound] = await Promise.all([state.getPortal(), new Ledger(state).outputs('deploy-l2-token')]);
+        if (!portal || !bound) {
+          return undefined; // l1-l2-tuple-recorded already reports a missing tuple.
+        }
+        return (bound.portal as string) === portal
+          ? undefined
+          : `the recorded L2 token binds portal ${bound.portal as string}, not ${portal} — re-run l2-contracts.`;
       },
     },
   ];

@@ -11,6 +11,8 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { createLogger } from '@aztec/foundation/log';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
+import { ERC20_BALANCE_OF_ABI } from './funding.js';
+
 /**
  * Fee-juice provisioning. Every L2 tx oxide sends is paid from the sender's own fee-juice balance,
  * bridged from L1 — there is no sponsor. Crash-safe: the claim coordinates are persisted through a
@@ -59,16 +61,6 @@ export interface FundingContext {
   wallet: EmbeddedWallet;
   l1Client: ExtendedViemWalletClient;
 }
-
-const ERC20_BALANCE_OF_ABI = [
-  {
-    type: 'function',
-    name: 'balanceOf',
-    stateMutability: 'view',
-    inputs: [{ name: 'account', type: 'address' }],
-    outputs: [{ type: 'uint256' }],
-  },
-] as const;
 
 /**
  * Ensure `recipient` can pay L2 fees: no-op at `minBalance`, otherwise resume-or-start a bridge and

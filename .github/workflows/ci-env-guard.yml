@@ -52,7 +52,7 @@ jobs:
               'l1-contracts/src/core/lib/Decoder.sol',
               'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
               'l1-contracts/src/core/lib/NitroValidator.sol',
-              // Contracts deployed by the env 01-contracts step, incl. the pinned resolver
+              // Contracts deployed by the env registry-contracts step, incl. the pinned resolver
               // verifier (the artifact envs actually ship; see gen_abis.mjs).
               'l1-contracts/src/pinned/',
               'l1-contracts/src/periphery/DepositFeeStore.sol',
@@ -70,10 +70,10 @@ jobs:
               'yarn-project/scripts/src/deploy/resolver_contracts_cli.ts',
               'yarn-project/scripts/src/deploy/resolver_cli.ts',
               'yarn-project/scripts/src/deploy/steps/ens.ts',
-              'yarn-project/scripts/src/deploy/steps/resolver_contracts.ts',
+              'yarn-project/scripts/src/deploy/steps/registry_contracts.ts',
               'yarn-project/scripts/src/deploy/steps/publish_manifest.ts',
-              'yarn-project/scripts/src/deploy/steps/resolver_signup.ts',
-              'yarn-project/scripts/src/deploy/steps/version_manifest.ts',
+              'yarn-project/scripts/src/deploy/steps/resolver_record.ts',
+              'yarn-project/scripts/src/deploy/steps/publish_version.ts',
               'yarn-project/scripts/src/generated/env-manifest.schema.json',
               'yarn-project/scripts/src/lib/env_manifest.ts',
               'yarn-project/deploy-lib/src/env_profile.ts',

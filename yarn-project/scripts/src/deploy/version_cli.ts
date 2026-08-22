@@ -12,17 +12,17 @@ import { fileURLToPath } from 'node:url';
 import { runAsScript } from '../lib/entrypoint.js';
 import { run as smoke } from '../post_deploy/smoke.js';
 import { type DeployArgs, type Step, type StepOpts, parseDeployArgs, selectSteps } from './cli_args.js';
-import { run as deployL2Token, preconditions as l2Preconditions } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importEnv } from './import_env.js';
 import { preflight } from './preflight.js';
-import { run as registerEnclave, preconditions as registerPreconditions } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveFleetStep, preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
+import { run as registerEnclave, preconditions as registerPreconditions } from './steps/fleet_launch.js';
 import { run as fundSubsidies, preconditions as fundSubsidiesPreconditions } from './steps/fund_subsidies.js';
-import { preconditions as l1Preconditions, run as l1Step } from './steps/l1.js';
-import { preconditions as publishPreconditions, run as versionManifest } from './steps/version_manifest.js';
+import { run as deployL2Token, preconditions as l2Preconditions } from './steps/l2_contracts.js';
+import { preconditions as l1Preconditions, run as l1Step } from './steps/portal_contracts.js';
+import { preconditions as publishPreconditions, run as versionManifest } from './steps/publish_version.js';
 import { teardown } from './teardown.js';
 
 /**
@@ -38,7 +38,7 @@ import { teardown } from './teardown.js';
  *
  *   oxide version deploy   --env <name> --version v4 [--only <step>] [--plan] [--force] [--yes]
  *   oxide version seed     --env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
- *     [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]   (01-l1 requires the FPC beneficiary)
+ *     [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]   (portal-contracts requires the FPC beneficiary)
  *   oxide version import   --env <name> --version v4 --from-env <name> [--from-profile <p>]
  *     [--plan] [--force]
  *   oxide version teardown --env <name> --version v4 [--complete] [--yes]
@@ -52,10 +52,10 @@ function log(msg: string): void {
 async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
   const opts = { env, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
-    case '01-l1':
+    case 'portal-contracts':
       await l1Step(opts);
       break;
-    case '02-l2':
+    case 'l2-contracts':
       // Every L2 tx is sent from the version's operator account; provision and fund it before the
       // token deploy it pays for.
       if (!a.plan) {
@@ -63,20 +63,20 @@ async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
       }
       await deployL2Token(opts);
       break;
-    case '03-enclave-fleet':
+    case 'enclave-fleet':
       await enclaveFleetStep(opts);
       break;
-    case '04-register':
+    case 'fleet-launch':
       await ensureL2Account(opts);
       await registerEnclave(opts);
       break;
-    case '05-fund-subsidies':
+    case 'fund-subsidies':
       await fundSubsidies(opts);
       break;
-    case '06-smoke':
+    case 'smoke':
       await smoke(opts);
       break;
-    case '07-publish':
+    case 'publish-version':
       await versionManifest(opts);
       break;
   }
@@ -86,17 +86,17 @@ async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  if (has('03-enclave-fleet')) {
+  if (has('enclave-fleet')) {
     tools.add('bash'); // build/enclave-fleet.sh is spawned via bash
   }
-  if (has('01-l1') || has('03-enclave-fleet') || has('07-publish')) {
+  if (has('portal-contracts') || has('enclave-fleet') || has('publish-version')) {
     tools.add('git');
   }
-  if (has('01-l1')) {
+  if (has('portal-contracts')) {
     tools.add('forge'); // forge broadcast + keystore's `cast`
     tools.add('cast');
   }
-  if (has('03-enclave-fleet')) {
+  if (has('enclave-fleet')) {
     for (const t of ['aws', 'docker', 'jq', 'terraform']) {
       tools.add(t); // the fleet is a Terraform root fed by a locally-built, pushed image
     }
@@ -105,17 +105,17 @@ function toolsFor(steps: readonly Step[]): string[] {
 }
 
 /** Steps that read what `oxide build` produced — verifiers, ABIs, vks, the compiled TS. */
-const ARTIFACT_CONSUMERS: readonly Step[] = ['01-l1', '02-l2', '03-enclave-fleet', '07-publish'];
+const ARTIFACT_CONSUMERS: readonly Step[] = ['portal-contracts', 'l2-contracts', 'enclave-fleet', 'publish-version'];
 
 /** Every selected step's declared preconditions, plus the build the run as a whole consumes. */
 function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPreconditions[] {
   const declared: Partial<Record<Step, (o: StepOpts) => Precondition[]>> = {
-    '01-l1': l1Preconditions,
-    '02-l2': l2Preconditions,
-    '03-enclave-fleet': fleetPreconditions,
-    '04-register': registerPreconditions,
-    '05-fund-subsidies': fundSubsidiesPreconditions,
-    '07-publish': publishPreconditions,
+    'portal-contracts': l1Preconditions,
+    'l2-contracts': l2Preconditions,
+    'enclave-fleet': fleetPreconditions,
+    'fleet-launch': registerPreconditions,
+    'fund-subsidies': fundSubsidiesPreconditions,
+    'publish-version': publishPreconditions,
   };
   const perStep = steps.flatMap(step => {
     const declare = declared[step];

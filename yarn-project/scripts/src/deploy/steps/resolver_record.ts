@@ -3,6 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { signingAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import {
   PLACEHOLDER_DEPOSIT_POOL,
@@ -124,6 +125,18 @@ export function preconditions(opts: { env: Env }): Precondition[] {
         const [registry, store] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
         const missing = [registry ? '' : 'account-registry', store ? '' : 'deposit-fee-store'].filter(Boolean);
         return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run \`oxide resolver contracts\`.`;
+      },
+    },
+    {
+      name: 'record-owner-funded',
+      check: async () => {
+        const address = await state.signingKeyAddress('resolver-record-owner');
+        if (!address) {
+          return undefined; // record-owner-published already says so.
+        }
+        return (await isUnfunded(await state.l1RpcUrl(), address))
+          ? `resolver-record-owner ${address} is unfunded — it signs the record's creation.`
+          : undefined;
       },
     },
     {

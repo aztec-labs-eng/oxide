@@ -53,7 +53,7 @@ Recorded at teardown on 2026-08-17 and **not re-verified since — the credentia
 
 - **Four KMS signing keys**, kept on purpose. `30-keys` is absent from every destroy wave, so a rebuild reuses the same keys and therefore the same Ethereum addresses. They can be funded before anything runs.
 - **~33 SSM parameters** under `/oxide/dev/`. `deployment-start-checkpoint` is among them, is a derived output, is stale, and must be cleared before a rebuild reads it.
-- **The v1 contracts on Sepolia**, immutable and unreferenced. The portal's `owner()` is the zero address because `04-register` renounced. A rebuild deploys new addresses.
+- **The v1 contracts on Sepolia**, immutable and unreferenced. The portal's `owner()` is the zero address because `fleet-launch` renounced. A rebuild deploys new addresses.
 - **Nothing in Secrets Manager.** Thirteen secrets were hard-deleted with no recovery window. All must be re-seeded through `secrets.sh`, including the third-party ones (Pimlico, Etherscan, the L1 RPC provider, the prover endpoint).
 - ~~An orphaned `oxide-resolver-gateway-dev` Lambda~~ — **checked live 2026-08-17: gone.** `GetFunction` returns `ResourceNotFoundException`. The by-hand destroy did remove it.
 
@@ -83,7 +83,7 @@ These do not get relitigated. The reasoning is in the archived chaff-sweep brief
 - An empty Terraform block can be silently dropped. Measure what AWS stored; do not trust that config equals state.
 - `terraform destroy` cannot remove a signing key, and a destroy plan must not read something that may already be gone.
 - A long destroy outlives the session it started with. A NAT gateway takes 20-40 minutes; the assumed-role session does not.
-- Re-running clean beats hand-recovering partial state on a fresh env. The abandoned `01-l1` pass cost 0.0234 ETH.
+- Re-running clean beats hand-recovering partial state on a fresh env. The abandoned `portal-contracts` pass cost 0.0234 ETH.
 
 ### Things worth not re-deriving
 
@@ -92,7 +92,7 @@ These do not get relitigated. The reasoning is in the archived chaff-sweep brief
 - You are not locked out of any KMS key. Verified against live policies, not module source.
 - `./bootstrap.sh format --check` is red and was red before any of this — nine Solidity files, byte-identical failures before and after.
 - The `@oxide/scripts` lint tripwire is 39 `camelcase` errors, not 40.
-- The two `30-keys` roots need a git URL rewrite to validate locally: `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.https://github.com/.insteadOf' GIT_CONFIG_VALUE_0='ssh://git@github.com/'`.
+- The two `30-keys` roots validate locally with no git config at all: their module sources are `git::https://`, resolved through the `gh` credential helper.
 - `enclave/test/reproduce.sh` exists and has never been run. It is the natural check that the `linux/amd64` pin gives a machine-independent PCR0.
 
 ---
@@ -101,19 +101,21 @@ These do not get relitigated. The reasoning is in the archived chaff-sweep brief
 
 ### The branch relationship
 
-**`rq/oxide-deploy-overhaul` was rebased onto `origin/main` (`53a6b384`) on 2026-08-17** and is now 74 ahead, 0 behind, with main a clean ancestor. The rebase applied without a single conflict: main's one new commit touches noir contracts, `oxide-client` and the end-to-end benches, and the intersection with the 74 files our commits touch is empty. The rebased tree is byte-identical to the pre-rebase tree outside those paths.
+**Rebased onto `origin/main` twice.** The first, onto `53a6b384`, was conflict-free. The second, onto `738f24eb`, was not: main had added fleet HTTPS and scoped DNS, written against `infra/bootstrap/main.tf` — a file this branch's first commit deletes in favour of `infra/oxide/bootstrap/stacks/*`.
+
+Replaying 92 commits over that meant resolving the same structural conflict against layouts that no longer exist, so the poc's 70 commits were squashed into one first. They stand unsquashed on `rq/terraform-control-poc`, which is the record of what ran, so nothing was lost — and the squash meant main's feature met the *final* `infra/` layout rather than an intermediate one. Eleven conflicts, resolved once.
+
+**Main's fleet-HTTPS work was dropped on purpose, to be re-done in Terraform** (`105674ba`), which is where it belongs: this branch moved the fleet into a Terraform root, and main drives ALB listeners, certificates and Route 53 records from TypeScript. Taking our side left half of it merged — git found no textual conflict in the data plumbing — so the halves were removed too. The commit message lists every piece, and `67d7e2a7` is the Terraform re-implementation: three shared handles the bootstrap always publishes (empty where an env has no DNS root), a 443 listener and a per-version `aws_route53_record` in the same root as the load balancer they point at, and a deploy-role grant scoped to the one declared zone. 144 lines against main's ~220, and no TypeScript. Kept from main: aztec 5.2.0 stable, the prod WAF geoblock list, ERC1271.
 
 ```
-origin/main  53a6b384
+origin/main  738f24eb
      │
-     ├── … 70 commits carried over from the poc …
-     ├── bc6eb669  a task ledger for the irreversible half of the deploy
-     ├── d9d92cac  split 01-l1 into two ledgered tasks
-     ├── 93dbc616  the FPC funding join leaves the protocol unit
-     └── 08eb4019  fund-fpc waits the ten minutes it always waited   (tip)
+     ├── 462e6ac2  the terraform-control poc, squashed  (70 commits)
+     ├── … 22 commits from this session …
+     └── 105674ba  drop main's fleet-HTTPS wiring        (tip)
 ```
 
-**Every commit was rewritten, so the poc's SHAs no longer resolve on this branch.** `rq/terraform-control-poc` is deliberately left where it was, unrebased, as the frozen record of what actually ran against AWS — its `501e1c09` and the findings' SHAs still resolve there. The pre-rebase state of this branch is kept at `backup/pre-rebase-oxide-deploy-overhaul` (`87faf016`).
+**Every SHA was rewritten again.** Pre-rebase state is kept at `backup/pre-rebase-2`. `rq/terraform-control-poc` remains unrebased as the frozen record where the findings' SHAs resolve.
 
 **This branch supersedes the poc branch; work continues here.**
 
@@ -137,7 +139,7 @@ This branch rebuilds the deploy on that thesis. In order of what the poc's findi
 
 ### The A2 key, and why the cutover has never completed
 
-**What the key is.** `resolver-record-owner` owns the environment's single resolver record in the `AccountRegistry`. It signs the record's creation (`02-resolver-signup`) and the three repoints a cutover makes — deposit pool, L2 publishing address, CCIP URL. The manifest states its blast radius plainly: *redirects all future deposits for the name*. It is a deploy-time identity only: `resolver_signup.ts`, `resolver_cutover.ts` and `ops/register_name.ts` are its only callers, and no runtime service reads it. The resolver service's own keys are `resolver-circuit` (kms-wrapped derivation material) and `l2-resolver-account` (grumpkin, for SIPA notes).
+**What the key is.** `resolver-record-owner` owns the environment's single resolver record in the `AccountRegistry`. It signs the record's creation (`resolver-record`) and the three repoints a cutover makes — deposit pool, L2 publishing address, CCIP URL. The manifest states its blast radius plainly: *redirects all future deposits for the name*. It is a deploy-time identity only: `resolver_signup.ts`, `resolver_cutover.ts` and `ops/register_name.ts` are its only callers, and no runtime service reads it. The resolver service's own keys are `resolver-circuit` (kms-wrapped derivation material) and `l2-resolver-account` (grumpkin, for SIPA notes).
 
 **Why A2 and not A1.** A1–A5 sort by what a key *does*, not by how dangerous it is: A1 is contract deploy, A2 is ops/governance transaction, A3 a service signature, A4 a transaction sender, A5 CI automation. This key deploys nothing — it sends transactions against an already-deployed registry that change where money routes — so it is A2 by definition, and the `deployer` key beside it in the same manifest is A1 because it deploys. A2 carries the *stricter* bar, not the weaker one: `kms-signing-key` has a precondition refusing an A2 key without `human_signers` and a step-up mechanism, on the grounds that *"ownership levers and pricing changes are the keys where a stolen session must not be enough"*. The upstream repo also records why the taxonomy is shaped this way — A2 and A5 were once split by execution mechanism, so a governance action run from CI classified as A5 and inherited none of A2's bar.
 
@@ -196,18 +198,18 @@ Three commits. The first two are the ledger, six files, +503 / −65:
 | `deploy-lib/src/ledger.ts` | the ledger primitive — `pending`, claim, `complete`, `clear`; records at `/oxide/<env>/versions/<v>/ledger/<task>` |
 | `deploy-lib/src/ledger.test.ts` | its tests |
 | `deploy-lib/src/state.ts` | `putVersionParamIfAbsent` and friends, which the claim uses as its lock |
-| `scripts/src/deploy/steps/l1.ts` | `01-l1` split into the `deploy-portal` and `deploy-withdrawal-subsidy-manager` tasks |
+| `scripts/src/deploy/steps/portal_contracts.ts` | `portal-contracts` split into the `deploy-portal` and `deploy-withdrawal-subsidy-manager` tasks |
 | `scripts/src/deploy/teardown.ts` | clears the ledger, so a task not named in `LEDGER_TASKS` cannot survive a teardown and block the next deploy |
 
 The third, `93dbc616`, is the FPC funding split described below: `steps/fund_fpc.ts` and `env_cli.ts` are new, `steps/fund_subsidies.ts` loses its tail, and `deploy/oxide` gains an `env` group. `08eb4019` returns `fund-fpc`'s default wait to the original ten minutes.
 
-The fifth, `63c98152`, is preflight. `deploy-lib/src/preconditions.ts` declares a `Precondition` and an evaluator that never throws; six protocol steps export a `preconditions()` alongside their `run()`; `version_cli.ts` evaluates every selected step's set concurrently and reports them together before the first step runs. A condition an earlier selected step produces is skipped rather than failed, so a fresh full run does not fail on a portal `01-l1` has not deployed yet — but `--only 04-register` does check it. `--plan` reports and carries on; a real deploy stops. Every inline throw stays, because a balance that passed preflight can be spent before its step runs.
+The fifth, `63c98152`, is preflight. `deploy-lib/src/preconditions.ts` declares a `Precondition` and an evaluator that never throws; six protocol steps export a `preconditions()` alongside their `run()`; `version_cli.ts` evaluates every selected step's set concurrently and reports them together before the first step runs. A condition an earlier selected step produces is skipped rather than failed, so a fresh full run does not fail on a portal `portal-contracts` has not deployed yet — but `--only fleet-launch` does check it. `--plan` reports and carries on; a real deploy stops. Every inline throw stays, because a balance that passed preflight can be spent before its step runs.
 
 The sixth, `78742e67`, renames `oxide relayer stage` to `apply` and gives it preflight. The unit was never a pipeline — one function converging a Terraform root, an image tag and a systemd unit, with no ordering and nothing resumable — so the rename is the whole structural change, and the substance is that the signer's balance is now checked before Terraform converges instead of warned about after. Preconditions gained an `advisory` severity for it: an unfunded relayer starts and idles, so that one reports and never blocks, while a missing signer does. `seed` is unchanged — folding it in waits on the signer moving to the key registry, which changes how `oxide-relayer` signs rather than how the deploy stages it. `preflight()` moved to `scripts/src/deploy/preflight.ts` so both CLIs report identically.
 
 The seventh, `d9329ab6`, is the cutover. §3.4's split already existed — `cutover` builds nothing and applies no Terraform, and `bringup` is the only thing that does — so the work was that its five checks ran in code order, three of them only *after* step 1 had provisioned an L2 account. All five are now preconditions evaluated up front, and the banner reports `<live> -> <target>` with the rollback command naming the version being left. **The cutover still cannot complete on any environment**, for the reason below.
 
-The eighth, `b3bc09ec`, renames `oxide resolver services` to `oxide resolver apply`. The unit had two names for one thing — the dispatcher said `services`, the CLI said `bringup` — and neither described what it does, which is converge Terraform, push images and stage units. It also nested `03-services` inside `resolver services`, which §2.7 lists as the confusion you notice first. The step and the Terraform root keep their names; those are the thing rather than the act. Step selection stays, because `--from 03-services` is the only way to bring the resolver up while `02-resolver-signup` needs a key the deploy cannot sign with.
+The eighth, `b3bc09ec`, renames `oxide resolver services` to `oxide resolver apply`. The unit had two names for one thing — the dispatcher said `services`, the CLI said `bringup` — and neither described what it does, which is converge Terraform, push images and stage units. It also nested `services` inside `resolver services`, which §2.7 lists as the confusion you notice first. The step and the Terraform root keep their names; those are the thing rather than the act. Step selection stays, because `--from services` is the only way to bring the resolver up while `resolver-record` needs a key the deploy cannot sign with.
 
 Verified 2026-08-17: `deploy-lib` jest is 6 suites / 87 tests green, `scripts` jest is 6 suites / 75 tests green, `scripts` typechecks and prettier-checks clean, and eslint holds at the pre-existing 39 `camelcase` errors. The dispatcher's help, unknown-verb and three guard paths were executed. **No commit on this branch has ever executed against AWS.** They were written after the run that motivated them, so the claim path — `putVersionParamIfAbsent` as a lock — is asserted, not demonstrated. A live run is the only thing that proves it.
 
@@ -215,15 +217,15 @@ Verified 2026-08-17: `deploy-lib` jest is 6 suites / 87 tests green, `scripts` j
 
 Everything in findings 18, 20 and §§2.1-2.4 of the proposal is one defect wearing several hats, and the ledger closes all of it. **Finding 22 is the exception**, and it is the reason the orchestrator exists at all.
 
-`05-fund-subsidies` mints to the two subsidy managers, tops the FPCFunder up, then blocks for ten minutes waiting for a relayer to swap the balance into fee juice. Three problems stack:
+`fund-subsidies` mints to the two subsidy managers, tops the FPCFunder up, then blocks for ten minutes waiting for a relayer to swap the balance into fee juice. Three problems stack:
 
 - The protocol unit's header states it needs nothing from the relayer. Step 5 of 8 blocks on the relayer. The claim is true on prod, where the step is filtered out entirely, and false on dev and staging, which are the envs that exercise it.
 - The swap cannot succeed on a fresh env at all. `FPCFunderTestnet` routes through a hardcoded Uniswap v4 pool key, the pool is per-environment because each env has its own token, and **nothing in the repo creates it**. Simulating the swap reverted with `PoolNotInitialized()`.
 - The 10-minute timeout contradicts the economics. The caller bounty ramps over 24 hours from the funder's construction.
 
-The valuable half of the step — minting, which is pure, idempotent and relayer-free — completed. Only the swap-and-claim tail is unreachable, and `06-smoke` does not depend on it.
+The valuable half of the step — minting, which is pure, idempotent and relayer-free — completed. Only the swap-and-claim tail is unreachable, and `smoke` does not depend on it.
 
-**Split in `93dbc616`.** `05-fund-subsidies` now mints to the two subsidy managers and nothing else, so the protocol unit's "needs nothing from unit 3" header is true. The FPCFunder top-up, the swap wait and the L2 claim are `oxide env fund-fpc` — a new dispatcher group for operations that join two deployables, and the first node of the orchestrator described in §4. The node simulates the swap before it waits: `PoolNotInitialized()` fails immediately and says why, any other revert reports the bounty position and proceeds. The fixed ten-minute poll became `--wait-minutes`, still defaulting to 10 but now a decision the caller can make against a bounty ramp that runs over 24 hours, and `OXIDE_SKIP_FPC_CLAIM` became `--no-claim`.
+**Split in `93dbc616`.** `fund-subsidies` now mints to the two subsidy managers and nothing else, so the protocol unit's "needs nothing from unit 3" header is true. The FPCFunder top-up, the swap wait and the L2 claim are `oxide env fund-fpc` — a new dispatcher group for operations that join two deployables, and the first node of the orchestrator described in §4. The node simulates the swap before it waits: `PoolNotInitialized()` fails immediately and says why, any other revert reports the bounty position and proceeds. The fixed ten-minute poll became `--wait-minutes`, still defaulting to 10 but now a decision the caller can make against a bounty ramp that runs over 24 hours, and `OXIDE_SKIP_FPC_CLAIM` became `--no-claim`.
 
 Two things this did not fix. **Nothing still creates the Uniswap v4 pool** — the node now fails fast and explains instead of burning ten minutes, but a fresh env still cannot complete the swap until the pool exists, so that is either a step or a documented manual prerequisite and it is not written yet. And the proposal's §4.1 graph names the node `env:fund-subsidies`, which is now wrong: the subsidy minting stayed in the protocol, and the node that moved is `env:fund-fpc`.
 
@@ -259,9 +261,9 @@ Run against live dev it produced, in one pass, what the last bring-up discovered
 
 Two node names in §4.1's graph were wrong and are corrected here: `env:fund-subsidies` is `env:fund-fpc` (the subsidy minting stayed in the protocol), and there is no `protocol:build-enclave` node — the repo build left the graph entirely when it became a prerequisite.
 
-`e906dd99` is §4.2's prompts-and-policy half, and it closed a hole rather than tidying one. Both TypeScript confirmation gates skipped themselves when stdin was not a terminal: `steps/l1.ts` asked only `if (!autoYes && process.stdin.isTTY)` and `teardown.ts` returned early on `a.yes || !process.stdin.isTTY`. Piping either command through `tee` did not fail to ask — it proceeded without asking. The archived learning "never pipe an `oxide` command that can prompt" had found the symptom and not the consequence.
+`e906dd99` is §4.2's prompts-and-policy half, and it closed a hole rather than tidying one. Both TypeScript confirmation gates skipped themselves when stdin was not a terminal: `steps/portal_contracts.ts` asked only `if (!autoYes && process.stdin.isTTY)` and `teardown.ts` returned early on `a.yes || !process.stdin.isTTY`. Piping either command through `tee` did not fail to ask — it proceeded without asking. The archived learning "never pipe an `oxide` command that can prompt" had found the symptom and not the consequence.
 
-Approval is a decision an entrypoint makes now, not a question a step asks. `deploy-lib/src/approval.ts` holds `approvalFor(env)` — prod asks a human, dev and staging approve themselves — and `confirmPhrase`, the single place that reads stdin, which throws without a terminal. `version deploy` asks once before anything runs and passes the answer down; `01-l1` takes `approved` and refuses without it. A teardown always asks regardless of env: that an environment is disposable argues for tearing it down, not for doing it unasked.
+Approval is a decision an entrypoint makes now, not a question a step asks. `deploy-lib/src/approval.ts` holds `approvalFor(env)` — prod asks a human, dev and staging approve themselves — and `confirmPhrase`, the single place that reads stdin, which throws without a terminal. `version deploy` asks once before anything runs and passes the answer down; `portal-contracts` takes `approved` and refuses without it. A teardown always asks regardless of env: that an environment is disposable argues for tearing it down, not for doing it unasked.
 
 **Behaviour change:** `oxide version deploy --env dev` no longer prompts before broadcasting. That is the policy §4.2 asks for, and it is what lets an orchestrator drive the units at all. The bash halves — `bootstrap.sh`, `contracts.sh`, `terraform-stack.sh` — were left alone: their `read -r -p` already fails closed on a dead stdin, so they are safe to drive with `--yes` when `env apply` exists.
 
@@ -271,7 +273,7 @@ Approval is a decision an entrypoint makes now, not a question a step asks. `dep
 
 **A destroy always asks, whatever the env approves for a deploy.** The first cut used `approve()`, which auto-approves dev — right for shipping something, wrong for removing it.
 
-Landed since, outside that list: `3becbc7a` gives `resolver apply` the preflight the other units have — including the hand-seeded `ens-domain`, whose absence is what `--from 03-services` has been working around — and makes the ledger say out loud when a task's outputs exceed SSM's limit instead of dropping the record silently.
+Landed since, outside that list: `3becbc7a` gives `resolver apply` the preflight the other units have — including the hand-seeded `ens-domain`, whose absence is what `--from services` has been working around — and makes the ledger say out loud when a task's outputs exceed SSM's limit instead of dropping the record silently.
 
 Steps 2-4 are worth doing even if everything after them is rejected.
 

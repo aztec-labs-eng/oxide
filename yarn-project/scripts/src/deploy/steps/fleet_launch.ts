@@ -4,13 +4,12 @@ import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
 import { signingAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-
-import { createPublicClient, http } from 'viem';
 
 import {
   drainFleetToZero,
@@ -18,12 +17,12 @@ import {
   fleetNames,
   setFleetCapacity,
   waitForInService,
-} from '../fleet/fleet_infra.js';
-import { runAsScript } from '../lib/entrypoint.js';
-import type { StepOpts } from './cli_args.js';
+} from '../../fleet/fleet_infra.js';
+import { runAsScript } from '../../lib/entrypoint.js';
+import type { StepOpts } from '../cli_args.js';
 
 /**
- * 04-register: the owner half of fleet registration, then bring the fleet up.
+ * fleet-launch: the owner half of fleet registration, then bring the fleet up.
  *
  *   1. Approve the version's locally-measured PCR0 on the portal (owner-only, from SSM — no live
  *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
@@ -57,13 +56,13 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const fleet = await state.getFleet();
   if (!fleet) {
-    throw new Error(`no fleet for '${version}' — run the 03-enclave-fleet step first.`);
+    throw new Error(`no fleet for '${version}' — run the enclave-fleet step first.`);
   }
 
   // ── Owner half: approve the locally-measured PCR0, then renounce ────────────
   const pcr0Hex = await state.getPcr0();
   if (!pcr0Hex) {
-    throw new Error(`no pcr0 in SSM for '${version}' — run the 03-enclave-fleet step first.`);
+    throw new Error(`no pcr0 in SSM for '${version}' — run the enclave-fleet step first.`);
   }
   const pcr0Hash = hashPcr0(Buffer.from(pcr0Hex.replace(/^0x/, ''), 'hex'));
   if (await portal.isPcr0Approved(pcr0Hash)) {
@@ -123,17 +122,17 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /** The registrar's funding is external and pays every instance registration; the fleet and PCR0 come from
- *  03-enclave-fleet. The portal-owner state is not checked here: 04-register renounces it itself. */
+ *  enclave-fleet. The portal-owner state is not checked here: fleet-launch renounces it itself. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'fleet-and-pcr0-recorded',
-      producedBy: '03-enclave-fleet',
+      producedBy: 'enclave-fleet',
       check: async () => {
         const [fleet, pcr0] = await Promise.all([state.getFleet(), state.getPcr0()]);
         const missing = [fleet ? '' : 'fleet', pcr0 ? '' : 'pcr0'].filter(Boolean);
-        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run the 03-enclave-fleet step.`;
+        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run the enclave-fleet step.`;
       },
     },
     {
@@ -143,9 +142,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
           state.l1RpcUrl(),
           signingAddress(state, 'tee-registrar', () => state.registrarKey()),
         ]);
-        const client = createPublicClient({ transport: http(rpcUrl) });
-        const balance = await client.getBalance({ address: address as `0x${string}` });
-        return balance === 0n
+        return (await isUnfunded(rpcUrl, address))
           ? `registrar EOA ${address} is unfunded — it pays every instance registration.`
           : undefined;
       },

@@ -34,7 +34,7 @@ Each of these is evidenced by something that happened, not by taste.
 
 ### 2.1 The idempotency model is not a model
 
-Every step gates on a bespoke predicate — `hasPortal()`, `hasContracts()`, `getFleet()`, `hasL2Token()` — and in `01-l1` that flag is the **first** of nine sequential writes after two broadcasts. Nine steps, nine independently-invented resumption stories, no shared invariant.
+Every step gates on a bespoke predicate — `hasPortal()`, `hasContracts()`, `getFleet()`, `hasL2Token()` — and in `portal-contracts` that flag is the **first** of nine sequential writes after two broadcasts. Nine steps, nine independently-invented resumption stories, no shared invariant.
 
 On 2026-08-16 the withdrawal-subsidy-manager broadcast died on an Infura 429. That left nine contracts on chain and zero SSM state, which was the *benign* half of the window. The malicious half is one write later: die after `setPortal()` and before `setPool()`, and the gate says done when it is not, forever, silently.
 
@@ -42,13 +42,13 @@ This is the single biggest defect and everything else is downstream of it.
 
 ### 2.2 The step boundary is not a transaction boundary
 
-`01-l1` performs two broadcasts and nine writes with no unit that either fully happened or fully did not. The same repository contains a tool with exactly that primitive — Terraform's state file, with locking and plan/apply — and the TypeScript half reimplements a state machine without any of its invariants. We built a worse Terraform next to Terraform.
+`portal-contracts` performs two broadcasts and nine writes with no unit that either fully happened or fully did not. The same repository contains a tool with exactly that primitive — Terraform's state file, with locking and plan/apply — and the TypeScript half reimplements a state machine without any of its invariants. We built a worse Terraform next to Terraform.
 
 ### 2.3 The declared isolation is already false
 
 `version_cli.ts` states plainly: *"The only thing it needs from unit 1 is the env's AccountRegistry address; it needs nothing from unit 3."* Unit 3 is the relayer.
 
-`05-fund-subsidies` tops the FPCFunder up and then blocks for ten minutes waiting for a `Funded` event, failing with *"is a relayer running"*. Strictly the call is permissionless and any party could make it; in practice, on a fresh environment, the only party is our relayer. So the isolation claim is true in theory and false every time it matters — which is the worst kind of true.
+`fund-subsidies` tops the FPCFunder up and then blocks for ten minutes waiting for a `Funded` event, failing with *"is a relayer running"*. Strictly the call is permissionless and any party could make it; in practice, on a fresh environment, the only party is our relayer. So the isolation claim is true in theory and false every time it matters — which is the worst kind of true.
 
 The dependency is real. It belongs in a dependency graph, visible, not buried as step 5 of 8 inside a unit whose header says it has no such dependency.
 
@@ -71,21 +71,21 @@ Neither was reachable by a test. The TypeScript half has tests and did not produ
 
 ### 2.6 The guards are incident sediment
 
-`steps/l1.ts` resolves eleven inputs, builds a forge environment, prompts for confirmation, chain-guards, balance-guards, broadcasts twice, writes nine times, and runs best-effort Etherscan verification. Six responsibilities, with the `--plan` path duplicating a slice of the setup.
+`steps/portal_contracts.ts` resolves eleven inputs, builds a forge environment, prompts for confirmation, chain-guards, balance-guards, broadcasts twice, writes nine times, and runs best-effort Etherscan verification. Six responsibilities, with the `--plan` path duplicating a slice of the setup.
 
-Every one of those guards exists because something failed once, and each was added in place rather than prompting a revision of the model. The fence — *"propose, never cut"* on `deploy/contracts.sh`, `steps/l1.ts`, `steps/resolver_contracts.ts`, `l1-contracts/**` — institutionalises that ratchet. It was the right call while the estate had never been run against AWS. It is now protecting the file that most needs rewriting.
+Every one of those guards exists because something failed once, and each was added in place rather than prompting a revision of the model. The fence — *"propose, never cut"* on `deploy/contracts.sh`, `steps/portal_contracts.ts`, `steps/registry_contracts.ts`, `l1-contracts/**` — institutionalises that ratchet. It was the right call while the estate had never been run against AWS. It is now protecting the file that most needs rewriting.
 
-**The fence comes off `steps/l1.ts` before this work starts.** It stays on `l1-contracts/**`.
+**The fence comes off `steps/portal_contracts.ts` before this work starts.** It stays on `l1-contracts/**`.
 
 ### 2.7 The naming does not match the extraction
 
 The units landed as protocol / resolver / relayer. The steps inside them mix three ontologies:
 
-- layer — `01-l1`, `02-l2`
-- component — `03-enclave-fleet`
-- verb — `04-register`, `05-fund-subsidies`, `07-publish`
+- layer — `portal-contracts`, `l2-contracts`
+- component — `enclave-fleet`
+- verb — `fleet-launch`, `fund-subsidies`, `publish-version`
 
-and the resolver has `03-services` nested inside `resolver services`. The numeric prefixes encode an ordering that the array literal already encodes and that `--from/--to` already exposes; their only real effect is to make inserting a step feel expensive.
+and the resolver has `services` nested inside `resolver services`. The numeric prefixes encode an ordering that the array literal already encodes and that `--from/--to` already exposes; their only real effect is to make inserting a step feel expensive.
 
 This is cosmetic relative to everything above. It is listed because it is the thing you notice first and it is worth fixing while the files are open, not as a task of its own.
 
@@ -177,7 +177,7 @@ This also fixes the seam: shell survives only where it wraps a foreign binary wi
 
 ## 4. The messy layer on top
 
-The three units above are clean because each has one model. Ordering across them is genuinely not clean, and pretending otherwise is how `05-fund-subsidies` ended up inside the protocol.
+The three units above are clean because each has one model. Ordering across them is genuinely not clean, and pretending otherwise is how `fund-subsidies` ended up inside the protocol.
 
 So: one orchestrator, explicitly allowed to be messy, holding everything the units should not know.
 
@@ -221,7 +221,7 @@ The three bootstrap trees fan out in parallel — proven on 2026-08-15, no conte
 The step machinery got real things right and they should survive:
 
 - **`--from/--to/--only` is genuinely good ergonomics** for a human recovering from a failure. It moves up to the orchestrator, where "resume from where it broke" is the actual need. The units do not need it: the protocol is ledgered, the other two converge.
-- **Preflight over postmortem.** The fee-asset check that stopped `02-l2` *before* broadcasting, and the chain-id and balance guards in `01-l1`, are the pattern to generalise. Every node declares preconditions; `plan` evaluates them all up front and reports every failure at once, rather than discovering them one restart at a time. On 2026-08-16 we found funding gaps serially over hours; they were all knowable in the first minute.
+- **Preflight over postmortem.** The fee-asset check that stopped `l2-contracts` *before* broadcasting, and the chain-id and balance guards in `portal-contracts`, are the pattern to generalise. Every node declares preconditions; `plan` evaluates them all up front and reports every failure at once, rather than discovering them one restart at a time. On 2026-08-16 we found funding gaps serially over hours; they were all knowable in the first minute.
 - **The `ClaimStore` pattern.** Persisting claim coordinates immediately after the L1 bridge, before the L2 claim, is exactly right — the one place in the codebase that already takes crash-safety seriously. It is the model the ledger generalises.
 - **Doc comments that explain why.** `--sender pins the script-frame msg.sender`, `Pin before bridging: the claim secret is the only spend path`. Keep this standard. It is the best thing about the current code.
 
@@ -266,7 +266,7 @@ Written because the proposal is weaker without them.
 
 Ordered so that each step is independently valuable and nothing depends on the whole thing landing.
 
-1. **Lift the fence on `steps/l1.ts`.** Nothing else can proceed honestly while the file most in need of revision is protected. `l1-contracts/**` stays fenced.
+1. **Lift the fence on `steps/portal_contracts.ts`.** Nothing else can proceed honestly while the file most in need of revision is protected. `l1-contracts/**` stays fenced.
 2. **Ledger for the protocol only.** Replace the `has*` gates and the nine `set*` calls. Write last, claim first, hash the declared inputs. Highest value, smallest surface, and it is the fix for the failure window we hit this week.
 3. **Durable task outputs.** Forge's manifest into the ledger. This is the single change that makes `deploy-portal` safe on a fresh runner, and it is small.
 4. **Preconditions in `plan`.** Every funding, credential and chain check evaluated up front, reported together. Cheap, and it removes the serial-discovery pain immediately.
@@ -306,7 +306,7 @@ This would dissolve most of sections 3, 4 and 7 rather than implement them, and 
 - **EOAs cannot execute CREATE2.** It is a contract-only opcode. Foundry routes `new C{salt: s}()` through the canonical deployer at `0x4e59b44847b379578588920cA78FbF26c0B4956C`, so the deployer of record becomes that factory rather than our KMS key, and `msg.sender` inside every constructor changes with it.
 - **No constructor takes its owner from `msg.sender`.** Every owner is an explicit argument (`new Pool(rollup, i.owner, i.accountRegistry)`, `new DepositSubsidyManager(i.owner, …)`). This was the thing most likely to kill the approach outright, and it does not.
 - **The salt must include the env.** The CREATE2 address is `f(factory, salt, initcode)` and our deployer does not appear in it. `infra/oxide/bootstrap/envs/dev.tfvars` and `staging.tfvars` are both chain 11155111, so identical salt plus identical initcode across dev and staging is the same address on Sepolia.
-- **The salt must be derived, never generated.** `keccak256(env ‖ version ‖ name)` recomputes from the command line on any machine. A random salt would have to be persisted, which rebuilds the manifest and makes the whole exercise circular. `deploy_l2_token.ts:108` is already in that trap: it passes no salt, so aztec.js generates a random one and the L2 token's address is an unrecoverable run artifact.
+- **The salt must be derived, never generated.** `keccak256(env ‖ version ‖ name)` recomputes from the command line on any machine. A random salt would have to be persisted, which rebuilds the manifest and makes the whole exercise circular. `steps/l2_contracts.ts:108` is already in that trap: it passes no salt, so aztec.js generates a random one and the L2 token's address is an unrecoverable run artifact.
 - **`bytecode_hash` is unset in `l1-contracts/foundry.toml`, so it defaults to `ipfs`.** The metadata hash is appended to the deployed bytecode and covers source content and compiler settings, so editing a comment in a transitively-imported file moves the address. `solc`, `evm_version` and `optimizer_runs` are already pinned, which is most of the battle; stable addresses want `bytecode_hash = "none"`, which trades against Etherscan verification.
 - **Constructor args must be pinned first.** `rollup` and `rollupVersion` are resolved live from the Aztec node at `l1.ts:143`. Determinism is worth nothing until those are fixed inputs, so that work comes first either way.
 - **Front-running the shared factory is real but mild.** Anyone can call it with our salt and initcode; since the initcode carries the constructor args, what they deploy is byte-identical to what we would have. The consequence is our transaction reverting on an occupied address, which `_deployOrReuse` turns into a no-op.
@@ -332,4 +332,4 @@ The resolution taken in commit `c5e07be8`: **per-contract record, per-task gate.
 
 **Resume semantics this gives us:** resume at the last incomplete task, and redeploy every contract in that task. Completed tasks are skipped. If `deploy-portal` dies at contract 5 of 8, the re-run deploys all 8 again and the 5 that landed are orphans — recorded, with their addresses and costs, but unreferenced. `forge script --resume` would give true per-contract skip by replaying from that same broadcast file, and is deliberately not used: it matches transactions by replaying the script, so it misbehaves when the script's logic or the nonce moved, and it makes the recovery path behave differently from the normal path. Worth revisiting once the ledger is proven.
 
-**Open before this reaches staging or prod:** an environment deployed before the ledger existed has published addresses but no ledger record, so the first run of `01-l1` there would treat `deploy-portal` as never done and redeploy it. Dev is unaffected (it is being torn down). The adoption path is a one-time shim that seeds a `complete` record from the existing published addresses when they are present and no record is.
+**Open before this reaches staging or prod:** an environment deployed before the ledger existed has published addresses but no ledger record, so the first run of `portal-contracts` there would treat `deploy-portal` as never done and redeploy it. Dev is unaffected (it is being torn down). The adoption path is a one-time shim that seeds a `complete` record from the existing published addresses when they are present and no record is.

@@ -67,8 +67,8 @@ async function plan(argv: readonly string[]): Promise<void> {
       ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }]
       : [],
   );
-  // Every node is 'selected': this is the whole environment, so nothing is produced by a step outside the run.
-  const results = await evaluatePreconditions(entries, []);
+  // Every node is selected: this is the whole environment, so nothing is produced by a step outside the run.
+  const results = await evaluatePreconditions(entries, selectionOf(ordered.map(o => o.node)));
   const byNode = new Map<string, typeof results>();
   for (const r of results) {
     byNode.set(r.step, [...(byNode.get(r.step) ?? []), r]);
@@ -101,6 +101,15 @@ async function plan(argv: readonly string[]): Promise<void> {
   if (!version) {
     process.stdout.write('Pass --version to check the per-release nodes too.\n');
   }
+}
+
+/**
+ * What a walk covers, in both forms a precondition's `producedBy` can name it: the graph's `<unit>:<step>` id
+ * and the bare step the unit's own CLI knows it by. Without this a whole-env walk reports every downstream
+ * condition as failed, because nothing its own run will produce is recognised as selected.
+ */
+function selectionOf(nodes: readonly GraphNode[]): string[] {
+  return nodes.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]);
 }
 
 /** The nodes a walk covers, in dependency order, narrowed by --only / --from / --to. */
@@ -219,7 +228,7 @@ async function apply(argv: readonly string[]): Promise<void> {
   log(`\noxide env apply: env=${env}${version ? ` version=${version}` : ''} nodes=${nodes.length}`);
   await preflight(
     nodes.flatMap(n => (n.preconditions ? [{ step: n.id, preconditions: n.preconditions({ env, version }) }] : [])),
-    [],
+    selectionOf(nodes),
     { log },
   );
 

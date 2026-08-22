@@ -7,7 +7,7 @@ output "enclave_url" {
 }
 
 output "asg_name" {
-  description = "ASG 04-register raises to the env floor once it has approved the PCR0."
+  description = "ASG fleet-launch raises to the env floor once it has approved the PCR0."
   value       = aws_autoscaling_group.fleet.name
 }
 

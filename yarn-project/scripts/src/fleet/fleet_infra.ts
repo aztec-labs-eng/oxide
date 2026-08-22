@@ -12,7 +12,7 @@ import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
  *
  * The fleet's resource graph — ASG, launch template, ALB, router service, registrar Lambda, Cloud Map
  * service, alarms — belongs to the `infra/oxide/version` Terraform root, which creates the group at zero.
- * What lives here is the part that cannot be declarative: capacity is raised only after 04-register
+ * What lives here is the part that cannot be declarative: capacity is raised only after fleet-launch
  * has approved the version's locally-measured PCR0 on-chain, and hosts are retired by replacement
  * because an enclave's identity is bound to the image it booted.
  *

@@ -44,8 +44,8 @@ describe('the environment graph', () => {
 
   it('renders a command with the environment and version in it, not placeholders', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
-    expect(byId.get('protocol:01-l1')!.commandFor('dev', 'v1')).toBe(
-      'oxide version deploy --env dev --version v1 --only 01-l1',
+    expect(byId.get('protocol:portal-contracts')!.commandFor('dev', 'v1')).toBe(
+      'oxide version deploy --env dev --version v1 --only portal-contracts',
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
     expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
@@ -54,13 +54,13 @@ describe('the environment graph', () => {
   it('marks exactly the per-release nodes as needing a version', () => {
     const perVersion = ENV_GRAPH.filter(n => n.perVersion).map(n => n.id);
     expect(perVersion).toEqual([
-      'protocol:01-l1',
-      'protocol:02-l2',
-      'protocol:03-enclave-fleet',
-      'protocol:04-register',
-      'protocol:05-fund-subsidies',
-      'protocol:06-smoke',
-      'protocol:07-publish',
+      'protocol:portal-contracts',
+      'protocol:l2-contracts',
+      'protocol:enclave-fleet',
+      'protocol:fleet-launch',
+      'protocol:fund-subsidies',
+      'protocol:smoke',
+      'protocol:publish-version',
       'relayer:seed',
       'relayer:apply',
       'env:fund-fpc',
@@ -84,10 +84,10 @@ describe('the environment graph', () => {
 
   it('groups only what it was given, keeping wave order', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
-    const some = ['resolver:cutover', 'bootstrap:relayer', 'protocol:01-l1'].map(id => byId.get(id)!);
+    const some = ['resolver:cutover', 'bootstrap:relayer', 'protocol:portal-contracts'].map(id => byId.get(id)!);
     expect(wavesOf(some).map(w => w.map(n => n.id))).toEqual([
       ['bootstrap:relayer'],
-      ['protocol:01-l1'],
+      ['protocol:portal-contracts'],
       ['resolver:cutover'],
     ]);
   });

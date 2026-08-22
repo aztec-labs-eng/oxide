@@ -77,7 +77,7 @@ export async function stageServices(
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no env contracts recorded — run the env 01-contracts step first.');
+    throw new Error('no env contracts recorded — run the env registry-contracts step first.');
   }
   const stageAccount = (opts.stageAccount ?? true) && profileFor(state.env).deploysAccountAbstraction;
   const [l1RpcUrl, portalToken, resolverCircuitKey, chainId, redisUrl, dbUrl, otelEndpoint] = await Promise.all([

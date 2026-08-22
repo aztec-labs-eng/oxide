@@ -2,6 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
@@ -138,16 +139,30 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /** ENS is the one step whose input is seeded by hand — `--ens-domain` on a first run, then SSM. Without it the
- *  step dies on a missing parameter, which is what `--from 03-services` has been working around. */
+ *  step dies on a missing parameter, which is what `--from services` has been working around. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   return [
+    {
+      // Undefined when `30-keys` has not been applied: the raw-key path still serves, and
+      // `record-owner-published` next door is what reports a missing registry.
+      name: 'resolver-deployer-funded',
+      check: async () => {
+        const address = await state.signingKeyAddress('deployer');
+        if (!address) {
+          return undefined;
+        }
+        return (await isUnfunded(await state.l1RpcUrl(), address))
+          ? `resolver deployer ${address} is unfunded — it pays the ENS setResolver.`
+          : undefined;
+      },
+    },
     {
       name: 'ens-domain-seeded',
       check: async () =>
         (await state.getEnsDomain())
           ? undefined
-          : 'no ens-domain recorded — pass --ens-domain <name> --ens-registry 0x… once, or skip with --from 03-services.',
+          : 'no ens-domain recorded — pass --ens-domain <name> --ens-registry 0x… once, or skip with --from services.',
     },
   ];
 }

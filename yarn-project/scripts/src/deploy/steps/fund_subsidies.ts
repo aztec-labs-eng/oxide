@@ -36,7 +36,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   if (profileFor(env).l1Token !== 'deploy-test') {
-    throw new Error(`05-fund-subsidies: '${env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`);
+    throw new Error(`fund-subsidies: '${env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`);
   }
   const state = VersionState.forEnv(env, version);
 
@@ -48,7 +48,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.l1RpcUrl(),
   ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager) {
-    throw new Error(`no subsidy managers for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no subsidy managers for '${version}' — run the portal-contracts step first.`);
   }
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
@@ -108,7 +108,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Subsidy managers funded for '${version}'.`);
 }
 
-/** The managers come from 01-l1; the token has to be one the deploy can mint. */
+/** The managers come from portal-contracts; the token has to be one the deploy can mint. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
@@ -123,13 +123,13 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'subsidy-managers-recorded',
-      producedBy: '01-l1',
+      producedBy: 'portal-contracts',
       check: async () => {
         const [deposit, withdrawal] = await Promise.all([
           state.getDepositSubsidyManager(),
           state.getWithdrawalSubsidyManager(),
         ]);
-        return deposit && withdrawal ? undefined : `no subsidy managers for '${opts.version}' — run 01-l1.`;
+        return deposit && withdrawal ? undefined : `no subsidy managers for '${opts.version}' — run portal-contracts.`;
       },
     },
   ];

@@ -76,7 +76,7 @@ export interface FleetShared {
   otelCollectorEndpoint: string;
 }
 
-/** Per-version fleet handles, written by 03-enclave-fleet and deleted by teardown. */
+/** Per-version fleet handles, written by enclave-fleet and deleted by teardown. */
 export interface FleetOutputs {
   asgName: string;
   launchTemplateId: string;

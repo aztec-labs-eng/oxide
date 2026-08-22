@@ -1,6 +1,6 @@
+import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import type { ResolverLayerConfig } from '@oxide/deploy-lib/resolver_layer_config.js';
 import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
-import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import { type DeploymentEntry, type SharedConfig, ZERO_ADDRESS, publishEnvManifest } from '../../lib/env_manifest.js';

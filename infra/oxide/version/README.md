@@ -19,7 +19,7 @@ per-version deploy, not by hand.
 ## What it does NOT manage
 
 - **Capacity.** The group is created at 0 and `min_size` / `desired_capacity` are in `ignore_changes`.
-  04-register raises the floor only after it has approved the locally-measured PCR0 on the portal and
+  fleet-launch raises the floor only after it has approved the locally-measured PCR0 on the portal and
   renounced ownership, so no enclave can boot before its image is allow-listed. Scaling above the
   floor is a hand-run `set-desired-capacity`.
 - **Version state.** `portal`, `l2-token`, `pcr0`, `verifiers`, `enclave-url` and the `fleet` block

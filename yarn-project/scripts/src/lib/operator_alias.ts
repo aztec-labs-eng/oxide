@@ -2,11 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import {
-  type Env,
-  readDevL2AccountAddress,
-  readDevL2AccountSecret,
-} from '@oxide/deploy-lib/env.js';
+import { type Env, readDevL2AccountAddress, readDevL2AccountSecret } from '@oxide/deploy-lib/env.js';
 
 /**
  * Mirror a version's SSM-pinned L2 operator into `.accounts/operator-<version>.json` and return the
@@ -25,8 +21,8 @@ export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<
   ]);
   if (!address || !secret) {
     throw new Error(
-      `SSM has no cached L2 operator for ${version}. Run the 04-register step ` +
-        `(deploy/version --env ${env} --only 04-register --version ${version}, or ` +
+      `SSM has no cached L2 operator for ${version}. Run the fleet-launch step ` +
+        `(deploy/version --env ${env} --only fleet-launch --version ${version}, or ` +
         `deploy:ensure-l2-account --env ${env} --version ${version}) first.`,
     );
   }

@@ -11,7 +11,7 @@ import { withVersionState } from './guards.js';
  *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
  *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
  *   /oxide/<env>/versions/<version>/fpc-beneficiary         bytes32 L2 address the version's FPCFunder
- *                                                           deposits fee juice to; 01-l1 requires it
+ *                                                           deposits fee juice to; portal-contracts requires it
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
@@ -138,6 +138,6 @@ function reportFpcBeneficiaryStatus(fpcParam: string, existing: string | undefin
   if (existing) {
     console.log(`  ${fpcParam} = ${existing}`);
   } else {
-    console.log('No FPC beneficiary seeded — 01-l1 requires one (re-run with --fpc-beneficiary).');
+    console.log('No FPC beneficiary seeded — portal-contracts requires one (re-run with --fpc-beneficiary).');
   }
 }

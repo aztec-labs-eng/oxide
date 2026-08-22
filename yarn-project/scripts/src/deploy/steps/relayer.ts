@@ -1,6 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -69,10 +70,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     versionState.getDeploymentStartCheckpoint(),
   ]);
   if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
-    throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`missing L1 tuple contracts for '${version}' — run the portal-contracts step first.`);
   }
   if (!portal) {
-    throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no portal address for '${version}' — run the portal-contracts step first.`);
   }
   // Bind the relayer's SQLite path to the deployment's portal. An ordinary restage then reuses the existing DB —
   // preserving in-flight L1 txs, retry counts, and tombstones, none of which are rederivable from chain — while a
@@ -180,7 +181,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'l1-tuple-recorded',
-      producedBy: '01-l1',
+      producedBy: 'portal-contracts',
       check: async () => {
         const [portal, deposit, withdrawal, executor] = await Promise.all([
           versionState.getPortal(),
@@ -194,7 +195,9 @@ export function preconditions(opts: StepOpts): Precondition[] {
           withdrawal ? '' : 'withdrawal-subsidy-manager',
           executor ? '' : 'operation-executor',
         ].filter(Boolean);
-        return missing.length === 0 ? undefined : `missing ${missing.join(', ')} — run the 01-l1 step first.`;
+        return missing.length === 0
+          ? undefined
+          : `missing ${missing.join(', ')} — run the portal-contracts step first.`;
       },
     },
     {
@@ -214,12 +217,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
         if (!address) {
           return undefined; // signer-seeded already says so.
         }
-        const [chainId, l1RpcUrl] = await Promise.all([resolverState.chainId(), resolverState.l1RpcUrl()]);
-        const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
-        const balance = await createPublicClient({ chain, transport: http(l1RpcUrl) }).getBalance({
-          address: address as `0x${string}`,
-        });
-        return balance === 0n
+        return (await isUnfunded(await resolverState.l1RpcUrl(), address))
           ? `signer ${address} is unfunded — the relayer will start and idle until it is funded.`
           : undefined;
       },

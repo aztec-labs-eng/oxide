@@ -38,7 +38,7 @@ come from [`../envs.json`](../envs.json).
 | --- | --- |
 | `env_name` | the deploy's `--env` |
 | `resolver_gateway_image` | `deploy/build/service-images.sh`, which builds and pushes it |
-| `account_registry_address` | `oxide resolver contracts`'s `01-contracts` step, via shared SSM |
+| `account_registry_address` | `oxide resolver contracts`'s `registry-contracts` step, via shared SSM |
 | `deposit_tokens` | derived by the deploy from the chain id and the portal token |
 | `l1_rpc_url` | Secrets Manager — see below |
 | `memory_size_mb`, `timeout_s`, `prover_threads` | defaults here; the gateway's own sizing, nothing else knows better |

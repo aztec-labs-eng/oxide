@@ -59,7 +59,7 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
     state.l1RpcUrl(),
   ]);
   if (!fpcFunder || !executor) {
-    throw new Error(`no FPC funder / operation executor for '${version}' — run the 01-l1 step first.`);
+    throw new Error(`no FPC funder / operation executor for '${version}' — run the portal-contracts step first.`);
   }
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;

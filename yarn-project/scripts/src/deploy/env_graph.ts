@@ -1,15 +1,15 @@
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
 
-import { preconditions as l2Preconditions } from './deploy_l2_token.js';
-import { preconditions as registerPreconditions } from './register_enclave.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
 import { preconditions as ensPreconditions } from './steps/ens.js';
+import { preconditions as registerPreconditions } from './steps/fleet_launch.js';
 import { preconditions as fundSubsidiesPreconditions } from './steps/fund_subsidies.js';
-import { preconditions as l1Preconditions } from './steps/l1.js';
+import { preconditions as l2Preconditions } from './steps/l2_contracts.js';
+import { preconditions as l1Preconditions } from './steps/portal_contracts.js';
+import { preconditions as publishPreconditions } from './steps/publish_version.js';
 import { preconditions as cutoverPreconditions } from './steps/resolver_cutover.js';
-import { preconditions as signupPreconditions } from './steps/resolver_signup.js';
-import { preconditions as publishPreconditions } from './steps/version_manifest.js';
+import { preconditions as signupPreconditions } from './steps/resolver_record.js';
 
 /**
  * Bringing an environment up is a graph, and until now it lived in a runbook. Ordering is the one thing the
@@ -19,9 +19,8 @@ import { preconditions as publishPreconditions } from './steps/version_manifest.
  * One row per node, because the topology is the point. The unit, the version scope and the flags are derived
  * from the id and the command rather than restated, so there is no second field to disagree with the first.
  *
- * This is the descriptive half. Nothing here applies anything: `plan` walks the graph, evaluates every node's
- * preconditions and reports them together, which is the check the 2026-08-16 run discovered serially over
- * hours. Walking it to apply, and inverting it to tear down, come after the description is proven right.
+ * `plan`, `apply` and `destroy` all walk this, so a missing edge is a wave that runs two nodes concurrently
+ * when one feeds the other. Declare an edge wherever a node reads state another node writes.
  */
 
 export type Preconditions = (opts: { env: Env; version?: string }) => Precondition[];
@@ -43,22 +42,28 @@ const ROWS: Row[] = [
   ['env:contracts', ['env:secrets'], 'contracts'],
   ['resolver:contracts', ['env:contracts'], 'resolver contracts'],
   ['resolver:apply', ['resolver:contracts'], 'resolver apply', resolverApply],
-  ['protocol:01-l1', ['env:contracts'], 'version deploy --only 01-l1', l1Preconditions],
-  ['protocol:02-l2', ['protocol:01-l1'], 'version deploy --only 02-l2', l2Preconditions],
-  ['protocol:03-enclave-fleet', ['protocol:02-l2'], 'version deploy --only 03-enclave-fleet', fleetPreconditions],
-  ['protocol:04-register', ['protocol:03-enclave-fleet'], 'version deploy --only 04-register', registerPreconditions],
+  // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.
   [
-    'protocol:05-fund-subsidies',
-    ['protocol:01-l1'],
-    'version deploy --only 05-fund-subsidies',
+    'protocol:portal-contracts',
+    ['env:contracts', 'resolver:contracts'],
+    'version deploy --only portal-contracts',
+    l1Preconditions,
+  ],
+  ['protocol:l2-contracts', ['protocol:portal-contracts'], 'version deploy --only l2-contracts', l2Preconditions],
+  ['protocol:enclave-fleet', ['protocol:l2-contracts'], 'version deploy --only enclave-fleet', fleetPreconditions],
+  ['protocol:fleet-launch', ['protocol:enclave-fleet'], 'version deploy --only fleet-launch', registerPreconditions],
+  [
+    'protocol:fund-subsidies',
+    ['protocol:portal-contracts'],
+    'version deploy --only fund-subsidies',
     fundSubsidiesPreconditions,
   ],
-  ['protocol:06-smoke', ['protocol:04-register'], 'version deploy --only 06-smoke'],
-  ['protocol:07-publish', ['protocol:06-smoke'], 'version deploy --only 07-publish', publishPreconditions],
+  ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke'],
+  ['protocol:publish-version', ['protocol:smoke'], 'version deploy --only publish-version', publishPreconditions],
   ['relayer:seed', ['bootstrap:relayer'], 'relayer seed --relayer-key 0x…'],
-  ['relayer:apply', ['relayer:seed', 'protocol:04-register'], 'relayer apply'],
-  ['env:fund-fpc', ['relayer:apply', 'protocol:05-fund-subsidies'], 'env fund-fpc'],
-  ['resolver:cutover', ['protocol:07-publish', 'resolver:apply'], 'resolver cutover', cutoverPreconditions],
+  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch'], 'relayer apply'],
+  ['env:fund-fpc', ['relayer:apply', 'protocol:fund-subsidies'], 'env fund-fpc'],
+  ['resolver:cutover', ['protocol:publish-version', 'resolver:apply'], 'resolver cutover', cutoverPreconditions],
 ];
 
 export interface GraphNode {

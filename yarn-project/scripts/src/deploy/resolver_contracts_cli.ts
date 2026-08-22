@@ -3,8 +3,9 @@ import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.j
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
+import { preflight } from './preflight.js';
 import { run as publishStep } from './steps/publish_manifest.js';
-import { run as envL1Step } from './steps/resolver_contracts.js';
+import { preconditions as contractsPreconditions, run as envL1Step } from './steps/registry_contracts.js';
 
 /**
  * Unit 1 of the deploy: the resolver contracts an environment holds for the life of the environment,
@@ -18,11 +19,11 @@ import { run as envL1Step } from './steps/resolver_contracts.js';
  *
  *   oxide resolver contracts --env <name> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
  *
- * Steps: 01-contracts, 02-publish. Needs admin creds (not the deploy role). Prerequisites: the infra
+ * Steps: registry-contracts, publish-contracts. Needs admin creds (not the deploy role). Prerequisites: the infra
  * bootstrap, `deploy/secrets.sh`, then `deploy/contracts.sh`.
  */
 
-const STEPS = ['01-contracts', '02-publish'] as const;
+const STEPS = ['registry-contracts', 'publish-contracts'] as const;
 type EnvContractsStep = (typeof STEPS)[number];
 
 function log(msg: string): void {
@@ -41,7 +42,7 @@ function selectSteps(args: readonly string[]): EnvContractsStep[] {
 }
 
 async function runStep(step: EnvContractsStep, env: Env, force: boolean): Promise<void> {
-  if (step === '01-contracts') {
+  if (step === 'registry-contracts') {
     await envL1Step({ env, force });
   } else {
     await publishStep({ env });
@@ -57,6 +58,8 @@ async function main(): Promise<void> {
 
   const deployer = await deployerAddress(state);
   log(`\noxide resolver contracts: env=${env} deployer=${deployer} steps=${steps.join(',')}`);
+
+  await preflight([{ step: 'registry-contracts', preconditions: contractsPreconditions({ env }) }], steps, { log });
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);

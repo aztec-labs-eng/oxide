@@ -138,7 +138,7 @@ The two deployers are independent EOAs and each needs funding. Nothing on chain 
 `AccountRegistry`'s constructor takes `(verifier, domainOwner)` with no owner and no deployer check,
 the protocol reads `accountRegistry` as a plain address to pass to `Pool`, and no address on either
 side is derived from the other's deployer. The single handover is **ownership of the ENS name**,
-which has to sit with this key because `01-ens` calls `setResolver` as it — free on an env rebuilt
+which has to sit with this key because the `ens` step calls `setResolver` as it — free on an env rebuilt
 from scratch, a one-time name transfer on a live one.
 
 `30-keys` is in this tree's apply waves and in none of its destroy waves, so it survives the env

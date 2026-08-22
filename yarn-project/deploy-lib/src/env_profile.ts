@@ -23,7 +23,7 @@ export interface EnvProfile {
   /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
   fpcFundingCut: string;
   /** TEE fleet sizing. `instanceType` is the enclave host EC2 type (the `OXIDE_FLEET_INSTANCE_TYPE` env var
-   *  overrides it per deploy). `minCapacity` is applied by 04-register (never before the PCR0 approval);
+   *  overrides it per deploy). `minCapacity` is applied by fleet-launch (never before the PCR0 approval);
    *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
    *  count. Capacity beyond the minimum is set by hand (`aws autoscaling set-desired-capacity`).
    *  `drainGraceSeconds` is how long a terminating host stays resolvable for sealed calls already

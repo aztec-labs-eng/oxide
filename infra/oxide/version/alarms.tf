@@ -108,7 +108,7 @@ resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
 }
 
 # 90 minutes of tolerance: longer than one full registration cycle including the launch-hook timeout,
-# so a drain/re-up, a slow registration, or the gap between this apply and 04-register raising the
+# so a drain/re-up, a slow registration, or the gap between this apply and fleet-launch raising the
 # floor does not page. Only sustained failure to hold the floor does.
 resource "aws_cloudwatch_metric_alarm" "below_floor" {
   alarm_name          = "${local.alarm_prefix}-below-floor"

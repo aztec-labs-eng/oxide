@@ -17,10 +17,13 @@ describe('evaluatePreconditions', () => {
   it('reports every failure rather than stopping at the first', async () => {
     const results = await evaluatePreconditions(
       [
-        { step: '01-l1', preconditions: [failing('chain-id', 'wrong RPC'), failing('funded', 'zero balance')] },
-        { step: '02-l2', preconditions: [passing('pin')] },
+        {
+          step: 'portal-contracts',
+          preconditions: [failing('chain-id', 'wrong RPC'), failing('funded', 'zero balance')],
+        },
+        { step: 'l2-contracts', preconditions: [passing('pin')] },
       ],
-      ['01-l1', '02-l2'],
+      ['portal-contracts', 'l2-contracts'],
     );
 
     expect(results.filter(r => r.status === 'failed').map(r => r.name)).toEqual(['chain-id', 'funded']);
@@ -29,18 +32,18 @@ describe('evaluatePreconditions', () => {
 
   it('skips a condition whose producer runs in the same selection', async () => {
     const [result] = await evaluatePreconditions(
-      [{ step: '02-l2', preconditions: [failing('portal', 'no portal', '01-l1')] }],
-      ['01-l1', '02-l2'],
+      [{ step: 'l2-contracts', preconditions: [failing('portal', 'no portal', 'portal-contracts')] }],
+      ['portal-contracts', 'l2-contracts'],
     );
 
     expect(result.status).toBe('skipped');
-    expect(result.detail).toBe('produced by 01-l1');
+    expect(result.detail).toBe('produced by portal-contracts');
   });
 
   it('evaluates that same condition when its producer is not selected', async () => {
     const [result] = await evaluatePreconditions(
-      [{ step: '02-l2', preconditions: [failing('portal', 'no portal', '01-l1')] }],
-      ['02-l2'],
+      [{ step: 'l2-contracts', preconditions: [failing('portal', 'no portal', 'portal-contracts')] }],
+      ['l2-contracts'],
     );
 
     expect(result.status).toBe('failed');
@@ -69,11 +72,11 @@ describe('evaluatePreconditions', () => {
     const results = await evaluatePreconditions(
       [
         {
-          step: '04-register',
+          step: 'fleet-launch',
           preconditions: [{ name: 'boom', check: () => Promise.reject(new Error('SSM unreachable')) }, passing('fine')],
         },
       ],
-      ['04-register'],
+      ['fleet-launch'],
     );
 
     expect(results.find(r => r.name === 'boom')).toMatchObject({ status: 'failed', detail: 'SSM unreachable' });
@@ -84,13 +87,13 @@ describe('evaluatePreconditions', () => {
 describe('formatPreconditionResults', () => {
   it('puts failures first and pads the step column', () => {
     const lines = formatPreconditionResults([
-      { step: '02-l2', name: 'pin', status: 'ok' },
-      { step: '01-l1', name: 'funded', status: 'failed', detail: 'zero balance' },
-      { step: '03-enclave-fleet', name: 'tuple', status: 'skipped', detail: 'produced by 02-l2' },
+      { step: 'l2-contracts', name: 'pin', status: 'ok' },
+      { step: 'portal-contracts', name: 'funded', status: 'failed', detail: 'zero balance' },
+      { step: 'enclave-fleet', name: 'tuple', status: 'skipped', detail: 'produced by l2-contracts' },
     ]);
 
-    expect(lines[0]).toBe('  FAIL  01-l1             funded — zero balance');
-    expect(lines[1]).toBe('  skip  03-enclave-fleet  tuple — produced by 02-l2');
-    expect(lines[2]).toBe('  ok    02-l2             pin');
+    expect(lines[0]).toBe('  FAIL  portal-contracts  funded — zero balance');
+    expect(lines[1]).toBe('  skip  enclave-fleet     tuple — produced by l2-contracts');
+    expect(lines[2]).toBe('  ok    l2-contracts      pin');
   });
 });

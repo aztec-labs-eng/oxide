@@ -3,7 +3,7 @@
 #
 # Nothing straddles. The two deployers are independent EOAs that each need funding; no contract on
 # either side checks the other's `msg.sender`, and no address here is derived from oxide's deployer.
-# The one handover between the layers is ownership of the ENS name, which `01-ens` sets the resolver
+# The one handover between the layers is ownership of the ENS name, which the `ens` step sets the resolver
 # on as this key.
 #
 # Every identity ARN this manifest depends on lives in envs/dev.tfvars and is a PLACEHOLDER. An apply
@@ -40,7 +40,7 @@ keys:
       name: oxide-dev-resolver-deployer
       description: Oxide dev resolver deployer — forge --aws signer for the resolver's contracts
       byok: false
-      # `oxide resolver contracts` broadcasts from this key, and `01-ens` sets the resolver as it.
+      # `oxide resolver contracts` broadcasts from this key, and the `ens` step sets the resolver as it.
       # The ENS name has to be owned by THIS address, not the protocol's deployer — on a rebuilt env
       # that is free, and on a live one it is a one-time name transfer.
       workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]

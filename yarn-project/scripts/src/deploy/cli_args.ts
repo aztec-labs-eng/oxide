@@ -25,24 +25,24 @@ export function requireVersionLabel(version: string): string {
  * at it.
  */
 export const STEPS = [
-  '01-l1',
-  '02-l2',
-  '03-enclave-fleet',
-  '04-register',
-  '05-fund-subsidies',
-  '06-smoke',
-  '07-publish',
+  'portal-contracts',
+  'l2-contracts',
+  'enclave-fleet',
+  'fleet-launch',
+  'fund-subsidies',
+  'smoke',
+  'publish-version',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
 /** Steps with a real dry-run. `--plan` drops the rest from the selection: they have no dry-run path and would
  *  broadcast, stage or publish for real. */
-const PLAN_CAPABLE: readonly Step[] = ['01-l1', '02-l2', '05-fund-subsidies'];
+const PLAN_CAPABLE: readonly Step[] = ['portal-contracts', 'l2-contracts', 'fund-subsidies'];
 
 /** The step sequence an env's profile runs. Subsidy funding mints the TestERC20, so it only
  *  runs where the deploy owns the token; everything else is uniform. */
 export function stepsFor(profile: EnvProfile): Step[] {
-  return STEPS.filter(s => s !== '05-fund-subsidies' || profile.l1Token === 'deploy-test');
+  return STEPS.filter(s => s !== 'fund-subsidies' || profile.l1Token === 'deploy-test');
 }
 
 function requireFlag(args: readonly string[], name: string): string {
