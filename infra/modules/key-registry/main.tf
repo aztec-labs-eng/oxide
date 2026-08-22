@@ -17,7 +17,7 @@ terraform {
 # layers' keys in separate spaces without two copies of the wiring.
 
 module "key_registry" {
-  source = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/registry?ref=v0.1.0"
+  source = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/registry?ref=v0.1.0"
   count  = fileexists(var.keys_manifest_path) ? 1 : 0
 
   registry_path = var.keys_manifest_path
@@ -69,7 +69,7 @@ resource "terraform_data" "signing_key_inputs" {
 }
 
 module "human_signer" {
-  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/human-signer-role?ref=v0.1.0"
+  source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/human-signer-role?ref=v0.1.0"
   for_each = local.signers
 
   name          = "${var.signer_name_prefix}-${each.key}"
@@ -80,7 +80,7 @@ module "human_signer" {
 }
 
 module "signing_key" {
-  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-key?ref=v0.1.0"
+  source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-key?ref=v0.1.0"
   for_each = local.signing_keys
 
   name           = each.value.name
@@ -113,7 +113,7 @@ module "signing_key" {
 }
 
 module "signing_access" {
-  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-access?ref=v0.1.0"
+  source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/kms-signing-access?ref=v0.1.0"
   for_each = local.signing_keys
 
   key_arn  = module.signing_key[each.key].key_arn
@@ -146,7 +146,7 @@ module "signing_access" {
 # The wrapped tier stores ciphertext in Secrets Manager under its own wrapping key. The stored
 # bytes are inert without that key's policy, which is the real access control.
 module "wrapped_key" {
-  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-wrapped-key?ref=v0.1.0"
+  source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/kms-wrapped-key?ref=v0.1.0"
   for_each = local.wrapped_keys
 
   name        = each.value.name
@@ -168,7 +168,7 @@ module "wrapped_key" {
 }
 
 module "wrapped_access" {
-  source   = "git::ssh://git@github.com/aztec-labs-eng/kms.git//keygen/modules/kms-wrapped-access?ref=v0.1.0"
+  source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/kms-wrapped-access?ref=v0.1.0"
   for_each = local.wrapped_keys
 
   name                      = each.value.name

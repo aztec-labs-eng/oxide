@@ -31,6 +31,13 @@ on:
         required: false
         default: infra/oxide
         type: string
+    secrets:
+      kms_modules_app_id:
+        description: App id of the GitHub App that reads the private `aztec-labs-eng/kms` module repo. Passed only by the stacks whose modules come from there; absent everywhere else, which skips the token step.
+        required: false
+      kms_modules_app_private_key:
+        description: Private key of that App.
+        required: false
 
 permissions:
   contents: read
@@ -41,6 +48,7 @@ env:
   AWS_REGION: us-east-1
   TF_ENV_NAME: ${{ inputs.env }}
   TF_PARALLELISM: "8"
+  GIT_TERMINAL_PROMPT: "0"
   TF_ROOT_DIR: ${{ inputs.root_dir || format('infra/oxide/bootstrap/stacks/{0}', inputs.stack) }}
   TF_VARS_FILE: ${{ github.workspace }}/${{ inputs.tfvars_dir }}/${{ inputs.env }}.tfvars
 
@@ -48,6 +56,9 @@ jobs:
   plan:
     name: plan ${{ inputs.stack }}
     runs-on: ubuntu-latest
+
+    env:
+      KMS_MODULES_APP_ID: ${{ secrets.kms_modules_app_id }}
 
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +82,28 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
+
+      # `30-keys` sources its modules from the private aztec-labs-eng/kms repo, which no runner
+      # credential reaches. The token lasts an hour and the rewrite names that one repo, so no other
+      # fetch in the job is redirected.
+      - name: Mint a token for the kms module repo
+        id: kms-token
+        if: ${{ env.KMS_MODULES_APP_ID != '' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ env.KMS_MODULES_APP_ID }}
+          private-key: ${{ secrets.kms_modules_app_private_key }}
+          owner: aztec-labs-eng
+          repositories: kms
+
+      - name: Authenticate module fetches to the kms repo
+        if: ${{ steps.kms-token.outputs.token != '' }}
+        env:
+          KMS_TOKEN: ${{ steps.kms-token.outputs.token }}
+        run: |
+          git config --global \
+            url."https://x-access-token:${KMS_TOKEN}@github.com/aztec-labs-eng/kms".insteadOf \
+            "https://github.com/aztec-labs-eng/kms"
 
       - name: terraform init
         working-directory: ${{ env.TF_ROOT_DIR }}
