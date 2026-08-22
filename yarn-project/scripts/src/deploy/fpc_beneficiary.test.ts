@@ -2,18 +2,30 @@ import type { FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress } from './fpc_beneficiary.js';
+import { type ClaimFpcEligibility, assertFpcBeneficiaryFresh, deriveClaimFpcAddress } from './fpc_beneficiary.js';
 
-const inputs = { classId: '0x1111', passwordHash: '0x2222', salt: '0x05' };
-const live = { accountRegistry: '0xaaaa', domainOwner: '0xbbbb' };
-const ctx = { deploymentEnv: 'dev', eligibility: live };
-const burn = (beneficiary: string, eligibility = live): FpcBeneficiaryBurn => ({
-  beneficiary,
-  portal: '0xp',
-  fpcFunder: '0xf',
-  version: 'v1',
-  ...eligibility,
-});
+const A = `0x${'11'.repeat(32)}`;
+const B = `0x${'22'.repeat(32)}`;
+const REG = '0xreg1';
+const OWNER = '0xowner1';
+
+const LIVE: ClaimFpcEligibility = { accountRegistry: REG, domainOwner: OWNER };
+
+function burn(over: Partial<FpcBeneficiaryBurn> = {}): FpcBeneficiaryBurn {
+  return {
+    beneficiary: A,
+    portal: '0xportal',
+    fpcFunder: '0xfunder',
+    version: 'v3',
+    accountRegistry: REG,
+    domainOwner: OWNER,
+    ...over,
+  };
+}
+
+function check(beneficiary: string, burns: FpcBeneficiaryBurn[], eligibility = LIVE): void {
+  assertFpcBeneficiaryFresh(beneficiary, burns, { deploymentEnv: 'dev', eligibility });
+}
 
 /** The wallet team's published ClaimFPC counterfactuals (`CLAIM_FPC_ADDRESS_PINS`), which their deploy derives
  *  from the real artifact via `getContractInstanceFromInstantiationParams`. The class id is the `claim_fpc`
@@ -43,12 +55,20 @@ const PUBLISHED_PINS = [
   },
 ];
 
+const inputs = { classId: '0x1111', passwordHash: '0x2222', salt: '0x05' };
+
 describe('deriveClaimFpcAddress', () => {
   it('is deterministic and moves with the salt', async () => {
     const a = await deriveClaimFpcAddress(inputs);
     expect(a).toBe(await deriveClaimFpcAddress(inputs));
     expect(a).toMatch(/^0x[0-9a-f]{64}$/);
     expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, salt: '0x06' }));
+  });
+
+  it('moves with the class id and the password hash', async () => {
+    const a = await deriveClaimFpcAddress(inputs);
+    expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, classId: '0x1112' }));
+    expect(a).not.toBe(await deriveClaimFpcAddress({ ...inputs, passwordHash: '0x2223' }));
   });
 
   // Our hand-built constructor ABI must agree with their artifact-driven derivation, or the funder deposits
@@ -60,16 +80,69 @@ describe('deriveClaimFpcAddress', () => {
   });
 });
 
+describe('assertFpcBeneficiaryFresh', () => {
+  it('passes on the first bringup of a deployment env', () => {
+    expect(() => check(A, [])).not.toThrow();
+  });
+
+  it('passes a beneficiary no portal has baked in', () => {
+    expect(() => check(B, [burn()])).not.toThrow();
+  });
+
+  it('allows reuse while the eligibility constants hold — a portal-only redeploy', () => {
+    expect(() => check(A, [burn({ portal: '0xold' })])).not.toThrow();
+  });
+
+  it('refuses when the account registry moved', () => {
+    expect(() => check(A, [burn()], { accountRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
+      /accountRegistry 0xreg1 -> 0xreg2/,
+    );
+  });
+
+  it('refuses when the domain owner rotated under an unchanged registry', () => {
+    expect(() => check(A, [burn()], { accountRegistry: REG, domainOwner: '0xowner2' })).toThrow(
+      /domainOwner 0xowner1 -> 0xowner2/,
+    );
+  });
+
+  it('names both when both moved', () => {
+    expect(() => check(A, [burn()], { accountRegistry: '0xreg2', domainOwner: '0xowner2' })).toThrow(
+      /accountRegistry .*, domainOwner /,
+    );
+  });
+
+  it('fails closed on a record predating the eligibility fields', () => {
+    expect(() => check(A, [burn({ accountRegistry: undefined, domainOwner: undefined })])).toThrow(/\(unrecorded\)/);
+  });
+
+  it('passes when any earlier bake matches the live constants', () => {
+    const stale = burn({ portal: '0xp1', accountRegistry: '0xreg0', domainOwner: '0xowner0' });
+    expect(() => check(A, [stale, burn({ portal: '0xp2' })])).not.toThrow();
+  });
+
+  it('matches the beneficiary case-insensitively', () => {
+    const upper = A.toUpperCase().replace('0X', '0x');
+    expect(() => check(upper, [burn()], { accountRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
+      /was baked into portal/,
+    );
+  });
+
+  it('points at re-seeding the salt, and offers no override', () => {
+    expect(() => check(A, [burn()], { accountRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
+      /seed --claim-fpc-salt 0x… --force/,
+    );
+  });
+});
+
 describe('assertFpcBeneficiaryFresh on a derived address', () => {
   it('passes a first bake and a same-constants reuse', async () => {
     const a = await deriveClaimFpcAddress(inputs);
-    expect(() => assertFpcBeneficiaryFresh(a, [], ctx)).not.toThrow();
-    expect(() => assertFpcBeneficiaryFresh(a, [burn(a.toUpperCase())], ctx)).not.toThrow();
+    expect(() => check(a, [])).not.toThrow();
+    expect(() => check(a, [burn({ beneficiary: a.toUpperCase().replace('0X', '0x') })])).not.toThrow();
   });
 
-  it('refuses an address baked against a retired registry and points at re-seeding the salt', async () => {
+  it('refuses an address baked against a retired registry', async () => {
     const a = await deriveClaimFpcAddress(inputs);
-    const old = { accountRegistry: '0x0ld', domainOwner: live.domainOwner };
-    expect(() => assertFpcBeneficiaryFresh(a, [burn(a, old)], ctx)).toThrow(/--claim-fpc-salt/);
+    expect(() => check(a, [burn({ beneficiary: a, accountRegistry: '0xreg0' })])).toThrow(/--claim-fpc-salt/);
   });
 });
