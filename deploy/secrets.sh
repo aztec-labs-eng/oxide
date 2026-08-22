@@ -5,9 +5,10 @@
 #
 #   AWS_PROFILE=oxide ENV_NAME=prod deploy/secrets.sh
 #
-# Prompted values never reach argv or shell history. Generated keys are write-if-empty, so a re-run
-# never rotates a live key. The deployer, TEE registrar and resolver record owner are KMS keys from
-# 30-keys and are not seeded here.
+# Prompted values never reach argv or shell history. Each also reads from OXIDE_SECRET_<SLOT> — the
+# slot uppercased, `/` and `-` as `_` — which is how CI supplies them without a terminal. Generated
+# keys are write-if-empty, so a re-run never rotates a live key. The deployer, TEE registrar and
+# resolver record owner are KMS keys from 30-keys and are not seeded here.
 #
 # Slot names are given relative to `oxide/<env>/`, so they carry the owning layer: the protocol's
 # slots sit at the root of that scope and the resolver's under `resolver/`.
@@ -52,20 +53,43 @@ put() {
 
 # GetSecretValue fails the same way for an absent slot and a slot with no version, which is the
 # distinction that does not matter here: both mean nothing would be overwritten.
-has_value() {
-  aws secretsmanager get-secret-value --secret-id "oxide/${ENV_NAME}/$1" --query SecretString --output text >/dev/null 2>&1
+current_value() {
+  aws secretsmanager get-secret-value --secret-id "oxide/${ENV_NAME}/$1" --query SecretString --output text 2>/dev/null || true
 }
 
+has_value() {
+  [ -n "$(current_value "$1")" ]
+}
+
+# A fourth argument of `optional` lets a slot stay empty with no terminal; every other slot is fatal
+# there, because a silent skip surfaces much later as a deploy step failing on a missing parameter.
 prompt() {
-  local value
-  read -rsp "$2 → $1 (blank skips): " value; echo
+  local slot="$1" label="$2" pattern="$3" requirement="${4:-required}"
+  local var value
+  var="OXIDE_SECRET_$(printf '%s' "$slot" | tr 'a-z/-' 'A-Z__')"
+  value="${!var-}"
+
+  if [ -z "$value" ] && [ -t 0 ]; then
+    read -rsp "$label → $slot (blank skips): " value; echo
+  fi
+
   if [ -z "$value" ]; then
-    echo "  skip  $1"
+    if [ "$requirement" = optional ] || [ -t 0 ]; then
+      echo "  skip  $slot"
+      return
+    fi
+    die "$slot: no terminal to prompt at, and \$$var is unset."
+  fi
+
+  [[ "$value" =~ $pattern ]] || die "$slot must match $pattern."
+
+  # An unchanged value writes nothing, so a nightly re-run adds no version.
+  if [ "$(current_value "$slot")" = "$value" ]; then
+    echo "  keep  $slot"
     return
   fi
-  [[ "$value" =~ $3 ]] || die "$1 must match $3."
-  put "$1" "$value"
-  echo "  wrote $1"
+  put "$slot" "$value"
+  echo "  wrote $slot"
 }
 
 generate() {
@@ -90,8 +114,8 @@ generate resolver/circuit-key      "derivation material, nothing to fund:"
 # are read at deploy time even in Pimlico mode — the paymaster bakes their addresses in.
 if [ "$ENV_NAME" != "prod" ]; then
   prompt prover-node-url                   "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
-  prompt resolver/pimlico-api-key               "Pimlico API key, blank keeps self bundler/paymaster"  '.'
-  prompt resolver/pimlico-sponsorship-policy-id "Pimlico sponsorship policy id"                       '.'
+  prompt resolver/pimlico-api-key               "Pimlico API key, blank keeps self bundler/paymaster"  '.' optional
+  prompt resolver/pimlico-sponsorship-policy-id "Pimlico sponsorship policy id"                       '.' optional
   generate resolver/paymaster-signer-key "stake"
   generate resolver/bundler-key          "fund"
 fi
