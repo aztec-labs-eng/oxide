@@ -473,6 +473,52 @@ describe('VersionState FPC beneficiary', () => {
   });
 });
 
+describe('VersionState FPC beneficiary burn log', () => {
+  const value = `0x${'11'.repeat(32)}`;
+
+  it('is empty before the first 01-l1', async () => {
+    const { st } = newState('v9');
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([]);
+  });
+
+  it('appends a burn and reads it back', async () => {
+    const { st } = newState('v9');
+    await st.recordFpcBeneficiaryBurn({ beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' });
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([
+      { beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' },
+    ]);
+  });
+
+  it('is env-scoped, so a teardown of the version params cannot clear it', async () => {
+    const { st, ssm } = newState('v9');
+    await st.recordFpcBeneficiaryBurn({ beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' });
+    expect(ssm.puts.map(p => p.name)).toContain(st.sharedParam('fpc-beneficiary-burns'));
+    await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(1);
+  });
+
+  it('is idempotent on (beneficiary, portal)', async () => {
+    const { st } = newState('v9');
+    const b = { beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' };
+    await st.recordFpcBeneficiaryBurn(b);
+    await st.recordFpcBeneficiaryBurn({ ...b, beneficiary: value.toUpperCase().replace('0X', '0x') });
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(1);
+  });
+
+  it('keeps both records when the same beneficiary is reused on a new portal', async () => {
+    const { st } = newState('v9');
+    await st.recordFpcBeneficiaryBurn({ beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' });
+    await st.recordFpcBeneficiaryBurn({ beneficiary: value, portal: '0xp2', fpcFunder: '0xf2', version: 'v10' });
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(2);
+  });
+
+  it('rejects a stored value that is not a JSON array', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.sharedParam('fpc-beneficiary-burns'), '{}');
+    await expect(st.getFpcBeneficiaryBurns()).rejects.toThrow(/not a JSON array/);
+  });
+});
+
 describe('isParameterNotFound', () => {
   it('matches the SDK ParameterNotFound shape only', () => {
     expect(isParameterNotFound(named('ParameterNotFound', 'x'))).toBe(true);

@@ -38,6 +38,9 @@ import { readPricingConfigEnv } from './config.js';
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
  *
+ * A beneficiary an earlier portal already baked in is refused (`--reuse-fpc-beneficiary` to override): teardown
+ * clears the portal fact but never the seed inputs, so a full bringup would otherwise silently reuse a stale one.
+ *
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
  * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
  * deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:

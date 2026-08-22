@@ -193,6 +193,9 @@ describe('parseSeedArgs', () => {
       feeJuiceAmount: '100000000000000000000',
     });
   });
+  it('parses --reuse-fpc-beneficiary', () => {
+    expect(parseSeedArgs(['--version', 'v4', '--reuse-fpc-beneficiary'])).toMatchObject({ reuseFpcBeneficiary: true });
+  });
   it('parses --fpc-beneficiary', () => {
     const value = `0x${'11'.repeat(32)}`;
     expect(parseSeedArgs(['--version', 'v4', '--fpc-beneficiary', value])).toMatchObject({ fpcBeneficiary: value });
