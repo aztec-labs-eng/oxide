@@ -4,12 +4,18 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
+import {
+  type RegistrationSweepPayload,
+  encodeRegistrationSweep,
+  encodeRegistrationSweepPayload,
+} from '@oxide/l1-contracts';
+
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Hex, TransactionReceipt } from 'viem';
+import { type Hex, type TransactionReceipt, keccak256 } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
@@ -38,6 +44,19 @@ const KNOWN_SIPA: KnownSIPA = {
   depositFeeStore: FEE_STORE,
   resweepable: true,
   sipa: SIPA,
+};
+
+const REGISTRATION_SWEEP: RegistrationSweepPayload = {
+  registrationData: `0x${'ab'.repeat(256)}`,
+  consentSig: `0x${'cd'.repeat(65)}`,
+  domainAuth: { nonce: 7n, deadline: 111n, signature: `0x${'ef'.repeat(65)}` },
+  feeWaiver: { nonce: 0n, deadline: 0n, signature: '0x' },
+};
+
+const REGISTRATION_KNOWN_SIPA: KnownSIPA = {
+  ...KNOWN_SIPA,
+  registration: Buffer32.fromString(keccak256(REGISTRATION_SWEEP.registrationData)),
+  registrationPayload: Buffer.from(encodeRegistrationSweepPayload(REGISTRATION_SWEEP).slice(2), 'hex'),
 };
 
 const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
@@ -255,6 +274,53 @@ describe('DepositSweepSubmitter', () => {
         expect.anything(),
         { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
+    });
+  });
+
+  it('sweeps a deployed registration SIPA through the 7-arg overload with the payload', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(REGISTRATION_KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const client = fakeClient({ deployed: true });
+      const l1 = fakeL1TxUtils();
+
+      await makeSubmitter(store, { client, l1 }).runOnce();
+
+      // The reward receiver defaults to the sender; the subsidy manager and token come from the submitter.
+      const expected = encodeRegistrationSweep({
+        token: TOKEN.toString(),
+        relayer: SENDER.toString(),
+        subsidyManager: SUBSIDY_MANAGER.toString(),
+        ...REGISTRATION_SWEEP,
+      });
+      expect(l1.sendTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ to: SIPA.toString(), data: expected }),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('deploys and registration-sweeps an undeployed registration SIPA via Multicall3', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(REGISTRATION_KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const client = fakeClient({ deployed: false, balanceAfter: 0n });
+      const l1 = fakeL1TxUtils();
+
+      await makeSubmitter(store, { client, l1 }).runOnce();
+
+      // Undeployed registration SIPA batches deploy(registration) + 7-arg sweep through Multicall3.
+      const submitted = (l1.sendTransaction as jest.Mock).mock.calls[0][0] as { to: string; data: Hex };
+      expect(submitted.to).toBe(MULTICALL3.toLowerCase());
+      // The 7-arg sweep calldata is embedded in the aggregate3 payload.
+      const sweepData = encodeRegistrationSweep({
+        token: TOKEN.toString(),
+        relayer: SENDER.toString(),
+        subsidyManager: SUBSIDY_MANAGER.toString(),
+        ...REGISTRATION_SWEEP,
+      });
+      expect(submitted.data.includes(sweepData.slice(2))).toBe(true);
     });
   });
 

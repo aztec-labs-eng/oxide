@@ -18,6 +18,7 @@ export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number]
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
+  registrationBroadcaster: 'registrationBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
   l1OperationBroadcaster: 'l1OperationBroadcaster',
 } as const;
@@ -82,6 +83,18 @@ export interface KnownSIPA {
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
   resweepable: boolean;
+  /**
+   * A registration SIPA's `registration` commitment (`keccak256(registrationData)`), the seventh create2 arg. Set
+   * only for a registration SIPA discovered from a registration broadcast; undefined for a plain deposit SIPA. Its
+   * presence is what routes the submitter to the 7-arg registration sweep.
+   */
+  registration?: Buffer32;
+  /**
+   * The registration sweep arguments the plain fields cannot carry, abi-encoded (see
+   * `encodeRegistrationSweepPayload` in `@oxide/l1-contracts`). Persisted at discovery so the sweep survives after
+   * the L2 broadcast payload is pruned. Set together with `registration`.
+   */
+  registrationPayload?: Buffer;
   retiredAt?: Date;
   sipa: EthAddress;
   createdAt?: Date;

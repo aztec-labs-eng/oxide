@@ -1,5 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
+import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {
   L1_OPERATION_CALLDATA_FIELDS_16K,
   L1_OPERATION_CALLDATA_FIELDS_32K,
@@ -9,7 +10,7 @@ import {
 } from './oxide_constants.gen.js';
 
 /** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
-export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = 31;
+export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = BYTES_PER_FIELD;
 
 /**
  * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
@@ -45,16 +46,7 @@ export function encodeL1OperationCalldata(calldata: Buffer): {
   const tier = L1_OPERATION_BROADCAST_TIERS.find(
     t => calldata.length <= t.fields * L1_OPERATION_CALLDATA_BYTES_PER_FIELD,
   )!;
-  const fields: Fr[] = [];
-  for (let offset = 0; offset < calldata.length; offset += L1_OPERATION_CALLDATA_BYTES_PER_FIELD) {
-    const chunk = Buffer.alloc(32);
-    calldata.copy(chunk, 1, offset, Math.min(offset + L1_OPERATION_CALLDATA_BYTES_PER_FIELD, calldata.length));
-    fields.push(Fr.fromBuffer(chunk));
-  }
-  while (fields.length < tier.fields) {
-    fields.push(Fr.ZERO);
-  }
-  return { tier, bytesLen: calldata.length, fields };
+  return { tier, bytesLen: calldata.length, fields: packBytesToFields(calldata, tier.fields) };
 }
 
 /** Inverse of {@link encodeL1OperationCalldata}. `fields` may include the zero padding or omit it. */
@@ -62,13 +54,5 @@ export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffe
   if (bytesLen > MAX_L1_OPERATION_CALLDATA_BYTES) {
     throw new Error(`L1 operation calldata length ${bytesLen} exceeds max ${MAX_L1_OPERATION_CALLDATA_BYTES}.`);
   }
-  const usedFields = Math.ceil(bytesLen / L1_OPERATION_CALLDATA_BYTES_PER_FIELD);
-  if (fields.length < usedFields) {
-    throw new Error(`L1 operation calldata of ${bytesLen} bytes needs ${usedFields} fields, got ${fields.length}.`);
-  }
-  const bytes = Buffer.alloc(usedFields * L1_OPERATION_CALLDATA_BYTES_PER_FIELD);
-  for (let i = 0; i < usedFields; i++) {
-    fields[i].toBuffer().copy(bytes, i * L1_OPERATION_CALLDATA_BYTES_PER_FIELD, 1);
-  }
-  return bytes.subarray(0, bytesLen);
+  return unpackFieldsToBytes(bytesLen, fields);
 }

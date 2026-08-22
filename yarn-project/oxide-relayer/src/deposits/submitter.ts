@@ -4,9 +4,10 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+import { type SipaDeployArgs, TestERC20Abi, decodeRegistrationSweepPayload, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -18,7 +19,7 @@ import {
   evaluateProfit,
 } from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
+import { type SweepCall, buildRegistrationSweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
 const DepositPoolAbi = [
@@ -395,25 +396,33 @@ export class DepositSweepSubmitter {
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
-    return buildSweepCall({
-      deployed,
-      registry: this.deps.registry,
-      sipa: target.sipa,
-      multicall3: MULTICALL3_ADDRESS,
-      deployArgs: {
-        recipientCommitment: known.recipientCommitment.toString(),
-        recoveryAddress: known.recoveryAddress.toString(),
-        rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool.toString(),
-        depositFeeStore: known.depositFeeStore.toString(),
-        resweepable: known.resweepable,
-      },
-      sweepArgs: {
-        token: target.token.toString(),
-        relayer: this.relayerAddress().toString(),
-        subsidyManager: this.deps.depositSubsidyManager.toString(),
-      },
-    });
+    const base = { deployed, registry: this.deps.registry, sipa: target.sipa, multicall3: MULTICALL3_ADDRESS };
+    const deployArgs: SipaDeployArgs = {
+      recipientCommitment: known.recipientCommitment.toString(),
+      recoveryAddress: known.recoveryAddress.toString(),
+      rollupVersion: known.rollupVersion,
+      depositPool: known.depositPool.toString(),
+      depositFeeStore: known.depositFeeStore.toString(),
+      resweepable: known.resweepable,
+    };
+    const sweepArgs = {
+      token: target.token.toString(),
+      relayer: this.relayerAddress().toString(),
+      subsidyManager: this.deps.depositSubsidyManager.toString(),
+    };
+
+    // A registration SIPA must be swept through the 7-arg overload: the plain sweep reverts on it. The
+    // deploy commits to `registration`, and the sweep arguments come from the persisted broadcast payload.
+    if (known.registration && known.registrationPayload) {
+      const payload = decodeRegistrationSweepPayload(`0x${known.registrationPayload.toString('hex')}` as Hex);
+      return buildRegistrationSweepCall({
+        ...base,
+        deployArgs: { ...deployArgs, registration: known.registration.toString() as Hex },
+        sweepArgs: { ...sweepArgs, ...payload },
+      });
+    }
+
+    return buildSweepCall({ ...base, deployArgs, sweepArgs });
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {

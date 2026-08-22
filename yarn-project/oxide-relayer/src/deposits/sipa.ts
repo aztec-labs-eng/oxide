@@ -3,7 +3,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 
 import { predictSIPA as predictSIPAFromRegistry } from '@oxide/l1-contracts';
 
-import type { PublicClient } from 'viem';
+import type { Hex, PublicClient } from 'viem';
 
 export interface SIPAConstructorArgs {
   recipientCommitment: Fr;
@@ -12,6 +12,8 @@ export interface SIPAConstructorArgs {
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
   resweepable: boolean;
+  /** `keccak256(registrationData)` for a registration SIPA; omitted (zero) for a plain deposit. */
+  registration?: Hex;
 }
 
 export async function predictSIPA(
@@ -28,6 +30,7 @@ export async function predictSIPA(
     args.depositPool.toString(),
     args.depositFeeStore.toString(),
     args.resweepable,
+    args.registration,
   );
   return EthAddress.fromString(address);
 }

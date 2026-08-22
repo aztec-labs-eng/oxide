@@ -212,10 +212,11 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, recipient_hash,
-            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at
+            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable,
+            registration, registration_payload, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           sipa_broadcaster = excluded.sipa_broadcaster,
@@ -227,6 +228,8 @@ export class SqliteStateStore implements StateStore {
           deposit_pool = excluded.deposit_pool,
           deposit_fee_store = excluded.deposit_fee_store,
           resweepable = excluded.resweepable,
+          registration = excluded.registration,
+          registration_payload = excluded.registration_payload,
           updated_at = excluded.updated_at
       `,
       normalizeAddress(sipa.sipa),
@@ -240,6 +243,8 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(sipa.depositPool),
       normalizeAddress(sipa.depositFeeStore),
       sipa.resweepable ? 1 : 0,
+      sipa.registration ? normalizeHash(sipa.registration) : null,
+      sipa.registrationPayload ?? null,
       createdAt,
       now,
     );
@@ -652,6 +657,8 @@ export class SqliteStateStore implements StateStore {
         deposit_pool TEXT NOT NULL,
         deposit_fee_store TEXT NOT NULL,
         resweepable INTEGER NOT NULL,
+        registration TEXT,
+        registration_payload BLOB,
         retired_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -716,6 +723,18 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
     `);
+
+    // The registration-by-deposit columns landed after the first known_sipas schema, so add them to a store that
+    // predates them. `ADD COLUMN` has no `IF NOT EXISTS`, so gate on the live column set.
+    await this.addColumnIfMissing('known_sipas', 'registration', 'TEXT');
+    await this.addColumnIfMissing('known_sipas', 'registration_payload', 'BLOB');
+  }
+
+  private async addColumnIfMissing(table: string, column: string, type: string): Promise<void> {
+    const columns = await this.db.all<Array<{ name: string }>>(`PRAGMA table_info(${table})`);
+    if (!columns.some(c => c.name === column)) {
+      await this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   }
 }
 
@@ -749,6 +768,8 @@ function l2CursorFromRow(row: Row): L2LogCursor {
 
 function knownSIPAFromRow(row: Row): KnownSIPA {
   const resolver = stringField(row, 'resolver', { optional: true });
+  const registration = stringField(row, 'registration', { optional: true });
+  const registrationPayload = row.registration_payload;
   return {
     registry: EthAddress.fromString(stringField(row, 'registry')),
     sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
@@ -760,6 +781,8 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
     depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
     resweepable: numberField(row, 'resweepable') !== 0,
+    registration: registration === undefined ? undefined : Buffer32.fromString(registration),
+    registrationPayload: Buffer.isBuffer(registrationPayload) ? registrationPayload : undefined,
     retiredAt: dateField(row, 'retired_at', { optional: true }),
     sipa: EthAddress.fromString(stringField(row, 'sipa')),
     createdAt: dateField(row, 'created_at'),

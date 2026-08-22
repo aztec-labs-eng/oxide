@@ -189,8 +189,16 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
-export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  EMPTY_FEE_WAIVER,
+  encodeRegistrationSweep,
+  encodeRegistrationSweepPayload,
+  decodeRegistrationSweepPayload,
+  encodeSweep,
+  getSipaSweeps,
+  readSipaSwept,
+} from './sipa.js';
+export type { RegistrationSweepArgs, RegistrationSweepPayload, SweepArgs, SweepEvent, SweepSigStruct } from './sipa.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,

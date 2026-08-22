@@ -87,3 +87,13 @@ pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
+
+// Registration-SIPA broadcast (SIPABroadcaster). The enqueued `registration_sipa_event()` calldata is
+// [fn selector, metadata, payload]. The metadata is the five plain SIPA fields the relayer predicts the
+// address from plus the payload byte length: [recipient_commitment, recovery_address, deposit_pool,
+// deposit_fee_store, resweepable, payload_bytes_len]. The payload is the registration sweep arguments the
+// relayer cannot derive from the plain fields (registrationData + consentSig + domainAuth + feeWaiver),
+// abi-encoded then packed into 31-byte field chunks. The max blob is ~992 bytes (registrationData is a
+// fixed 256-byte record plus three 65-byte signatures), so 34 fields (1054 bytes) leaves headroom.
+pub global REGISTRATION_BROADCAST_METADATA_FIELDS: u32 = 6;
+pub global REGISTRATION_SWEEP_PAYLOAD_FIELDS: u32 = 34;

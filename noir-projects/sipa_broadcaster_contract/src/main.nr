@@ -1,5 +1,6 @@
 use aztec::macros::aztec;
 
+pub mod registration_broadcast;
 pub mod sipa_note;
 
 #[aztec]
@@ -21,13 +22,17 @@ pub contract SIPABroadcaster {
         constants::{
             L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K,
             L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_64K,
-            L1_OPERATION_METADATA_FIELDS, SIPA_BROADCAST_TAG,
+            L1_OPERATION_METADATA_FIELDS, REGISTRATION_SWEEP_PAYLOAD_FIELDS, SIPA_BROADCAST_TAG,
         },
         recipient_commitment::compute_recipient_commitment,
     };
 
     #[event]
     struct L1Operation {}
+
+    // Signals a registration SIPA broadcast; the payload lives in the enqueued call's arguments, not the event.
+    #[event]
+    struct RegistrationSIPA {}
 
     #[storage]
     struct Storage<Context> {
@@ -62,6 +67,39 @@ pub contract SIPABroadcaster {
             resweepable as Field,
         ]);
         self.context.emit_private_log_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
+    }
+
+    // Broadcasts a registration SIPA. A registration SIPA sweep needs four extra arguments (registrationData,
+    // consentSig, domainAuth, feeWaiver) that are far larger than the private broadcast log can hold, so — like an
+    // L1 operation broadcast — they ride the enqueued public call's arguments (short-lived DA the relayer reads
+    // before the tx finalizes) rather than a private log. The metadata is the five plain fields the relayer
+    // predicts the SIPA address from; `registration = keccak256(registrationData)` is recomputed relayer-side from
+    // the payload. Everything is public: the registry writes the whole record on-chain at register(), and the
+    // sweep re-verifies every field, so a forged broadcast only wastes the caller's gas.
+    #[external("private")]
+    fn broadcast_registration_sipa(
+        recipient_commitment: Field,
+        recovery_address: EthAddress,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+        resweepable: bool,
+        payload_bytes_len: u32,
+        payload: [Field; REGISTRATION_SWEEP_PAYLOAD_FIELDS],
+    ) {
+        let metadata = crate::registration_broadcast::build_metadata(
+            recipient_commitment,
+            recovery_address,
+            deposit_pool,
+            deposit_fee_store,
+            resweepable,
+            payload_bytes_len,
+        );
+        self.context.call_public_function(
+            self.context.this_address(),
+            comptime { FunctionSelector::from_signature("registration_sipa_event()") },
+            metadata.concat(payload.serialize()),
+            false,
+        );
     }
 
     #[external("utility")]
@@ -164,5 +202,12 @@ pub contract SIPABroadcaster {
     #[external("public")]
     fn l1_operation_event() {
         self.emit(L1Operation {});
+    }
+
+    // The metadata + payload are the enqueued call's arguments, held node-side until the tx finalizes; the event
+    // is only the discovery signal the relayer polls for.
+    #[external("public")]
+    fn registration_sipa_event() {
+        self.emit(RegistrationSIPA {});
     }
 }

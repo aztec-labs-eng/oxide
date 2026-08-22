@@ -377,11 +377,17 @@ The fee beneficiary is an operator-curated allowlist, not a rate-limited sink. T
 
 `RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the registry, and sweeps with the caller as relayer. It holds no authority; the registry re-verifies everything.
 
+#### Broadcasting a registration SIPA
+
+A third-party relayer must obtain the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`, and `feeWaiver` — that the plain SIPA fields do not carry. Together they are about 992 bytes (a 256-byte record and three 65-byte signatures, abi-encoded). The private broadcast log holds at most 15 fields (`PRIVATE_LOG_CIPHERTEXT_LEN`), far too few, so this payload cannot ride it. `SIPABroadcaster.broadcast_registration_sipa` instead carries it the same way an L1 operation broadcast does: it enqueues a public `registration_sipa_event()` call whose arguments are the five plain SIPA fields the relayer predicts the address from, the payload byte length, and the abi-encoded sweep arguments packed into 31-byte field chunks. The call emits a `RegistrationSIPA` event as the discovery signal; its arguments are held node-side only until the tx finalizes, which is all the window a relayer needs. Nothing here is secret: `AccountRegistry.register` writes the whole record publicly and the sweep re-verifies every field, so publishing the payload only lets anyone relay the deposit — the same permissionless property a plain SIPA has. The registering wallet publishes this broadcast itself (the registration flow has no resolver), and the plain `broadcast_sipa` private-log path is unchanged.
+
 ### Relayer
 
 The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+
+A registration SIPA is swept the same way, with one difference in discovery: the relayer reads it from the `RegistrationSIPA` event rather than the plain broadcast log, takes the sweep payload from the broadcast tx's public call arguments, and persists it. It recomputes `registration = keccak256(registrationData)`, predicts the address with that commitment, and once funds arrive deploys the clone (with its nonzero `registration`) and calls the seven-argument `sweep`, passing `registrationData`, `consentSig`, `domainAuth`, and `feeWaiver` from the persisted payload. Persisting the payload at discovery is what lets the sweep still run after the L2 broadcast arguments are pruned; if a relayer never saw the broadcast, the client re-broadcasts.
 
 ### Recipient
 

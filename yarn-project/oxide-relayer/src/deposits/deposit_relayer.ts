@@ -13,6 +13,7 @@ import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
+import { RegistrationSIPASyncer } from './registration_sipa_syncer.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 import { SIPASyncer } from './sipa_syncer.js';
 import { DepositSweepSubmitter } from './submitter.js';
@@ -55,6 +56,7 @@ export class DepositRelayer {
 
   private constructor(
     private readonly sipaSyncer: SIPASyncer,
+    private readonly registrationSyncer: RegistrationSIPASyncer,
     private readonly depositSyncer: DepositSyncer,
     /** Undefined runs sync-only: SIPAs and deposits are discovered but never swept. */
     private readonly submitter: DepositSweepSubmitter | undefined,
@@ -102,6 +104,18 @@ export class DepositRelayer {
       logger: log.createChild('sipa-syncer'),
     });
 
+    const registrationSyncer = new RegistrationSIPASyncer({
+      node: config.node,
+      publicClient: config.publicClient,
+      store: config.store,
+      resolverReader,
+      registry: config.registry,
+      sipaBroadcaster: config.sipaBroadcaster,
+      rollupVersion: config.rollupVersion,
+      networkName: l2Net,
+      logger: log.createChild('registration-sipa-syncer'),
+    });
+
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
@@ -140,7 +154,7 @@ export class DepositRelayer {
     }
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
-    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
+    return new DepositRelayer(sipaSyncer, registrationSyncer, depositSyncer, submitter, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -165,10 +179,12 @@ export class DepositRelayer {
   /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
     const sipasDiscovered = await this.sipaSyncer.runOnce();
+    const registrationsDiscovered = await this.registrationSyncer.runOnce();
     const depositsObserved = await this.depositSyncer.runOnce();
     const sweepSummary = await this.submitter?.runOnce();
     const activity =
       sipasDiscovered > 0 ||
+      registrationsDiscovered > 0 ||
       depositsObserved > 0 ||
       (sweepSummary !== undefined &&
         (sweepSummary.submitted > 0 ||
@@ -179,6 +195,7 @@ export class DepositRelayer {
       this.log.info('Deposit poll cycle finished', {
         event: 'deposit_poll_cycle',
         sipasDiscovered,
+        registrationsDiscovered,
         depositsObserved,
         readOnly: sweepSummary === undefined,
         sweepsSubmitted: sweepSummary?.submitted ?? 0,

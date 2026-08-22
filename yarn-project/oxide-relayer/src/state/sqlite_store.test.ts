@@ -166,6 +166,27 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('round-trips a registration SIPA commitment and its sweep payload', async () => {
+    await withStore(async store => {
+      const registration = Buffer32.fromString(`0x${'cd'.repeat(32)}`);
+      const registrationPayload = Buffer.from('deadbeef00c0ffee', 'hex');
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, registration, registrationPayload });
+
+      const known = await store.getKnownSIPA(KNOWN_SIPA.sipa);
+      expect(known?.registration?.toString()).toBe(registration.toString());
+      expect(known?.registrationPayload?.equals(registrationPayload)).toBe(true);
+    });
+  });
+
+  it('leaves a plain deposit SIPA without registration fields', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      const known = await store.getKnownSIPA(KNOWN_SIPA.sipa);
+      expect(known?.registration).toBeUndefined();
+      expect(known?.registrationPayload).toBeUndefined();
+    });
+  });
+
   it('retires a known SIPA: marks it, deletes its pending sweeps, and rejects new ones', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
