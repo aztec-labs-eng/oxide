@@ -14,6 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { assertFpcBeneficiaryFresh, readClaimFpcEligibility } from '../fpc_beneficiary.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
@@ -80,6 +81,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
+  const reuseFpcBeneficiary = process.argv.includes('--reuse-fpc-beneficiary');
 
   if (!version) {
     throw new Error(
@@ -125,6 +127,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     l1RpcUrl,
     etherscanKey,
     fpcBeneficiary,
+    fpcBurns,
   ] = await Promise.all([
     state.token(),
     state.certManager(),
@@ -137,6 +140,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.fpcBeneficiary(),
+    state.getFpcBeneficiaryBurns(),
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
@@ -144,6 +148,15 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
+
+  // Immutable all the way down (portal -> funder -> beneficiary), so this is the last point a
+  // beneficiary whose ClaimFPC binds retired constants can be caught.
+  const eligibility = await readClaimFpcEligibility(l1RpcUrl, accountRegistry);
+  assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, {
+    deploymentEnv,
+    eligibility,
+    acknowledged: reuseFpcBeneficiary,
+  });
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
@@ -258,6 +271,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setFpcFunder(manifest.fpcFunder);
+    await state.recordFpcBeneficiaryBurn({
+      beneficiary: fpcBeneficiary,
+      portal: manifest.portal,
+      fpcFunder: manifest.fpcFunder,
+      version,
+      accountRegistry: eligibility.accountRegistry,
+      domainOwner: eligibility.domainOwner,
+    });
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
