@@ -107,8 +107,9 @@ contract SIPATest is Test {
   }
 
   function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable) internal returns (SIPA) {
-    bytes memory args =
-      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"), resweepable);
+    bytes memory args = abi.encode(
+      RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"), resweepable, bytes32(0)
+    );
     return SIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }
 

@@ -4,10 +4,15 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
+import {Drip} from "@periphery/Drip.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// Shared fixture for AccountRegistry tests.
 ///
@@ -58,6 +63,16 @@ abstract contract AccountRegistryTestBase is Test {
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
+  OxideAccountFactory internal accountFactory;
+  Drip internal drip;
+  TestERC20 internal feeToken;
+
+  // Registration constants for the test registry: the fee token is a local TestERC20, the floor and fee are round
+  // numbers well above the pool's deposit fee.
+  address internal dripRecipient = makeAddr("fpcFunder");
+  uint256 internal constant REGISTRATION_MIN = 10 ether;
+  uint256 internal constant REGISTRATION_FEE = 1 ether;
+  uint256 internal constant DRIP_RATE_BPS = 1000;
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
@@ -83,7 +98,18 @@ abstract contract AccountRegistryTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
-    registry = new AccountRegistry(verifier, domainOwner);
+    accountFactory = new OxideAccountFactory();
+    feeToken = new TestERC20("Fee", "FEE", address(this));
+    drip = new Drip(IERC20(address(feeToken)), dripRecipient, DRIP_RATE_BPS);
+    registry = new AccountRegistry(
+      verifier,
+      domainOwner,
+      accountFactory,
+      address(drip),
+      IERC20(address(feeToken)),
+      REGISTRATION_MIN,
+      REGISTRATION_FEE
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -115,15 +141,15 @@ abstract contract AccountRegistryTestBase is Test {
     address userAddress,
     uint256 nonce,
     uint256 deadline
-  ) internal view returns (AccountRegistry.DomainAuth memory) {
+  ) internal view returns (DomainAuth memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _nameClaimDigest(nameHash, userAddress, nonce, deadline));
-    return AccountRegistry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+    return DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
   }
 
   function _domainAuth(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)
     internal
     view
-    returns (AccountRegistry.DomainAuth memory)
+    returns (DomainAuth memory)
   {
     return _domainAuthSignedBy(domainOwnerKey, nameHash, userAddress, nonce, deadline);
   }
@@ -147,8 +173,7 @@ abstract contract AccountRegistryTestBase is Test {
   }
 
   function _signupUser(address account, AccountRegistry.User memory user) internal {
-    AccountRegistry.DomainAuth memory domainAuth =
-      _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(account);
     registry.userSignup(user, domainAuth);
   }
@@ -170,7 +195,7 @@ abstract contract AccountRegistryTestBase is Test {
     registry.resolverSignup(_resolverFixture());
   }
 
-  function _emptyDomainAuth() internal view returns (AccountRegistry.DomainAuth memory domainAuth) {
+  function _emptyDomainAuth() internal view returns (DomainAuth memory domainAuth) {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 }

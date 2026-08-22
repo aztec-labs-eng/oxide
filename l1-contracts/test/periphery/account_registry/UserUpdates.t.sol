@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -42,7 +43,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateNameHash_movesReverseMapping() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.NameClaimed(userAddr, newNameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);

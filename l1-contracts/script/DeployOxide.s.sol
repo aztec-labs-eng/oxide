@@ -9,6 +9,9 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {Drip} from "@periphery/Drip.sol";
+// The Drip takes the OZ 5.6.1 IERC20; the portal token above is the Aztec-vendored `@oz` one, so alias them apart.
+import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -111,6 +114,7 @@ contract DeployOxide is Script {
     address operationExecutor;
     address firstProverProofSubmitter;
     address fpcFunder;
+    address drip;
   }
 
   function run() external returns (Deployment memory d) {
@@ -128,6 +132,12 @@ contract DeployOxide is Script {
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
     d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
     d.fpcFunder = _deployFpcFunder(i);
+
+    // The registration-fee Drip: it releases to the funder deployed above and nowhere else. Its token is the
+    // funder's input token, which is the portal underlying (DAI on mainnet). The AccountRegistry deployed in the
+    // stack step references this Drip as its immutable fee sink, so on a coordinated redeploy this Drip is deployed
+    // before the registry and its address fed into the registry's constructor.
+    d.drip = address(new Drip(IERC20OZ(address(i.token)), d.fpcFunder, vm.envOr("OXIDE_DRIP_RATE_BPS", uint256(500))));
 
     d.portal = address(
       new OxidePortal(
@@ -180,6 +190,7 @@ contract DeployOxide is Script {
     console.log("OperationExecutor                ", d.operationExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
+    console.log("Drip                             ", d.drip);
     console.log("OxidePortal                        ", d.portal);
 
     _writeManifest(d);
@@ -206,6 +217,7 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    vm.serializeAddress(obj, "drip", d.drip);
     string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }

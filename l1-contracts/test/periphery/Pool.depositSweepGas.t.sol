@@ -33,7 +33,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
     feeStore = new DepositFeeStore();
     sipa = SIPA(
       accountRegistry.deploySIPAContract(
-        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true
+        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true, bytes32(0)
       )
     );
     // Funded here, in a separate tx, so the SIPA's balance slot is already non-zero when a measured sweep starts —

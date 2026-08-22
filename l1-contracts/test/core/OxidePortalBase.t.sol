@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
+import {Drip} from "@periphery/Drip.sol";
 import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -24,6 +26,8 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+// The registry and Drip take the OZ 5.6.1 IERC20, a distinct type from the Aztec-vendored `@oz` one above.
+import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
@@ -37,6 +41,8 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   AccountRegistry internal accountRegistry;
+  OxideAccountFactory internal accountFactory;
+  Drip internal drip;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -64,6 +70,13 @@ abstract contract OxidePortalBase is Test {
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
   address internal constant FPC_FUNDER = address(0xF9C);
+
+  // Registration parameters wired into `accountRegistry`. The fee token is the portal underlying so registration
+  // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee.
+  address internal constant DRIP_RECIPIENT = address(0xD819);
+  uint256 internal constant REGISTRATION_MIN = 10 ether;
+  uint256 internal constant REGISTRATION_FEE = 1 ether;
+  uint256 internal constant DRIP_RATE_BPS = 1000;
 
   /// @dev Zero by default so amount math in the broad suites stays flat; cut suites override it before setUp.
   uint256 internal fpcFundingCut;
@@ -139,7 +152,17 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER);
+    accountFactory = new OxideAccountFactory();
+    drip = new Drip(IERC20OZ(address(underlying)), DRIP_RECIPIENT, DRIP_RATE_BPS);
+    accountRegistry = new AccountRegistry(
+      new MockVerifier(),
+      OWNER,
+      accountFactory,
+      address(drip),
+      IERC20OZ(address(underlying)),
+      REGISTRATION_MIN,
+      REGISTRATION_FEE
+    );
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,

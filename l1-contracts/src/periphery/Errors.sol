@@ -54,6 +54,14 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
+  // ── Drip ──
+  error Drip__ZeroToken();
+  error Drip__ZeroRecipient();
+  error Drip__InvalidRate();
+
+  // ── RegistrationRouter ──
+  error RegistrationRouter__ZeroAmount();
+
   // ── AccountRegistry ──
   error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
   error AccountRegistry__MalformedResolveData();
@@ -78,6 +86,17 @@ library Errors {
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__ZeroFactory();
+  error AccountRegistry__ZeroDrip();
+  error AccountRegistry__ZeroFeeToken();
+  error AccountRegistry__CallerNotSIPA(address caller);
+  error AccountRegistry__RegistrationDataMismatch();
+  error AccountRegistry__FeeTokenMismatch(address token, address feeToken);
+  error AccountRegistry__InvalidConsent(address recovered, address owner);
+  error AccountRegistry__BalanceBelowFloor(uint256 balance, uint256 required);
+  error AccountRegistry__WaiverExpired();
+  error AccountRegistry__WaiverNonceAlreadyUsed();
+  error AccountRegistry__InvalidWaiverSignature();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -87,6 +106,9 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
+  error SIPA__RegistrationSweepRequired();
+  error SIPA__NotRegistrationSIPA();
+  error SIPA__RegistrationDataMismatch();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();

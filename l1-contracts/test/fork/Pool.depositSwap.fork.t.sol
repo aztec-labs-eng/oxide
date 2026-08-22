@@ -185,7 +185,13 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   function _sipa(address _pool, address _feeStore) internal returns (SIPA) {
     return SIPA(
       accountRegistry.deploySIPAContract(
-        keccak256(abi.encode("sipa", sipaNonce++)), makeAddr("recovery"), ROLLUP_VERSION, _pool, _feeStore, true
+        keccak256(abi.encode("sipa", sipaNonce++)),
+        makeAddr("recovery"),
+        ROLLUP_VERSION,
+        _pool,
+        _feeStore,
+        true,
+        bytes32(0)
       )
     );
   }

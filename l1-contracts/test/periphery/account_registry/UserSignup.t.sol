@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -28,8 +29,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   // per field.
   function test_signup_emitsAllCreationEvents() public {
     AccountRegistry.User memory user = _userFixture();
-    AccountRegistry.DomainAuth memory domainAuth =
-      _domainAuth(NAME_HASH, userAddr, nextDomainNonce, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, nextDomainNonce, block.timestamp + 1 days);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.NameClaimed(userAddr, NAME_HASH, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
@@ -110,7 +110,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   function test_signup_revertsWhenAuthBoundToDifferentAddress() public {
     AccountRegistry.User memory user = _userFixture();
     // Authorization issued for userAddr, submitted by userAddr2.
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);
@@ -118,7 +118,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   }
 
   function test_signup_revertsOnExpiredDomainAuth() public {
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp - 1);
+    DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp - 1);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__DomainAuthExpired.selector);
@@ -139,8 +139,7 @@ contract UserSignupTest is AccountRegistryTestBase {
 
   function test_signup_revertsOnDomainAuthFromWrongSigner() public {
     (, uint256 malloryKey) = makeAddrAndKey("mallory");
-    AccountRegistry.DomainAuth memory domainAuth =
-      _domainAuthSignedBy(malloryKey, NAME_HASH, userAddr, 1, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuthSignedBy(malloryKey, NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);
@@ -149,7 +148,7 @@ contract UserSignupTest is AccountRegistryTestBase {
 
   function test_signup_revertsOnDomainAuthForDifferentNameHash() public {
     // Domain auth is for NAME_HASH_2, but the record claims NAME_HASH.
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH_2, userAddr, 1, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(NAME_HASH_2, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);

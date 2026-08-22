@@ -11,13 +11,15 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     uint256 rollupVersion,
     address pool,
     address feeStore,
-    bool resweepable
+    bool resweepable,
+    bytes32 registration
   ) public {
     address predicted = registry.predictSIPA(
-      recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable
+      recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable, registration
     );
-    address deployed =
-      registry.deploySIPAContract(recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable);
+    address deployed = registry.deploySIPAContract(
+      recipientCommitment, recoveryAddress, rollupVersion, pool, feeStore, resweepable, registration
+    );
 
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
@@ -29,6 +31,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertEq(address(deposit.depositPool()), pool);
     assertEq(address(deposit.depositFeeStore()), feeStore);
     assertEq(deposit.resweepable(), resweepable);
+    assertEq(deposit.registration(), registration);
   }
 
   // Salt is constant zero, so the same parameters always map to one address; a second deployment
@@ -38,12 +41,12 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     address recovery = makeAddr("recovery");
 
     registry.deploySIPAContract(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true, bytes32(0)
     );
 
     vm.expectRevert();
     registry.deploySIPAContract(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true, bytes32(0)
     );
   }
 
@@ -52,37 +55,68 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     bytes32 recipientCommitment = keccak256("recipient-commitment");
     address recovery = makeAddr("recovery");
     address base = registry.predictSIPA(
-      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+      recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true, bytes32(0)
     );
 
     assertNotEq(
       registry.predictSIPA(
-        keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+        keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true, bytes32(0)
       ),
       base
     );
     assertNotEq(
       registry.predictSIPA(
-        recipientCommitment, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+        recipientCommitment,
+        address(1),
+        ROLLUP_VERSION,
+        address(depositPool),
+        address(depositFeeStore),
+        true,
+        bytes32(0)
       ),
       base
     );
     assertNotEq(
       registry.predictSIPA(
-        recipientCommitment, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore), true
+        recipientCommitment,
+        recovery,
+        ROLLUP_VERSION + 1,
+        address(depositPool),
+        address(depositFeeStore),
+        true,
+        bytes32(0)
       ),
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore), true),
+      registry.predictSIPA(
+        recipientCommitment, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore), true, bytes32(0)
+      ),
       base
     );
     assertNotEq(
-      registry.predictSIPA(recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(1), true), base
+      registry.predictSIPA(
+        recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(1), true, bytes32(0)
+      ),
+      base
     );
     assertNotEq(
       registry.predictSIPA(
-        recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), false
+        recipientCommitment, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), false, bytes32(0)
+      ),
+      base
+    );
+    // The registration commitment is part of the address, so a plain deposit and a registration for otherwise
+    // identical parameters resolve to different SIPAs.
+    assertNotEq(
+      registry.predictSIPA(
+        recipientCommitment,
+        recovery,
+        ROLLUP_VERSION,
+        address(depositPool),
+        address(depositFeeStore),
+        true,
+        keccak256("registration")
       ),
       base
     );

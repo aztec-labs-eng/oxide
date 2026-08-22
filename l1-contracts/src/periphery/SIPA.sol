@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IAccountRegistry, DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -14,12 +16,12 @@ import {Errors} from "@periphery/Errors.sol";
 /// it is swept into the Aztec L2 by a relayer.
 ///
 /// Each SIPA is an ERC-1167 clone of a single implementation with `Args` embedded in the clone's bytecode as immutable
-/// args (deployed by SIPAFactory), so the CREATE2 address commits to all six values while deployment pays only for
+/// args (deployed by SIPAFactory), so the CREATE2 address commits to all seven values while deployment pays only for
 /// the small proxy.
 contract SIPA {
   using SafeERC20 for IERC20;
 
-  /// @notice The six per-SIPA values baked into each clone's bytecode.
+  /// @notice The seven per-SIPA values baked into each clone's bytecode.
   struct Args {
     bytes32 recipientCommitment;
     address recoveryAddress;
@@ -27,6 +29,10 @@ contract SIPA {
     IDepositPool depositPool;
     address depositFeeStore;
     bool resweepable;
+    /// @notice `0` for a plain deposit; otherwise `keccak256(registrationData)`, committing this SIPA to a name
+    ///         registration. A nonzero `registration` makes the plain `sweep` revert, so only the registration
+    ///         sweep can consume it — a front-runner cannot mark the SIPA swept and brick the name.
+    bytes32 registration;
   }
 
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
@@ -66,11 +72,54 @@ contract SIPA {
     return _args().resweepable;
   }
 
+  function registration() external view returns (bytes32) {
+    return _args().registration;
+  }
+
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the
   ///         per-token fee from the sweep amount (fee amount defined in SIPA's `depositFeeStore`) plus
   ///         whatever subsidy the `subsidyManager` grants.
+  ///
+  ///         A registration SIPA (nonzero `registration`) MUST be swept through the registration overload; this
+  ///         plain path reverts on it, so a front-runner cannot mark it swept and permanently brick the name.
   function sweep(address token, address relayer, address subsidyManager) public {
     Args memory args = _args();
+    require(args.registration == bytes32(0), Errors.SIPA__RegistrationSweepRequired());
+    _forwardDeposit(args, token, relayer, subsidyManager);
+  }
+
+  /// @notice Registration sweep: register the name committed to `registration`, pay the fee to the registry's Drip,
+  ///         then forward the remaining balance through the same `relayedDeposit` a plain sweep makes.
+  ///
+  ///         `registrationData` is the full record the registry writes and MUST hash to this SIPA's `registration`,
+  ///         so the routing keys the payer funded cannot be swapped. `consentSig` and `domainAuth` gate the write in
+  ///         the registry (see `AccountRegistry.register`); `feeWaiver` is an optional operator waiver that skips the
+  ///         fee — an empty signature means none. The registry is read from the SIPA's own deposit pool, so the fee
+  ///         approval only ever reaches the registry the pool trusts.
+  function sweep(
+    address token,
+    address relayer,
+    address subsidyManager,
+    bytes calldata registrationData,
+    bytes calldata consentSig,
+    DomainAuth calldata domainAuth,
+    FeeWaiver calldata feeWaiver
+  ) external {
+    Args memory args = _args();
+    require(args.registration != bytes32(0), Errors.SIPA__NotRegistrationSIPA());
+    require(keccak256(registrationData) == args.registration, Errors.SIPA__RegistrationDataMismatch());
+
+    IAccountRegistry registry = IAccountRegistry(IPoolRegistry(address(args.depositPool)).ACCOUNT_REGISTRY());
+    IERC20(token).forceApprove(address(registry), registry.REGISTRATION_FEE());
+    registry.register(token, registrationData, consentSig, domainAuth, feeWaiver);
+    // Drop any allowance the registry did not pull (waived fee), so no standing approval lingers.
+    IERC20(token).forceApprove(address(registry), 0);
+
+    _forwardDeposit(args, token, relayer, subsidyManager);
+  }
+
+  /// @dev The shared deposit tail: version + single-sweep gate, then hand the whole balance to `relayedDeposit`.
+  function _forwardDeposit(Args memory args, address token, address relayer, address subsidyManager) private {
     require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     if (!args.resweepable) {
       require(!swept, Errors.SIPA__AlreadySwept());

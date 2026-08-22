@@ -76,8 +76,9 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev SIPA for the canonical fixture's derived preimage under an explicit derivation state.
   function _sipaWith(uint256 rollupVersion, address pool, address feeStore) internal view returns (address) {
-    return
-      registry.predictSIPA(FIXTURE_RECIPIENT_COMMITMENT, FIXTURE_RECOVERY_ADDRESS, rollupVersion, pool, feeStore, true);
+    return registry.predictSIPA(
+      FIXTURE_RECIPIENT_COMMITMENT, FIXTURE_RECOVERY_ADDRESS, rollupVersion, pool, feeStore, true, bytes32(0)
+    );
   }
 
   function _response(AccountRegistry.ResolutionPublicInputs memory resolution, address expectedSIPA)
@@ -181,7 +182,8 @@ contract ResolutionTest is AccountRegistryTestBase {
         ROLLUP_VERSION,
         address(depositPool),
         address(depositFeeStore),
-        true
+        true,
+        bytes32(0)
       )
     );
 
@@ -193,7 +195,8 @@ contract ResolutionTest is AccountRegistryTestBase {
         ROLLUP_VERSION,
         address(depositPool),
         address(depositFeeStore),
-        true
+        true,
+        bytes32(0)
       ),
       sipa
     );
@@ -329,7 +332,13 @@ contract ResolutionTest is AccountRegistryTestBase {
 
     address twoG = 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF;
     address expected = registry.predictSIPA(
-      resolution.recipientCommitment, twoG, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
+      resolution.recipientCommitment,
+      twoG,
+      ROLLUP_VERSION,
+      address(depositPool),
+      address(depositFeeStore),
+      true,
+      bytes32(0)
     );
     bytes memory result =
       registry.resolveWithProof(abi.encode(PROOF, _serialize(resolution), expected), abi.encode(NAME_HASH_2));

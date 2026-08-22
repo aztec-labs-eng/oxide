@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
+import {SIPA} from "@periphery/SIPA.sol";
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {Drip} from "@periphery/Drip.sol";
+
+/// @notice Shared fixture for the registration-by-deposit flow. Reuses `OxidePortalBase`'s real Pool + Portal +
+///         AccountRegistry so a registration sweep exercises the full deposit rail, and moves domain ownership to a
+///         key the tests control so claims and waivers can be signed. Every helper builds a coherent registration:
+///         an owner account derived from a bootstrap key, the full record committed by the SIPA address, a consent
+///         signature by that bootstrap key, and a domain-owner claim.
+abstract contract RegistrationTestBase is OxidePortalBase {
+  // secp256k1 generator — a valid public key the registry accepts as the record's routing key.
+  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
+  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
+
+  bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
+    keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+  bytes32 internal constant NAME_CLAIM_TYPEHASH =
+    keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
+  bytes32 internal constant FEE_WAIVER_TYPEHASH =
+    keccak256("FeeWaiver(bytes32 nameHash,address owner,uint256 nonce,uint256 deadline)");
+
+  bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
+  bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
+
+  DepositFeeStore internal feeStore;
+  address internal relayer = makeAddr("relayer");
+  address internal nameResolver = makeAddr("nameResolver");
+
+  address internal regDomainOwner;
+  uint256 internal regDomainOwnerKey;
+
+  // Bootstrap key of the default registrant; `defaultOwner` is its 4337 account.
+  address internal bootstrap;
+  uint256 internal bootstrapKey;
+  address internal defaultOwner;
+
+  uint256 internal nextNonce = 1;
+
+  function setUp() public virtual override {
+    super.setUp();
+    _initialize();
+    feeStore = new DepositFeeStore();
+
+    (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
+    vm.prank(OWNER);
+    accountRegistry.transferDomainOwnership(regDomainOwner);
+
+    (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
+    defaultOwner = accountFactory.predictAccountAddress(bootstrap);
+  }
+
+  // ── record + signatures ──
+
+  function _ownerOf(uint256 _bootstrapKey) internal view returns (address) {
+    return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
+  }
+
+  function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
+    return abi.encode(nameHash, owner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION);
+  }
+
+  function _registrationDataFull(
+    bytes32 nameHash,
+    address owner,
+    AccountRegistry.K1Point memory publicKey,
+    bytes32 l2Address,
+    address resolver,
+    uint256 rollupVersion
+  ) internal pure returns (bytes memory) {
+    return abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion);
+  }
+
+  /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(registrationData, chainId, registry).
+  function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
+    bytes32 digest = keccak256(abi.encode(registrationData, block.chainid, address(accountRegistry)));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
+    return abi.encodePacked(r, s, v);
+  }
+
+  function _domainSeparator() internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(
+        EIP712_DOMAIN_TYPEHASH,
+        keccak256(bytes("Oxide AccountRegistry")),
+        keccak256(bytes("1")),
+        block.chainid,
+        address(accountRegistry)
+      )
+    );
+  }
+
+  function _domainAuth(bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (DomainAuth memory)
+  {
+    return _domainAuthSignedBy(regDomainOwnerKey, nameHash, owner, nonce, deadline);
+  }
+
+  function _domainAuthSignedBy(uint256 signerKey, bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (DomainAuth memory)
+  {
+    bytes32 structHash = keccak256(abi.encode(NAME_CLAIM_TYPEHASH, nameHash, owner, nonce, deadline));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, digest);
+    return DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+  }
+
+  function _waiver(bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (FeeWaiver memory)
+  {
+    return _waiverSignedBy(regDomainOwnerKey, nameHash, owner, nonce, deadline);
+  }
+
+  function _waiverSignedBy(uint256 signerKey, bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (FeeWaiver memory)
+  {
+    bytes32 structHash = keccak256(abi.encode(FEE_WAIVER_TYPEHASH, nameHash, owner, nonce, deadline));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, digest);
+    return FeeWaiver({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+  }
+
+  function _noWaiver() internal pure returns (FeeWaiver memory w) {
+    w.signature = "";
+  }
+
+  // ── SIPA deployment + funding ──
+
+  function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPA) {
+    return SIPA(
+      accountRegistry.deploySIPAContract(
+        keccak256("recipientCommitment"),
+        makeAddr("recovery"),
+        ROLLUP_VERSION,
+        address(pool),
+        address(feeStore),
+        true,
+        keccak256(registrationData)
+      )
+    );
+  }
+
+  function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPA sipa) {
+    sipa = _deployRegistrationSIPA(registrationData);
+    underlying.mint(address(sipa), amount);
+  }
+
+  /// @dev A single-external-call registration sweep, so tests keep a shallow stack and `vm.expectRevert` targets the
+  ///      sweep directly.
+  function _sweepRegistration(
+    SIPA sipa,
+    bytes memory registrationData,
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    FeeWaiver memory feeWaiver
+  ) internal {
+    sipa.sweep(
+      address(underlying), relayer, address(depositSubsidyManager), registrationData, consentSig, domainAuth, feeWaiver
+    );
+  }
+}

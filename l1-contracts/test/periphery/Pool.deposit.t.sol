@@ -211,7 +211,8 @@ contract PoolDepositTest is OxidePortalBase {
         rollupVersion: ROLLUP_VERSION,
         depositPool: IDepositPool(address(pool)),
         depositFeeStore: address(feeStore),
-        resweepable: true
+        resweepable: true,
+        registration: bytes32(0)
       })
     );
     SIPA impostor =
@@ -267,7 +268,7 @@ contract PoolDepositTest is OxidePortalBase {
   function _sipa(address _feeStore) internal returns (SIPA) {
     return SIPA(
       accountRegistry.deploySIPAContract(
-        RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(pool), _feeStore, true
+        RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(pool), _feeStore, true, bytes32(0)
       )
     );
   }

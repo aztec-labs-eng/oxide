@@ -90,7 +90,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
 
     sipa = SIPA(
       accountRegistry.deploySIPAContract(
-        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true
+        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true, bytes32(0)
       )
     );
     // Fund in setUp (a separate tx) so the SIPA balance slots' EIP-2200 original values are non-zero in the test

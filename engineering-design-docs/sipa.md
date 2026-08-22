@@ -295,6 +295,8 @@ contract SIPA {
         IDepositPool depositPool;
         address depositFeeStore;
         bool resweepable;
+        // 0 for a plain deposit; else keccak256(registrationData) — see "Registration by deposit".
+        bytes32 registration;
     }
 
     mapping(bytes32 => bool) usedNonces;
@@ -348,6 +350,32 @@ contract SIPA {
 }
 
 ```
+
+### Registration by deposit
+
+A name is registered by depositing to a SIPA whose address commits to the name, its owner, and the owner's consent. The `registration` arg is `keccak256(registrationData)`, where `registrationData` is the full record the registry writes: `abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion)`. Because the SIPA address commits to that hash, a variant with swapped routing keys is a different address the payer never funded.
+
+`SIPA.sweep` has a second form for these SIPAs:
+
+```solidity
+function sweep(
+    address token,
+    address relayer,
+    address subsidyManager,
+    bytes registrationData,
+    bytes consentSig,
+    DomainAuth domainAuth,
+    FeeWaiver feeWaiver
+);
+```
+
+It reverts unless `keccak256(registrationData) == args.registration`, reads the `AccountRegistry` from its own deposit pool, approves the registry for the fee, calls `AccountRegistry.register`, then forwards the remainder through `relayedDeposit` exactly as a plain sweep does. When `registration` is nonzero the plain three-argument `sweep` reverts, so a front-runner cannot mark the SIPA swept with a plain deposit and brick the name.
+
+`AccountRegistry.register(token, registrationData, consentSig, domainAuth, feeWaiver)` authenticates the caller as one of its own SIPA clones and that `registrationData` hashes to that clone's `registration`; requires `token == FEE_TOKEN` (the funder's input token — DAI on mainnet — so the fee cannot strand); checks `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner`; enforces `balance >= REGISTRATION_MIN + REGISTRATION_FEE`; sends `REGISTRATION_FEE` to the `Drip`; consumes the `domainAuth` claim; and writes the whole record, so the name resolves immediately. An operator-signed `FeeWaiver` over `(nameHash, owner)` — a separate EIP-712 signature from `domainAuth`, single-use per nonce with a deadline — drops the fee term from the floor and skips the transfer; the floor and bridge still apply.
+
+The `Drip` is immutable: it holds registration fees and releases a fixed fraction of its balance per day to one recipient — the FPC beneficiary (the funder), a constructor arg — with no setter, withdraw, or drain path. The registry references one `Drip`, also a constructor arg, exactly as `OxidePortal` fixes its own `FPC_FUNDER`. A fee can only ever flow fee → Drip → funder → L2. To move the beneficiary on an FPC roll, deploy a new Drip and a registry pointing at it; the old Drip finishes vesting into the old funder.
+
+`RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the registry, and sweeps with the caller as relayer. It holds no authority; the registry re-verifies everything.
 
 ### Relayer
 
