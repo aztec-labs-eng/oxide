@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -40,7 +40,7 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   AccountRegistry internal accountRegistry;
-  OxideAccountFactory internal accountFactory;
+  IOxideAccountFactory internal accountFactory;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -150,7 +150,7 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    accountFactory = new OxideAccountFactory();
+    accountFactory = _deployAccountFactory();
     accountRegistry = new AccountRegistry(
       new MockVerifier(),
       OWNER,
@@ -189,6 +189,13 @@ abstract contract OxidePortalBase is Test {
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  /// @dev The account factory the registry binds to. A placeholder here — the core suites never register, and a real
+  ///      `OxideAccountFactory` would pull its WebAuthn dependency into the coverage compile. `RegistrationTestBase`
+  ///      overrides this with a real factory (that suite is out of the coverage compile).
+  function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {
+    return IOxideAccountFactory(makeAddr("placeholderAccountFactory"));
   }
 
   function _setupOutbox() internal virtual {

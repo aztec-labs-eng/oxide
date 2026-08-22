@@ -6,6 +6,8 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPA} from "@periphery/SIPA.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
 /// @notice Shared fixture for the registration-by-deposit flow. Reuses `OxidePortalBase`'s real Pool + Portal +
 ///         AccountRegistry so a registration sweep exercises the full deposit rail, and moves domain ownership to a
@@ -54,6 +56,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
     defaultOwner = accountFactory.predictAccountAddress(bootstrap);
+  }
+
+  /// @dev The registration suites drive `register`, which deploys the owner account, so they need a real factory.
+  function _deployAccountFactory() internal override returns (IOxideAccountFactory) {
+    return new OxideAccountFactory();
   }
 
   // ── record + signatures ──

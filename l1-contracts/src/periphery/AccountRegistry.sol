@@ -7,7 +7,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
-import {OxideAccountFactory} from "./OxideAccountFactory.sol";
+import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
@@ -145,8 +145,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @notice The 4337 account factory whose `predictAccountAddress` maps a bootstrap key to its owner account. This
   ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
-  ///         account address.
-  OxideAccountFactory public immutable FACTORY;
+  ///         account address. Typed as the leaf `IOxideAccountFactory` so the registry does not pull the factory's
+  ///         WebAuthn dependency into the coverage compile (see the interface).
+  IOxideAccountFactory public immutable FACTORY;
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so
   ///         the fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
@@ -170,7 +171,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   constructor(
     IVerifier _verifier,
     address _domainOwner,
-    OxideAccountFactory _factory,
+    IOxideAccountFactory _factory,
     address _initialBeneficiary,
     IERC20 _feeToken,
     uint256 _registrationMin,
