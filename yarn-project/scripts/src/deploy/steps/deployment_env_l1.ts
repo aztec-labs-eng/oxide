@@ -81,17 +81,34 @@ export async function run(opts?: StepOpts): Promise<void> {
     wallet,
     publicClient,
   );
+
+  // The AccountRegistry's registration path deploys each owner's 4337 account through this factory and its
+  // constructor binds to it, so the factory is deployed first and on every profile — even where account abstraction
+  // is otherwise not provisioned. The paymaster below reuses this same factory.
+  const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
+
+  // Registration-fee wiring. The fee is paid in the shared bridge underlying (the funder's input token). The
+  // beneficiary allowlist is seeded with the operator as id 0; the operator adds the real FPC funder via
+  // `addBeneficiary` once the per-version funder exists, and registrations then select that id. Floor/fee amounts
+  // come from flags (default 0).
+  const feeToken = (await state.token()) as Address;
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
   const { accountRegistry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
     wallet,
     publicClient,
     resolverProofVerifier,
     domainOwner,
+    accountFactory,
+    domainOwner,
+    feeToken,
+    registrationMin,
+    registrationFee,
   );
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
-  let accountFactory: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
     entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
@@ -110,10 +127,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     const bundler = privateKeyToAccount(bundlerKey as Hex).address;
 
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
-    accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
     console.error(
-      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address sentinels.`,
+      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address paymaster/entryPoint sentinels.`,
     );
   }
 
@@ -166,11 +182,34 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const twoAddr = (a: Address, b: Address): Hex =>
-    encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
+  // AccountRegistry ctor: (verifier, domainOwner, factory, feeBeneficiary, feeToken, registrationMin, registrationFee).
+  const registryCtorArgs = (
+    verifier: Address,
+    owner: Address,
+    factory: Address,
+    beneficiary: Address,
+    token: Address,
+    min: bigint,
+    fee: bigint,
+  ): Hex =>
+    encodeAbiParameters(
+      [
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'uint256' },
+        { type: 'uint256' },
+      ],
+      [verifier, owner, factory, beneficiary, token, min, fee],
+    );
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
+  const feeToken = (await state.token()) as Address;
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
 
   const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
@@ -199,7 +238,15 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   if (contracts.sipaFactory) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
     forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-      ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
+      ctorArgs: registryCtorArgs(
+        contracts.resolverProofVerifier as Address,
+        domainOwner,
+        contracts.accountFactory as Address,
+        domainOwner,
+        feeToken,
+        registrationMin,
+        registrationFee,
+      ),
       library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
     });
   }

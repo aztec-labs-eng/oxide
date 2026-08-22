@@ -124,6 +124,9 @@ export async function getUser(
   } as any)) as UserArg;
 }
 
+/** The zero `registration` — a plain deposit SIPA, committing to no name registration. */
+const PLAIN_DEPOSIT_REGISTRATION = `0x${'0'.repeat(64)}` as Hex;
+
 /** Creation args that fix a SIPA's deterministic create2 address. */
 export interface SipaDeployArgs {
   recipientCommitment: Hex;
@@ -132,6 +135,8 @@ export interface SipaDeployArgs {
   depositPool: Address;
   depositFeeStore: Address;
   resweepable: boolean;
+  /** `keccak256(registrationData)` for a registration SIPA; omitted (zero) for a plain deposit. */
+  registration?: Hex;
 }
 
 export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
@@ -145,6 +150,7 @@ export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
       args.depositPool,
       args.depositFeeStore,
       args.resweepable,
+      args.registration ?? PLAIN_DEPOSIT_REGISTRATION,
     ],
   });
 }
@@ -202,12 +208,21 @@ export async function predictSIPA(
   depositPool: Address,
   depositFeeStore: Address,
   resweepable: boolean,
+  registration: Hex = PLAIN_DEPOSIT_REGISTRATION,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
-    args: [recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+    args: [
+      recipientCommitment,
+      recoveryAddress,
+      rollupVersion,
+      depositPool,
+      depositFeeStore,
+      resweepable,
+      registration,
+    ],
   } as any)) as Address;
 }
 

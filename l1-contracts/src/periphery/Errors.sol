@@ -54,11 +54,6 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
-  // ── Drip ──
-  error Drip__ZeroToken();
-  error Drip__ZeroRecipient();
-  error Drip__InvalidRate();
-
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
@@ -87,7 +82,8 @@ library Errors {
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
   error AccountRegistry__ZeroFactory();
-  error AccountRegistry__ZeroDrip();
+  error AccountRegistry__ZeroBeneficiary();
+  error AccountRegistry__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
   error AccountRegistry__ZeroFeeToken();
   error AccountRegistry__CallerNotSIPA(address caller);
   error AccountRegistry__RegistrationDataMismatch();

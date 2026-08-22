@@ -6,7 +6,6 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPA} from "@periphery/SIPA.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {Drip} from "@periphery/Drip.sol";
 
 /// @notice Shared fixture for the registration-by-deposit flow. Reuses `OxidePortalBase`'s real Pool + Portal +
 ///         AccountRegistry so a registration sweep exercises the full deposit rail, and moves domain ownership to a
@@ -27,6 +26,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
+  // The registry's initial allowlisted funder (seeded as `FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
+  uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
   DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
@@ -62,7 +63,15 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   }
 
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(nameHash, owner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION);
+    return abi.encode(
+      nameHash,
+      owner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      nameResolver,
+      ROLLUP_VERSION,
+      DEFAULT_BENEFICIARY_ID
+    );
   }
 
   function _registrationDataFull(
@@ -71,9 +80,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     AccountRegistry.K1Point memory publicKey,
     bytes32 l2Address,
     address resolver,
-    uint256 rollupVersion
+    uint256 rollupVersion,
+    uint256 beneficiaryId
   ) internal pure returns (bytes memory) {
-    return abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion);
+    return abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId);
   }
 
   /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(registrationData, chainId, registry).

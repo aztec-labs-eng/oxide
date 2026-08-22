@@ -88,8 +88,8 @@ contract SIPA {
     _forwardDeposit(args, token, relayer, subsidyManager);
   }
 
-  /// @notice Registration sweep: register the name committed to `registration`, pay the fee to the registry's Drip,
-  ///         then forward the remaining balance through the same `relayedDeposit` a plain sweep makes.
+  /// @notice Registration sweep: register the name committed to `registration`, pay the fee to the beneficiary its
+  ///         record selects, then forward the remaining balance through the same `relayedDeposit` a plain sweep makes.
   ///
   ///         `registrationData` is the full record the registry writes and MUST hash to this SIPA's `registration`,
   ///         so the routing keys the payer funded cannot be swapped. `consentSig` and `domainAuth` gate the write in

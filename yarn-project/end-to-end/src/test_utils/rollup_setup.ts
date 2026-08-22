@@ -190,6 +190,14 @@ export class RollupSetup {
       publicClient,
       verifier,
       l1Client.account.address,
+      // These e2e paths exercise resolution/deposit, not registration-by-deposit, so the registration wiring
+      // (factory, fee beneficiary, fee token, floor, fee) is placeholder-only: the deployer address as a non-zero
+      // stand-in and zero amounts.
+      l1Client.account.address,
+      l1Client.account.address,
+      l1Client.account.address,
+      0n,
+      0n,
     );
     return EthAddress.fromString(accountRegistry);
   }

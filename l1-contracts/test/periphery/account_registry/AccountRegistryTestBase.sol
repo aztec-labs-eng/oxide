@@ -10,7 +10,6 @@ import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
-import {Drip} from "@periphery/Drip.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -64,15 +63,14 @@ abstract contract AccountRegistryTestBase is Test {
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
   OxideAccountFactory internal accountFactory;
-  Drip internal drip;
   TestERC20 internal feeToken;
 
   // Registration constants for the test registry: the fee token is a local TestERC20, the floor and fee are round
-  // numbers well above the pool's deposit fee.
-  address internal dripRecipient = makeAddr("fpcFunder");
+  // numbers well above the pool's deposit fee. `feeBeneficiary` is the registry's initial allowlisted funder
+  // (beneficiary id 0).
+  address internal feeBeneficiary = makeAddr("fpcFunder");
   uint256 internal constant REGISTRATION_MIN = 10 ether;
   uint256 internal constant REGISTRATION_FEE = 1 ether;
-  uint256 internal constant DRIP_RATE_BPS = 1000;
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
@@ -100,12 +98,11 @@ abstract contract AccountRegistryTestBase is Test {
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
     feeToken = new TestERC20("Fee", "FEE", address(this));
-    drip = new Drip(IERC20(address(feeToken)), dripRecipient, DRIP_RATE_BPS);
     registry = new AccountRegistry(
       verifier,
       domainOwner,
       accountFactory,
-      address(drip),
+      feeBeneficiary,
       IERC20(address(feeToken)),
       REGISTRATION_MIN,
       REGISTRATION_FEE

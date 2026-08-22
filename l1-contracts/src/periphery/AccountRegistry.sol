@@ -147,39 +147,46 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
   ///         account address.
   OxideAccountFactory public immutable FACTORY;
-  /// @notice The Drip the registration fee flows to; it releases to the FPC beneficiary and nowhere else.
-  address public immutable DRIP;
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so
   ///         the fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
   /// @notice The minimum balance that must remain after the fee to fund the bridge; sized at deploy above the pool's
   ///         deposit fee, so the registration fee never eats what `relayedDeposit` must bridge.
   uint256 public immutable REGISTRATION_MIN;
-  /// @notice The fee a paid registration sends to the Drip.
+  /// @notice The fee a paid registration sends to the selected beneficiary.
   uint256 public immutable REGISTRATION_FEE;
 
+  /// @notice Operator-curated allowlist of fee beneficiaries (the FPC funders), keyed by an incrementing id. Each
+  ///         registration selects one by the `beneficiaryId` in its signed record, and the fee transfers straight to
+  ///         it. Add-only: a registration commits to an id in its SIPA address, so removing an entry would brick every
+  ///         registration bound to it.
+  mapping(uint256 => address) public beneficiaries;
+  /// @notice The id the next `addBeneficiary` assigns; also the count of beneficiaries added so far.
+  uint256 public nextBeneficiaryId;
+
   event FeeWaived(address indexed owner, bytes32 indexed nameHash, uint256 nonce, uint256 deadline);
+  event BeneficiaryAdded(uint256 indexed beneficiaryId, address indexed beneficiary);
 
   constructor(
     IVerifier _verifier,
     address _domainOwner,
     OxideAccountFactory _factory,
-    address _drip,
+    address _initialBeneficiary,
     IERC20 _feeToken,
     uint256 _registrationMin,
     uint256 _registrationFee
   ) EIP712("Oxide AccountRegistry", "1") {
     require(address(_factory) != address(0), Errors.AccountRegistry__ZeroFactory());
-    require(_drip != address(0), Errors.AccountRegistry__ZeroDrip());
     require(address(_feeToken) != address(0), Errors.AccountRegistry__ZeroFeeToken());
     verifier = _verifier;
     domainOwner = _domainOwner;
     sipaImplementation = address(new SIPA());
     FACTORY = _factory;
-    DRIP = _drip;
     FEE_TOKEN = _feeToken;
     REGISTRATION_MIN = _registrationMin;
     REGISTRATION_FEE = _registrationFee;
+    // Seed the allowlist with the initial funder as beneficiary id 0; the zero-address guard is in `_addBeneficiary`.
+    _addBeneficiary(_initialBeneficiary);
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -189,6 +196,22 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   function transferDomainOwnership(address newDomainOwner) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     domainOwner = newDomainOwner;
+  }
+
+  /// @notice Add a fee beneficiary (an FPC funder) to the allowlist and return its id. Domain-owner gated and
+  ///         add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never removed —
+  ///         that would brick every registration bound to it. On an FPC roll the operator adds the new funder here and
+  ///         new registrations select it, with no registry redeploy.
+  function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    beneficiaryId = _addBeneficiary(beneficiary);
+  }
+
+  function _addBeneficiary(address beneficiary) internal returns (uint256 beneficiaryId) {
+    require(beneficiary != address(0), Errors.AccountRegistry__ZeroBeneficiary());
+    beneficiaryId = nextBeneficiaryId++;
+    beneficiaries[beneficiaryId] = beneficiary;
+    emit BeneficiaryAdded(beneficiaryId, beneficiary);
   }
 
   // ---------------------------------------------------------------------------
@@ -422,7 +445,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev The full record a registration SIPA commits to, ABI-encoded as `registrationData` in this exact field
   ///      order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name resolve for inbound
-  ///      payments the instant it is written, with no follow-up L1 writes.
+  ///      payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` selects the allowlisted
+  ///      funder the fee flows to; committing it to the record binds it to the SIPA address and the consent signature,
+  ///      so a relayer cannot redirect the fee.
   struct RegistrationRecord {
     bytes32 nameHash;
     address owner;
@@ -430,6 +455,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bytes32 l2Address;
     address resolver;
     uint256 rollupVersion;
+    uint256 beneficiaryId;
   }
 
   /// @notice Register a name from a funded registration SIPA. Only a registry-deployed SIPA clone whose
@@ -452,8 +478,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     require(r.nameHash != bytes32(0), Errors.AccountRegistry__EmptyNameHash());
 
     // 3. consentSig binds the full record, the chain, and this registry, and recovers to a bootstrap key whose
-    //    predicted account is the record's owner.
-    address ownerAccount = FACTORY.predictAccountAddress(ECDSA.recover(_consentDigest(registrationData), consentSig));
+    //    predicted account is the record's owner. The recovered key is reused to deploy that account in step 10.
+    address bootstrapKey = ECDSA.recover(_consentDigest(registrationData), consentSig);
+    address ownerAccount = FACTORY.predictAccountAddress(bootstrapKey);
     require(ownerAccount == r.owner, Errors.AccountRegistry__InvalidConsent(ownerAccount, r.owner));
 
     // 4. The claim consumed in step 8 binds (nameHash, owner), so a claim for another name cannot register this one.
@@ -462,13 +489,16 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     require(users[r.owner].nameHash == bytes32(0), Errors.AccountRegistry__UserAlreadyExists());
     _isValidPublicKey(r.publicKey);
 
-    // 5 + 6. A valid waiver drops the fee from both the floor and the transfer; the bridge minimum still applies.
+    // 5 + 6. A valid waiver drops the fee from both the floor and the transfer; the bridge minimum still applies. The
+    //    fee flows to the allowlisted beneficiary the signed record selects, so a relayer cannot redirect it.
     uint256 fee = _consumeFeeWaiverIfPresent(r.nameHash, r.owner, feeWaiver) ? 0 : REGISTRATION_FEE;
     uint256 balance = FEE_TOKEN.balanceOf(msg.sender);
     uint256 floor = REGISTRATION_MIN + fee;
     require(balance >= floor, Errors.AccountRegistry__BalanceBelowFloor(balance, floor));
     if (fee > 0) {
-      FEE_TOKEN.safeTransferFrom(msg.sender, DRIP, fee);
+      address beneficiary = beneficiaries[r.beneficiaryId];
+      require(beneficiary != address(0), Errors.AccountRegistry__BeneficiaryNotAllowlisted(r.beneficiaryId));
+      FEE_TOKEN.safeTransferFrom(msg.sender, beneficiary, fee);
     }
 
     // 8. Consume the claim: deadline, nonce burn, domain-owner signature, and the NameClaimed event, on-chain forever.
@@ -476,6 +506,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
     // 9. Write the whole record from the signed payload.
     _writeRegistration(r);
+
+    // 10. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
+    //     factory is idempotent, but the code check skips the external call for an already-deployed account.
+    if (r.owner.code.length == 0) {
+      FACTORY.deploy(bootstrapKey);
+    }
   }
 
   /// @dev The consent digest: `keccak256(registrationData, chainId, registryAddress)`. Binding the chain and this

@@ -422,6 +422,13 @@ async function deployDepositL1(
     publicClient,
     verifier,
     l1Client.account.address,
+    // Deposit-relayer e2e: registration-by-deposit is not exercised, so the factory and fee beneficiary are the
+    // deployer as non-zero stand-ins, the fee token is the deployed test token, and floor/fee are zero.
+    l1Client.account.address,
+    l1Client.account.address,
+    token,
+    0n,
+    0n,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(

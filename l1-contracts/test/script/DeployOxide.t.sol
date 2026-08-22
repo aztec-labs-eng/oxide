@@ -8,7 +8,6 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {Drip} from "@periphery/Drip.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
@@ -50,10 +49,6 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));
-    // The Drip releases the registration fee to the funder and nowhere else, over the funder's input token.
-    assertEq(Drip(d.drip).RECIPIENT(), d.fpcFunder);
-    assertEq(address(Drip(d.drip).TOKEN()), address(underlying));
-    assertEq(Drip(d.drip).RELEASE_BPS_PER_DAY(), 500);
     (uint128 approximateMinProfit, uint128 max, uint128 minFee) =
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);

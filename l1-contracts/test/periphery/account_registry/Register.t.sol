@@ -48,8 +48,8 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(u.publicKey.y, G_Y);
     assertEq(u.resolver, nameResolver);
 
-    // Fee went to the Drip; the remainder bridged; the relayer got the deposit fee; nothing lingered in the SIPA.
-    assertEq(underlying.balanceOf(address(drip)), REGISTRATION_FEE);
+    // Fee went to the beneficiary; the remainder bridged; the relayer got the deposit fee; nothing lingered in SIPA.
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
     assertEq(underlying.balanceOf(relayer), depositFee);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
     assertEq(underlying.balanceOf(address(sipa)), 0);
@@ -115,7 +115,13 @@ contract RegisterTest is RegistrationTestBase {
 
     // A relayer/front-runner rebuilds the record with a different L2 routing address, keeping the owner.
     bytes memory swapped = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), keccak256("attacker-l2"), nameResolver, ROLLUP_VERSION
+      NAME_HASH,
+      defaultOwner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      keccak256("attacker-l2"),
+      nameResolver,
+      ROLLUP_VERSION,
+      DEFAULT_BENEFICIARY_ID
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -129,7 +135,13 @@ contract RegisterTest is RegistrationTestBase {
     // The attacker instead builds a *fresh* SIPA that commits to the swapped record — a different address the payer
     // never funded — and reuses the victim's consent signature.
     bytes memory swapped = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), keccak256("attacker-l2"), nameResolver, ROLLUP_VERSION
+      NAME_HASH,
+      defaultOwner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      keccak256("attacker-l2"),
+      nameResolver,
+      ROLLUP_VERSION,
+      DEFAULT_BENEFICIARY_ID
     );
     SIPA attackerSipa = _deployAndFund(swapped, DEPOSIT);
 
@@ -281,9 +293,10 @@ contract RegisterTest is RegistrationTestBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), registrationData, consent, auth, waiver);
 
-    // No fee reached the Drip; the whole deposit (less the pool deposit fee) bridged, and the name is registered.
+    // No fee reached the beneficiary; the whole deposit (less the pool deposit fee) bridged, and the name is
+    // registered.
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(address(drip)), 0);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
   }
 
@@ -370,5 +383,86 @@ contract RegisterTest is RegistrationTestBase {
 
     vm.expectRevert(Errors.SIPA__RegistrationDataMismatch.selector);
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), other, consent, auth, _noWaiver());
+  }
+
+  // ── owner-account deploy at registration (step 10) ──
+
+  function test_deploysOwnerAccountAtRegistration() external {
+    assertEq(defaultOwner.code.length, 0, "owner account not deployed yet");
+
+    _sweepDefault();
+
+    // The account is live at exactly the factory's prediction for the bootstrap key, so its XMTP binding and later
+    // ops have a deployed account to target.
+    assertGt(defaultOwner.code.length, 0, "owner account deployed at registration");
+    assertEq(defaultOwner, accountFactory.predictAccountAddress(bootstrap));
+  }
+
+  function test_predeployedOwnerAccountIsNoOp() external {
+    // Pre-deploying the account makes step 10 a no-op: registration still succeeds and the account is not redeployed.
+    accountFactory.deploy(bootstrap);
+    bytes32 codeHashBefore = defaultOwner.codehash;
+
+    _sweepDefault();
+
+    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
+    assertEq(defaultOwner.codehash, codeHashBefore, "account not redeployed");
+  }
+
+  // ── beneficiary allowlist + per-registration selection ──
+
+  function test_feeRoutesToSelectedBeneficiary() external {
+    // The operator allowlists a second funder; a registration selecting it routes the fee there, not to id 0.
+    address funder2 = makeAddr("funder2");
+    vm.prank(regDomainOwner);
+    uint256 id = accountRegistry.addBeneficiary(funder2);
+
+    bytes memory registrationData = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+    );
+    SIPA sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+  }
+
+  function test_unallowlistedBeneficiaryReverts() external {
+    uint256 badId = 999; // never added to the allowlist
+    bytes memory registrationData = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
+    );
+    SIPA sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__BeneficiaryNotAllowlisted.selector, badId));
+    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+  }
+
+  function test_swappedBeneficiaryIdOnFundedSIPAReverts() external {
+    // A relayer tries to redirect the fee to a different allowlisted funder on the already-funded SIPA.
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner); // id 0
+    SIPA sipa = _deployAndFund(registrationData, DEPOSIT);
+
+    vm.prank(regDomainOwner);
+    uint256 id2 = accountRegistry.addBeneficiary(makeAddr("funder2"));
+    bytes memory swapped = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id2
+    );
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    // The funded SIPA committed to the id-0 record's hash, so swapped-id data never matches it.
+    vm.expectRevert(Errors.SIPA__RegistrationDataMismatch.selector);
+    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), swapped, consent, auth, _noWaiver());
+  }
+
+  function test_addBeneficiaryOnlyDomainOwner() external {
+    vm.expectRevert(Errors.AccountRegistry__NotDomainOwner.selector);
+    accountRegistry.addBeneficiary(makeAddr("funder2"));
   }
 }
