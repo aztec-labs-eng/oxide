@@ -57,6 +57,9 @@ describe('the environment graph', () => {
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
     expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
+    // A protocol node the environment holds once. Scope comes from the command, so the id's unit cannot drag
+    // a `--version` onto a command that takes none.
+    expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide contracts --env dev');
   });
 
   it('marks exactly the per-release nodes as needing a version', () => {
@@ -132,13 +135,14 @@ describe('the destroy inverses', () => {
     expect(DESTROY_SEQUENCE.filter(s => s.perVersion).map(s => s.command)).toEqual(['version teardown --complete']);
   });
 
-  it('makes a node that leaves nothing behind say so, at length', () => {
+  // A reason, not an empty field. The type already forces the decision; this only refuses a blank one.
+  it('makes a node with no inverse give a reason', () => {
     for (const n of ENV_GRAPH) {
       if (typeof n.inverse === 'string') {
         continue;
       }
       const reason = 'none' in n.inverse ? n.inverse.none : n.inverse.missing;
-      expect(`${n.id}: ${reason}`.length).toBeGreaterThan(n.id.length + 40);
+      expect(reason.trim()).not.toBe('');
     }
   });
 

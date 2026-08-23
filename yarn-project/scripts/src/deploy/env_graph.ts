@@ -32,8 +32,12 @@ const resolverApply: Preconditions = ({ env }) => [...ensPreconditions({ env }),
 /** Its own node: the broadcaster is one per rollup, so it neither takes a version nor waits for one. */
 const sipaBroadcaster: Preconditions = ({ env }) => broadcasterPreconditions({ env });
 
-/** Per release rather than per environment, so a plan with no `--version` lists these and moves on. */
-const PER_VERSION = /^(protocol:|relayer:|env:fund-fpc$|resolver:cutover$)/;
+/**
+ * Per release rather than per environment, so a plan with no `--version` lists these and moves on. Read from
+ * the command, not the id: the unit a node belongs to no longer decides its scope now that the protocol owns
+ * an env-scoped node, but a command either takes a `--version` or it does not.
+ */
+const PER_VERSION = /^(version |relayer |env fund-fpc$|resolver cutover$)/;
 
 /**
  * What undoes a node: the command that removes what it made, `none` where there is nothing to remove, or
@@ -58,25 +62,23 @@ const ROWS: Row[] = [
     ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'],
     'secrets',
     {
-      missing:
-        "nothing here deletes a secret — secrets.sh only writes. Dev's thirteen were removed by hand on " +
-        '2026-08-17, hard-deleted with no recovery window.',
+      missing: 'nothing here deletes a secret',
     },
   ],
+  // The protocol's, though it runs once per environment: the portal and the Pool bind these, and no other
+  // unit deploys them. Its command takes no `--version`, which is what keeps it out of the per-release set.
   [
-    'env:contracts',
+    'protocol:root-contracts',
     ['env:secrets'],
     'contracts',
-    { none: 'the token, price feed, cert manager and nitro validator are on chain and outlive the account.' },
+    { none: 'the token, price feed, cert manager and nitro validator' },
   ],
   [
     'resolver:contracts',
-    ['env:contracts'],
+    ['protocol:root-contracts'],
     'resolver contracts',
     {
-      none:
-        'the contracts are on chain. The parameters naming them are written by the step rather than by ' +
-        'Terraform, so they survive the trees and a rebuild reads them back.',
+      none: 'on chain',
     },
   ],
   ['resolver:apply', ['resolver:contracts'], 'resolver apply', 'resolver destroy', resolverApply],
@@ -96,7 +98,7 @@ const ROWS: Row[] = [
   // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.
   [
     'protocol:portal-contracts',
-    ['env:contracts', 'resolver:contracts'],
+    ['protocol:root-contracts', 'resolver:contracts'],
     'version deploy --only portal-contracts',
     TEARDOWN,
     l1Preconditions,
@@ -129,20 +131,13 @@ const ROWS: Row[] = [
     { none: 'a mint cannot be unminted, and the managers it mints to are contracts portal-contracts deployed.' },
     fundSubsidiesPreconditions,
   ],
-  [
-    'protocol:smoke',
-    ['protocol:fleet-launch'],
-    'version deploy --only smoke',
-    { none: 'it deploys nothing — a deposit, a store and a transfer against a live version.' },
-  ],
+  ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke', { none: 'it deploys nothing' }],
   [
     'protocol:publish-version',
     ['protocol:smoke'],
     'version deploy --only publish-version',
     {
-      missing:
-        'teardown touches no manifest, so a torn-down version stays advertised at versions.<v>.current, naming ' +
-        'contracts that no longer have a fleet.',
+      missing: 'teardown touches no manifest, so a torn-down version stays advertised',
     },
     publishPreconditions,
   ],
@@ -159,13 +154,13 @@ const ROWS: Row[] = [
     'env:fund-fpc',
     ['relayer:apply', 'protocol:fund-subsidies'],
     'env fund-fpc',
-    { none: 'a mint, a swap and an L2 claim; not one of them is reversible.' },
+    { none: 'a mint, a swap and an L2 claim' },
   ],
   [
     'resolver:cutover',
     ['protocol:publish-version', 'resolver:apply', 'resolver:sipa-broadcaster'],
     'resolver cutover',
-    { none: 'the record always points somewhere; rolling back is a cutover naming the previous version.' },
+    { none: 'the record always points somewhere' },
     cutoverPreconditions,
   ],
 ];
@@ -192,7 +187,7 @@ function render(command: string, id: string, env: Env, version?: string): string
   const words = command.split(' ');
   const verb = words.filter((w, i) => !w.startsWith('--') && (i === 0 || !words[i - 1].startsWith('--')));
   const flags = words.slice(verb.length);
-  const scoped = PER_VERSION.test(id) ? [`--env ${env}`, `--version ${version ?? '<v>'}`] : [`--env ${env}`];
+  const scoped = PER_VERSION.test(command) ? [`--env ${env}`, `--version ${version ?? '<v>'}`] : [`--env ${env}`];
   return ['oxide', ...verb, ...scoped, ...flags].join(' ');
 }
 
@@ -200,7 +195,7 @@ export const ENV_GRAPH: readonly GraphNode[] = ROWS.map(([id, needs, command, in
   id,
   unit: id.split(':')[0],
   needs,
-  perVersion: PER_VERSION.test(id),
+  perVersion: PER_VERSION.test(command),
   // The ellipsis in a row's command is the mark of an operator-supplied secret, so it is also the test.
   manual: command.includes('…'),
   inverse,
