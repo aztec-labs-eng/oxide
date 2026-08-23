@@ -15,15 +15,19 @@ import { extractSipaBroadcasts, sipaBroadcastEventSelector } from '@oxide/oxide-
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
+import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Address,
   type PublicClient,
   type WalletClient,
   bytesToHex,
   createPublicClient,
+  createTestClient,
   createWalletClient,
   decodeAbiParameters,
   encodeFunctionData,
@@ -49,9 +53,16 @@ import {
 } from './test_utils/name_resolution.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
-const ERC20_ABI = parseAbi(['function mint(address to, uint256 amount)']);
+const ERC20_ABI = parseAbi([
+  'function mint(address to, uint256 amount)',
+  'function transfer(address to, uint256 amount) returns (bool)',
+]);
 
 const TIMEOUT = 600_000;
+const POLL_INTERVAL_MS = 500;
+
+const SDN_FIXTURE = readFileSync(new URL('../../watcher-lib/src/sanctions/fixtures/sdn.xml', import.meta.url));
+const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
 describe('resolver service e2e', () => {
   const rpcUrl = process.env.ANVIL_RPC_URL;
@@ -70,6 +81,7 @@ describe('resolver service e2e', () => {
   let service: ResolverService;
   let rollupSetup: RollupSetup;
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
+  let sdnServer: Server;
   let broadcasterAddress: AztecAddress;
 
   jest.setTimeout(TIMEOUT);
@@ -139,6 +151,10 @@ describe('resolver service e2e', () => {
     const deployMethod = await account.getDeployMethod();
     await deployMethod.send({ from: NO_FROM });
 
+    sdnServer = createServer((_, res) => res.end(SDN_FIXTURE));
+    await new Promise<void>(resolve => sdnServer.listen(0, '127.0.0.1', resolve));
+    const sdnPort = (sdnServer.address() as { port: number }).port;
+
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
@@ -149,7 +165,8 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
     process.env.OXIDE_RESOLVER_DEPOSIT_TOKENS = depositToken;
     // anvil automines hence we lower the poll interval from 12s to 0.5s in order to speed up the test
-    process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = '500';
+    process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = String(POLL_INTERVAL_MS);
+    process.env.OXIDE_RESOLVER_SDN_URL = `http://127.0.0.1:${sdnPort}/SDN.XML`;
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
     process.env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = broadcaster.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
@@ -176,36 +193,76 @@ describe('resolver service e2e', () => {
   afterAll(async () => {
     await service?.stop();
     nodeServer?.close();
+    sdnServer?.close();
     await rollupSetup?.teardown();
   });
+
+  // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
+  const resolveSipa = async (): Promise<Address> => {
+    const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
+    const result = await publicClient.readContract({
+      address: sipaResolverAddress,
+      abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+      functionName: 'resolve',
+      args: [NAME, resolveData],
+    });
+    const [sipa] = decodeAbiParameters(parseAbiParameters('address'), result);
+    return sipa;
+  };
+
+  const mint = async (to: Address) => {
+    const hash = await deployerWallet.writeContract({
+      address: depositToken,
+      abi: ERC20_ABI,
+      functionName: 'mint',
+      args: [to, 1_000n],
+      account: deployer,
+      chain: foundry,
+    });
+    await publicClient.waitForTransactionReceipt({ hash });
+  };
+
+  /** The SIPAs broadcast on L2 since `fromBlock`, recomputed from each broadcast log's fields. */
+  const broadcastSipasSince = async (fromBlock: number): Promise<string[]> => {
+    const node = rollupSetup.context.aztecNode;
+    const head = await node.getBlockNumber();
+    const referenceBlock = (await node.getBlock(head))?.hash;
+    if (head <= fromBlock || !referenceBlock) {
+      return [];
+    }
+    const logs = await fetchSipaBroadcastLogs(node, {
+      sipaBroadcaster: broadcasterAddress,
+      fromBlock,
+      toBlock: head,
+      referenceBlock,
+    });
+    const sipas = await Promise.all(
+      logs.map(log =>
+        predictSIPA(
+          publicClient,
+          registryAddress,
+          log.recipientCommitment.toString(),
+          log.recoveryAddress.toString(),
+          ROLLUP_VERSION,
+          log.depositPool.toString(),
+          depositFeeStoreAddress,
+          log.resweepable,
+        ),
+      ),
+    );
+    return sipas.map(sipa => sipa.toLowerCase());
+  };
 
   it(
     'resolves a name, then broadcasts a SIPA to L2 once the corresponding SIPA gets funded',
     async () => {
       const node = rollupSetup.context.aztecNode;
-
-      // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
-      const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
-      const result = await publicClient.readContract({
-        address: sipaResolverAddress,
-        abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
-        functionName: 'resolve',
-        args: [NAME, resolveData],
-      });
-      const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
+      const resolvedSipa = await resolveSipa();
 
       // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own. Record
       // the current tip so the search ignores any broadcasts that landed before it.
       const fromBlock = await node.getBlockNumber();
-      const mintHash = await deployerWallet.writeContract({
-        address: depositToken,
-        abi: ERC20_ABI,
-        functionName: 'mint',
-        args: [resolvedSipa, 1_000n],
-        account: deployer,
-        chain: foundry,
-      });
-      await publicClient.waitForTransactionReceipt({ hash: mintHash });
+      await mint(resolvedSipa);
 
       // A single SIPA is broadcast once. The `SIPABroadcast` log is only a signal; the intent rides the broadcast tx's
       // public call arguments, recovered the same way the relayer's syncer does.
@@ -257,6 +314,41 @@ describe('resolver service e2e', () => {
       // The recipient's SIPANote was inserted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'never broadcasts a SIPA funded by an OFAC-listed address',
+    async () => {
+      const node = rollupSetup.context.aztecNode;
+      const blockedSipa = await resolveSipa();
+      const controlSipa = await resolveSipa();
+      const fromBlock = await node.getBlockNumber();
+
+      const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(rpcUrl) });
+      await anvil.impersonateAccount({ address: SDN_LISTED_ADDRESS });
+      await anvil.setBalance({ address: SDN_LISTED_ADDRESS, value: 10n ** 18n });
+      await mint(SDN_LISTED_ADDRESS);
+      const listedWallet = createWalletClient({ account: SDN_LISTED_ADDRESS, chain: foundry, transport: http(rpcUrl) });
+      const transferHash = await listedWallet.writeContract({
+        address: depositToken,
+        abi: ERC20_ABI,
+        functionName: 'transfer',
+        args: [blockedSipa, 1_000n],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: transferHash });
+      await mint(controlSipa);
+
+      // The control SIPA was funded after the blocked one, so once it is broadcast the blocked one has been screened.
+      await retryUntil(
+        async () => (await broadcastSipasSince(fromBlock)).includes(controlSipa.toLowerCase()),
+        'control SIPA broadcast to L2',
+        120,
+        1,
+      );
+      await sleep(3 * POLL_INTERVAL_MS);
+      expect(await broadcastSipasSince(fromBlock)).not.toContain(blockedSipa.toLowerCase());
     },
     TIMEOUT,
   );

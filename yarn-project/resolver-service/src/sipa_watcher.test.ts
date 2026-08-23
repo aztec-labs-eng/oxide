@@ -5,6 +5,7 @@ import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
+import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';
@@ -18,6 +19,7 @@ import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
 
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
+const FUNDER = EthAddress.fromString('0x000000000000000000000000000000000000000f');
 
 /** Deterministic canonical hash of a height. */
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
@@ -41,7 +43,7 @@ function fakeClient(opts: {
         (opts.logs?.() ?? [])
           .filter(l => l.blockNumber >= fromBlock && l.blockNumber <= toBlock)
           .map((l, i) => ({
-            args: { to: l.to, value: 1n },
+            args: { from: FUNDER.toString(), to: l.to, value: 1n },
             blockNumber: l.blockNumber,
             transactionHash: `0x${'ab'.repeat(32)}` as Hex,
             logIndex: i,
@@ -96,6 +98,7 @@ class MockSipaBroadcaster {
 
 const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+const NOW = new Date('2026-08-22T12:34:56.789Z');
 
 describe('SIPAWatcher', () => {
   let store: ResolverStore;
@@ -111,6 +114,7 @@ describe('SIPAWatcher', () => {
   });
 
   const pending = (): Promise<TxStatus> => Promise.resolve(TxStatus.PENDING);
+  const clean: SipaScreener = { isSanctioned: () => Promise.resolve(false) };
 
   // The watcher only ever calls `broadcast`; cast the mock past the concrete broadcaster's private fields.
   const watcher = (opts: {
@@ -118,6 +122,8 @@ describe('SIPAWatcher', () => {
     transferStore: TransferEventStore;
     transferIngester: TransferIngester;
     txStatus?: (txHash: TxHash) => Promise<TxStatus>;
+    sipaScreener?: SipaScreener;
+    now?: () => Date;
   }) =>
     new SIPAWatcher({
       config,
@@ -127,6 +133,8 @@ describe('SIPAWatcher', () => {
       transferStore: opts.transferStore,
       transferIngester: opts.transferIngester,
       getTxStatus: opts.txStatus ?? pending,
+      sipaScreener: opts.sipaScreener ?? clean,
+      now: opts.now ?? (() => NOW),
       log: createLogger('test'),
     });
 
@@ -147,7 +155,7 @@ describe('SIPAWatcher', () => {
     });
   };
 
-  it('ingests up to the chain tip, flips a matched transfer to funded, and broadcasts it', async () => {
+  it('ingests to the chain tip and records a successful heartbeat when no transfers match', async () => {
     await seed(store, record(SIPA_A));
     const { store: transferStore, findRecipientsCalls } = fakeTransferStore();
     const { ingester, ingestCalls } = fakeTransferIngester();
@@ -161,6 +169,7 @@ describe('SIPAWatcher', () => {
     expect(ingestCalls).toEqual([42n]);
     expect(findRecipientsCalls).toEqual([[SIPA_A]]);
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
+    expect(await store.getWatcherHeartbeat()).toEqual(NOW);
   });
 
   it('flips a matched SIPA to funded and broadcasts it', async () => {
@@ -176,6 +185,77 @@ describe('SIPAWatcher', () => {
 
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+  });
+
+  it('blocks a funded SIPA the screener flags instead of broadcasting it', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const sipaScreener: SipaScreener = { isSanctioned: ({ sipa }) => Promise.resolve(sipa.equals(SIPA_A)) };
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      sipaScreener,
+    }).pollOnce();
+
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BLOCKED);
+    expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_B]);
+  });
+
+  it('keeps a funded SIPA unbroadcast while screening fails, then broadcasts it once screening works', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const isSanctioned = jest
+      .fn<SipaScreener['isSanctioned']>()
+      .mockRejectedValueOnce(new Error('rpc down'))
+      .mockResolvedValueOnce(false);
+    const w = watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      sipaScreener: { isSanctioned },
+    });
+
+    await w.pollOnce();
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
+    expect(broadcaster.broadcasted).toEqual([]);
+
+    await w.pollOnce();
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+  });
+
+  it('records the heartbeat from a completed scan even when every broadcast fails', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      sipaScreener: { isSanctioned: () => Promise.reject(new Error('rpc down')) },
+    }).pollOnce();
+
+    expect(broadcaster.broadcasted).toEqual([]);
+    expect(await store.getWatcherHeartbeat()).toEqual(NOW);
+  });
+
+  it('records no heartbeat when the scan itself fails', async () => {
+    const { store: transferStore } = fakeTransferStore();
+    const ingester = {
+      ingestUpTo: () => Promise.reject(new Error('l1 rpc down')),
+    } as unknown as TransferIngester;
+
+    await expect(
+      watcher({ publicClient: fakeClient({ tip: () => 42n }), transferStore, transferIngester: ingester }).pollOnce(),
+    ).rejects.toThrow('l1 rpc down');
+
+    expect(await store.getWatcherHeartbeat()).toBeUndefined();
   });
 
   it('seeds a fresh cursor at the finalized boundary below the tip', async () => {

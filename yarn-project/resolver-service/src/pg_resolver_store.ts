@@ -108,7 +108,7 @@ export class PgResolverStore implements ResolverStore {
         deposit_fee_store TEXT NOT NULL,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
-        sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted')),
+        sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
         broadcast_tx_hash TEXT
       );
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON resolutions (sipa_state, day);
@@ -120,6 +120,10 @@ export class PgResolverStore implements ResolverStore {
       CREATE TABLE IF NOT EXISTS deposit_tokens (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
         tokens TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS watcher_heartbeat (
+        id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+        last_successful_poll_at TIMESTAMPTZ NOT NULL
       );
     `);
   }
@@ -220,6 +224,17 @@ export class PgResolverStore implements ResolverStore {
     return res.rows[0] ? resolutionFromRow(res.rows[0]) : undefined;
   }
 
+  async blockResolution(sipa: EthAddress): Promise<void> {
+    const res = await this.pool.query({
+      text: `UPDATE resolutions SET sipa_state = 'blocked' WHERE sipa = $1 AND sipa_state = 'funded'`,
+      values: [sipa.toString()],
+    });
+    if (res.rowCount === 0) {
+      const state = (await this.getResolution(sipa))?.sipaState;
+      throw new Error(`blockResolution: SIPA ${sipa} is not in FUNDED state (got ${state})`);
+    }
+  }
+
   async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
     const res = await this.pool.query<ResolutionRow>({
       text: `SELECT * FROM resolutions WHERE sipa_state = $1`,
@@ -265,6 +280,23 @@ export class PgResolverStore implements ResolverStore {
       text: `SELECT block, hash FROM last_scanned_block`,
     });
     return res.rows[0] ? { block: BigInt(res.rows[0].block), hash: res.rows[0].hash as Hex } : undefined;
+  }
+
+  async setWatcherHeartbeat(at: Date): Promise<void> {
+    await this.pool.query({
+      text: `
+        INSERT INTO watcher_heartbeat (id, last_successful_poll_at) VALUES (TRUE, $1)
+        ON CONFLICT (id) DO UPDATE SET last_successful_poll_at = EXCLUDED.last_successful_poll_at
+      `,
+      values: [at],
+    });
+  }
+
+  async getWatcherHeartbeat(): Promise<Date | undefined> {
+    const res = await this.pool.query<{ last_successful_poll_at: Date }>({
+      text: `SELECT last_successful_poll_at FROM watcher_heartbeat`,
+    });
+    return res.rows[0]?.last_successful_poll_at;
   }
 
   async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {

@@ -9,6 +9,7 @@ import { type TransferEvent, TransferIngester } from './transfer_ingester.js';
 const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
 const RECIPIENT = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+const SENDER = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
@@ -47,7 +48,7 @@ function transferLog(to: Address, block: bigint, logIndex = 0) {
     transactionHash: `0x${block.toString(16).padStart(64, '0')}` as Hex,
     blockNumber: block,
     logIndex,
-    args: { to, value: 1n },
+    args: { from: SENDER.toString(), to, value: 1n },
   };
 }
 
@@ -91,6 +92,7 @@ describe('TransferIngester', () => {
 
     expect(batches.flat()).toHaveLength(2);
     expect(batches.flat().map(e => e.token)).toEqual(expect.arrayContaining([TOKEN_A, TOKEN_B]));
+    expect(batches.flat().map(e => e.sender)).toEqual([SENDER, SENDER]);
     await expect(cursorStore.get()).resolves.toEqual({ block: 12n, hash: defaultHash(12n) });
   });
 

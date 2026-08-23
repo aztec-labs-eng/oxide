@@ -43,6 +43,7 @@ export class LmdbResolverStore implements ResolverStore {
     private readonly nonces: AztecAsyncMap<string, number>,
     private readonly resolutions: AztecAsyncMap<string, StoredResolutionRecord>,
     private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
+    private readonly watcherHeartbeat: AztecAsyncSingleton<number>,
     private readonly depositTokens: AztecAsyncSingleton<string[]>,
   ) {}
 
@@ -52,6 +53,7 @@ export class LmdbResolverStore implements ResolverStore {
       store.openMap('nonces'),
       store.openMap('resolutions'),
       store.openSingleton('last_scanned_block'),
+      store.openSingleton('watcher_heartbeat'),
       store.openSingleton('deposit_tokens'),
     );
   }
@@ -126,6 +128,14 @@ export class LmdbResolverStore implements ResolverStore {
     return stored ? resolutionFromStored(stored) : undefined;
   }
 
+  async blockResolution(sipa: EthAddress): Promise<void> {
+    const record = await this.getResolution(sipa);
+    if (record?.sipaState !== SIPAState.FUNDED) {
+      throw new Error(`blockResolution: SIPA ${sipa} is not in FUNDED state (got ${record?.sipaState})`);
+    }
+    await this.#writeResolution({ ...record, sipaState: SIPAState.BLOCKED });
+  }
+
   async #deleteResolution(sipa: EthAddress): Promise<void> {
     await this.resolutions.delete(sipa.toString());
   }
@@ -167,6 +177,15 @@ export class LmdbResolverStore implements ResolverStore {
   async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex } | undefined> {
     const cursor = await this.lastScannedBlock.getAsync();
     return cursor ? { block: BigInt(cursor.block), hash: cursor.hash } : undefined;
+  }
+
+  async setWatcherHeartbeat(at: Date): Promise<void> {
+    await this.watcherHeartbeat.set(at.getTime());
+  }
+
+  async getWatcherHeartbeat(): Promise<Date | undefined> {
+    const timestamp = await this.watcherHeartbeat.getAsync();
+    return timestamp === undefined ? undefined : new Date(timestamp);
   }
 
   async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {

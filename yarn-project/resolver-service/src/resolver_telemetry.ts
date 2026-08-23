@@ -93,9 +93,15 @@ export class ResolverTelemetry {
   observeResolutions(countByState: () => Promise<Partial<Record<SipaStateAttribute, number>>>): void {
     this.meter.createObservableGauge(Metrics.RESOLVER_RESOLUTIONS, async result => {
       const counts = await countByState();
-      for (const state of ['unfunded', 'funded', 'broadcasted'] as const) {
+      for (const state of ['unfunded', 'funded', 'broadcasted', 'blocked'] as const) {
         result.observe(counts[state] ?? 0, { [Attributes.RESOLVER_SIPA_STATE.name]: state });
       }
+    });
+  }
+
+  observeSdnListAge(lastRefreshedAt: () => Date): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_SDN_LIST_AGE, result => {
+      result.observe((this.clock() - lastRefreshedAt().getTime()) / 1000);
     });
   }
 
