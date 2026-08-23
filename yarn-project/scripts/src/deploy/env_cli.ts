@@ -7,10 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../lib/entrypoint.js';
+import { childArgs } from './child_command.js';
 import { requireVersionLabel } from './cli_args.js';
+import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
 import { DESTROY_SEQUENCE, ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
+import { fundEnvironment } from './funding.js';
 import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
+import { ensureUniswapPool } from './steps/uniswap_pool.js';
+import { parseLiquidityTokens } from './uniswap_pool_config.js';
+import { walkWaves } from './wave_runner.js';
 
 /**
  * Operations that belong to an environment rather than to one deployable, because they join two of them.
@@ -20,6 +26,8 @@ import { fundFpc } from './steps/fund_fpc.js';
  *   oxide env plan     --env <name> [--version v4]
  *   oxide env apply    --env <name> [--version v4] [--from <node>] [--to <node>] [--only <node>] [--yes]
  *   oxide env destroy  --env <name> [--version v4] [--yes]
+ *   oxide env fund     --env <name> --version v4 [--tokens N] [--plan] [--yes]
+ *   oxide env uniswap-pool --env <name> --version v4 [--tokens N] [--plan] [--yes]
  *   oxide env fund-fpc --env <name> --version v4 [--wait-minutes N] [--no-claim] [--plan]
  */
 
@@ -31,6 +39,16 @@ const OXIDE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
+}
+
+async function fundEnvironmentCommand(argv: readonly string[]): Promise<void> {
+  await fundEnvironment({
+    env: parseEnvFlag(argv),
+    version: requireVersionLabel(parseStringFlag(argv, 'version') ?? ''),
+    tokens: parseStringFlag(argv, 'tokens'),
+    plan: argv.includes('--plan'),
+    yes: argv.includes('--yes'),
+  });
 }
 
 async function fundFpcCommand(argv: readonly string[]): Promise<void> {
@@ -48,6 +66,22 @@ async function fundFpcCommand(argv: readonly string[]): Promise<void> {
     plan: argv.includes('--plan'),
     waitMinutes,
     noClaim: argv.includes('--no-claim'),
+  });
+}
+
+async function uniswapPoolCommand(argv: readonly string[]): Promise<void> {
+  const env = parseEnvFlag(argv);
+  const version = requireVersionLabel(parseStringFlag(argv, 'version') ?? '');
+  process.stderr.write(`\noxide env uniswap-pool: env=${env} version=${version}\n`);
+  await ensureUniswapPool({
+    env,
+    version,
+    tokens: parseLiquidityTokens(parseStringFlag(argv, 'tokens')),
+    plan: argv.includes('--plan'),
+    yes: argv.includes('--yes'),
+    poolManager: parseStringFlag(argv, 'pool-manager'),
+    positionManager: parseStringFlag(argv, 'position-manager'),
+    stateView: parseStringFlag(argv, 'state-view'),
   });
 }
 
@@ -110,6 +144,13 @@ async function plan(argv: readonly string[]): Promise<void> {
  */
 function selectionOf(nodes: readonly GraphNode[]): string[] {
   return nodes.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]);
+}
+
+/** The preconditions declared by a set of graph nodes, in the form the shared evaluator accepts. */
+function preconditionsOf(nodes: readonly GraphNode[], env: Env, version: string | undefined) {
+  return nodes.flatMap(node =>
+    node.preconditions ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }] : [],
+  );
 }
 
 /** The nodes a walk covers, in dependency order, narrowed by --only / --from / --to. */
@@ -181,7 +222,7 @@ async function runWave(
   return results.filter(r => r.code !== 0).map(r => ({ id: r.node.id, code: String(r.code) }));
 }
 
-/** Spawn one node through the dispatcher. `--yes` because the orchestrator already asked. */
+/** Spawn one node through the dispatcher, forwarding approval only when that child accepts it. */
 function runNode(
   node: GraphNode,
   env: Env,
@@ -189,7 +230,7 @@ function runNode(
   stdio: 'inherit' | 'pipe',
   onChunk?: (chunk: Buffer) => void,
 ): Promise<number> {
-  const args = [...node.commandFor(env, version).split(' ').slice(1), '--yes'];
+  const args = childArgs(node.commandFor(env, version), node.childApproval);
   const child = spawn(OXIDE, args, { stdio: stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
   child.stdout?.on('data', c => onChunk?.(c as Buffer));
   child.stderr?.on('data', c => onChunk?.(c as Buffer));
@@ -226,11 +267,9 @@ async function apply(argv: readonly string[]): Promise<void> {
   }
 
   log(`\noxide env apply: env=${env}${version ? ` version=${version}` : ''} nodes=${nodes.length}`);
-  await preflight(
-    nodes.flatMap(n => (n.preconditions ? [{ step: n.id, preconditions: n.preconditions({ env, version }) }] : [])),
-    selectionOf(nodes),
-    { log },
-  );
+  // Check operator-supplied inputs before asking for approval or changing anything. Conditions backed by a
+  // selected producer are skipped here because fresh state cannot satisfy them yet.
+  await preflight(preconditionsOf(nodes, env, version), selectionOf(nodes), { log });
 
   // Asked once, here. That is the whole point of the units no longer asking.
   await approve(env, {
@@ -242,16 +281,22 @@ async function apply(argv: readonly string[]): Promise<void> {
   });
 
   const serial = argv.includes('--serial');
-  let done = 0;
-  for (const wave of serial ? nodes.map(n => [n]) : wavesOf(nodes)) {
-    const failures = await runWave(wave, env, version, nodes.length, done);
-    done += wave.length;
-    if (failures.length > 0) {
-      throw new Error(
-        `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,
-      );
-    }
-  }
+  await walkWaves(
+    serial ? nodes.map(n => [n]) : wavesOf(nodes),
+    async wave => {
+      // Dependencies have completed now. Re-evaluate this wave with no selected producers so their outputs are
+      // proved before a consumer runs; this makes a fresh walk possible without weakening resume runs.
+      await preflight(preconditionsOf(wave, env, version), [], { log });
+    },
+    async (wave, done) => {
+      const failures = await runWave(wave, env, version, nodes.length, done);
+      if (failures.length > 0) {
+        throw new Error(
+          `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,
+        );
+      }
+    },
+  );
   log(`\nApplied ${nodes.length} nodes to '${env}'.`);
   if (blocker) {
     log(
@@ -268,6 +313,7 @@ async function apply(argv: readonly string[]): Promise<void> {
  */
 async function destroy(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
+  assertEnvironmentDestroyAllowed(env);
   const version = parseStringFlag(argv, 'version');
   const steps = DESTROY_SEQUENCE.filter(s => !s.perVersion || version);
   const skipped = DESTROY_SEQUENCE.filter(s => s.perVersion && !version);
@@ -317,8 +363,16 @@ async function main(): Promise<void> {
     case 'fund-fpc':
       await fundFpcCommand(argv.slice(1));
       break;
+    case 'fund':
+      await fundEnvironmentCommand(argv.slice(1));
+      break;
+    case 'uniswap-pool':
+      await uniswapPoolCommand(argv.slice(1));
+      break;
     default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: plan, apply, destroy, fund-fpc).`);
+      throw new Error(
+        `unknown subcommand '${command ?? ''}' (one of: plan, apply, destroy, fund, uniswap-pool, fund-fpc).`,
+      );
   }
 }
 

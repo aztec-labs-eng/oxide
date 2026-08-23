@@ -28,13 +28,15 @@ module "shared_config" {
   source   = "../../../../modules/ssm-params"
   env_name = var.env_name
   parameters = {
-    "shared/tee-host/instance-profile-arn"     = { description = "TEE host instance profile.", value = module.tee_host.instance_profile_arn }
-    "shared/tee-host/role-arn"                 = { description = "TEE host role.", value = module.tee_host.host_role_arn }
-    "shared/fleet/eif-bucket"                  = { description = "EIF artifacts bucket.", value = module.tee_fleet.eif_bucket_id }
-    "shared/fleet/ecs-cluster"                 = { description = "Fleet ECS cluster.", value = module.tee_fleet.ecs_cluster_name }
-    "shared/fleet/cloudmap-namespace-id"       = { description = "Fleet Cloud Map namespace id.", value = module.tee_fleet.cloudmap_namespace_id }
-    "shared/fleet/cloudmap-namespace-name"     = { description = "Fleet Cloud Map namespace name.", value = module.tee_fleet.cloudmap_namespace_name }
-    "shared/fleet/alb-security-group-id"       = { description = "Fleet ALB security group.", value = module.tee_fleet.alb_security_group_id }
+    "shared/tee-host/instance-profile-arn" = { description = "TEE host instance profile.", value = module.tee_host.instance_profile_arn }
+    "shared/tee-host/role-arn"             = { description = "TEE host role.", value = module.tee_host.host_role_arn }
+    "shared/fleet/eif-bucket"              = { description = "EIF artifacts bucket.", value = module.tee_fleet.eif_bucket_id }
+    "shared/fleet/ecs-cluster"             = { description = "Fleet ECS cluster.", value = module.tee_fleet.ecs_cluster_name }
+    "shared/fleet/cloudmap-namespace-id"   = { description = "Fleet Cloud Map namespace id.", value = module.tee_fleet.cloudmap_namespace_id }
+    "shared/fleet/cloudmap-namespace-name" = { description = "Fleet Cloud Map namespace name.", value = module.tee_fleet.cloudmap_namespace_name }
+    "shared/fleet/alb-security-group-id"   = { description = "Fleet ALB security group.", value = module.tee_fleet.alb_security_group_id }
+    # This bootstrap is the sole SSM owner for both handles. aws/accounts owns the zone/certificate themselves
+    # and exposes the ARN as an output; pinning it here makes certificate rotation an explicit env change.
     "shared/fleet/domain-name"                 = { description = "Apex the per-version fleet names hang off. Empty means HTTP only.", value = var.fleet_domain_name }
     "shared/fleet/certificate-arn"             = { description = "ACM cert for the fleet's HTTPS listener. Pinned, not looked up: ACM keeps an ARN across managed renewal, so this is stable, and a lookup would have to choose between certificates mid-rotation.", value = var.fleet_certificate_arn }
     "shared/fleet/router-security-group-id"    = { description = "Fleet router security group.", value = module.tee_fleet.router_security_group_id }

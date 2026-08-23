@@ -50,7 +50,8 @@ ownership, and blocks all public access.
 
 - `00-backend`: plan-only CI role and backend access identity.
 - `10-core`: the account CMK, deploy role shell and permissions boundary, core SSM.
-- `20-platform`: ECR, the env manifest site, the protocol secret slots, the account budget.
+- `20-platform`: ECR, the env manifest site, its named resolver-publisher policy, the protocol secret
+  slots and the account budget.
 - `20-tee-fleet`: TEE host identity, networking, fleet IAM/ECS/WAF/storage.
 - `20-tee-ami`: the independently rebuildable Image Builder AMI.
 - `30-observability`: private OTel collector for the protocol's hosts.
@@ -79,10 +80,12 @@ export ENV_NAME=dev
 deploy/bootstrap.sh
 ```
 
-The runner verifies the account, creates and hardens the state bucket if it does
-not exist, then plans and confirms one wave at a time and applies independent
-roots concurrently. Defaults can be tuned while preserving an aggregate
-concurrency budget:
+The environment coordinator first runs `bootstrap --state-only` to create and harden the shared state
+bucket, then starts the three bootstrap trees together. Each standalone tree invocation still verifies
+the bucket and can create it itself; concurrent manual invocations accept a failed create only when a
+second existence check proves another caller won the race. The tree runner then plans and confirms one
+wave at a time and applies independent roots concurrently. Defaults can be tuned while preserving an
+aggregate concurrency budget:
 
 ```bash
 TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 deploy/bootstrap.sh

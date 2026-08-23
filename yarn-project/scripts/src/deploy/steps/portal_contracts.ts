@@ -615,6 +615,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'chain-id',
+      producedBy: 'bootstrap:protocol',
       check: async () => {
         await chainGuard(state, await state.l1RpcUrl());
         return undefined;
@@ -622,6 +623,9 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'deployer-funded',
+      // Bootstrap publishes the signer handle. Funding is still an operator responsibility and is checked as
+      // soon as that handle exists, before portal-contracts can broadcast.
+      producedBy: 'bootstrap:protocol',
       check: async () => {
         const [rpcUrl, chainId, address] = await Promise.all([
           state.l1RpcUrl(),

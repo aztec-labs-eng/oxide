@@ -19,12 +19,14 @@ build exists and drive a foreign toolchain; TypeScript everywhere a deploy decis
 | `oxide bootstrap [apply\|destroy]` | `bootstrap.sh` | bash — Terraform, before any build |
 | `oxide secrets` | `secrets.sh` | bash — `aws secretsmanager`, before any build |
 | `oxide contracts` | `contracts.sh` | bash — `forge`, before any build |
+| `oxide resolver seed` | `resolver_cli.js seed` | TS |
 | `oxide resolver contracts` | `resolver_contracts_cli.js` | TS |
 | `oxide resolver apply` | `resolver_cli.js apply` | TS |
 | `oxide resolver cutover` | `resolver_cli.js cutover` | TS |
 | `oxide relayer apply \| seed` | `relayer_cli.js apply \| seed` | TS |
 | `oxide version deploy` | `version_cli.js` | TS |
 | `oxide version seed \| import \| teardown` | `version_cli.js seed \| import \| teardown` | TS |
+| `oxide env fund` | `env_cli.js fund` | TS |
 
 Every command takes `--env <dev|staging|prod>`, and the dispatcher re-emits it as whichever form the
 target wants: the three bash scripts read it from `ENV_NAME`, the orchestrators take the flag.
@@ -46,8 +48,10 @@ In the order an empty AWS account reaches a live version.
 | `oxide bootstrap` | once per account, per tree | admin | the state bucket, then every Terraform root in the tree `--tree` names, in dependency waves |
 | `oxide secrets` | once per account | admin | the out-of-band secrets a human must supply, plus the manifest object |
 | `oxide contracts` | once per account | admin | `/oxide/<env>/l1/*` — token, CertManager, NitroValidator, price feed |
+| `oxide env fund` | before deploy consumers, safe to rerun | admin + testnet funder | every role-specific ETH and live fee-asset shortfall |
 | `oxide resolver contracts` | once per env | admin | `/oxide/<env>/resolver/*` — AccountRegistry + SIPAFactory, resolver verifier, DepositFeeStore |
 | `oxide version deploy` | per release | `oxide-deploy` | a deployed, smoke-tested, published version that nothing points at yet |
+| `oxide env uniswap-pool` | once per token/fee-asset pair | `oxide-deploy` | the testnet FPC route's full-range Uniswap v4 liquidity position |
 | `oxide resolver apply \| cutover` | once per env, then per release | admin | the resolver, ENS, account-service — and `cutover`, which is the go-live |
 | `oxide relayer seed \| stage` | per release, on envs that run one | admin | the version's relayer host, seeded and started |
 
@@ -60,23 +64,25 @@ The table is a list; this is the graph. Only the arrows are ordering — anythin
 in either order or at the same time.
 
 ```text
-bootstrap  (protocol waves 00-20 -> relayer -> protocol wave 30;
-            the resolver tree any time after the protocol's wave 20)
+bootstrap  (shared state bucket, then protocol, resolver and relayer trees in parallel;
+            two documented late timing dependencies fail closed if their critical paths change)
    |
-secrets    (the slots exist after bootstrap; the values do not)
+secrets + resolver/version/relayer seed
    |
-[ by hand: fund BOTH deployers, and move the ENS name to the resolver's ]
+env fund --version v  (one plan and one funder key; manual graph boundary)
    |
-   +-- contracts ------------+          the two contract steps are independent:
-   +-- resolver contracts ---+          `resolver contracts` reads only chainId,
-                             |          l1RpcUrl, its deployer and the domain owner
+   +-- contracts ----------------+
+          +-- resolver contracts +      `resolver contracts` reads chainId,
+                                  |      l1RpcUrl, its deployer and the domain owner
                              |
         +--------------------+--------------------+
         |                                         |
-   version seed -> version deploy            resolver apply
+                  version deploy            resolver apply
         |          needs BOTH contract steps:  needs `contracts` (the portal token,
         |          the L1 core AND the         at services) and `resolver contracts`.
         |          AccountRegistry             Takes NOTHING from a version.
+        |                                         |
+   env uniswap-pool  (testnets: one pool per token/fee-asset pair; redeploys no-op)
         |                                         |
         +--------------------+--------------------+
                              |
@@ -91,9 +97,14 @@ Three things worth stating outright:
 - **`oxide resolver apply` runs once, before the first `cutover`,** and takes nothing
   from a version. It is also the only safe way to ship new service code: re-running it on a live env
   restages the watcher against `/oxide/<env>/resolver/live-version` rather than stopping it.
-- **Two deployers now, and each needs funding.** `resolver contracts` errors on a zero balance. The
+- **Funding is one environment inventory.** `oxide env fund --plan` resolves both deployers, the registrar,
+  record owner, version relayer, and the local bundler when selected. It derives the live fee asset and converges
+  only threshold/inventory shortfalls from one testnet funder; production apply is refused. The
   ENS name has to be owned by the *resolver's* deployer, because `ens` calls `setResolver` as it —
   free on an env built from scratch, a one-time transfer on a live one.
+- **The testnet Uniswap pool costs gas and fee-asset liquidity once.** The deployer sends no ETH value, but
+  pays gas for initialization, approvals and the position mint. By default 500 whole tokens of each side are
+  committed to a full-range position NFT owned by the deployer. A version redeploy with the same pair is a no-op.
 
 ## build/ — produces artifacts, touches no host
 

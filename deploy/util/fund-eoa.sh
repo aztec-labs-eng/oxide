@@ -15,8 +15,8 @@
 #     --top-up    send only the shortfall to reach --amount, so a re-run on a funded address does nothing
 #     --plan      report the balances and what would be sent; broadcast nothing
 #
-# The key never reaches argv: it is imported into an ephemeral keystore under a 0600 temp dir, the same
-# path deploy/contracts.sh takes when an env has no KMS deployer key.
+# Break-glass primitive only; normal environment funding is `oxide env fund`. The key briefly reaches the
+# `cast wallet import` child argv, then lives in an ephemeral keystore under a 0600 temp dir.
 #
 # Environment overrides:
 #   FUNDER_KEY  the funder's private key (required)
@@ -55,7 +55,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-[ -n "$ENV_NAME" ] || die "--env is required (one of: dev, staging, prod)."
+[ -n "$ENV_NAME" ] || die "--env is required (one of: dev, staging)."
+[ "$ENV_NAME" != prod ] || die "automatic production funding is forbidden; fund production externally."
 [ -n "$AMOUNT" ] || die "--amount is required."
 [ -n "$TO" ] || [ -n "$ROLE" ] || die "one of --to or --role is required."
 [ -z "$TO" ] || [ -z "$ROLE" ] || die "--to and --role are alternatives."
@@ -106,7 +107,7 @@ L1_RPC_URL="${L1_RPC:-$(sm_get "oxide/${ENV_NAME}/l1-rpc-url")}"
 export ETH_RPC_URL="$L1_RPC_URL"
 CHAIN_ID="$(cast chain-id)"
 
-# The key exists in argv only for the sub-second import, then only as a keystore file the trap shreds.
+# The key exists in the import child's argv briefly, then only as a keystore file the trap removes.
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
 KS_PW="$(openssl rand -hex 24)"
@@ -162,13 +163,14 @@ if [ "$PLAN" = true ]; then
 fi
 
 if [ -n "$TOKEN" ]; then
-  cast send "$TOKEN" 'transfer(address,uint256)' "$TO" "$SEND" "${SIGNER[@]}" >/dev/null
+  RECEIPT="$(cast send "$TOKEN" 'transfer(address,uint256)' "$TO" "$SEND" "${SIGNER[@]}" --json)"
 else
-  cast send "$TO" --value "$SEND" "${SIGNER[@]}" >/dev/null
+  RECEIPT="$(cast send "$TO" --value "$SEND" "${SIGNER[@]}" --json)"
 fi
+TX_HASH="$(jq -re '.transactionHash' <<<"$RECEIPT")" || die "broadcast returned no transactionHash."
 
 if [ -n "$TOKEN" ]; then
-  echo "Sent. ${TO} now holds $(cast call "$TOKEN" 'balanceOf(address) returns (uint256)' "$TO" | awk '{print $1}') ${UNIT}."
+  echo "Sent (tx ${TX_HASH}). ${TO} now holds $(cast call "$TOKEN" 'balanceOf(address) returns (uint256)' "$TO" | awk '{print $1}') ${UNIT}."
 else
-  echo "Sent. ${TO} now holds $(cast balance "$TO") wei."
+  echo "Sent (tx ${TX_HASH}). ${TO} now holds $(cast balance "$TO") wei."
 fi

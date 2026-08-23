@@ -62,13 +62,13 @@ export ENV_NAME=dev
 deploy/bootstrap.sh --tree relayer
 ```
 
-Order across the three trees:
+The environment coordinator runs all three trees together. This short flat root is expected to finish
+before protocol clears its TEE AMI wave and reaches `30-observability`, where the relayer security-group
+handle is read. That is an acknowledged timing race and the lookup fails closed if the relative critical
+paths change.
 
 ```text
-deploy/bootstrap.sh                      # protocol, through wave 20
-deploy/bootstrap.sh --tree resolver      # the resolver
-deploy/bootstrap.sh --tree relayer       # this tree
-deploy/bootstrap.sh                      # protocol wave 30 — it reads handles from both
+bootstrap:state -> (bootstrap:protocol + bootstrap:resolver + bootstrap:relayer)
 ```
 
 ## State

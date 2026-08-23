@@ -20,7 +20,7 @@ locals {
   dims_disc     = "${local.dims_base}, \"oxide.tee_router.discovery_failure.kind\""
   dims_upstream = "${local.dims_base}, \"oxide.tee_router.upstream_failure.kind\""
 
-  router_where = "WHERE \"service.name\" = 'oxide-tee-router' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
+  router_where = "WHERE \"service.name\" = 'oxide-tee-router' AND \"deployment.environment.name\" = '${var.env_name}'"
 
   mi = {
     traffic_by_outcome = "SELECT SUM(\"oxide.tee_router.request.count\") FROM SCHEMA(\"Oxide\", ${local.dims_request}) ${local.router_where} GROUP BY \"oxide.tee_router.outcome\""
@@ -35,7 +35,7 @@ locals {
 }
 
 resource "aws_cloudwatch_dashboard" "tee_router" {
-  dashboard_name = "oxide-tee-router-${var.deployment_env_name}"
+  dashboard_name = "oxide-tee-router-${var.env_name}"
 
   dashboard_body = jsonencode({
     widgets = [
@@ -47,7 +47,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         height = 2
         properties = {
           markdown = join(" ", [
-            "## Tee-router (${var.deployment_env_name})",
+            "## Tee-router (${var.env_name})",
             "All versions, via Metrics Insights over the `Oxide` namespace.",
             "Latency is EMF avg/max (no percentiles).",
             "Alarms: `tee-routable` (also missing telemetry), `discovery-stale`, `alb-5xx`, `below-floor` — see enclave/fleet/README.md.",
@@ -186,7 +186,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
           period = 60
           view   = "timeSeries"
           metrics = [
-            ["Oxide/Collector", "otelcol_process_uptime", "deployment.environment.name", var.deployment_env_name],
+            ["Oxide/Collector", "otelcol_process_uptime", "deployment.environment.name", var.env_name],
           ]
         }
       },

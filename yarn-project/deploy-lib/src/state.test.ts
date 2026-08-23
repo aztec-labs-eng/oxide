@@ -267,7 +267,7 @@ describe('VersionState required reads + deletes', () => {
   // The node moved to the env, so a version asking for one names the env-level command that sets it.
   it('points at the env-scoped command when no Aztec node is set', async () => {
     const { st } = newState();
-    await expect(st.aztecNodeUrl()).rejects.toThrow(/resolver contracts --env dev --aztec-node-url/);
+    await expect(st.aztecNodeUrl()).rejects.toThrow(/resolver seed --env dev --aztec-node-url/);
   });
 
   it('throws a bootstrap pointer on a missing shared handle', async () => {

@@ -223,6 +223,11 @@ export class ResolverState {
     }
     return value;
   }
+
+  /** Full OTLP/HTTP metrics URL published by the protocol observability stack. */
+  getOtelCollectorEndpoint(): Promise<string> {
+    return this.getRequiredShared(this.inputSharedParam('otel/collector-endpoint'));
+  }
   /** Shared L1 CertManager / NitroValidator every version's portal binds its attestation checks to. */
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -351,6 +356,10 @@ export class ResolverState {
   }
   ensRegistry(): Promise<string> {
     return this.getRequired(this.resolverParam('ens-registry'));
+  }
+  /** Optional read for `resolver seed`; the deploy path uses the required accessor above. */
+  getEnsRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('ens-registry'));
   }
   getEnsNode(): Promise<string | undefined> {
     return this.getOptional(this.resolverParam('ens-node'));
@@ -593,7 +602,7 @@ export class ResolverState {
     const value = await this.getOptional(this.resolverParam('aztec-node-url'));
     if (!value) {
       throw new Error(
-        `no Aztec node for '${this.env}' — set it: oxide resolver contracts --env ${this.env} --aztec-node-url <url>`,
+        `no Aztec node for '${this.env}' — set it with: oxide resolver seed --env ${this.env} --aztec-node-url <url>`,
       );
     }
     return value;

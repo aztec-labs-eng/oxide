@@ -47,6 +47,23 @@ variable "fleet_domain_name" {
   default     = ""
 }
 
+check "fleet_https_config_complete" {
+  assert {
+    condition     = (var.fleet_domain_name == "") == (var.fleet_certificate_arn == "")
+    error_message = "fleet_domain_name and fleet_certificate_arn must either both be set or both be empty."
+  }
+}
+
+check "fleet_certificate_scope" {
+  assert {
+    condition = var.fleet_certificate_arn == "" || startswith(
+      var.fleet_certificate_arn,
+      "arn:aws:acm:${local.region}:${local.account_id}:certificate/",
+    )
+    error_message = "fleet_certificate_arn must name an ACM certificate in this environment's account and region."
+  }
+}
+
 variable "ephemeral" {
   type    = bool
   default = false

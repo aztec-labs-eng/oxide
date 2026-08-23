@@ -137,6 +137,8 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'registrar-funded',
+      // The address is a bootstrap output; the balance itself remains an operator-supplied prerequisite.
+      producedBy: 'bootstrap:protocol',
       check: async () => {
         const [rpcUrl, address] = await Promise.all([
           state.l1RpcUrl(),

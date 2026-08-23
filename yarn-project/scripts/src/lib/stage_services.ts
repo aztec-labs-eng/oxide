@@ -60,6 +60,7 @@ export async function liveResolverBlock(
     l2AccountSecret: account.secret,
     l2AccountSalt: account.salt,
     dataDir: resolverDataDir(version),
+    version,
   };
 }
 
@@ -153,7 +154,7 @@ export async function stageServices(
     } else {
       console.error(`WARNING: no shared otel/collector-endpoint param — the resolver watcher will export no metrics.`);
     }
-    env.OXIDE_HOST_LOG_GROUP = `/oxide/${state.deploymentEnv}/resolver-watcher`;
+    env.OXIDE_HOST_LOG_GROUP = `/oxide/${state.env}/resolver-watcher`;
     env.OXIDE_HOST_LOG_STREAM = opts.resolver.version;
   }
 

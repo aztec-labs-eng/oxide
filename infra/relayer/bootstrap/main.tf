@@ -67,6 +67,8 @@ module "prover_node_url" {
 module "host" {
   source                 = "../../modules/relayer-host"
   name                   = local.host_name
+  deployment_env_name    = var.env_name
+  region                 = local.region
   instance_type          = var.host_instance_type
   root_volume_kms_key_id = module.kms.arn
 }

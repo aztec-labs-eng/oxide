@@ -87,10 +87,11 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'aztec-node-url',
+      producedBy: 'resolver:seed',
       check: async () =>
         (await state.getAztecNodeUrl())
           ? undefined
-          : `no Aztec node for '${opts.env}' — oxide resolver contracts --env ${opts.env} --aztec-node-url <url>`,
+          : `no Aztec node for '${opts.env}' — oxide resolver seed --env ${opts.env} --aztec-node-url <url>`,
     },
   ];
 }

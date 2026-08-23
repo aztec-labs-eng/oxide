@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
-import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
@@ -33,8 +33,8 @@ import type { StepOpts } from '../cli_args.js';
  *     (`findTokenId(label)`); `--ens-registry` is the v2 registry that holds the name. v2 currently
  *     handles a direct child of that registry's parent (a 2LD like `<label>.eth`).
  *
- * `--ens-domain <name>` + `--ens-registry <addr>` (+ optional `--ens-version`) persist the env's ENS
- * config to shared SSM on first run; thereafter they're read back from there.
+ * `oxide resolver seed` owns the env's ENS configuration. This step only consumes that recorded state,
+ * which keeps first-run input writes on the safe side of deployment preflight.
  */
 
 const ENS_V1_ABI = parseAbi([
@@ -52,13 +52,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const state = ResolverState.forEnv(env);
 
-  const domainFlag = parseStringFlag(process.argv, 'ens-domain');
-  const registryFlag = parseStringFlag(process.argv, 'ens-registry');
-  const versionFlag = parseStringFlag(process.argv, 'ens-version');
-  if (domainFlag && registryFlag) {
-    await state.writeEnsConfig(domainFlag, getAddress(registryFlag), versionFlag);
-  }
-
   const ourRegistry = await state.getAccountRegistry();
   if (!ourRegistry) {
     throw new Error('no env AccountRegistry recorded — run the env contracts step first.');
@@ -72,7 +65,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Annotated for the same reason as fund_paymaster: viem infers the wallet client's account from
   // this type, and an unbuilt @oxide/deploy-lib would collapse it to `any`.
   const owner: LocalAccount = await deployerAccount(state);
-  const version = versionFlag ?? (await state.getEnsVersion()) ?? 'v1';
+  const version = (await state.getEnsVersion()) ?? 'v1';
   if (version !== 'v1' && version !== 'v2') {
     throw new Error(`--ens-version must be 'v1' or 'v2', got '${version}'.`);
   }
@@ -138,8 +131,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`setResolver (v2) confirmed (${hash}).`);
 }
 
-/** ENS is the one step whose input is seeded by hand — `--ens-domain` on a first run, then SSM. Without it the
- *  step dies on a missing parameter, which is what `--from services` has been working around. */
+/** ENS configuration is an operator input owned by the preceding `resolver seed` graph node. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   return [
@@ -147,6 +139,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
       // Undefined when `30-keys` has not been applied: the raw-key path still serves, and
       // `record-owner-published` next door is what reports a missing registry.
       name: 'resolver-deployer-funded',
+      producedBy: 'bootstrap:resolver',
       check: async () => {
         const address = await state.signingKeyAddress('deployer');
         if (!address) {
@@ -159,10 +152,11 @@ export function preconditions(opts: { env: Env }): Precondition[] {
     },
     {
       name: 'ens-domain-seeded',
+      producedBy: 'resolver:seed',
       check: async () =>
         (await state.getEnsDomain())
           ? undefined
-          : 'no ens-domain recorded — pass --ens-domain <name> --ens-registry 0x… once, or skip with --from services.',
+          : `no ENS configuration recorded — run 'oxide resolver seed --env ${opts.env}' with the ENS flags.`,
     },
   ];
 }

@@ -102,7 +102,7 @@ CURRENT_OWNER="$(cast call "$ENS_REGISTRY" 'owner(bytes32) returns (address)' "$
 if [ "$(lower "$CURRENT_OWNER")" = "$(lower "$OWNER")" ]; then
   echo "${NAME} is already owned by ${OWNER} in the registry. Nothing to do."
   echo
-  echo "Record it with: oxide resolver apply --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}"
+  echo "Record it with: oxide resolver seed --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}"
   exit 0
 fi
 [ "$CURRENT_OWNER" = "$ZERO" ] || [ "$(lower "$CURRENT_OWNER")" = "$(lower "$ENS_NAME_WRAPPER")" ] \
@@ -182,6 +182,7 @@ cat <<EOF
 
 ${NAME} is registered and owned by ${OWNER} in the ENS registry.
 
-Record it and set the resolver with:
-  oxide resolver apply --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}
+Record it, then set the resolver with:
+  oxide resolver seed --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}
+  oxide resolver apply --env ${ENV_NAME}
 EOF

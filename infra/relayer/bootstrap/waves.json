@@ -16,6 +16,6 @@
       "stacks": ["bootstrap"]
     }
   ],
-  "after_apply": "Run this before the protocol's wave 30: 30-observability admits the relayer's security group to the OTel collector, and reads its handle from this tree.",
+  "after_apply": "Protocol 30-observability admits this tree's security group to the OTel collector. Parallel environment bootstrap accepts that timing dependency because this flat root finishes before protocol clears its TEE AMI wave; the protocol lookup fails closed if that changes.",
   "after_destroy": null
 }

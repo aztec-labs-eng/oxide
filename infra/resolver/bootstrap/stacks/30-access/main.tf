@@ -15,6 +15,11 @@ locals {
   ssm_prefix     = "/oxide/${var.env_name}/resolver"
   secrets_prefix = "oxide/${var.env_name}/resolver"
   state_bucket   = "oxide-infra-tfstate-${local.account_id}"
+  # Protocol 20-platform publishes this policy under a deterministic name. Attaching by ARN keeps this
+  # state from reading protocol outputs during plan. The parallel bootstrap intentionally accepts the
+  # timing race: protocol reaches policy creation before resolver's edge + data waves reach this stack
+  # today, and AttachRolePolicy fails without partially granting anything if that ceases to be true.
+  protocol_manifest_policy_arn = "arn:aws:iam::${local.account_id}:policy/oxide-resolver-manifest-publisher-${var.env_name}"
 
   # The two images this layer builds and pushes. The four tee repositories are the protocol's and
   # `oxide-relayer` is the relayer tree's.
@@ -54,21 +59,14 @@ locals {
 data "aws_iam_role" "deploy" { name = local.role_name }
 data "aws_kms_alias" "resolver" { name = "alias/oxide-resolver-${var.env_name}" }
 
-# The protocol's CMK. The resolver never encrypts under it except in one place — the env manifest is
-# oxide's document and its bucket is SSE-KMS on this key — so the grant below is scoped to S3.
-data "aws_kms_alias" "protocol" { name = "alias/oxide-${var.env_name}" }
-
 data "aws_ssm_parameter" "registration_ui_bucket" { name = "${local.ssm_prefix}/registration-ui-bucket" }
 data "aws_ssm_parameter" "registration_ui_cf" { name = "${local.ssm_prefix}/registration-ui-cloudfront-id" }
 data "aws_ssm_parameter" "gateway_execution_role" { name = "${local.ssm_prefix}/gateway/execution-role-arn" }
 data "aws_ssm_parameter" "svc_host_launch_template" { name = "${local.ssm_prefix}/svc-host/launch-template-id" }
 data "aws_ssm_parameter" "svc_host_role" { name = "${local.ssm_prefix}/svc-host/role-arn" }
-data "aws_ssm_parameter" "env_manifest_bucket" { name = "/oxide/${var.env_name}/shared/env-manifest-bucket" }
-data "aws_ssm_parameter" "env_manifest_cf" { name = "/oxide/${var.env_name}/shared/env-manifest-cloudfront-id" }
 
 locals {
   registration_ui_bucket_arn = "arn:aws:s3:::${data.aws_ssm_parameter.registration_ui_bucket.value}"
-  env_manifest_bucket_arn    = "arn:aws:s3:::${data.aws_ssm_parameter.env_manifest_bucket.value}"
 }
 
 # ---------- Artifacts: the images, the sites, the manifest, and this layer's state ----------
@@ -123,44 +121,11 @@ data "aws_iam_policy_document" "artifacts" {
     resources = [local.registration_ui_bucket_arn]
   }
 
-  # One object, not the bucket: the resolver patches its two endpoints into oxide's document. The
-  # bucket's own policy is deliberately not the grant point — see this tree's README.
   statement {
-    sid       = "EnvManifestObject"
+    sid       = "RegistrationUiCloudFrontInvalidate"
     effect    = "Allow"
-    actions   = ["s3:PutObject", "s3:GetObject"]
-    resources = ["${local.env_manifest_bucket_arn}/${var.env_name}.json"]
-  }
-
-  statement {
-    sid       = "EnvManifestBucket"
-    effect    = "Allow"
-    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = [local.env_manifest_bucket_arn]
-  }
-
-  # The manifest bucket encrypts under the protocol's CMK, so writing an object needs a data key from
-  # it. Scoped by ViaService: this is an S3 grant that happens to name a KMS key, not KMS access.
-  statement {
-    sid       = "ProtocolCmkForManifestWrites"
-    effect    = "Allow"
-    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-    resources = [data.aws_kms_alias.protocol.target_key_arn]
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["s3.${local.region}.amazonaws.com"]
-    }
-  }
-
-  statement {
-    sid     = "CloudFrontInvalidate"
-    effect  = "Allow"
-    actions = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
-    resources = [
-      "arn:aws:cloudfront::${local.account_id}:distribution/${data.aws_ssm_parameter.registration_ui_cf.value}",
-      "arn:aws:cloudfront::${local.account_id}:distribution/${data.aws_ssm_parameter.env_manifest_cf.value}",
-    ]
+    actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/${data.aws_ssm_parameter.registration_ui_cf.value}"]
   }
 
   # The deploy applies `infra/resolver/services`, whose state sits under this layer's own prefix in the
@@ -444,4 +409,12 @@ resource "aws_iam_role_policy" "state" {
   name   = "state"
   role   = data.aws_iam_role.deploy.name
   policy = data.aws_iam_policy_document.state.json
+}
+
+# The protocol owns and versions this managed policy; the resolver owns the decision to attach it to its
+# deploy identity. Keeping the attachment here also makes resolver teardown detach before an ephemeral
+# protocol bootstrap removes the policy, provided environment destroy walks consumers before producers.
+resource "aws_iam_role_policy_attachment" "protocol_manifest_publisher" {
+  role       = data.aws_iam_role.deploy.name
+  policy_arn = local.protocol_manifest_policy_arn
 }

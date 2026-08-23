@@ -288,10 +288,10 @@ resource "aws_ecs_task_definition" "router" {
       environment = [
         { name = "OXIDE_ROUTER_CLOUDMAP_NAMESPACE", value = data.aws_ssm_parameter.cloudmap_namespace_name.insecure_value },
         { name = "OXIDE_ROUTER_CLOUDMAP_SERVICE", value = local.cloudmap_service },
-        { name = "OXIDE_ROUTER_METRIC_ENV", value = var.env_name },
-        { name = "OXIDE_ROUTER_METRIC_VERSION", value = var.version_name },
         { name = "OXIDE_ROUTER_IP_BUDGET_TABLE", value = "oxide-tee-ip-budget-${var.env_name}" },
         { name = "OXIDE_ROUTER_IP_BUDGET_MB_PARAM", value = "${local.ssm_prefix}/shared/fleet/ip-budget-mb" },
+        { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value },
+        { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${var.version_name}" },
         { name = "AWS_REGION", value = local.region },
       ]
       logConfiguration = {
@@ -356,11 +356,13 @@ resource "aws_lambda_function" "registrar" {
 
   environment {
     variables = {
-      OXIDE_ENV                 = var.env_name
-      OXIDE_VERSION             = var.version_name
-      OXIDE_CLOUDMAP_SERVICE_ID = aws_service_discovery_service.tee.id
-      HOME                      = "/tmp"
-      CRS_PATH                  = "/tmp/.bb-crs"
+      OXIDE_ENV                           = var.env_name
+      OXIDE_VERSION                       = var.version_name
+      OXIDE_CLOUDMAP_SERVICE_ID           = aws_service_discovery_service.tee.id
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value
+      OTEL_RESOURCE_ATTRIBUTES            = "service.version=${var.version_name}"
+      HOME                                = "/tmp"
+      CRS_PATH                            = "/tmp/.bb-crs"
     }
   }
 

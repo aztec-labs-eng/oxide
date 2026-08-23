@@ -5,7 +5,7 @@ import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { EnvManifestPublicConfig } from '../config/env_manifest.js';
 
 /**
  * Start the prover-claim collector: it pools the prover tips this prover captured and submits them whenever they
@@ -16,13 +16,13 @@ import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env
  */
 export async function startProverClaimCollector(
   config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
+  publicConfig: EnvManifestPublicConfig,
   l1TxUtils: QueuedL1TxUtils,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
-    throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
+    throw new Error('epoch-proofs mode requires enclaveUrl in the env manifest public config.');
   }
 
   const subsidyManager = config.withdrawalSubsidyManager;

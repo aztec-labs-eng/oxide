@@ -1,29 +1,14 @@
-# Same /oxide/<env>/shared/fleet/* names the account bootstrap publishes, so the deploy's
-# fleetShared() reads these without caring which state wrote them.
+# Fleet runtime configuration is published by infra/oxide/bootstrap, the one state that publishes every
+# /oxide/<env>/shared/fleet/* handle. This account root owns only the hosted zone, certificate and validation
+# records, and exposes their values as Terraform outputs.
+#
+# Both states previously tracked the same domain-name parameter. Forget this address without deleting the
+# underlying parameter: the bootstrap state already owns that object. The two obsolete, account-only handles
+# (acm-certificate-arn and route53-zone-id) are deliberately absent and will be deleted on the migration apply.
+removed {
+  from = aws_ssm_parameter.fleet_domain_name
 
-locals {
-  fleet_shared_prefix = "/oxide/prod/shared/fleet"
-}
-
-resource "aws_ssm_parameter" "fleet_acm_certificate_arn" {
-  count = var.enable_certificate ? 1 : 0
-
-  name        = "${local.fleet_shared_prefix}/acm-certificate-arn"
-  description = "Wildcard cert for per-version fleet ALB HTTPS listeners."
-  type        = "String"
-  value       = aws_acm_certificate_validation.oxide_zkmoney[0].certificate_arn
-}
-
-resource "aws_ssm_parameter" "fleet_route53_zone_id" {
-  name        = "${local.fleet_shared_prefix}/route53-zone-id"
-  description = "Zone the per-version <version>.oxide.zk.money records are created in."
-  type        = "String"
-  value       = aws_route53_zone.oxide_zkmoney.zone_id
-}
-
-resource "aws_ssm_parameter" "fleet_domain_name" {
-  name        = "${local.fleet_shared_prefix}/domain-name"
-  description = "Apex domain fleet subdomains are cut under (<version>.<this value>)."
-  type        = "String"
-  value       = var.domain_name
+  lifecycle {
+    destroy = false
+  }
 }

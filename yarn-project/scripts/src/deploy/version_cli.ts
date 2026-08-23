@@ -173,7 +173,8 @@ async function deploy(args: readonly string[]): Promise<void> {
     log(`  l2 token    : ${l2Token ?? '(unset)'}`);
     log(`  enclave url : ${enclaveUrl ?? '(unset)'}`);
     if (profile.requiresRelayer && profile.l1Token === 'deploy-test') {
-      log(`\nFPC fee juice needs the relayer up: oxide env fund-fpc --env ${env} --version ${a.version}`);
+      log(`\nPrepare the FPC route: oxide env uniswap-pool --env ${env} --version ${a.version}`);
+      log(`Then fund it with the relayer up: oxide env fund-fpc --env ${env} --version ${a.version}`);
     }
     log(`\nGo live with: oxide resolver cutover --env ${env} --version ${a.version}`);
   }

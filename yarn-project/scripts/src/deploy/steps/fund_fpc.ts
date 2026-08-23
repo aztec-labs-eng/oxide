@@ -80,7 +80,7 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
     args: [fpcFunder as Address],
   });
 
-  await reportSwapability(publicClient, fpcFunder as Address, executor as Address, decimals);
+  await reportSwapability(publicClient, fpcFunder as Address, executor as Address, decimals, env, version);
 
   if (plan) {
     if (balance < target) {
@@ -151,7 +151,7 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
 
 /**
  * Simulate the swap the relayer performs and say what it would do. `PoolNotInitialized()` is fatal — the
- * funder routes through a per-environment Uniswap v4 pool that nothing in this repo creates — while any
+ * funder routes through the per-environment Uniswap v4 pool `env:uniswap-pool` owns — while any
  * other revert is the funder's idle state, which the bounty ramp resolves by waiting.
  */
 async function reportSwapability(
@@ -159,6 +159,8 @@ async function reportSwapability(
   fpcFunder: Address,
   executor: Address,
   decimals: number,
+  env: Env,
+  version: string,
 ): Promise<void> {
   const inputToken = await publicClient.readContract({
     address: fpcFunder,
@@ -183,8 +185,8 @@ async function reportSwapability(
     if (message.includes(POOL_NOT_INITIALIZED)) {
       throw new Error(
         `fund-fpc: the swap reverts with PoolNotInitialized(). FPCFunderTestnet routes ${inputToken} through a ` +
-          `Uniswap v4 pool that is created per environment, and no step in this repo creates or seeds it. ` +
-          `Create the pool for this env's token before running this.`,
+          `Uniswap v4 pool that must be initialized once for this token/fee-asset pair. Run ` +
+          `'oxide env uniswap-pool --env ${env} --version ${version}' before funding it.`,
       );
     }
     // Below the fundable minimum the simulation reverts, which is what the relayer sees while it defers.

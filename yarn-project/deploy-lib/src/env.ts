@@ -97,8 +97,11 @@ export async function hydrateProcessEnvForResolver(state: {
 }): Promise<void> {
   const signerPinned = Boolean(process.env.L1_PRIVATE_KEY || process.env.OXIDE_L1_KMS_KEY_ID);
   const [kmsKeyId, kmsAddress] = await Promise.all([
-    state.signingKeyArn('resolver-deployer'),
-    state.signingKeyAddress('resolver-deployer'),
+    // ResolverState already scopes these reads under /resolver/keys. The manifest id is `deployer`;
+    // adding `resolver-` here looks for a handle no key root publishes and incorrectly falls back to
+    // the protocol's raw portal-deployer secret.
+    state.signingKeyArn('deployer'),
+    state.signingKeyAddress('deployer'),
   ]);
   const [l1ChainId, l1RpcUrl, nodeUrl, deployerKey] = await Promise.all([
     state.chainId(),

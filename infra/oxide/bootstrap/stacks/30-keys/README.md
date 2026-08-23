@@ -15,10 +15,9 @@ This root holds the **protocol's** keys and only those. The resolver has its own
 `infra/resolver/bootstrap/stacks/30-keys`, with its own state and its own manifest — since the split
 no key straddles the two layers and neither root grants anything to the other's deploy role.
 
-`keys/dev.keys.yaml` is the only manifest in the tree. **Every identity ARN it depends on is a
-placeholder** in `envs/dev.tfvars` — they are Identity Center role ARNs, account-specific with a
-generated suffix, so nothing here can derive them. An apply fails on them rather than provisioning a
-key nobody can administer: IAM rejects a non-existent principal in a trust policy.
+Dev and staging have manifests; prod deliberately does not. Dev's identity ARNs remain placeholders.
+Staging's account-specific Identity Center ARN and organization ID are recorded in
+`envs/staging.tfvars` after read-only verification against the live account.
 
 ## Why this is never destroyed
 

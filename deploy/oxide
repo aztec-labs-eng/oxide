@@ -35,8 +35,9 @@ Order, and what repeats:
 
   before anything:       build                    (artifacts are a function of the source, not of an env)
   once per account:      bootstrap → secrets → contracts
-  once per environment:  resolver contracts → resolver apply
-  per release:           version seed → version deploy → relayer seed/apply → env fund-fpc
+  once per environment:  resolver seed → resolver contracts → resolver apply
+  per release:           version/relayer seed → env fund → version deploy → env uniswap-pool → relayer apply
+                         → env fund-fpc
                          → resolver cutover
 
 `resolver apply` stands the environment up and runs once, before the first `resolver cutover`. Only
@@ -45,15 +46,15 @@ Order, and what repeats:
 Commands:
 
   oxide build            [--check]                 (takes no --env)
-  oxide bootstrap        [apply|destroy] --env <e> [--yes]
+  oxide bootstrap        [apply|destroy] --env <e> [--state-only] [--yes]
   oxide secrets          --env <e> [--tree oxide|resolver|relayer|all]
   oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                          [--verify-only] [--no-verify] [--yes]
 
-  oxide resolver <verb>  contracts | apply | cutover | destroy (oxide resolver --help)
+  oxide resolver <verb>  seed | contracts | apply | cutover | destroy (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
   oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
-  oxide env <verb>       plan | apply | destroy | fund-fpc     (oxide env --help)
+  oxide env <verb>       plan | apply | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
 EOF
@@ -68,6 +69,8 @@ another unit; anything that has to lives here.
   oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--serial]
                      [--yes]
   oxide env destroy  --env <e> [--version <v>] [--yes]
+  oxide env fund     --env <e> --version <v> [--tokens N] [--plan] [--yes]
+  oxide env uniswap-pool --env <e> --version <v> [--tokens N] [--plan] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
 
 `plan` prints the environment's dependency graph and every node's preconditions, in one pass. It reads
@@ -75,8 +78,17 @@ and applies nothing. Version-scoped nodes are skipped unless --version names a r
 
 `apply` walks that graph, running each node as the command `plan` printed for it. Nodes with no edge between
 them run together — the three bootstrap trees converge in parallel — and `--serial` runs one at a time when
-you want the terminal. It asks once, up front, and the nodes never ask. A node needing a value only you have — a relayer key — stops the walk and names
-itself; run it yourself and resume with --from <next node>.
+you want the terminal. It asks once, up front, and the nodes never ask. A node needing values only you have —
+the resolver's public network/ENS seed or the external funding key — stops the walk and names itself; run it
+yourself and resume with --from <next node>.
+
+`uniswap-pool` initializes the testnet FPC swap pool and commits initial full-range liquidity once per
+token/fee-asset pair. The default is 500 whole tokens per side. The deployer pays transaction gas in ETH;
+no call sends ETH value. Existing active liquidity makes the operation a no-cost no-op on version redeploys.
+
+`fund` inventories every externally-funded EOA plus the protocol/resolver fee-asset inventory. It refills
+only accounts below their role threshold and computes live bridge/pool requirements. `--plan` needs no key;
+apply reads `FUNDER_KEY` from the environment, preflights the aggregate plus gas, and refuses production.
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
 so `oxide relayer apply` must have run for the same version. `--wait-minutes` defaults to 10 and the
@@ -91,7 +103,10 @@ go-live. `apply` builds images and applies Terraform; `cutover` does neither —
 and restages the watcher from what `apply` recorded, and re-running it on the prior version is the
 rollback.
 
-  oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
+  oxide resolver seed      --env <e> --aztec-node-url <url> [--ens-domain <name>]
+                         [--ens-registry 0x…] [--ens-version v1|v2] [--plan] [--force]
+  oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force]
+                         [--verify] [--rotate-claim-fpc]
   oxide resolver apply     --env <e> [--only <step>] [--force]
   oxide resolver cutover   --env <e> --version <v> [--plan]
   oxide resolver destroy   --env <e> [--yes]
@@ -119,8 +134,8 @@ oxide version — one release of the oxide protocol. Nothing here is outward-fac
 invisible until `oxide resolver cutover` points something at it.
 
   oxide version deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
-  oxide version seed     --env <e> --version <v> --aztec-node-url <url> [--rollup-version N]
-                         [--fee-juice-amount <base-units>] [--fpc-beneficiary 0x…]
+  oxide version seed     --env <e> --version <v> [--rollup-version N]
+                         [--fee-juice-amount <base-units>] [--plan] [--force]
   oxide version import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
   oxide version teardown --env <e> --version <v> [--complete] [--yes]
 EOF
@@ -241,8 +256,8 @@ case "$GROUP" in
     case "$VERB" in
       # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli.
       contracts) exec_cli resolver_contracts_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      apply | cutover | destroy) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'resolver $VERB' (one of: contracts, apply, cutover, destroy)" ;;
+      seed | apply | cutover | destroy) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "unknown command 'resolver $VERB' (one of: seed, contracts, apply, cutover, destroy)" ;;
     esac
     ;;
 
@@ -297,8 +312,10 @@ case "$GROUP" in
     take_env "$@"
     [ "$HELP" = false ] || { usage_env; exit 0; }
     case "$VERB" in
-      plan | apply | destroy | fund-fpc) exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'env $VERB' (one of: plan, apply, destroy, fund-fpc)" ;;
+      plan | apply | destroy | fund | uniswap-pool | fund-fpc)
+        exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
+        ;;
+      *) die "unknown command 'env $VERB' (one of: plan, apply, destroy, fund, uniswap-pool, fund-fpc)" ;;
     esac
     ;;
 

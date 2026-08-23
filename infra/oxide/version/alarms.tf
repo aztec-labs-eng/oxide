@@ -9,26 +9,33 @@
 locals {
   alarm_prefix     = local.fleet_name
   alarm_topic      = data.aws_ssm_parameter.alarms_topic_arn.insecure_value
-  fleet_metrics_ns = "Oxide/TeeFleet"
+  fleet_metrics_ns = "Oxide"
 
-  version_dimensions = {
-    DeploymentEnv = var.env_name
-    Version       = var.version_name
+  router_dimensions = {
+    "service.name"                = "oxide-tee-router"
+    "deployment.environment.name" = var.env_name
+    "service.version"             = var.version_name
+  }
+
+  registrar_dimensions = {
+    "service.name"                = "oxide-tee-registrar"
+    "deployment.environment.name" = var.env_name
+    "service.version"             = var.version_name
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "unroutable" {
-  alarm_name          = "${local.alarm_prefix}-unroutable"
-  alarm_description   = "No healthy non-draining enclave in the fleet; round-robin requests fail no-tee-routable."
+resource "aws_cloudwatch_metric_alarm" "tee_routable" {
+  alarm_name          = "${local.alarm_prefix}-tee-routable"
+  alarm_description   = "No healthy non-draining enclave in the fleet, or router telemetry is missing; round-robin requests fail no-tee-routable. Expected during a deploy until fleet-launch completes."
   namespace           = local.fleet_metrics_ns
-  metric_name         = "RoutableTargets"
-  dimensions          = local.version_dimensions
+  metric_name         = "oxide.tee_router.target.routable"
+  dimensions          = local.router_dimensions
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 3
   threshold           = 1
   comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "ignore"
+  treat_missing_data  = "breaching"
 
   actions_enabled = true
   alarm_actions   = [local.alarm_topic]
@@ -36,17 +43,17 @@ resource "aws_cloudwatch_metric_alarm" "unroutable" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "stale_discovery" {
-  alarm_name          = "${local.alarm_prefix}-stale-discovery"
+  alarm_name          = "${local.alarm_prefix}-discovery-stale"
   alarm_description   = "A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead IPs."
   namespace           = local.fleet_metrics_ns
-  metric_name         = "TargetsAgeSeconds"
-  dimensions          = local.version_dimensions
+  metric_name         = "oxide.tee_router.discovery.age"
+  dimensions          = local.router_dimensions
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 3
   threshold           = 60
   comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "ignore"
+  treat_missing_data  = "notBreaching"
 
   actions_enabled = true
   alarm_actions   = [local.alarm_topic]
@@ -93,8 +100,8 @@ resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
   alarm_name          = "${local.alarm_prefix}-fee-juice-low"
   alarm_description   = "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing."
   namespace           = local.fleet_metrics_ns
-  metric_name         = "FeeJuiceBalance"
-  dimensions          = local.version_dimensions
+  metric_name         = "oxide.tee_registrar.fee_juice_balance"
+  dimensions          = local.registrar_dimensions
   statistic           = "Minimum"
   period              = 300
   evaluation_periods  = 1

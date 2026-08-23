@@ -526,7 +526,7 @@ export class VersionState {
     const value = await this.getOptional(param);
     if (!value) {
       throw new Error(
-        `no Aztec node for '${this.env}' — set it: oxide resolver contracts --env ${this.env} --aztec-node-url <url>`,
+        `no Aztec node for '${this.env}' — set it: oxide resolver seed --env ${this.env} --aztec-node-url <url>`,
       );
     }
     return value;

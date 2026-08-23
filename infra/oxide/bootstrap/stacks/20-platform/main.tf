@@ -37,6 +37,52 @@ module "env_manifest_bucket" {
   force_destroy_bucket = var.ephemeral
 }
 
+# The protocol owns the manifest resources, so it also publishes the exact cross-layer capability for
+# updating them. The resolver attaches this policy to its deploy role in its own 30-access state; neither
+# state has to own or discover the other's resources. In the parallel environment bootstrap this policy is
+# deliberately a timing dependency rather than a graph edge: protocol reaches this stack before resolver's
+# slow edge + data waves reach 30-access today. The attachment fails closed if that assumption ever changes.
+data "aws_iam_policy_document" "resolver_manifest_publisher" {
+  statement {
+    sid       = "EnvManifestObject"
+    effect    = "Allow"
+    actions   = ["s3:PutObject", "s3:GetObject"]
+    resources = ["${module.env_manifest_bucket.bucket_arn}/${var.env_name}.json"]
+  }
+
+  statement {
+    sid       = "EnvManifestBucket"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [module.env_manifest_bucket.bucket_arn]
+  }
+
+  statement {
+    sid       = "ProtocolCmkForManifestWrites"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+    resources = [data.aws_kms_alias.oxide.target_key_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["s3.${local.region}.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "EnvManifestCloudFrontInvalidate"
+    effect    = "Allow"
+    actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+    resources = [module.env_manifest_bucket.cloudfront_distribution_arn]
+  }
+}
+
+resource "aws_iam_policy" "resolver_manifest_publisher" {
+  name        = "oxide-resolver-manifest-publisher-${var.env_name}"
+  description = "Resolver deploy permission to update the ${var.env_name} protocol manifest."
+  policy      = data.aws_iam_policy_document.resolver_manifest_publisher.json
+}
+
 # The protocol's secrets, and only those. The resolver's are in its tree and the relayer's in its own,
 # because each layer's deploy role is granted on its own secret prefix and nothing else.
 module "secrets" {

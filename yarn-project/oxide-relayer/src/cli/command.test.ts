@@ -91,7 +91,7 @@ describe('createCliProgram', () => {
 
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
       OXIDE_VERSION: 'v4',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',

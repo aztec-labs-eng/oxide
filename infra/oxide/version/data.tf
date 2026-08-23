@@ -100,6 +100,10 @@ data "aws_ssm_parameter" "alarms_topic_arn" {
   name = "${local.ssm_prefix}/shared/fleet/alarms-topic-arn"
 }
 
+data "aws_ssm_parameter" "otel_collector_endpoint" {
+  name = "${local.ssm_prefix}/shared/otel/collector-endpoint"
+}
+
 data "aws_ssm_parameter" "tee_host_ami" {
   name = "${local.ssm_prefix}/shared/tee-host/ami"
 }

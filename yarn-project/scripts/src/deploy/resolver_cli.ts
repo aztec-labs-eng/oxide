@@ -10,6 +10,7 @@ import { applyResolverServicesStack, destroyResolverServicesStack } from '../lib
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
+import { seedResolver } from './seed_resolver.js';
 import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.js';
 import { publishResolverEndpoints } from './steps/publish_manifest.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
@@ -23,6 +24,7 @@ import { preconditions as broadcasterPreconditions, run as sipaBroadcasterStep }
  * previous version is the rollback.
  *
  *   oxide resolver apply   --env <name> [--only <step>] [--force]
+ *   oxide resolver seed    --env <name> --aztec-node-url <url> [ENS flags]
  *   oxide resolver destroy --env <name> [--yes]
  *   oxide resolver cutover  --env <name> --version v4 [--plan]
  *
@@ -186,6 +188,9 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const command = argv[0];
   switch (command) {
+    case 'seed':
+      await seedResolver(argv.slice(1));
+      break;
     case 'apply':
       await apply(argv.slice(1));
       break;
@@ -196,7 +201,7 @@ async function main(): Promise<void> {
       await destroy(argv.slice(1));
       break;
     default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: apply, cutover, destroy).`);
+      throw new Error(`unknown subcommand '${command ?? ''}' (one of: seed, apply, cutover, destroy).`);
   }
 }
 

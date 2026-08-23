@@ -15,6 +15,8 @@ const node = (id: string, needs: string[] = []): GraphNode => ({
   needs,
   perVersion: false,
   manual: false,
+  interaction: 'automatic',
+  childApproval: 'none',
   inverse: { none: 'a test fixture builds nothing.' },
   commandFor: () => id,
 });
@@ -31,11 +33,15 @@ describe('the environment graph', () => {
     }
   });
 
-  it('puts the three bootstraps in the first wave, with nothing between them', () => {
+  it('creates shared state first, then puts the three bootstrap trees in one wave', () => {
     const wave0 = topologicalOrder()
       .filter(o => o.depth === 0)
       .map(o => o.node.id);
-    expect(wave0).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+    const wave1 = topologicalOrder()
+      .filter(o => o.depth === 1)
+      .map(o => o.node.id);
+    expect(wave0).toEqual(['bootstrap:state']);
+    expect(wave1).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
   });
 
   it('keeps the cutover last — it is the only user-visible change in the estate', () => {
@@ -43,18 +49,53 @@ describe('the environment graph', () => {
     expect(ordered[ordered.length - 1].node.id).toBe('resolver:cutover');
   });
 
-  // A manual node truncates the walk: every node after it is skipped and needs a --from resume. With the
-  // relayer signer generated there is nothing left that only a person can supply, so one pass reaches the
-  // cutover. Anything that reintroduces a `0x…` command has to justify stopping the whole estate.
-  it('leaves no node waiting on a value only a person has', () => {
-    expect(ENV_GRAPH.filter(n => n.manual).map(n => n.id)).toEqual([]);
+  // Resolver network/name configuration and external money are genuinely operator-owned. Their behavior is
+  // metadata, not punctuation embedded in the displayed command.
+  it('declares interactive and manual nodes explicitly', () => {
+    expect(ENV_GRAPH.filter(n => n.interaction === 'interactive').map(n => n.id)).toEqual([
+      'env:secrets',
+      'resolver:secrets',
+      'relayer:secrets',
+    ]);
+    expect(ENV_GRAPH.filter(n => n.manual).map(n => n.id)).toEqual(['resolver:seed', 'env:fund']);
   });
 
   it('routes the FPC funding through the relayer, which is the edge the protocol used to hide', () => {
     const fundFpc = ENV_GRAPH.find(n => n.id === 'env:fund-fpc')!;
     expect(fundFpc.needs).toContain('relayer:apply');
+    expect(fundFpc.needs).toContain('env:uniswap-pool');
     const at = new Map(topologicalOrder().map(({ node: n }, i) => [n.id, i]));
     expect(at.get('relayer:apply')!).toBeLessThan(at.get('env:fund-fpc')!);
+    expect(at.get('env:uniswap-pool')!).toBeLessThan(at.get('env:fund-fpc')!);
+  });
+
+  it('serializes Uniswap pool creation after every earlier protocol-deployer transaction', () => {
+    const pool = ENV_GRAPH.find(n => n.id === 'env:uniswap-pool')!;
+    expect(pool.needs).toContain('protocol:fund-subsidies');
+    expect(pool.commandFor('staging', 'v4')).toBe('oxide env uniswap-pool --env staging --version v4');
+  });
+
+  it('seeds a version before the first version deploy step', () => {
+    const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
+    expect(byId.get('version:seed')!.commandFor('staging', 'v4')).toBe(
+      'oxide version seed --env staging --version v4',
+    );
+    expect(byId.get('protocol:portal-contracts')!.needs).toContain('version:seed');
+    expect(byId.get('env:fund')!.needs).toContain('version:seed');
+    expect(byId.get('protocol:root-contracts')!.needs).toContain('env:fund');
+  });
+
+  it('runs the SIPA broadcaster only through resolver apply', () => {
+    expect(ENV_GRAPH.some(n => n.id === 'resolver:sipa-broadcaster')).toBe(false);
+    expect(ENV_GRAPH.find(n => n.id === 'relayer:apply')!.needs).toContain('resolver:apply');
+    expect(ENV_GRAPH.find(n => n.id === 'resolver:cutover')!.needs).toContain('resolver:apply');
+  });
+
+  it('serializes protocol steps that sign with the deployer', () => {
+    const fundSubsidies = ENV_GRAPH.find(n => n.id === 'protocol:fund-subsidies')!;
+    expect(fundSubsidies.needs).toContain('protocol:l2-contracts');
+    const depth = new Map(topologicalOrder().map(o => [o.node.id, o.depth]));
+    expect(depth.get('protocol:l2-contracts')!).toBeLessThan(depth.get('protocol:fund-subsidies')!);
   });
 
   it('renders a command with the environment and version in it, not placeholders', () => {
@@ -63,6 +104,9 @@ describe('the environment graph', () => {
       'oxide version deploy --env dev --version v1 --only portal-contracts',
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
+    expect(byId.get('resolver:seed')!.commandFor('staging', 'v1')).toBe(
+      'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
+    );
     expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
     // A protocol node the environment holds once. Scope comes from the command, so the id's unit cannot drag
     // a `--version` onto a command that takes none.
@@ -72,11 +116,14 @@ describe('the environment graph', () => {
   it('marks exactly the per-release nodes as needing a version', () => {
     const perVersion = ENV_GRAPH.filter(n => n.perVersion).map(n => n.id);
     expect(perVersion).toEqual([
+      'version:seed',
+      'env:fund',
       'protocol:portal-contracts',
       'protocol:l2-contracts',
       'protocol:enclave-fleet',
       'protocol:fleet-launch',
       'protocol:fund-subsidies',
+      'env:uniswap-pool',
       'protocol:smoke',
       'protocol:publish-version',
       'relayer:seed',
@@ -86,9 +133,30 @@ describe('the environment graph', () => {
     ]);
   });
 
-  it('groups the three bootstraps into one wave, so they converge together', () => {
-    const [first] = wavesOf(ENV_GRAPH);
-    expect(first.map(n => n.id)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+  it('forwards approval only to child commands that explicitly accept --yes', () => {
+    expect(ENV_GRAPH.filter(n => n.childApproval === 'yes').map(n => n.id)).toEqual([
+      'bootstrap:state',
+      'bootstrap:protocol',
+      'bootstrap:resolver',
+      'bootstrap:relayer',
+      'env:fund',
+      'protocol:root-contracts',
+      'protocol:portal-contracts',
+      'protocol:l2-contracts',
+      'protocol:enclave-fleet',
+      'protocol:fleet-launch',
+      'protocol:fund-subsidies',
+      'env:uniswap-pool',
+      'protocol:smoke',
+      'protocol:publish-version',
+    ]);
+    expect(ENV_GRAPH.filter(n => n.id.endsWith(':secrets')).every(n => n.childApproval === 'none')).toBe(true);
+  });
+
+  it('groups the three bootstrap trees after the singleton state wave', () => {
+    const [state, trees] = wavesOf(ENV_GRAPH);
+    expect(state.map(n => n.id)).toEqual(['bootstrap:state']);
+    expect(trees.map(n => n.id)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
   });
 
   it('never puts a node in the same wave as something it needs', () => {

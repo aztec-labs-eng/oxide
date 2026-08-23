@@ -21,10 +21,10 @@ import { withVersionState } from './guards.js';
  * Idempotent: re-running once the inputs exist is a no-op unless `--force`.
  */
 export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
-  // The Aztec node is env-scoped now (`oxide resolver contracts --aztec-node-url`), so a version seeds only
+  // The Aztec node is env-scoped now (`oxide resolver seed --aztec-node-url`), so a version seeds only
   // what actually differs between two releases against it.
   if (a.aztecNodeUrl) {
-    throw new Error('--aztec-node-url is env-scoped: oxide resolver contracts --env <e> --aztec-node-url <url>.');
+    throw new Error('--aztec-node-url is env-scoped: oxide resolver seed --env <e> --aztec-node-url <url>.');
   }
   if (a.feeJuiceAmount !== undefined && !/^[0-9]+$/.test(a.feeJuiceAmount)) {
     throw new Error('--fee-juice-amount must be a non-negative integer (base units).');

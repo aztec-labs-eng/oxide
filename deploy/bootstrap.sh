@@ -9,7 +9,7 @@
 # producers exist.
 #
 # Usage:
-#   deploy/bootstrap.sh [apply] [--yes] [--tree oxide|resolver|relayer]
+#   deploy/bootstrap.sh [apply] [--yes] [--state-only] [--tree oxide|resolver|relayer]
 #   deploy/bootstrap.sh destroy [--yes] [--tree oxide|resolver|relayer]
 #
 # The three trees are separate bootstraps of the same account, one directory
@@ -35,6 +35,7 @@ OXIDE_TREE="${OXIDE_TREE:-oxide}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
+STATE_ONLY=false
 BOOTSTRAP_ACTION=apply
 
 usage() {
@@ -55,6 +56,7 @@ while [ "$#" -gt 0 ]; do
       OXIDE_TREE="$1"
       ;;
     --yes) AUTO_YES=true ;;
+    --state-only) STATE_ONLY=true ;;
     -h|--help)
       usage
       exit 0
@@ -108,6 +110,8 @@ EPHEMERAL="$(tfvar ephemeral)"
 if [ "$BOOTSTRAP_ACTION" = "destroy" ] && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to tfvars with ephemeral = true."
 fi
+[ "$STATE_ONLY" != true ] || [ "$BOOTSTRAP_ACTION" = "apply" ] \
+  || die "--state-only supports apply only; the shared state bucket is retained on destroy."
 
 export AWS_REGION="$REGION"
 export OXIDE_TREE
@@ -128,7 +132,11 @@ STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
 
 # The backend must exist before Terraform can initialize. Keep this deliberately
 # small and out of Terraform: create it once, then converge the safety settings
-# on every bootstrap invocation. All Terraform roots use S3-native lockfiles.
+# on every bootstrap invocation. The environment graph creates it through a
+# singleton state-only node before starting the three trees. Standalone tree
+# invocations remain self-contained, and concurrent manual calls are safe: a
+# losing create is accepted only after a second head proves the desired bucket
+# now exists. All roots use S3-native lockfiles.
 ensure_state_bucket() {
   if aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
     echo "state bucket ${STATE_BUCKET}: exists"
@@ -136,13 +144,18 @@ ensure_state_bucket() {
     [ "$BOOTSTRAP_ACTION" != "destroy" ] \
       || die "state bucket ${STATE_BUCKET} is missing; there is no remote state to destroy."
     echo "state bucket ${STATE_BUCKET}: creating"
+    local -a create_args=(--bucket "$STATE_BUCKET" --region "$REGION")
     if [ "$REGION" = "us-east-1" ]; then
-      aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null
+      :
     else
-      aws s3api create-bucket \
-        --bucket "$STATE_BUCKET" \
-        --region "$REGION" \
-        --create-bucket-configuration "LocationConstraint=${REGION}" >/dev/null
+      create_args+=(--create-bucket-configuration "LocationConstraint=${REGION}")
+    fi
+    if aws s3api create-bucket "${create_args[@]}" >/dev/null 2>&1; then
+      echo "state bucket ${STATE_BUCKET}: created"
+    elif aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
+      echo "state bucket ${STATE_BUCKET}: another bootstrap created it"
+    else
+      die "state bucket ${STATE_BUCKET} creation failed and it still does not exist."
     fi
   fi
 
@@ -171,6 +184,16 @@ ensure_state_bucket() {
 }
 
 ensure_state_bucket
+
+if [ "$STATE_ONLY" = true ]; then
+  cat <<EOF
+
+Shared Terraform state is ready for '${ENV_NAME}':
+  s3://${STATE_BUCKET}/
+
+EOF
+  exit 0
+fi
 
 cat <<EOF
 

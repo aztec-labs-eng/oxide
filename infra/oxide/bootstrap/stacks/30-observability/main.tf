@@ -10,6 +10,10 @@ data "aws_vpc" "default" { default = true }
 data "aws_ssm_parameter" "fleet_private_subnets" { name = "${local.prefix}/fleet/private-subnet-ids" }
 data "aws_ssm_parameter" "fleet_router_sg" { name = "${local.prefix}/fleet/router-security-group-id" }
 data "aws_ssm_parameter" "fleet_alarm_topic" { name = "${local.prefix}/fleet/alarms-topic-arn" }
+# This is an acknowledged timing dependency in the parallel environment bootstrap, not a graph edge.
+# Relayer bootstrap is one short flat root; protocol cannot reach this wave until its TEE AMI build has
+# completed. The lookup fails closed if those relative critical paths change, at which point the graph
+# should gain a real edge rather than broadening collector ingress.
 data "aws_ssm_parameter" "relayer_host_sg" { name = "${local.relayer_prefix}/host/security-group-id" }
 
 module "otel_collector" {

@@ -139,6 +139,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       dataDir: resolverDataDir(version),
+      version,
     },
   });
 
@@ -176,6 +177,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'account-registry-recorded',
+      producedBy: 'resolver:contracts',
       check: async () =>
         (await resolverState.getAccountRegistry())
           ? undefined
@@ -199,6 +201,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'services-staged',
+      producedBy: 'resolver:apply',
       check: async () =>
         (await resolverState.getStagedServices())
           ? undefined
@@ -206,6 +209,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'resolver-signed-up',
+      producedBy: 'resolver:apply',
       check: async () => {
         const [registry, chainId, l1RpcUrl] = await Promise.all([
           resolverState.getAccountRegistry(),

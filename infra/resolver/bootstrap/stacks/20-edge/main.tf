@@ -94,6 +94,7 @@ resource "aws_sns_topic_policy" "alarms" {
 module "resolver_gateway" {
   source                = "../../../../modules/resolver-gateway"
   name                  = "resolver-gateway-${var.env_name}"
+  deployment_env_name   = var.env_name
   account_id            = local.account_id
   region                = local.region
   vpc_id                = data.aws_ssm_parameter.vpc_id.value
@@ -116,6 +117,7 @@ resource "aws_eip" "svc_host" {
 module "service_host" {
   source                 = "../../../../modules/service-host"
   name                   = local.svc_host_name
+  deployment_env_name    = var.env_name
   key_name               = local.ec2_key_name
   instance_type          = var.svc_host_instance_type
   vpc_id                 = data.aws_ssm_parameter.vpc_id.value

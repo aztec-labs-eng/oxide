@@ -74,20 +74,21 @@ per-version parameters the resolver itself owns (its L2 account, that account's 
 material, and its fee-juice claim), which sit in the protocol's version space because they are scoped
 to a version.
 
-Two grants cross to the protocol and are worth knowing about. The resolver publishes
-`resolverGatewayUrl` and `accountServiceUrl` into oxide's env manifest, so it holds `PutObject` on
-that one object key and a data-key grant on the protocol's CMK scoped by `kms:ViaService = s3`. The
-manifest bucket's *resource* policy deliberately does not name this role: doing so would stop the
-protocol's `20-platform` applying until this tree had minted it, and same-account S3 access is
-granted when either policy allows. A separate resolver account would have to add that half.
+One grant crosses to the protocol and is worth knowing about. The resolver publishes
+`resolverGatewayUrl` and `accountServiceUrl` into oxide's env manifest. Protocol `20-platform` owns a
+named managed policy granting `PutObject` on that one object, invalidation on its distribution and a
+data-key grant on the protocol CMK scoped by `kms:ViaService = s3`; resolver `30-access` attaches it
+to this tree's deploy role by deterministic ARN. The manifest bucket's *resource* policy deliberately
+does not name this role: doing so would stop protocol `20-platform` applying until this tree had minted
+it, and same-account S3 access is granted when either policy allows. A separate resolver account would
+have to add that half.
 
 Every SSM parameter this tree writes sits under `/oxide/<env>/resolver/*`, and every secret under `oxide/<env>/resolver/*`. The protocol keeps `/oxide/<env>/shared/*` and the root of the secret scope; the relayer's space is `/oxide/<env>/relayer/*`, written by the relayer's own tree. Env first, layer second, because no grant ever spans two envs — and the layer segment is what lets two deploy roles in one account be scoped apart. `modules/secrets` writes an allow-only resource policy, and same-account access is granted if either policy allows, so one flat prefix would have made the role split nominal.
 
 ## Apply
 
 Prerequisites are an AdministratorAccess SSO session, Terraform 1.15.x, the account's GitHub Actions
-OIDC provider, an environment file under `envs/`, and the protocol's wave 20 already applied —
-`30-access` reads the env-manifest bucket and its distribution out of `/oxide/<env>/shared/*`.
+OIDC provider and an environment file under `envs/`.
 
 ```bash
 export AWS_PROFILE=oxide
@@ -95,20 +96,19 @@ export ENV_NAME=dev
 deploy/bootstrap.sh --tree resolver
 ```
 
-Order across the three trees — two edges, and that is all:
+After its singleton shared-state node, the environment coordinator runs all three trees together. Two
+late dependencies deliberately rely on their current relative critical paths:
 
 ```text
-deploy/bootstrap.sh                 # protocol, through wave 20
-deploy/bootstrap.sh --tree relayer  # the relayer's flat bootstrap
-deploy/bootstrap.sh                 # protocol wave 30
-deploy/bootstrap.sh --tree resolver # this tree — any time after the protocol's wave 20
+relayer flat root --------------------------> protocol 30-observability
+protocol 20-platform managed policy -------> resolver 30-access attachment
 ```
 
-This tree's `30-access` reads two protocol handles (the env-manifest bucket and its distribution),
-which is why the protocol's wave 20 comes first. The protocol's `30-observability` reads the
-relayer's security group, which is why the relayer comes before its wave 30. Nothing else crosses:
-since the key split the protocol reads and grants nothing here, so this tree can go before, after or
-alongside the protocol's wave 30.
+Protocol reaches policy creation before this tree clears its slower edge and data waves today, so
+`30-access` attaches by deterministic ARN without reading protocol outputs. The attach fails closed if
+the policy is not there. Likewise, protocol reaches observability only after its TEE AMI build, while
+the relayer is one short flat root. These are acknowledged timing races; if the critical paths change,
+promote the corresponding dependency to a graph edge. Nothing else crosses.
 
 To operate one state directly:
 

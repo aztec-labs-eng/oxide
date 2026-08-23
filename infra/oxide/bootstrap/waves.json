@@ -21,7 +21,7 @@
     {
       "name": "wave 30 (observability, access and keys)",
       "stacks": ["30-observability", "30-access", "30-keys"],
-      "_note": "30-keys grants to roles created in 10-core (oxide-deploy) and 20-tee-fleet (the registrar), and KMS validates a grantee at CreateGrant, so it cannot run earlier. 30-observability reads the relayer's security group, so the relayer tree has to be up before this wave. Since the key split neither 30-access nor 30-keys reads or grants anything outside the protocol."
+      "_note": "30-keys grants to roles created in 10-core (oxide-deploy) and 20-tee-fleet (the registrar), and KMS validates a grantee at CreateGrant, so it cannot run earlier. 30-observability reads the relayer security group under an acknowledged timing race: the relayer is one short flat root while protocol reaches this wave only after its TEE AMI build. The lookup fails closed if that assumption changes. Neither 30-access nor 30-keys reads or grants anything outside the protocol."
     }
   ],
   "destroy": [

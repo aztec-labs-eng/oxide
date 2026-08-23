@@ -131,6 +131,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
   return [
     {
       name: 'env-contracts-recorded',
+      producedBy: 'resolver:contracts',
       check: async () => {
         const [registry, store] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
         const missing = [registry ? '' : 'account-registry', store ? '' : 'deposit-fee-store'].filter(Boolean);
@@ -139,6 +140,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
     },
     {
       name: 'record-owner-funded',
+      producedBy: 'bootstrap:resolver',
       check: async () => {
         const address = await state.signingKeyAddress('resolver-record-owner');
         if (!address) {
@@ -151,6 +153,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
     },
     {
       name: 'record-owner-published',
+      producedBy: 'bootstrap:resolver',
       check: async () =>
         (await state.signingKeyArn('resolver-record-owner')) || (await state.signingKeyAddress('resolver-record-owner'))
           ? undefined
