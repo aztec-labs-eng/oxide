@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireVersionLabel } from './cli_args.js';
-import { ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
+import { DESTROY_SEQUENCE, ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
 import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
 
@@ -262,26 +262,9 @@ async function apply(argv: readonly string[]): Promise<void> {
 }
 
 /**
- * What a teardown runs, in order. Not the forward graph reversed node by node: the inverses are coarser than
- * the nodes that made them — one `version teardown` undoes every protocol node and the relayer's host at once
- * — and pretending otherwise would run it seven times. Nodes with no inverse are absent rather than skipped:
- * on-chain contracts and a registry record outlive the compute, deliberately.
- */
-const DESTROY_SEQUENCE: readonly { what: string; command: string; perVersion?: boolean }[] = [
-  {
-    what: 'the version: its fleet, its relayer host, its parameters',
-    command: 'version teardown --complete',
-    perVersion: true,
-  },
-  { what: 'the resolver services host and gateway', command: 'resolver destroy' },
-  { what: 'the relayer tree', command: 'bootstrap destroy --tree relayer' },
-  { what: 'the resolver tree', command: 'bootstrap destroy --tree resolver' },
-  { what: 'the protocol tree', command: 'bootstrap destroy --tree oxide' },
-];
-
-/**
- * Tear the environment down. Signing keys survive by omission from every destroy wave, so a rebuild reuses
- * the same Ethereum addresses; the contracts on chain survive because nothing can remove them.
+ * Tear the environment down, running the inverses the graph's rows declare in the order `DESTROY_SEQUENCE`
+ * fixes. Signing keys survive by omission from every destroy wave, so a rebuild reuses the same Ethereum
+ * addresses; the contracts on chain survive because nothing can remove them.
  */
 async function destroy(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);

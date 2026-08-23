@@ -1,6 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
+import {
+  DESTROY_SEQUENCE,
+  ENV_GRAPH,
+  type GraphNode,
+  declaredInverses,
+  topologicalOrder,
+  wavesOf,
+} from './env_graph.js';
 
 const node = (id: string, needs: string[] = []): GraphNode => ({
   id,
@@ -8,6 +15,7 @@ const node = (id: string, needs: string[] = []): GraphNode => ({
   needs,
   perVersion: false,
   manual: false,
+  inverse: { none: 'a test fixture builds nothing.' },
   commandFor: () => id,
 });
 
@@ -98,5 +106,46 @@ describe('the environment graph', () => {
 
   it('rejects a cycle rather than ordering it arbitrarily', () => {
     expect(() => topologicalOrder([node('a', ['b']), node('b', ['a'])])).toThrow(/cycle/);
+  });
+});
+
+describe('the destroy inverses', () => {
+  // The forward walk is derived from the rows and the reverse walk used to be a list beside them. This is the
+  // cross-check that was absent when infra/resolver/services sat in no destroy wave.
+  it('runs every inverse the rows declare, and nothing else', () => {
+    const declared = [...declaredInverses().keys()].sort();
+    const sequenced = DESTROY_SEQUENCE.map(s => s.command).sort();
+    expect(sequenced).toEqual(declared);
+  });
+
+  it('runs each command once, however many nodes name it', () => {
+    const commands = DESTROY_SEQUENCE.map(s => s.command);
+    expect(new Set(commands).size).toBe(commands.length);
+    expect(declaredInverses().get('version teardown --complete')).toHaveLength(5);
+  });
+
+  it('brings the protocol tree down last, since it holds what the others attach to', () => {
+    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree oxide');
+  });
+
+  it('marks the version teardown as the only per-release inverse', () => {
+    expect(DESTROY_SEQUENCE.filter(s => s.perVersion).map(s => s.command)).toEqual(['version teardown --complete']);
+  });
+
+  it('makes a node that leaves nothing behind say so, at length', () => {
+    for (const n of ENV_GRAPH) {
+      if (typeof n.inverse === 'string') {
+        continue;
+      }
+      const reason = 'none' in n.inverse ? n.inverse.none : n.inverse.missing;
+      expect(`${n.id}: ${reason}`.length).toBeGreaterThan(n.id.length + 40);
+    }
+  });
+
+  // Three nodes leave something no command removes. Pinned so a fourth is a failing test rather than a
+  // discovery at the next teardown; shortening this list is the work, lengthening it is a decision.
+  it('holds the known-uncovered nodes to three', () => {
+    const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
+    expect(missing).toEqual(['env:secrets', 'resolver:sipa-broadcaster', 'protocol:publish-version']);
   });
 });

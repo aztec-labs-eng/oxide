@@ -35,47 +35,137 @@ const sipaBroadcaster: Preconditions = ({ env }) => broadcasterPreconditions({ e
 /** Per release rather than per environment, so a plan with no `--version` lists these and moves on. */
 const PER_VERSION = /^(protocol:|relayer:|env:fund-fpc$|resolver:cutover$)/;
 
+/**
+ * What undoes a node: the command that removes what it made, `none` where there is nothing to remove, or
+ * `missing` where it leaves something behind and no command removes it. Declared per node so that adding one
+ * is a decision rather than an omission — `infra/resolver/services` sat in no destroy wave until a teardown
+ * found it by hand.
+ */
+export type Inverse = string | { none: string } | { missing: string };
+
+/** One `version teardown` undoes every protocol node and the relayer host at once, so those rows share it. */
+const TEARDOWN = 'version teardown --complete';
+
 /** `id` is `<unit>:<operation>`; `command` is what follows `oxide`, minus the env and version flags. */
-type Row = [id: string, needs: string[], command: string, preconditions?: Preconditions];
+type Row = [id: string, needs: string[], command: string, inverse: Inverse, preconditions?: Preconditions];
 
 const ROWS: Row[] = [
-  ['bootstrap:protocol', [], 'bootstrap --tree oxide'],
-  ['bootstrap:resolver', [], 'bootstrap --tree resolver'],
-  ['bootstrap:relayer', [], 'bootstrap --tree relayer'],
-  ['env:secrets', ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'], 'secrets'],
-  ['env:contracts', ['env:secrets'], 'contracts'],
-  ['resolver:contracts', ['env:contracts'], 'resolver contracts'],
-  ['resolver:apply', ['resolver:contracts'], 'resolver apply', resolverApply],
+  ['bootstrap:protocol', [], 'bootstrap --tree oxide', 'bootstrap destroy --tree oxide'],
+  ['bootstrap:resolver', [], 'bootstrap --tree resolver', 'bootstrap destroy --tree resolver'],
+  ['bootstrap:relayer', [], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer'],
+  [
+    'env:secrets',
+    ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'],
+    'secrets',
+    {
+      missing:
+        "nothing here deletes a secret — secrets.sh only writes. Dev's thirteen were removed by hand on " +
+        '2026-08-17, hard-deleted with no recovery window.',
+    },
+  ],
+  [
+    'env:contracts',
+    ['env:secrets'],
+    'contracts',
+    { none: 'the token, price feed, cert manager and nitro validator are on chain and outlive the account.' },
+  ],
+  [
+    'resolver:contracts',
+    ['env:contracts'],
+    'resolver contracts',
+    {
+      none:
+        'the contracts are on chain. The parameters naming them are written by the step rather than by ' +
+        'Terraform, so they survive the trees and a rebuild reads them back.',
+    },
+  ],
+  ['resolver:apply', ['resolver:contracts'], 'resolver apply', 'resolver destroy', resolverApply],
   // No protocol edge and no version: the contract takes no constructor args and every version-specific address
   // travels per call. It needs the env's Aztec node, which `resolver contracts` persists.
-  ['resolver:sipa-broadcaster', ['resolver:contracts'], 'resolver apply --only sipa-broadcaster', sipaBroadcaster],
+  [
+    'resolver:sipa-broadcaster',
+    ['resolver:contracts'],
+    'resolver apply --only sipa-broadcaster',
+    {
+      missing:
+        'the contract is on chain, but its ledger record and l2-sipa-broadcaster parameter are env-scoped and ' +
+        'teardown clears the ledger through VersionState, which cannot reach the resolver prefix.',
+    },
+    sipaBroadcaster,
+  ],
   // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.
   [
     'protocol:portal-contracts',
     ['env:contracts', 'resolver:contracts'],
     'version deploy --only portal-contracts',
+    TEARDOWN,
     l1Preconditions,
   ],
-  ['protocol:l2-contracts', ['protocol:portal-contracts'], 'version deploy --only l2-contracts', l2Preconditions],
-  ['protocol:enclave-fleet', ['protocol:l2-contracts'], 'version deploy --only enclave-fleet', fleetPreconditions],
-  ['protocol:fleet-launch', ['protocol:enclave-fleet'], 'version deploy --only fleet-launch', registerPreconditions],
+  [
+    'protocol:l2-contracts',
+    ['protocol:portal-contracts'],
+    'version deploy --only l2-contracts',
+    TEARDOWN,
+    l2Preconditions,
+  ],
+  [
+    'protocol:enclave-fleet',
+    ['protocol:l2-contracts'],
+    'version deploy --only enclave-fleet',
+    TEARDOWN,
+    fleetPreconditions,
+  ],
+  [
+    'protocol:fleet-launch',
+    ['protocol:enclave-fleet'],
+    'version deploy --only fleet-launch',
+    TEARDOWN,
+    registerPreconditions,
+  ],
   [
     'protocol:fund-subsidies',
     ['protocol:portal-contracts'],
     'version deploy --only fund-subsidies',
+    { none: 'a mint cannot be unminted, and the managers it mints to are contracts portal-contracts deployed.' },
     fundSubsidiesPreconditions,
   ],
-  ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke'],
-  ['protocol:publish-version', ['protocol:smoke'], 'version deploy --only publish-version', publishPreconditions],
-  ['relayer:seed', ['bootstrap:relayer'], 'relayer seed --relayer-key 0x…'],
+  [
+    'protocol:smoke',
+    ['protocol:fleet-launch'],
+    'version deploy --only smoke',
+    { none: 'it deploys nothing — a deposit, a store and a transfer against a live version.' },
+  ],
+  [
+    'protocol:publish-version',
+    ['protocol:smoke'],
+    'version deploy --only publish-version',
+    {
+      missing:
+        'teardown touches no manifest, so a torn-down version stays advertised at versions.<v>.current, naming ' +
+        'contracts that no longer have a fleet.',
+    },
+    publishPreconditions,
+  ],
+  [
+    'relayer:seed',
+    ['bootstrap:relayer'],
+    'relayer seed --relayer-key 0x…',
+    { none: 'the key is a seed input that survives teardown on purpose, so a redeploy reuses the same signer.' },
+  ],
   // The relayer pages the broadcaster's logs for deposits and L1 operations, so it waits on the resolver for
   // its feed rather than on the protocol.
-  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch', 'resolver:sipa-broadcaster'], 'relayer apply'],
-  ['env:fund-fpc', ['relayer:apply', 'protocol:fund-subsidies'], 'env fund-fpc'],
+  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch', 'resolver:sipa-broadcaster'], 'relayer apply', TEARDOWN],
+  [
+    'env:fund-fpc',
+    ['relayer:apply', 'protocol:fund-subsidies'],
+    'env fund-fpc',
+    { none: 'a mint, a swap and an L2 claim; not one of them is reversible.' },
+  ],
   [
     'resolver:cutover',
     ['protocol:publish-version', 'resolver:apply', 'resolver:sipa-broadcaster'],
     'resolver cutover',
+    { none: 'the record always points somewhere; rolling back is a cutover naming the previous version.' },
     cutoverPreconditions,
   ],
 ];
@@ -90,6 +180,8 @@ export interface GraphNode {
   perVersion: boolean;
   /** Its command needs a value only a person has, so a walk names it and stops rather than inventing one. */
   manual: boolean;
+  /** What undoes it, or why nothing does. Every node states one; {@link DESTROY_SEQUENCE} runs the commands. */
+  inverse: Inverse;
   preconditions?: Preconditions;
   /** The command an operator runs, with this environment and version already in it. */
   commandFor(env: Env, version?: string): string;
@@ -104,15 +196,54 @@ function render(command: string, id: string, env: Env, version?: string): string
   return ['oxide', ...verb, ...scoped, ...flags].join(' ');
 }
 
-export const ENV_GRAPH: readonly GraphNode[] = ROWS.map(([id, needs, command, preconditions]) => ({
+export const ENV_GRAPH: readonly GraphNode[] = ROWS.map(([id, needs, command, inverse, preconditions]) => ({
   id,
   unit: id.split(':')[0],
   needs,
   perVersion: PER_VERSION.test(id),
   // The ellipsis in a row's command is the mark of an operator-supplied secret, so it is also the test.
   manual: command.includes('…'),
+  inverse,
   preconditions,
   commandFor: (env: Env, version?: string) => render(command, id, env, version),
+}));
+
+/** Every distinct inverse command the graph declares, with the nodes that name it. */
+export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<string, string[]> {
+  const byCommand = new Map<string, string[]>();
+  for (const node of graph) {
+    if (typeof node.inverse === 'string') {
+      byCommand.set(node.inverse, [...(byCommand.get(node.inverse) ?? []), node.id]);
+    }
+  }
+  return byCommand;
+}
+
+/**
+ * The order a teardown runs those commands in, and what each one takes with it. Order is a safety judgement
+ * rather than a graph property — the protocol tree holds the VPC the others attach to, so it goes last — but
+ * the *set* is not: a test asserts this covers exactly what the rows declare, so a node whose inverse nothing
+ * runs fails the build instead of surfacing at the next teardown.
+ */
+const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
+  [TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
+  ['resolver destroy', 'the resolver services host and gateway'],
+  ['bootstrap destroy --tree relayer', 'the relayer tree'],
+  ['bootstrap destroy --tree resolver', 'the resolver tree'],
+  ['bootstrap destroy --tree oxide', 'the protocol tree'],
+];
+
+export interface DestroyStep {
+  what: string;
+  command: string;
+  /** Derived from the command: only the version teardown takes a `--version`. */
+  perVersion: boolean;
+}
+
+export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([command, what]) => ({
+  what,
+  command,
+  perVersion: command.startsWith('version '),
 }));
 
 /**
