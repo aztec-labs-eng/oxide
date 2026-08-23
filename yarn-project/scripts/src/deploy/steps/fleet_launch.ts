@@ -115,7 +115,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'registrar-funded',
-      producedBy: 'bootstrap:protocol',
+      producedBy: 'env:fund',
       check: async () => {
         const [rpcUrl, address] = await Promise.all([
           state.l1RpcUrl(),

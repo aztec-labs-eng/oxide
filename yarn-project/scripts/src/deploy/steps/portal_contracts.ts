@@ -540,7 +540,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'deployer-funded',
-      producedBy: 'bootstrap:protocol',
+      producedBy: 'env:fund',
       check: async () => {
         const [rpcUrl, chainId, address] = await Promise.all([
           state.l1RpcUrl(),
