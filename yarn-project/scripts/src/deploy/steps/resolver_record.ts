@@ -34,7 +34,7 @@ import type { StepOpts } from '../cli_args.js';
  *
  * The step then settles domain ownership. Where the profile supplies the domain owner there is nothing to
  * move — it only checks the chain against the recorded input. Where the env generates its own, a
- * configured multisig (`--domain-owner-multisig 0x…` or the shared `domain-owner-multisig` SSM param)
+ * configured EOA (`--domain-owner-transfer-to 0x…` or the `domain-owner-transfer-to` SSM param)
  * receives `AccountRegistry.domainOwner` from the hot signing EOA. Idempotent on the current domainOwner.
  */
 export async function run(opts?: StepOpts): Promise<void> {
@@ -91,24 +91,34 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const multisig = parseStringFlag(process.argv, 'domain-owner-multisig') ?? (await state.getDomainOwnerMultisig());
-  if (multisig) {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(multisig)) {
-      throw new Error(`domain-owner-multisig '${multisig}' is not a 20-byte 0x address.`);
+  const transferTo =
+    parseStringFlag(process.argv, 'domain-owner-transfer-to') ?? (await state.getDomainOwnerTransferTo());
+  if (transferTo) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(transferTo)) {
+      throw new Error(`domain-owner-transfer-to '${transferTo}' is not a 20-byte 0x address.`);
+    }
+    // A name claim is `ECDSA.recover(...) == domainOwner` with no EIP-1271 fallback, so a contract owner
+    // could never authorize one and the transfer is irreversible.
+    const code = await publicClient.getCode({ address: transferTo as Address });
+    if (code && code !== '0x') {
+      throw new Error(
+        `domain-owner-transfer-to ${transferTo} is a contract, and AccountRegistry checks a NameClaim with ` +
+          `ECDSA.recover — it must be an EOA, or every claim after the transfer is unauthorizable.`,
+      );
     }
     const currentOwner = await readDomainOwner(publicClient, registry as Address);
     const hotOwner = privateKeyToAccount((await state.domainOwnerKey()) as Hex);
-    if (currentOwner.toLowerCase() === multisig.toLowerCase()) {
-      console.log(`AccountRegistry.domainOwner already at the multisig (${multisig}); skipping transfer.`);
+    if (currentOwner.toLowerCase() === transferTo.toLowerCase()) {
+      console.log(`AccountRegistry.domainOwner already at ${transferTo}; skipping transfer.`);
     } else if (currentOwner.toLowerCase() !== hotOwner.address.toLowerCase()) {
       throw new Error(
         `AccountRegistry.domainOwner is ${currentOwner}, neither the hot signing EOA (${hotOwner.address}) nor the ` +
-          `configured multisig (${multisig}) — refusing to guess; transfer it by hand.`,
+          `configured ${transferTo} — refusing to guess; transfer it by hand.`,
       );
     } else {
       const hotWallet = createWalletClient({ account: hotOwner, chain, transport: http(l1RpcUrl) });
-      console.error(`Transferring AccountRegistry.domainOwner ${hotOwner.address} → ${multisig}...`);
-      await transferDomainOwnership(hotWallet, publicClient, registry as Address, multisig as Address);
+      console.error(`Transferring AccountRegistry.domainOwner ${hotOwner.address} → ${transferTo}...`);
+      await transferDomainOwnership(hotWallet, publicClient, registry as Address, transferTo as Address);
       console.error('Domain ownership transferred.');
     }
   }

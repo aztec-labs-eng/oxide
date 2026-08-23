@@ -4,6 +4,7 @@ import type { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import type { Address, Hex } from 'viem';
 
+import { HttpError } from '../../errors.js';
 import type { SubService } from '../../subservice.js';
 import type { DomainConfig } from './config.js';
 import { domainRouter } from './router.js';
@@ -23,13 +24,26 @@ export class DomainSignerService implements SubService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { accountRegistry: this.config.accountRegistry, domainOwner: this.config.domainOwner.address };
+    return {
+      accountRegistry: this.config.accountRegistry,
+      domainOwner: this.config.domainOwner.address,
+      canSignNameClaims: this.config.domainOwner.signer !== undefined,
+    };
   }
 
   /**
-   * Signs a domain-owner NameClaim authorizing `userAddress` to claim `nameHash`
+   * Signs a domain-owner NameClaim authorizing `userAddress` to claim `nameHash`. Where the owner is
+   * external its own service issues the claim, so this deployment refuses rather than signing something
+   * the registry would reject.
    */
   async signName(nameHash: Hex, userAddress: Address): Promise<{ signature: Hex; nonce: bigint; deadline: bigint }> {
+    const { signer, address } = this.config.domainOwner;
+    if (!signer) {
+      throw new HttpError(
+        501,
+        `this deployment holds no key for domain owner ${address} — its owner issues its own name claims`,
+      );
+    }
     const nonce = BigInt(`0x${randomBytes(32).toString('hex')}`);
     const deadline = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);
     const typedData = buildNameClaimTypedData({
@@ -40,7 +54,7 @@ export class DomainSignerService implements SubService {
       nonce,
       deadline,
     });
-    const signature = await this.config.domainOwner.signTypedData(typedData);
+    const signature = await signer.signTypedData(typedData);
     return { signature, nonce, deadline };
   }
 }

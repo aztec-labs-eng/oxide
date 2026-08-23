@@ -62,15 +62,20 @@ has_value() {
 }
 
 # A fourth argument of `optional` lets a slot stay empty with no terminal; every other slot is fatal
-# there, because a silent skip surfaces much later as a deploy step failing on a missing parameter.
+# there, because a silent skip surfaces much later as a deploy step failing on a missing parameter. A
+# fifth of `visible` echoes the input, for a slot holding a public value a typo would otherwise hide.
 prompt() {
-  local slot="$1" label="$2" pattern="$3" requirement="${4:-required}"
+  local slot="$1" label="$2" pattern="$3" requirement="${4:-required}" echoing="${5:-hidden}"
   local var value
   var="OXIDE_SECRET_$(printf '%s' "$slot" | tr 'a-z/-' 'A-Z__')"
   value="${!var-}"
 
   if [ -z "$value" ] && [ -t 0 ]; then
-    read -rsp "$label → $slot (blank skips): " value; echo
+    if [ "$echoing" = visible ]; then
+      read -rp "$label → $slot (blank skips): " value
+    else
+      read -rsp "$label → $slot (blank skips): " value; echo
+    fi
   fi
 
   if [ -z "$value" ]; then
@@ -107,7 +112,15 @@ echo "Seeding '${ENV_NAME}' in ${ACCOUNT_ID} (${AWS_REGION})."
 
 prompt l1-rpc-url        "L1 RPC URL, single node, embeds the provider key" '^https?://'
 prompt etherscan-api-key "Etherscan V2 API key"                            '^[A-Za-z0-9]{20,}$'
-generate resolver/domain-owner-key "fund"
+# Dev holds its own domain owner, because its names are disposable and it is the only env where the name-claim
+# flow can be exercised end to end. Everywhere else the names are zkmoney's and so is the key, so we take the
+# address: a key here would carry no authority and nothing would read it.
+if [ "$ENV_NAME" = "dev" ]; then
+  generate resolver/domain-owner-key "fund"
+else
+  prompt resolver/domain-owner "AccountRegistry domainOwner, public address, its holder signs every name claim" \
+    '^0x[0-9a-fA-F]{40}$' required visible
+fi
 generate resolver/circuit-key      "derivation material, nothing to fund:"
 
 # prod deploys no ERC-4337 stack and runs no relayer, so nothing there reads these five. Both AA keys

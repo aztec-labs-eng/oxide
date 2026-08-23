@@ -18,7 +18,8 @@ locals {
   # execution role by ARN, which is why the slots are created here rather than beside the stores
   # that fill two of them.
   secrets = {
-    domain-owner-key              = "Account-service domain owner key. Populated out of band."
+    domain-owner                  = "AccountRegistry domainOwner address, on envs whose owner is external. NOT secret — it is here because it is a seeded input; the deployed value is published at the SSM domain-owner param."
+    domain-owner-key              = "Account-service domain owner key, on envs that hold their own. Populated out of band."
     pimlico-api-key               = "Optional Pimlico API key. Populated out of band."
     pimlico-sponsorship-policy-id = "Optional Pimlico sponsorship policy id."
     paymaster-signer-key          = "Account-service paymaster signer key."

@@ -255,15 +255,17 @@ export class ResolverState {
     }
     return value;
   }
-  /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
-   *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
-  getDomainOwnerMultisig(): Promise<string | undefined> {
-    return this.getOptional(this.resolverParam('domain-owner-multisig'));
+  /** Optional EOA `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
+   *  manually on envs whose domain ownership must not stay on the hot signing EOA. It cannot be a
+   *  contract: name claims are checked with `ECDSA.recover` and no EIP-1271 fallback. */
+  getDomainOwnerTransferTo(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('domain-owner-transfer-to'));
   }
 
-  /** The address the AccountRegistry's `domainOwner` immutable was deployed with. Recorded by the
-   *  contracts step so re-runs and source verification agree on it without holding the key — which,
-   *  on a `supplied` env, we never do. */
+  /** The address the AccountRegistry's `domainOwner` was deployed with — the output half, written by the
+   *  contracts step so re-runs and source verification agree on it without holding the key. Deliberately a
+   *  different store from the input ({@link suppliedDomainOwner}), so recording what we deployed can never
+   *  overwrite what we were handed. A later transfer moves the owner without moving this record. */
   getDomainOwner(): Promise<string | undefined> {
     return this.getOptional(this.resolverParam('domain-owner'));
   }
@@ -409,6 +411,18 @@ export class ResolverState {
   }
 
   // ── secrets (Secrets Manager) ──────────────────────────────────────────────────
+
+  /** The `AccountRegistry.domainOwner` address an external owner handed us — the input half, a seeded slot
+   *  rather than an SSM param so that recording the deployed owner cannot clobber it. Not a secret: it sits
+   *  here because it is seeded, and the profile decides whether anything reads it. */
+  async suppliedDomainOwner(): Promise<string | undefined> {
+    const id = this.resolverSecretId('domain-owner');
+    const value = (await this.getSecret(id))?.trim();
+    if (value && !/^0x[0-9a-fA-F]{40}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 20-byte 0x address. Re-seed it.`);
+    }
+    return value || undefined;
+  }
 
   domainOwnerKey(): Promise<string> {
     return this.requireHexKey(this.resolverSecretId('domain-owner-key'));

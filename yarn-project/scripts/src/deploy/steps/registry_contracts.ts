@@ -41,8 +41,9 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
  *
  * `AccountRegistry.domainOwner` is an input where the profile says `supplied` (`--domain-owner 0x…`, or the
- * shared `domain-owner` param): we deploy the registry and hold no authority inside it. It is recorded to
- * SSM either way, so a re-run and the source verification bind the same address without reading a key.
+ * seeded `resolver/domain-owner` slot): we deploy the registry and hold no authority inside it. It is
+ * recorded to SSM either way, so a re-run and the source verification bind the same address without
+ * reading a key.
  *
  * `--aztec-node-url <url>` persists the env's Aztec node here on first run; everything downstream reads it
  * back from SSM. An environment targets one Aztec network, so it is env state, not version state.
@@ -89,6 +90,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const balance = await publicClient.getBalance({ address: deployer.address });
   if (balance === 0n) {
     throw new Error(`env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
+  }
+
+  // A NameClaim is `ECDSA.recover(...) == domainOwner` with no EIP-1271 fallback, and the owner is a
+  // constructor arg, so a contract here is only fixable by redeploying the registry.
+  const ownerCode = await publicClient.getCode({ address: domainOwner });
+  if (ownerCode && ownerCode !== '0x') {
+    throw new Error(
+      `domain owner ${domainOwner} is a contract, and AccountRegistry checks a NameClaim with ECDSA.recover ` +
+        '— it must be an EOA, or no name in this registry can ever be claimed.',
+    );
   }
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address}, domainOwner=${domainOwner}`);
@@ -156,25 +167,38 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /**
- * The address the AccountRegistry binds its `domainOwner` immutable to — the signer of every NameClaim in
- * it. A `supplied` env takes it as an input and we never hold the key; a `generated` env derives it from
- * its own hot `domain-owner-key`. The recorded value wins on a re-run so the address can never drift.
+ * The address the AccountRegistry is deployed with as its `domainOwner` — the signer of every NameClaim in
+ * it. The profile decides, and nothing else: a `generated` env always derives it from its own hot
+ * `domain-owner-key` and ignores any seeded input, so it cannot be flipped external by a stray value; a
+ * `supplied` env takes the input and we never hold the key. The recorded output is the last resort, which is
+ * what lets `--verify` reproduce the constructor arg on an env deployed before the slot existed.
  */
 async function resolveDomainOwner(state: ResolverState, profile: EnvProfile): Promise<Address> {
-  const supplied = parseStringFlag(process.argv, 'domain-owner') ?? (await state.getDomainOwner());
-  if (supplied) {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(supplied)) {
-      throw new Error(`--domain-owner '${supplied}' is not a 20-byte 0x address.`);
+  if (profile.domainOwner === 'generated') {
+    if (await state.suppliedDomainOwner()) {
+      console.error(
+        `  WARNING: a domain owner is seeded for '${profile.env}', whose profile generates its own — ignoring ` +
+          'it. To hand this registry over, deploy and then transfer (--domain-owner-transfer-to).',
+      );
     }
-    return supplied as Address;
+    return privateKeyToAccount((await state.domainOwnerKey()) as Hex).address;
   }
-  if (profile.domainOwner === 'supplied') {
+
+  const supplied =
+    parseStringFlag(process.argv, 'domain-owner') ??
+    (await state.suppliedDomainOwner()) ??
+    (await state.getDomainOwner());
+  if (!supplied) {
     throw new Error(
-      `--domain-owner is required on '${profile.env}': we deploy the AccountRegistry but hold no ` +
-        `authority inside it. Pass the owning address, or seed /oxide/${profile.env}/shared/domain-owner.`,
+      `no domain owner for '${profile.env}': we deploy the AccountRegistry but hold no authority inside ` +
+        `it. Pass --domain-owner 0x…, or seed the oxide/${profile.env}/resolver/domain-owner slot ` +
+        '(`oxide secrets`).',
     );
   }
-  return privateKeyToAccount((await state.domainOwnerKey()) as Hex).address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(supplied)) {
+    throw new Error(`domain owner '${supplied}' is not a 20-byte 0x address.`);
+  }
+  return supplied as Address;
 }
 
 /**
@@ -279,7 +303,21 @@ function forgeVerify(
 /** The resolver deployer pays for every contract here, and this is the first thing it pays for. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
+  const profile = profileFor(opts.env);
   return [
+    {
+      name: 'domain-owner-seeded',
+      check: async () => {
+        if (profile.domainOwner === 'generated') {
+          return undefined; // The env derives it from its own key.
+        }
+        const owner = (await state.suppliedDomainOwner()) ?? (await state.getDomainOwner());
+        return owner
+          ? undefined
+          : `no domain owner for '${opts.env}' — seed oxide/${opts.env}/resolver/domain-owner (\`oxide secrets\`). ` +
+              'The AccountRegistry takes it as a constructor arg, so a wrong value means redeploying it.';
+      },
+    },
     {
       name: 'resolver-deployer-funded',
       check: async () => {

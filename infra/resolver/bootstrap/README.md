@@ -125,7 +125,7 @@ state. Since the split no key straddles the two layers:
 | --- | --- |
 | `deployer` | the resolver's L1 contract deploys, and the ENS `setResolver` |
 | `resolver-record-owner` | the resolver record's creation and every cutover repoint |
-| `domain-owner`, `paymaster-signer`, `bundler` | declared; account-service's identities |
+| `domain-owner`, `paymaster-signer`, `bundler` | declared; account-service's identities. `domain-owner` exists only where the env's profile generates its own — elsewhere the owner is an address we are handed and no key here has domain authority |
 | `resolver-circuit`, `l2-resolver-account` | declared; wrapped, not KMS-native |
 
 The id `deployer` is deliberately the same as the protocol's. `deployerAccount(state)` resolves it

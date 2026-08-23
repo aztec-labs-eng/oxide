@@ -89,8 +89,9 @@ keys:
     signs: NameClaims against this env's AccountRegistry
     rotatable: true
     blast_radius: A leak mints arbitrary names against the dev AccountRegistry.
-    # Held by oxide here, unlike prod: this env deploys its own AccountRegistry and stages
-    # account-service. Migrating it needs kms-signer wired into account-service.
+    # Held by oxide here and nowhere else: dev's names are disposable, which makes this the only env
+    # where a name claim can be signed at all — staging and prod take the owner as an address, whose key
+    # is zkmoney's. Migrating it needs kms-signer wired into account-service.
 
   - id: paymaster-signer
     owner: oxide

@@ -9,9 +9,12 @@ export interface EnvProfile {
   env: Env;
   /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: DAI). */
   l1Token: 'deploy-test' | 'seeded';
-  /** Where `AccountRegistry.domainOwner` comes from. `supplied`: an address handed to the contracts step,
-   *  so no key we hold ever has domain authority. `generated`: derived from the env's own hot
-   *  `domain-owner-key`, which is only acceptable where the names are disposable. */
+  /** Where `AccountRegistry.domainOwner` comes from, and the only thing that decides it — a seeded address
+   *  is read as an input where this says `supplied` and ignored where it says `generated`, so an env can
+   *  never drift out of its mode. `supplied`: an address handed to the contracts step, so no key we hold
+   *  ever has domain authority and account-service signs no name claims. `generated`: derived from the
+   *  env's own hot `domain-owner-key`, which is only acceptable where the names are disposable — and is
+   *  what keeps the claim flow testable somewhere, since a `supplied` env's owner signs for itself. */
   domainOwner: 'supplied' | 'generated';
   /** Whether the resolver-contracts step provisions the ERC-4337 stack (paymaster, account factory,
    *  EntryPoint pin), and the services unit stages account-service. */
@@ -66,7 +69,8 @@ const PROFILES: Record<Env, EnvProfile> = {
   staging: {
     env: 'staging',
     l1Token: 'deploy-test',
-    domainOwner: 'generated',
+    // The names here are zkmoney's, and their domain owner is an AWS-managed KMS key we cannot hold.
+    domainOwner: 'supplied',
     deploysAccountAbstraction: true,
     doesEns: true,
     requiresRelayer: true,

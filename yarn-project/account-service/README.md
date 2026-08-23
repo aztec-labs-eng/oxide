@@ -4,7 +4,7 @@ A **test-only** implementation of the three operator services behind Oxide accou
 
 - **bundler service** — submits signed UserOps through the canonical ERC-4337 EntryPoint.
 - **paymaster service** — sponsors UserOps.
-- **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
+- **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim, where this deployment holds the owner's key. Given `OXIDE_ACCOUNT_DOMAIN_OWNER` (an address) instead of `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY`, it reports the owner at `/domain/info` and answers `/domain/sign` with 501: that registry's owner issues its own claims.
 
 The bundler and paymaster each have two implementations, selected at boot by `OXIDE_ACCOUNT_PIMLICO_API_KEY`: when set, they proxy to Pimlico (their verifying paymaster sponsors and re-prices ops; their bundler submits); when unset, they self-operate (sponsorships signed for our own `OxidePaymaster` contract, ops bundled via `handleOps` from a funded EOA). The HTTP interface is identical in both modes.
 

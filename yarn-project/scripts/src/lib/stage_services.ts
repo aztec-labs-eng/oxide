@@ -108,8 +108,7 @@ export async function stageServices(
     OXIDE_RESOLVER_DB_URL: dbUrl,
   };
   if (stageAccount) {
-    const [domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
-      state.domainOwnerKey(),
+    const [pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([
       state.pimlicoApiKey(),
       state.pimlicoSponsorshipPolicyId(),
     ]);
@@ -117,8 +116,18 @@ export async function stageServices(
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
     env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
-    env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = domainOwnerKey;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
+    // The key on an env that holds its own domain owner, the deployed address otherwise — which leaves
+    // account-service able to report the owner and unable to sign a claim for it.
+    if (profileFor(state.env).domainOwner === 'generated') {
+      env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = await state.domainOwnerKey();
+    } else {
+      const owner = await state.getDomainOwner();
+      if (!owner) {
+        throw new Error('no domain owner recorded — run the env registry-contracts step first.');
+      }
+      env.OXIDE_ACCOUNT_DOMAIN_OWNER = owner;
+    }
     if (pimlicoApiKey) {
       env.OXIDE_ACCOUNT_PIMLICO_API_KEY = pimlicoApiKey;
       if (pimlicoSponsorshipPolicyId) {

@@ -18,7 +18,8 @@ describe('profileFor', () => {
       expect(profileFor(env)).toEqual({
         env,
         l1Token: 'deploy-test',
-        domainOwner: 'generated',
+        // Not uniform across the test envs: staging's names are zkmoney's, dev's are its own.
+        domainOwner: env === 'dev' ? 'generated' : 'supplied',
         deploysAccountAbstraction: true,
         doesEns: true,
         requiresRelayer: true,
@@ -86,5 +87,12 @@ describe('profileFor', () => {
       }
     }
     expect(profileFor('prod').domainOwner).toBe('supplied');
+    expect(profileFor('staging').domainOwner).toBe('supplied');
+  });
+
+  // Dev is the only env whose owner we hold, so it is the only place a name claim can be signed and
+  // therefore the only place the claim flow is testable at all. Losing that would strand the feature.
+  it('keeps exactly one env able to sign its own name claims', () => {
+    expect(ALL_ENVS.filter(env => profileFor(env).domainOwner === 'generated')).toEqual(['dev']);
   });
 });
