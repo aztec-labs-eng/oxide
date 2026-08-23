@@ -53,10 +53,10 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would provision the resolver L2 account, re-point the resolver record (pool ${pool} + ` +
-        `resolver L2 publishing address + CCIP URL), restage the resolver watcher against version ` +
-        `'${version}' (SIPABroadcaster ${l2SipaBroadcaster}) and record it as live. No image build, no ` +
-        `Terraform, no txs, no service changes.`,
+      `--plan: would provision the resolver L2 account, restage the resolver watcher against version ` +
+        `'${version}' (SIPABroadcaster ${l2SipaBroadcaster}), smoke the gateway, then re-point the resolver ` +
+        `record (pool ${pool} + resolver L2 publishing address + CCIP URL). No image build, no Terraform, ` +
+        `no txs, no service changes.`,
     );
     return;
   }
@@ -65,7 +65,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // account and resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ env, version, role: 'resolver' });
 
-  // 2. Re-point the resolver record's deposit pool and L2 publishing account (both idempotent).
   const [chainId, l1RpcUrl, owner] = await Promise.all([
     resolverState.chainId(),
     resolverState.l1RpcUrl(),
@@ -80,35 +79,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`no resolver record for ${owner.address} — run the env 03-resolver-signup step first.`);
   }
 
-  if (record.depositPool.toLowerCase() === pool.toLowerCase()) {
-    console.error(`Resolver record already points at pool ${pool}.`);
-  } else {
-    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
-    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
-    console.error('Re-point confirmed.');
-  }
-
-  // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender.
-  if (record.l2Address.toLowerCase() === l2Account.address.toLowerCase()) {
-    console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
-  } else {
-    console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
-    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
-    console.error('L2 address update confirmed.');
-  }
-
-  // 3. Cut the resolver over to this version's SIPABroadcaster config. It broadcasts from the same
-  // `l2Account` whose address was just written to the resolver record above.
-  //
-  // The two halves are split: the svc host keeps only the deposit watcher/broadcaster (on the shared SQL
-  // store) and the elastic gateway fleet serves CCIP.
   const aztecNodeUrl = await versionState.aztecNodeUrl();
-
   const staged = await resolverState.getStagedServices();
   if (!staged) {
     throw new Error('no staged services recorded — run `oxide resolver apply` for this env first.');
   }
 
+  // 2. Restage the watcher onto this version BEFORE any record write: the watcher's cursor starts at
+  // stage time, so a deposit routed to the new pool ahead of this point would never be scanned. The svc
+  // host keeps only the deposit watcher/broadcaster (on the shared SQL store); it broadcasts SIPA notes
+  // from `l2Account`, whose address the record write below publishes to note recipients.
   console.error(
     `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
   );
@@ -124,13 +104,33 @@ export async function run(opts?: StepOpts): Promise<void> {
     },
   });
 
+  // Records which version the watcher is staged for — what a later `resolver apply` must restage —
+  // not outward liveness; the record writes below are the outward flip.
   await resolverState.writeLiveVersion(version);
 
-  // SIPAs, since a resolution predating the cursor could receive a deposit nothing ever scans for.
+  // 3. Prove the gateway serves before the record can route anything at this version.
   await smokeResolverGateway(resolverState);
 
-  //    Idempotent, and it is this write that performs (or rolls back) the cutover: on prod an unsequenced flip
-  //    can hand one SIPA to two senders, which is why steps 3 and 4 above must both be live first.
+  // 4. The record writes, together and last, pool first only after the watcher above is live: a record
+  // naming a pool no watcher scans strands deposits, and on prod an unsequenced flip can hand one SIPA
+  // to two senders. Each write is idempotent, and rerunning the cutover on the prior version is the
+  // rollback. The URL is env-scoped, so past the first cutover that write is usually a re-assert.
+  if (record.depositPool.toLowerCase() === pool.toLowerCase()) {
+    console.error(`Resolver record already points at pool ${pool}.`);
+  } else {
+    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
+    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
+    console.error('Re-point confirmed.');
+  }
+
+  if (record.l2Address.toLowerCase() === l2Account.address.toLowerCase()) {
+    console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
+  } else {
+    console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
+    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
+    console.error('L2 address update confirmed.');
+  }
+
   const url = ccipGatewayUrl(await resolverState.resolverServiceUrl());
   if (record.url === url) {
     console.error(`Resolver record already points at ${url}.`);
