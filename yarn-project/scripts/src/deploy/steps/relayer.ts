@@ -204,9 +204,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
       name: 'signer-seeded',
       check: async () => {
         const address = await versionState.getRelayerAddress();
-        return address
-          ? undefined
-          : `no relayer signer for '${opts.version}' — run 'oxide relayer seed --relayer-key 0x…' first.`;
+        return address ? undefined : `no relayer signer for '${opts.version}' — run 'oxide relayer seed' first.`;
       },
     },
     {

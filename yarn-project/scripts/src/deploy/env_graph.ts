@@ -57,13 +57,26 @@ const ROWS: Row[] = [
   ['bootstrap:protocol', [], 'bootstrap --tree oxide', 'bootstrap destroy --tree oxide'],
   ['bootstrap:resolver', [], 'bootstrap --tree resolver', 'bootstrap destroy --tree resolver'],
   ['bootstrap:relayer', [], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer'],
+  // One seeding node per tree, each waiting on its own bootstrap and nothing else — a deployable's inputs
+  // are its own, so the resolver's slots do not queue behind the protocol's account. `env:secrets` holds
+  // only what every tree reads: the L1 RPC, the Etherscan key and the manifest object.
   [
     'env:secrets',
-    ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'],
-    'secrets',
-    {
-      missing: 'nothing here deletes a secret',
-    },
+    ['bootstrap:protocol'],
+    'secrets --tree oxide',
+    { missing: 'nothing here deletes a secret' },
+  ],
+  [
+    'resolver:secrets',
+    ['bootstrap:resolver'],
+    'secrets --tree resolver',
+    { missing: 'nothing here deletes a secret' },
+  ],
+  [
+    'relayer:secrets',
+    ['bootstrap:relayer'],
+    'secrets --tree relayer',
+    { missing: 'nothing here deletes a secret' },
   ],
   // The protocol's, though it runs once per environment: the portal and the Pool bind these, and no other
   // unit deploys them. Its command takes no `--version`, which is what keeps it out of the per-release set.
@@ -75,7 +88,7 @@ const ROWS: Row[] = [
   ],
   [
     'resolver:contracts',
-    ['protocol:root-contracts'],
+    ['protocol:root-contracts', 'resolver:secrets'],
     'resolver contracts',
     {
       none: 'on chain',
@@ -142,12 +155,20 @@ const ROWS: Row[] = [
   [
     'relayer:seed',
     ['bootstrap:relayer'],
-    'relayer seed --relayer-key 0x…',
+    // No `0x…`: it generates the signer, so the walk no longer stops here — and everything downstream of
+    // this node, through the FPC funding and the cutover, is reachable in one pass.
+    'relayer seed',
     { none: 'the key is a seed input that survives teardown on purpose, so a redeploy reuses the same signer.' },
   ],
   // The relayer pages the broadcaster's logs for deposits and L1 operations, so it waits on the resolver for
   // its feed rather than on the protocol.
-  ['relayer:apply', ['relayer:seed', 'protocol:fleet-launch', 'resolver:sipa-broadcaster'], 'relayer apply', TEARDOWN],
+  // `prover-node-url` is the relayer's own input and this step is what reads it.
+  [
+    'relayer:apply',
+    ['relayer:seed', 'relayer:secrets', 'protocol:fleet-launch', 'resolver:sipa-broadcaster'],
+    'relayer apply',
+    TEARDOWN,
+  ],
   [
     'env:fund-fpc',
     ['relayer:apply', 'protocol:fund-subsidies'],

@@ -1,8 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { privateKeyToAccount } from 'viem/accounts';
+
 import type { SeedArgs } from './cli_args.js';
 import { validateFpcBeneficiary, validateSeedInputs } from './seed.js';
-import { validateRelayerKey } from './seed_relayer.js';
+import { generateRelayerKey, validateRelayerKey } from './seed_relayer.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
   return { version: 'v4', plan: false, force: false, ...overrides };
@@ -35,11 +37,19 @@ describe('validateSeedInputs', () => {
   });
 });
 
-describe('validateRelayerKey', () => {
-  it('requires a key — the services unit only seeds one on purpose', () => {
-    expect(() => validateRelayerKey(undefined)).toThrow(/--relayer-key is required/);
+describe('generateRelayerKey', () => {
+  // The signer is gas-only and its address is published to fund, so generating it is what keeps a walk
+  // from stopping here — and a fresh key per version is what keeps two live relayers off one nonce space.
+  it('generates a distinct 32-byte signer each time, with the matching address', () => {
+    const first = generateRelayerKey();
+    const second = generateRelayerKey();
+    expect(first.key).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(first.key).not.toBe(second.key);
+    expect(first.address).toBe(privateKeyToAccount(first.key as `0x${string}`).address);
   });
+});
 
+describe('validateRelayerKey', () => {
   it('derives the signer address from a valid key', () => {
     // Well-known anvil #0 key → its published address.
     const key = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';

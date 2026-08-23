@@ -17,10 +17,11 @@ import { run as relayerApply, preconditions as relayerPreconditions } from './st
  * `apply` converges them and is safe to run as often as you like.
  *
  *   oxide relayer apply --env <name> --version v4 [--force] [--plan]
- *   oxide relayer seed  --env <name> --version v4 --relayer-key 0x… [--force] [--plan]
+ *   oxide relayer seed  --env <name> --version v4 [--relayer-key 0x…] [--force] [--plan]
  *
- * `seed` writes the version's L1 signer; `apply` applies `infra/relayer` for that version and starts the
- * unit on the host it creates. An env whose profile runs no first-party relayer has nothing to apply.
+ * `seed` writes the version's L1 signer, generating one unless `--relayer-key` imports an already-funded
+ * signer; `apply` applies `infra/relayer` for that version and starts the unit on the host it creates. An env
+ * whose profile runs no first-party relayer has nothing to apply.
  */
 
 function log(msg: string): void {

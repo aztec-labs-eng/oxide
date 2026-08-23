@@ -3,15 +3,21 @@
 # Phase B: fill the Secrets Manager slots the bootstrap created empty, and create the env's manifest
 # object. Run after deploy/bootstrap.sh and before the env deploy.
 #
-#   AWS_PROFILE=oxide ENV_NAME=prod deploy/secrets.sh
+#   AWS_PROFILE=oxide ENV_NAME=prod deploy/secrets.sh [--tree oxide|resolver|relayer|all]
+#
+# One tree at a time, the same axis `deploy/bootstrap.sh --tree` takes and for the same reason: a
+# deployable's inputs are its own, so seeding the resolver's does not wait on the protocol's. `all` is the
+# default, which keeps `oxide secrets` meaning everything this env needs.
 #
 # Prompted values never reach argv or shell history. Each also reads from OXIDE_SECRET_<SLOT> — the
 # slot uppercased, `/` and `-` as `_` — which is how CI supplies them without a terminal. Generated
 # keys are write-if-empty, so a re-run never rotates a live key. The deployer, TEE registrar and
-# resolver record owner are KMS keys from 30-keys and are not seeded here.
+# resolver record owner are KMS keys from 30-keys and are not seeded here; the relayer's L1 signer is
+# per-version and `oxide relayer seed` generates it.
 #
 # Slot names are given relative to `oxide/<env>/`, so they carry the owning layer: the protocol's
-# slots sit at the root of that scope and the resolver's under `resolver/`.
+# slots sit at the root of that scope and the resolver's under `resolver/`. `prover-node-url` is the
+# exception and is flagged where it is seeded.
 
 set -euo pipefail
 
@@ -19,8 +25,29 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 ENV_NAME="${ENV_NAME:-dev}"
 ENVS_JSON="$INFRA_DIR/oxide/envs.json"
+OXIDE_TREE="${OXIDE_TREE:-all}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --tree)
+      shift
+      [ "$#" -gt 0 ] || die "--tree needs a value (oxide, resolver, relayer or all)."
+      OXIDE_TREE="$1"
+      ;;
+    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree oxide|resolver|relayer|all])." ;;
+  esac
+  shift
+done
+
+case "$OXIDE_TREE" in
+  oxide | resolver | relayer | all) ;;
+  *) die "--tree must be oxide, resolver, relayer or all (got '${OXIDE_TREE}')." ;;
+esac
+
+# One test per tree, so a slot's tree is stated where the slot is seeded rather than in a list up here.
+seeds() { [ "$OXIDE_TREE" = all ] || [ "$OXIDE_TREE" = "$1" ]; }
 
 for tool in aws jq cast; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
@@ -108,41 +135,56 @@ generate() {
   echo "  wrote $1 — $2 $(jq -re '.[0].address' <<<"$wallet")"
 }
 
-echo "Seeding '${ENV_NAME}' in ${ACCOUNT_ID} (${AWS_REGION})."
+echo "Seeding '${ENV_NAME}' tree '${OXIDE_TREE}' in ${ACCOUNT_ID} (${AWS_REGION})."
 
-prompt l1-rpc-url        "L1 RPC URL, single node, embeds the provider key" '^https?://'
-prompt etherscan-api-key "Etherscan V2 API key"                            '^[A-Za-z0-9]{20,}$'
-# Dev holds its own domain owner, because its names are disposable and it is the only env where the name-claim
-# flow can be exercised end to end. Everywhere else the names are zkmoney's and so is the key, so we take the
-# address: a key here would carry no authority and nothing would read it.
-if [ "$ENV_NAME" = "dev" ]; then
-  generate resolver/domain-owner-key "fund"
-else
-  prompt resolver/domain-owner "AccountRegistry domainOwner, public address, its holder signs every name claim" \
-    '^0x[0-9a-fA-F]{40}$' required visible
-fi
-generate resolver/circuit-key      "derivation material, nothing to fund:"
+# ── the protocol's ─────────────────────────────────────────────────────────────
+#
+# Both are read by all three trees — the resolver's steps verify with the same Etherscan key, the TEE
+# fleet and the relayer host are granted the same RPC — so they are shared inputs and not duplicated.
+if seeds oxide; then
+  prompt l1-rpc-url        "L1 RPC URL, single node, embeds the provider key" '^https?://'
+  prompt etherscan-api-key "Etherscan V2 API key"                            '^[A-Za-z0-9]{20,}$'
 
-# prod deploys no ERC-4337 stack and runs no relayer, so nothing there reads these five. Both AA keys
-# are read at deploy time even in Pimlico mode — the paymaster bakes their addresses in.
-if [ "$ENV_NAME" != "prod" ]; then
-  prompt prover-node-url                   "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
-  prompt resolver/pimlico-api-key               "Pimlico API key, blank keeps self bundler/paymaster"  '.' optional
-  prompt resolver/pimlico-sponsorship-policy-id "Pimlico sponsorship policy id"                       '.' optional
-  generate resolver/paymaster-signer-key "stake"
-  generate resolver/bundler-key          "fund"
+  # Accumulates per-version deploy data, so it is created once and never clobbered.
+  MANIFEST_BUCKET="oxide-env-manifest-${ENV_NAME}-${ACCOUNT_ID}"
+  if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "${ENV_NAME}.json" >/dev/null 2>&1; then
+    echo "  keep  s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
+  else
+    printf '%s' '{"schemaVersion":"3","versions":{}}' \
+      | aws s3 cp - "s3://${MANIFEST_BUCKET}/${ENV_NAME}.json" \
+          --content-type application/json --sse aws:kms --sse-kms-key-id "alias/oxide-${ENV_NAME}" --no-progress >/dev/null
+    echo "  wrote s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
+  fi
 fi
 
-# Accumulates per-version deploy data, so it is created once and never clobbered.
-MANIFEST_BUCKET="oxide-env-manifest-${ENV_NAME}-${ACCOUNT_ID}"
-if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "${ENV_NAME}.json" >/dev/null 2>&1; then
-  echo "  keep  s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
-else
-  printf '%s' '{"schemaVersion":"3","versions":{}}' \
-    | aws s3 cp - "s3://${MANIFEST_BUCKET}/${ENV_NAME}.json" \
-        --content-type application/json --sse aws:kms --sse-kms-key-id "alias/oxide-${ENV_NAME}" --no-progress >/dev/null
-  echo "  wrote s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
+# ── the resolver's ─────────────────────────────────────────────────────────────
+if seeds resolver; then
+  # Dev holds its own domain owner, because its names are disposable and it is the only env where the
+  # name-claim flow can be exercised end to end. Everywhere else the names are zkmoney's and so is the key, so
+  # we take the address: a key here would carry no authority and nothing would read it.
+  if [ "$ENV_NAME" = "dev" ]; then
+    generate resolver/domain-owner-key "fund"
+  else
+    prompt resolver/domain-owner "AccountRegistry domainOwner, public address, its holder signs every name claim" \
+      '^0x[0-9a-fA-F]{40}$' required visible
+  fi
+  generate resolver/circuit-key "derivation material, nothing to fund:"
+
+  # prod deploys no ERC-4337 stack, so nothing there reads these four. Both AA keys are read at deploy time
+  # even in Pimlico mode — the paymaster bakes their addresses in.
+  if [ "$ENV_NAME" != "prod" ]; then
+    prompt resolver/pimlico-api-key               "Pimlico API key, blank keeps self bundler/paymaster"  '.' optional
+    prompt resolver/pimlico-sponsorship-policy-id "Pimlico sponsorship policy id"                       '.' optional
+    generate resolver/paymaster-signer-key "stake"
+    generate resolver/bundler-key          "fund"
+  fi
 fi
 
-echo
-echo "Relayer L1 keys are version-scoped: oxide relayer seed --relayer-key."
+# ── the relayer's ──────────────────────────────────────────────────────────────
+#
+# Its L1 signer is not here: that is per-version, and `oxide relayer seed` generates it. The slot below sits at
+# the protocol's prefix rather than the relayer's — only `steps/relayer.ts` reads it, so the prefix is wrong
+# and moving it is a Terraform + IAM change, not this one.
+if seeds relayer && [ "$ENV_NAME" != "prod" ]; then
+  prompt prover-node-url "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
+fi

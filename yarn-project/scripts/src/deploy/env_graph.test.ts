@@ -43,6 +43,13 @@ describe('the environment graph', () => {
     expect(ordered[ordered.length - 1].node.id).toBe('resolver:cutover');
   });
 
+  // A manual node truncates the walk: every node after it is skipped and needs a --from resume. With the
+  // relayer signer generated there is nothing left that only a person can supply, so one pass reaches the
+  // cutover. Anything that reintroduces a `0x…` command has to justify stopping the whole estate.
+  it('leaves no node waiting on a value only a person has', () => {
+    expect(ENV_GRAPH.filter(n => n.manual).map(n => n.id)).toEqual([]);
+  });
+
   it('routes the FPC funding through the relayer, which is the edge the protocol used to hide', () => {
     const fundFpc = ENV_GRAPH.find(n => n.id === 'env:fund-fpc')!;
     expect(fundFpc.needs).toContain('relayer:apply');
@@ -146,10 +153,12 @@ describe('the destroy inverses', () => {
     }
   });
 
-  // Two nodes leave something no command removes. Pinned so a third is a failing test rather than a
-  // discovery at the next teardown; shortening this list is the work, lengthening it is a decision.
-  it('holds the known-uncovered nodes to two', () => {
+  // Four nodes, still two facts: nothing deletes a secret, and nothing removes a manifest entry. The
+  // seeding node split per tree, which lengthened the list without uncovering anything new. Pinned so a
+  // real gap is a failing test rather than a discovery at the next teardown; shortening this list is the
+  // work, lengthening it is a decision.
+  it('holds the known-uncovered nodes to the seeded slots and the manifest', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
-    expect(missing).toEqual(['env:secrets', 'protocol:publish-version']);
+    expect(missing).toEqual(['env:secrets', 'resolver:secrets', 'relayer:secrets', 'protocol:publish-version']);
   });
 });

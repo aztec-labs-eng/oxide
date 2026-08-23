@@ -46,7 +46,7 @@ Commands:
 
   oxide build            [--check]                 (takes no --env)
   oxide bootstrap        [apply|destroy] --env <e> [--yes]
-  oxide secrets          --env <e>
+  oxide secrets          --env <e> [--tree oxide|resolver|relayer|all]
   oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                          [--verify-only] [--no-verify] [--yes]
 
@@ -103,12 +103,13 @@ usage_relayer() {
 oxide relayer — the relayer, a deployable of its own: one host per (env, version), its own image and
 its own signing key. Two versions' relayers run side by side through a migration.
 
-  oxide relayer seed     --env <e> --version <v> --relayer-key 0x… [--force] [--plan]
+  oxide relayer seed     --env <e> --version <v> [--relayer-key 0x…] [--force] [--plan]
   oxide relayer apply    --env <e> --version <v> [--force] [--plan]
 
 There is no pipeline here: a Terraform root, an image tag and a systemd unit are all desired state, so
-`apply` converges them and is safe to repeat. `relayer seed` seeds the version's L1 signer; the protocol
-inputs are seeded by `oxide version seed`.
+`apply` converges them and is safe to repeat. `relayer seed` seeds the version's L1 signer, generating one
+unless --relayer-key imports a funded signer, and prints the address to fund; the protocol inputs are seeded
+by `oxide version seed`.
 EOF
 }
 
@@ -215,9 +216,8 @@ case "$GROUP" in
   secrets)
     take_env "$@"
     [ "$HELP" = false ] || { usage; exit 0; }
-    [ "${#ARGS[@]}" -eq 0 ] || die "oxide secrets takes no arguments (got: $(rest))"
     export ENV_NAME
-    exec "$SCRIPT_DIR/secrets.sh"
+    exec "$SCRIPT_DIR/secrets.sh" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
   contracts)
