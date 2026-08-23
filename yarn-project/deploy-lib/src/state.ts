@@ -579,9 +579,11 @@ export class VersionState {
     }
     return inputs;
   }
+  /** The password hash is a SecureString: a 31-byte ASCII claim password is a feasible offline preimage
+   *  search, and the plaintext is what gates ClaimFPC's one-shot `configure`. */
   async writeClaimFpcInputs(inputs: ClaimFpcInputs): Promise<void> {
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.classId), inputs.classId);
-    await this.put(this.sharedParam(CLAIM_FPC_KEYS.passwordHash), inputs.passwordHash);
+    await this.put(this.sharedParam(CLAIM_FPC_KEYS.passwordHash), inputs.passwordHash, true);
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), inputs.salt);
   }
 
