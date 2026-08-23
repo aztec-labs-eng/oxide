@@ -30,19 +30,18 @@ export async function teardown(args: readonly string[]): Promise<void> {
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
   const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
 
-  if (fleet || ids.length > 0) {
-    console.log(
-      `Will delete:${fleet ? ` fleet ${fleet.asgName} (ASG, ALB, router, registrar, Cloud Map)` : ''}` +
-        `${ids.length ? ` instances ${ids.join(' ')}` : ''}`,
-    );
-    await confirmOrAbort(a);
-  }
+  console.log(
+    `Will destroy the '${a.version}' protocol stack` +
+      `${fleet ? ` (fleet ${fleet.asgName}: ASG, ALB, router, registrar, Cloud Map)` : ''}` +
+      `${ids.length ? ` and instances ${ids.join(' ')}` : ''}`,
+  );
+  await confirmOrAbort(a);
 
   // Fleet resources first: the ASG's force_delete terminates its own instances; the tag-based
-  // terminate below only catches strays (or pre-fleet hosts).
-  if (fleet) {
-    destroyVersionStack(state.env, a.version, fleet.eifSha256);
-  }
+  // terminate below only catches strays (or pre-fleet hosts). The stack destroy is NOT gated on the
+  // fleet handle — the handle is written after the apply, so a run that died between them leaves a
+  // stack with no handle, and Terraform state (not SSM) is what knows whether one stands.
+  destroyVersionStack(state.env, a.version, fleet?.eifSha256 ?? '0'.repeat(64));
   if (profileFor(state.env).requiresRelayer) {
     destroyRelayerStack(state.env, a.version);
   }
