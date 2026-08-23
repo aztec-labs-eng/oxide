@@ -1,6 +1,3 @@
-// Minimal client-side reader for the env-manifest `dev.json` document.
-// Mirrors the schema at yarn-project/scripts/src/generated/env-manifest.schema.json,
-// but only the fields this shell renders.
 
 export type Deployment = {
   tag: string;

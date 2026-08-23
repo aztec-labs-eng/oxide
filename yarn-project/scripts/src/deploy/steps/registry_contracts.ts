@@ -29,27 +29,6 @@ import type { StepOpts } from '../cli_args.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 
-/**
- * The resolver L1 contracts step. Deploys the version-independent tuple in pure viem and records
- * the addresses under `/oxide/<env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, AccountRegistry + SIPAFactory, DepositFeeStore) on every env, plus the ERC-4337 stack
- * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
- * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
- * version-scoped and deployed by the per-version `portal-contracts` step, not here.
- *
- * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
- * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
- *
- * `AccountRegistry.domainOwner` is an input where the profile says `supplied` (`--domain-owner 0x…`, or the
- * seeded `resolver/domain-owner` slot): we deploy the registry and hold no authority inside it. It is
- * recorded to SSM either way, so a re-run and the source verification bind the same address without
- * reading a key.
- *
- * `oxide resolver seed` persists the env's Aztec node before this deploy. An environment targets one
- * Aztec network, so it is env state rather than a contract-step side effect or version state.
- *
- * Idempotent: a no-op once all six addresses are recorded, unless --force.
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const force = opts?.force ?? process.argv.includes('--force');
@@ -81,8 +60,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // A NameClaim is `ECDSA.recover(...) == domainOwner` with no EIP-1271 fallback, and the owner is a
-  // constructor arg, so a contract here is only fixable by redeploying the registry.
   const ownerCode = await publicClient.getCode({ address: domainOwner });
   if (ownerCode && ownerCode !== '0x') {
     throw new Error(
@@ -93,7 +70,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address}, domainOwner=${domainOwner}`);
 
-  // ── AccountRegistry stack (every env) ────────────────────────────────────────────────
   const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
     wallet,
     publicClient,
@@ -106,14 +82,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   );
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
-  // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
   let accountFactory: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
     entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
 
-    // EntryPoint is pinned; the env's chain must already host it.
     const code = await publicClient.getCode({ address: entryPoint });
     if (!code || code === '0x') {
       throw new Error(
@@ -121,7 +95,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    // paymasterSigner signs sponsorships and bundler is the paymaster's authorized bundler.
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
     const bundler = privateKeyToAccount(bundlerKey as Hex).address;
@@ -129,8 +102,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
     accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
-    // ClaimFPC binds the factory and its clone implementation immutably, so the beneficiary cannot be
-    // derived without them — keep an externally-deployed factory rather than clobbering it to zero.
     accountFactory = (await state.suppliedAccountFactory()) ?? ZERO_ADDRESS;
     console.error(
       accountFactory === ZERO_ADDRESS
@@ -163,13 +134,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 }
 
-/**
- * The address the AccountRegistry is deployed with as its `domainOwner` — the signer of every NameClaim in
- * it. The profile decides, and nothing else: a `generated` env always derives it from its own hot
- * `domain-owner-key` and ignores any seeded input, so it cannot be flipped external by a stray value; a
- * `supplied` env takes the input and we never hold the key. The recorded output is the last resort, which is
- * what lets `--verify` reproduce the constructor arg on an env deployed before the slot existed.
- */
 async function resolveDomainOwner(state: ResolverState, profile: EnvProfile): Promise<Address> {
   if (profile.domainOwner === 'generated') {
     if (await state.suppliedDomainOwner()) {
@@ -198,12 +162,6 @@ async function resolveDomainOwner(state: ResolverState, profile: EnvProfile): Pr
   return supplied as Address;
 }
 
-/**
- * Source verification of the env contracts on the explorer with explicit constructor args. The two
- * library-linked contracts (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib) get the
- * library address — persisted at deploy time — passed via `--libraries`. `--guess-constructor-args`
- * is avoided: its strict local bytecode match rejects the link-patched code.
- */
 async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
@@ -235,8 +193,6 @@ async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Pr
 
   console.error('== Verify env contracts on the explorer (best-effort; re-run with --verify to retry) ==');
 
-  // Plain (un-linked) contracts: explicit constructor args, no libraries. The AA pair only exists
-  // on profiles that provision it (zero-address sentinels otherwise).
   if (profile.deploysAccountAbstraction) {
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
@@ -253,7 +209,6 @@ async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Pr
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
-  // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
   if (contracts.sipaFactory) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
     forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
@@ -275,7 +230,6 @@ async function verifyAppContracts(state: ResolverState, profile: EnvProfile): Pr
   }
 }
 
-/** Run `forge verify-contract` for one target, best-effort (a failure warns rather than aborts). */
 function forgeVerify(
   forgeEnv: NodeJS.ProcessEnv,
   chainId: string,
@@ -297,7 +251,6 @@ function forgeVerify(
   }
 }
 
-/** The resolver deployer pays for every contract here, and this is the first thing it pays for. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   const profile = profileFor(opts.env);
@@ -314,7 +267,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
       name: 'domain-owner-seeded',
       check: async () => {
         if (profile.domainOwner === 'generated') {
-          return undefined; // The env derives it from its own key.
+          return undefined;
         }
         const owner = (await state.suppliedDomainOwner()) ?? (await state.getDomainOwner());
         return owner
@@ -328,7 +281,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
       check: async () => {
         const address = await state.signingKeyAddress('deployer');
         if (!address) {
-          return undefined; // No KMS key here: the raw-key path supplies the deployer instead.
+          return undefined;
         }
         return (await isUnfunded(await state.l1RpcUrl(), address))
           ? `resolver deployer ${address} is unfunded — it broadcasts every contract in this step.`

@@ -40,7 +40,6 @@ export interface SetupOptions {
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
-  /** Build a `OxidePortalContract` handle from `config.portalAddress()`. Implies `l1: true`. */
   portal?: boolean;
   /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;

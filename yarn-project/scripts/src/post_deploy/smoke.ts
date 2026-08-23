@@ -3,9 +3,9 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { requireEnvVar } from '@oxide/deploy-lib/config.js';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { requireEnvVar } from '@oxide/deploy-lib/config.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -15,20 +15,6 @@ import type { StepOpts } from '../deploy/cli_args.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { mirrorOperatorFromSsm } from '../lib/operator_alias.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-
-/**
- * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
- *
- *   1. `GET /health` on the TEE proxy returns 200.
- *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
- *      `balance_of` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
- *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
- *
- * Invocation:
- *   --env dev --version v4 [--tee-url <url>]
- *       resolves the whole tuple + enclave URL from /oxide/<env>/versions/v4/* via hydrate;
- *       --tee-url overrides the enclave URL (e.g. to probe one host).
- */
 
 const DEFAULT_AMOUNT = 1000n;
 const HEALTH_CHECK_TIMEOUT_MS = 30_000;

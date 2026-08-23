@@ -17,14 +17,6 @@ import {
 
 import { runAsScript } from '../lib/entrypoint.js';
 
-/**
- * Standalone (NOT a deploy step): tops up the Paymaster's EntryPoint deposit so it can sponsor
- * UserOps. Sends `EntryPoint.depositTo(paymaster)` with `--amount` ETH (default 0.05) from the env
- * deployer key. Deposits accumulate, so re-run to add more; it prints the before/after balance.
- *
- *   node dest/deploy/fund_paymaster.js --env dev [--amount 0.1]
- */
-
 const ENTRY_POINT_ABI = parseAbi([
   'function depositTo(address account) payable',
   'function balanceOf(address account) view returns (uint256)',
@@ -41,8 +33,6 @@ export async function run(): Promise<void> {
     throw new Error('no env contracts recorded — run the env contracts step first.');
   }
   const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
-  // Annotated because @oxide/deploy-lib only resolves once it is built; without it the account
-  // degrades to `any` in an unbuilt tree and viem stops inferring it onto the wallet client.
   const funder: LocalAccount = await deployerAccount(state);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;

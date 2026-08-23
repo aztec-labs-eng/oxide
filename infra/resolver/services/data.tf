@@ -1,11 +1,6 @@
-# Substrate handles come from SSM, not from the bootstrap's state: the published names are the
-# contract, so this root survives any bootstrap refactor that keeps them. `insecure_value` because
-# every one of these is a plain String handle, which keeps plan output readable.
 
-# Account and region come from infra/oxide/envs.json — one file for every root, script and workflow that
-# needs to know where an env lives. `_comment` is skipped so the file can document itself.
 locals {
-  env_config = jsondecode(file("${path.module}/../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
@@ -14,7 +9,6 @@ locals {
   ssm_prefix     = "/oxide/${var.env_name}/resolver"
   secrets_prefix = "oxide/${var.env_name}/resolver"
 
-  # Secret NAMES the gateway resolves at cold start. Values never enter function config or state.
   gateway_secret_ids = {
     private_key = "${local.secrets_prefix}/circuit-key"
     db_url      = "${local.secrets_prefix}/db-url"
@@ -48,7 +42,6 @@ data "aws_ssm_parameter" "gateway_api_execution_arn" {
   name = "${local.ssm_prefix}/gateway/api-execution-arn"
 }
 
-# The spend cap. The bootstrap's tfvar is the single source of truth; it reaches the function here.
 data "aws_ssm_parameter" "gateway_reserved_concurrency" {
   name = "${local.ssm_prefix}/gateway/reserved-concurrency"
 }

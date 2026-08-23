@@ -34,8 +34,6 @@ echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # Build-args listed in stable alphabetical order — a different order can affect
 # layer-cache lookup hashes on some buildkit versions, surfacing as spurious
 # "non-reproducible" diffs even when the underlying inputs are identical.
-# Nitro Enclaves are x86_64, so the image PCR0 is measured from must be too. Unpinned, a build on an
-# arm64 machine produces an arm64 EIF and a PCR0 that no host can ever reproduce or run.
 docker buildx build \
     --builder "${BUILDER_NAME}" \
     --platform "${OXIDE_IMAGE_PLATFORM:-linux/amd64}" \

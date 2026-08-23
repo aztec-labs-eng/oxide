@@ -12,15 +12,10 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
-/** The watcher's cache lives here, version-scoped so two versions' published-note state never mix. */
 export function resolverDataDir(version: string): string {
   return `/var/lib/oxide-resolver-watcher/${version}`;
 }
 
-/**
- * The version-specific half that flips the resolver watcher from staged-disabled to running. The env
- * deploy stages without it (service disabled); the per-version cutover supplies it.
- */
 export interface ResolverSipaBroadcasterBlock {
   aztecNodeUrl: string;
   sipaBroadcasterAddress: string;
@@ -32,11 +27,6 @@ export interface ResolverSipaBroadcasterBlock {
   version: string;
 }
 
-/**
- * Read back the block a live version's watcher runs with, without provisioning anything. The cutover
- * builds the same block from an L2 account it may have to deploy first; an `apply` re-run must not,
- * so this fails rather than mints if the account the live version recorded has gone.
- */
 export async function liveResolverBlock(
   env: ResolverState['env'],
   version: string,
@@ -64,14 +54,6 @@ export async function liveResolverBlock(
   };
 }
 
-/**
- * Resolve the addresses + secrets `install/service-host.sh` needs from the env state and run it
- * against the host and images the last apply recorded. With no `resolver` block the resolver watcher
- * is staged disabled; with one it starts against that version's SIPABroadcaster config. account-service
- * is staged only on envs that deploy the ERC-4337 stack, and `stageAccount: false` skips it on a
- * cutover, whose config it does not depend on. The relayer is not staged here — each version runs its
- * own relayer host (see steps/relayer.ts).
- */
 export async function stageServices(
   state: ResolverState,
   staged: StagedServices,
@@ -118,8 +100,6 @@ export async function stageServices(
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
     env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
-    // The key on an env that holds its own domain owner, the deployed address otherwise — which leaves
-    // account-service able to report the owner and unable to sign a claim for it.
     if (profileFor(state.env).domainOwner === 'generated') {
       env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = await state.domainOwnerKey();
     } else {

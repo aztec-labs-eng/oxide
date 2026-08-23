@@ -9,15 +9,11 @@ terraform {
 }
 
 # Reusable substrate for per-version relayer hosts. Plain AL2023, no Nitro. Each deployed version
-# launches its own small instance from this template (`oxide-relayer-<env>-<version>-host`), so
 # relayers for two versions run side by side during a migration; the version teardown terminates it.
 #
 #   - the EC2 host IAM role + instance profile (SSM Run Command + ECR read for the image pull),
-#   - the security group (egress only — the relayer has no inbound listener, and no SSH: the host
-#     role carries AmazonSSMManagedInstanceCore, so Session Manager is the way in),
 #   - a launch template (Docker, IMDSv2, encrypted root volume).
 #
-# It does NOT run an instance. The per-version relayer step (deploy/install/relayer-host.sh) calls
 # `ec2:RunInstances` against this template, so the deploy role needs only `RunInstances` + a scoped
 # `iam:PassRole` on the instance profile.
 
@@ -106,8 +102,6 @@ resource "aws_iam_instance_profile" "this" {
 
 # ---------- Security group ----------
 #
-# The relayer is a background worker: egress to L1 RPC / Aztec node / AWS APIs, no inbound port at
-# all. Operator access is Session Manager, which needs no ingress rule and no key pair.
 
 resource "aws_security_group" "this" {
   name        = "oxide-${var.name}-host"
@@ -166,7 +160,6 @@ resource "aws_launch_template" "this" {
 
   network_interfaces {
     # Launched into a public subnet so SSM + ECR are reachable without a NAT gateway. The SG admits
-    # nothing at all; the relayer only makes outbound calls.
     associate_public_ip_address = var.associate_public_ip
     security_groups             = [aws_security_group.this.id]
     delete_on_termination       = true

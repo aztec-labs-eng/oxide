@@ -19,12 +19,12 @@ variable "instance_type" {
 }
 
 variable "vpc_id" {
-  description = "VPC the host runs in. The security group is created here and `subnet_id` must belong to it."
+  description = "Host VPC; subnet_id must belong to it."
   type        = string
 }
 
 variable "subnet_id" {
-  description = "Subnet the launch template puts the host in. Public unless `associate_public_ip` is false, so the EIP can attach and SSM/ECR are reachable without a NAT."
+  description = "Launch-template subnet, public by default."
   type        = string
 }
 

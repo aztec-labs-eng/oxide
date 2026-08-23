@@ -1,15 +1,12 @@
 import type { Address } from 'viem';
 
-/** One asset an environment account must hold before its consumer runs. */
 export interface FundingRequirement {
   role: string;
   address: Address;
   asset:
     | { kind: 'native'; symbol: 'ETH'; decimals: 18 }
     | { kind: 'erc20'; address: Address; symbol: string; decimals: number };
-  /** Refill only below this balance. Inventory requirements set this equal to target. */
   minimum: bigint;
-  /** Balance to converge to once minimum is crossed. */
   target: bigint;
   current: bigint;
   reason: string;
@@ -22,12 +19,10 @@ export interface FundingPlanLine extends FundingRequirement {
 export interface FundingPlan {
   lines: FundingPlanLine[];
   transfers: FundingPlanLine[];
-  /** Amount sent to recipients, excluding the funder's transaction gas. */
   nativeTransferTotal: bigint;
   erc20TransferTotals: Map<Address, bigint>;
 }
 
-/** The two L1 inventories from which the deployment's L1-to-L2 bridges and testnet pool consume. */
 export function feeAssetInventory(input: {
   operatorBridge: bigint;
   resolverBridge: bigint;
@@ -45,9 +40,6 @@ export function feeAssetInventory(input: {
   };
 }
 
-/**
- * Apply refill hysteresis to a resolved set of balances. Kept pure because this decides how much real money moves.
- */
 export function planFunding(requirements: readonly FundingRequirement[]): FundingPlan {
   const seen = new Set<string>();
   const lines = requirements.map(requirement => {

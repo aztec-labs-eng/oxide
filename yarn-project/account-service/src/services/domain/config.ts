@@ -3,18 +3,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { optionalEnv, requireAddress, requireHex32, requireNumber } from '../../env.js';
 
-/** The registry's `domainOwner`, and whether this deployment can sign as it. */
 export type DomainOwner = {
   address: Address;
-  /** Absent where the owner is external — an address we were handed, whose key we do not hold. */
   signer?: LocalAccount;
 };
 
 export type DomainConfig = {
   chainId: number;
-  /** AccountRegistry whose domain owner is `domainOwner`. */
   accountRegistry: Address;
-  /** Signs AccountRegistry NameClaim authorizations, where this deployment holds the key. */
   domainOwner: DomainOwner;
   /** Seconds a signed NameClaim stays valid; its `deadline` is now + this. */
   validityWindowSeconds: number;
@@ -29,10 +25,6 @@ export function loadDomainConfig(): DomainConfig {
   };
 }
 
-/**
- * The key on an env that holds its own domain owner, the address alone where the owner is external. Exactly
- * one, because the two disagreeing is how a service ends up reporting one owner and signing as another.
- */
 function loadDomainOwner(): DomainOwner {
   const key = optionalEnv('OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY');
   const address = optionalEnv('OXIDE_ACCOUNT_DOMAIN_OWNER');

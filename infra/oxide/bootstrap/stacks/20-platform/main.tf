@@ -3,7 +3,6 @@ locals {
   secrets_prefix  = "oxide/${var.env_name}"
   deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy"
 
-  # The protocol's images. The resolver's three are built and stored by its own core stack.
   repositories = {
     oxide-tee           = "Nitro EIF wrapper image. PCR0 appears in the tag suffix."
     oxide-tee-proxy     = "HTTP-to-VSOCK proxy bundle image."
@@ -37,11 +36,6 @@ module "env_manifest_bucket" {
   force_destroy_bucket = var.ephemeral
 }
 
-# The protocol owns the manifest resources, so it also publishes the exact cross-layer capability for
-# updating them. The resolver attaches this policy to its deploy role in its own 30-access state; neither
-# state has to own or discover the other's resources. In the parallel environment bootstrap this policy is
-# deliberately a timing dependency rather than a graph edge: protocol reaches this stack before resolver's
-# slow edge + data waves reach 30-access today. The attachment fails closed if that assumption ever changes.
 data "aws_iam_policy_document" "resolver_manifest_publisher" {
   statement {
     sid       = "EnvManifestObject"
@@ -83,8 +77,6 @@ resource "aws_iam_policy" "resolver_manifest_publisher" {
   policy      = data.aws_iam_policy_document.resolver_manifest_publisher.json
 }
 
-# The protocol's secrets, and only those. The resolver's are in its tree and the relayer's in its own,
-# because each layer's deploy role is granted on its own secret prefix and nothing else.
 module "secrets" {
   for_each = {
     portal-deployer-key = "L1 deployer EOA private key. Populated out of band."
@@ -99,8 +91,6 @@ module "secrets" {
   recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
-# An account-wide COST budget, not a resolver one. It measures whatever runs in this account, so it
-# belongs to the account rather than to any workload in it.
 resource "aws_sns_topic" "budget" {
   name = "oxide-budget-${var.env_name}"
 }

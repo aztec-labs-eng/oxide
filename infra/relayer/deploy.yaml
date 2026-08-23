@@ -1,0 +1,38 @@
+schema_version: 1
+
+bootstrap:
+  state_key_prefix: oxide-relayer
+  layout: flat
+  ec2_key_stack: null
+
+  apply:
+    - name: relayer bootstrap
+      stacks: [bootstrap]
+
+  destroy:
+    - name: relayer bootstrap
+      stacks: [bootstrap]
+
+  after_apply: Protocol 30-observability admits this tree's security group to the OTel collector.
+  after_destroy: null
+
+environments:
+  dev:
+    aws:
+      account_id: "936303389581"
+      region: us-east-1
+    bootstrap:
+      # Enables automated teardown for disposable environments.
+      ephemeral: true
+
+  staging:
+    aws:
+      account_id: "469938015483"
+      region: us-east-1
+    bootstrap: {}
+
+  prod:
+    aws:
+      account_id: "432342420910"
+      region: us-east-1
+    bootstrap: {}

@@ -5,7 +5,6 @@ import { ensureUniswapPool } from '../deploy/steps/uniswap_pool.js';
 import { parseLiquidityTokens } from '../deploy/uniswap_pool_config.js';
 import { runAsScript } from '../lib/entrypoint.js';
 
-/** Backwards-compatible wrapper. New automation and operators use `oxide env uniswap-pool`. */
 async function main(): Promise<void> {
   const env = parseEnvFlag(process.argv);
   const version = requireVersionLabel(parseStringFlag(process.argv, 'version') ?? '');

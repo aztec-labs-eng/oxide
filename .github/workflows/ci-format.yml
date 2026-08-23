@@ -12,8 +12,6 @@ on:
 permissions: read-all
 
 env:
-  # @aztec-labs-eng/kms-signer is on GitHub Packages; yarn-project/.yarnrc.yml reads the token from
-  # here. `permissions: read-all` above already grants packages: read.
   GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 concurrency:

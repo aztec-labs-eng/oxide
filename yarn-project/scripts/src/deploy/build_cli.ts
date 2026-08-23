@@ -10,22 +10,6 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * The build, as a prerequisite rather than a deploy step. It takes no environment: artifacts are a function
- * of the source, so the same build serves every env, and a deploy consumes the digest instead of triggering
- * a build whose inputs nobody named.
- *
- * The digest is recorded locally and nothing is published under it, so this catches a laptop that edited
- * without rebuilding and nothing else — in CI the same job builds and deploys, so the check always passes.
- *
- *   oxide build           run the build and record what it produced
- *   oxide build --check   report whether the recorded build still matches the tree
- *   oxide build --record  record the tree as built, without building
- *
- * `--record` exists for the dispatcher's cold start, which has to run `repo.sh` from bash before any
- * TypeScript exists to record it. Everywhere else, build and record are one act.
- */
-
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const REPO_BUILD = path.join(REPO_ROOT, 'deploy', 'build', 'repo.sh');
 
@@ -57,8 +41,6 @@ function build(): void {
   if (result.status !== 0) {
     throw new Error(`deploy/build/repo.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
-  // Digest again rather than reusing the pre-build value: a build that writes into the tree would otherwise
-  // record a digest its own artifacts no longer match.
   const after = computeBuildDigest(REPO_ROOT);
   recordBuild(REPO_ROOT, { ...after, builtAt: new Date().toISOString() });
   log(`\nBuild recorded: ${after.digest}. Deploy with: oxide version deploy --env <e> --version <v>`);

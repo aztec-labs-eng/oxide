@@ -21,25 +21,6 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 const IMAGE_SCRIPT = path.join(DEPLOY_DIR, 'build', 'relayer-image.sh');
 const INSTALL_SCRIPT = path.join(DEPLOY_DIR, 'install', 'relayer-host.sh');
 
-/**
- * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
- * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
- * env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
- * WithdrawalSubsidyManager), signing with the version-scoped relayer key — so relayers for
- * two versions run side by side during a migration. The version teardown terminates the host; its
- * SQLite state dies with it.
- *
- * The instance is `infra/relayer`, applied here: one owner, and a protocol deploy no longer creates
- * an resolver host. The shell halves are handed the resulting instance id and never launch one —
- * `build/relayer-image.sh` builds and pushes, `install/relayer-host.sh` stages what it pushed.
- *
- * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
- * published in the env manifest entry (`relayerAddress`) so operators can look it up. This step
- * surfaces the current balance and warns when it is zero — the relayer starts either way and idles
- * until funded.
- *
- *   --env dev --version v4 [--force] [--plan]
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -83,7 +64,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
-  const tfVars = { env_name: env, version_name: version };
+  const tfVars = { 'env_name': env, 'version_name': version };
 
   if (plan) {
     runTerraform({ root: 'relayer', env, version, action: 'plan', vars: tfVars });
@@ -96,8 +77,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Terraform owns the host; this step owns what runs on it. Converging first means the shell half is
-  // handed an instance id rather than discovering-or-launching one, so there is exactly one creator.
   const instanceId = requireOutput<string>(
     runTerraform({ root: 'relayer', env, version, vars: tfVars }),
     'relayer_instance_id',
@@ -171,10 +150,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Relayer running for '${version}' (signer ${relayerAddress}).`);
 }
 
-/**
- * What must hold before the host is converged. The signer's balance is advisory, not blocking: an unfunded
- * relayer starts and idles, and staging it before funding is a legitimate order to work in.
- */
 export function preconditions(opts: StepOpts): Precondition[] {
   const versionState = VersionState.forEnv(opts.env, opts.version!);
   const resolverState = ResolverState.forEnv(opts.env);
@@ -213,7 +188,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
       check: async () => {
         const address = await versionState.getRelayerAddress();
         if (!address) {
-          return undefined; // signer-seeded already says so.
+          return undefined;
         }
         return (await isUnfunded(await resolverState.l1RpcUrl(), address))
           ? `signer ${address} is unfunded — the relayer will start and idle until it is funded.`
@@ -223,7 +198,6 @@ export function preconditions(opts: StepOpts): Precondition[] {
   ];
 }
 
-/** Build and push the version's relayer image, returning the URI the install stages. */
 function buildRelayerImage(opts: { env: string; version: string; relayerUri: string; force: boolean }): string {
   const result = spawnSync('bash', [IMAGE_SCRIPT], {
     stdio: ['inherit', 'pipe', 'inherit'],

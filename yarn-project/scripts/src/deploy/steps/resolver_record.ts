@@ -21,22 +21,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
-/**
- * Creates the env's single resolver record, owned by the resolver-record-owner key. The record's
- * `depositPool` and `l2Address` are sentinel placeholders — `resolverSignup` only requires them
- * non-zero and never dereferences them before a version exists. Every version deploy re-points the
- * record to its real Pool and L2 publishing account at cutover (`updateResolverDepositPool` /
- * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
- *
- * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
- * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
- * exists for the owner.
- *
- * The step then settles domain ownership. Where the profile supplies the domain owner there is nothing to
- * move — it only checks the chain against the recorded input. Where the env generates its own, a
- * configured EOA (`--domain-owner-transfer-to 0x…` or the `domain-owner-transfer-to` SSM param)
- * receives `AccountRegistry.domainOwner` from the hot signing EOA. Idempotent on the current domainOwner.
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const state = ResolverState.forEnv(env);
@@ -60,7 +44,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (existing.url && existing.url.length > 0) {
     console.log(`Resolver record for ${owner.address} already exists (url=${existing.url}).`);
   } else {
-    // Public point of the resolver circuit key — what resolveWithProof binds the proof's resolver key to.
     const publicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(hexToBytes(circuitKey as Hex), false));
     const url = ccipGatewayUrl(serviceBase);
 
@@ -76,8 +59,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('Resolver signup confirmed.');
   }
 
-  // On a `supplied` env the registry was already deployed to its final owner and we hold no key that
-  // could move it; all that is left is to say whether the chain agrees with what we recorded.
   if (profileFor(env).domainOwner === 'supplied') {
     const [recorded, onChain] = await Promise.all([
       state.getDomainOwner(),
@@ -97,8 +78,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     if (!/^0x[0-9a-fA-F]{40}$/.test(transferTo)) {
       throw new Error(`domain-owner-transfer-to '${transferTo}' is not a 20-byte 0x address.`);
     }
-    // A name claim is `ECDSA.recover(...) == domainOwner` with no EIP-1271 fallback, so a contract owner
-    // could never authorize one and the transfer is irreversible.
     const code = await publicClient.getCode({ address: transferTo as Address });
     if (code && code !== '0x') {
       throw new Error(
@@ -124,8 +103,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 }
 
-/** The env's contracts must exist, and the record owner must be reachable — the key policy admits a signer
- *  role and the CI deploy role, not an operator session, so this is where that surfaces. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   return [
@@ -144,7 +121,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
       check: async () => {
         const address = await state.signingKeyAddress('resolver-record-owner');
         if (!address) {
-          return undefined; // record-owner-published already says so.
+          return undefined;
         }
         return (await isUnfunded(await state.l1RpcUrl(), address))
           ? `resolver-record-owner ${address} is unfunded — it signs the record's creation.`

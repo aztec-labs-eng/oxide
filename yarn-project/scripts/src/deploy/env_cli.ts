@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { childArgs } from './child_command.js';
 import { requireVersionLabel } from './cli_args.js';
-import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
 import { DESTROY_SEQUENCE, ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
+import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
 import { fundEnvironment } from './funding.js';
 import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
@@ -17,23 +17,8 @@ import { ensureUniswapPool } from './steps/uniswap_pool.js';
 import { parseLiquidityTokens } from './uniswap_pool_config.js';
 import { walkWaves } from './wave_runner.js';
 
-/**
- * Operations that belong to an environment rather than to one deployable, because they join two of them.
- * The protocol, relayer and resolver units each own one lifecycle and must not reach across; anything that
- * needs two units to be up at once lives here.
- *
- *   oxide env plan     --env <name> [--version v4]
- *   oxide env apply    --env <name> [--version v4] [--from <node>] [--to <node>] [--only <node>] [--yes]
- *   oxide env destroy  --env <name> [--version v4] [--yes]
- *   oxide env fund     --env <name> --version v4 [--tokens N] [--plan] [--yes]
- *   oxide env uniswap-pool --env <name> --version v4 [--tokens N] [--plan] [--yes]
- *   oxide env fund-fpc --env <name> --version v4 [--wait-minutes N] [--no-claim] [--plan]
- */
-
-/** Covers a relayer poll cycle. The bounty ramps over 24h, so a deferred swap wants a longer `--wait-minutes`. */
 const DEFAULT_WAIT_MINUTES = 10;
 
-/** The dispatcher this walk drives. Nodes run as the command `plan` prints, so both halves go through it. */
 const OXIDE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'deploy', 'oxide');
 
 function log(msg: string): void {
@@ -84,11 +69,6 @@ async function uniswapPoolCommand(argv: readonly string[]): Promise<void> {
   });
 }
 
-/**
- * Print the graph and what stands between the environment and each node. Version-scoped nodes need
- * `--version`; without one they are listed and skipped, so `plan` still answers "what does this env need"
- * on an env that has no release yet. Reads only — nothing here applies anything.
- */
 async function plan(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = parseStringFlag(argv, 'version');
@@ -100,7 +80,6 @@ async function plan(argv: readonly string[]): Promise<void> {
       ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }]
       : [],
   );
-  // Every node is selected: this is the whole environment, so nothing is produced by a step outside the run.
   const results = await evaluatePreconditions(entries, selectionOf(ordered.map(o => o.node)));
   const byNode = new Map<string, typeof results>();
   for (const r of results) {
@@ -136,23 +115,16 @@ async function plan(argv: readonly string[]): Promise<void> {
   }
 }
 
-/**
- * What a walk covers, in both forms a precondition's `producedBy` can name it: the graph's `<unit>:<step>` id
- * and the bare step the unit's own CLI knows it by. Without this a whole-env walk reports every downstream
- * condition as failed, because nothing its own run will produce is recognised as selected.
- */
 function selectionOf(nodes: readonly GraphNode[]): string[] {
   return nodes.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]);
 }
 
-/** The preconditions declared by a set of graph nodes, in the form the shared evaluator accepts. */
 function preconditionsOf(nodes: readonly GraphNode[], env: Env, version: string | undefined) {
   return nodes.flatMap(node =>
     node.preconditions ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }] : [],
   );
 }
 
-/** The nodes a walk covers, in dependency order, narrowed by --only / --from / --to. */
 function select(argv: readonly string[]): GraphNode[] {
   const ordered = topologicalOrder().map(o => o.node);
   const pick = (flag: string): GraphNode | undefined => {
@@ -185,10 +157,6 @@ interface NodeFailure {
   code: string;
 }
 
-/**
- * Run one wave. A lone node keeps the terminal, so a long Terraform run shows its progress; a wave of several
- * buffers each and prints them whole, because three applies interleaving line by line is unreadable.
- */
 async function runWave(
   wave: readonly GraphNode[],
   env: Env,
@@ -221,7 +189,6 @@ async function runWave(
   return results.filter(r => r.code !== 0).map(r => ({ id: r.node.id, code: String(r.code) }));
 }
 
-/** Spawn one node through the dispatcher, forwarding approval only when that child accepts it. */
 function runNode(
   node: GraphNode,
   env: Env,
@@ -236,19 +203,11 @@ function runNode(
   return new Promise(resolve => child.on('close', code => resolve(code ?? 1)));
 }
 
-/**
- * Walk the graph. Every node is run as the command `plan` printed for it — the orchestrator runs what it said
- * it would run, and the bash and TypeScript halves are driven the same way.
- *
- * Nodes with no edge between them run together; `--serial` runs one at a time when you want the terminal.
- */
 async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = parseStringFlag(argv, 'version');
   const selected = select(argv);
 
-  // Stop at the first node needing a value only a person has, rather than refusing the whole walk: the nodes
-  // before it are still work this can do.
   const halt = selected.findIndex(n => n.manual);
   const nodes = halt === -1 ? selected : selected.slice(0, halt);
   const blocker = halt === -1 ? undefined : selected[halt];
@@ -266,11 +225,8 @@ async function apply(argv: readonly string[]): Promise<void> {
   }
 
   log(`\noxide env apply: env=${env}${version ? ` version=${version}` : ''} nodes=${nodes.length}`);
-  // Check operator-supplied inputs before asking for approval or changing anything. Conditions backed by a
-  // selected producer are skipped here because fresh state cannot satisfy them yet.
   await preflight(preconditionsOf(nodes, env, version), selectionOf(nodes), { log });
 
-  // Asked once, here. That is the whole point of the units no longer asking.
   await approve(env, {
     yes: argv.includes('--yes'),
     question:
@@ -283,8 +239,6 @@ async function apply(argv: readonly string[]): Promise<void> {
   await walkWaves(
     serial ? nodes.map(n => [n]) : wavesOf(nodes),
     async wave => {
-      // Dependencies have completed now. Re-evaluate this wave with no selected producers so their outputs are
-      // proved before a consumer runs; this makes a fresh walk possible without weakening resume runs.
       await preflight(preconditionsOf(wave, env, version), [], { log });
     },
     async (wave, done) => {
@@ -305,11 +259,6 @@ async function apply(argv: readonly string[]): Promise<void> {
   }
 }
 
-/**
- * Tear the environment down, running the inverses the graph's rows declare in the order `DESTROY_SEQUENCE`
- * fixes. Signing keys survive by omission from every destroy wave, so a rebuild reuses the same Ethereum
- * addresses; the contracts on chain survive because nothing can remove them.
- */
 async function destroy(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   assertEnvironmentDestroyAllowed(env);
@@ -325,8 +274,6 @@ async function destroy(argv: readonly string[]): Promise<void> {
     log(`  SKIPPING ${s.what} — no --version given`);
   }
 
-  // A destroy always asks, whatever the env approves for a deploy: that an environment is disposable is the
-  // argument for tearing it down, not for doing so unasked.
   if (!argv.includes('--yes')) {
     await confirmPhrase(`Destroy ${steps.length} things on '${env}'? This is not reversible.`, `destroy ${env}`);
   }
@@ -334,8 +281,6 @@ async function destroy(argv: readonly string[]): Promise<void> {
   for (const [i, s] of steps.entries()) {
     const command = `oxide ${s.command} --env ${env}${s.perVersion ? ` --version ${version!}` : ''}`;
     log(`\n════════ ${i + 1}/${steps.length}  ${s.command} ════════\n${command}`);
-    // Strictly one at a time, whatever an apply does: a destroy that half-succeeds is harder to reason about
-    // than a slow one, and the trees come down in an order that matters.
     const code = await new Promise<number>(resolve =>
       spawn(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' }).on('close', c => resolve(c ?? 1)),
     );
@@ -346,7 +291,6 @@ async function destroy(argv: readonly string[]): Promise<void> {
   log(`\nDestroyed ${steps.length} things on '${env}'. Signing keys and on-chain contracts remain, on purpose.`);
 }
 
-/** This group's verbs, routed by oxide_cli. */
 export const verbs = {
   plan,
   apply,

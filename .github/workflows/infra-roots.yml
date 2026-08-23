@@ -1,15 +1,5 @@
 name: infra-roots
 
-# Static validation for the deploy-applied Terraform roots: infra/oxide/version (one per
-# (env, version) TEE fleet), infra/relayer (that version's relayer host) and
-# infra/resolver/services (the resolver gateway function + the service host).
-#
-# Validate-only, and deliberately so. Unlike the bootstraps, these roots cannot be planned in CI:
-# their inputs are deploy-time facts — an image URI that only exists after a build, the artifact keys
-# build/enclave-fleet.sh measures — and the resolver's services root additionally takes a secret `oxide-ci-readonly`
-# cannot read. Drift surfaces in the deploy's own plan instead. See infra/resolver/services/README.md.
-#
-# No AWS credentials are involved, so this needs no OIDC and gates every PR that touches the roots.
 
 on:
   pull_request:
@@ -19,7 +9,6 @@ on:
       - "infra/resolver/services/**"
       - "infra/modules/**"
       - ".github/workflows/infra-roots.yml"
-  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
   push:
     branches: [main]
 
@@ -31,9 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Keep in lockstep with infra/.terraform-version, every root's required_version, and the pin in
-  # deploy.yml — the deploy applies these roots, and a newer minor rewrites state the hand-applied
-  # bootstrap cannot read back.
   TF_VERSION: "1.15.6"
 
 jobs:
@@ -48,14 +34,10 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
-      # Recursive from infra/, so this also covers modules/ and bootstrap/ on a PR that only touches
-      # the roots. infra-bootstrap.yml runs the same check for PRs that only touch bootstrap.
       - name: terraform fmt
         working-directory: infra
         run: terraform fmt -check -recursive
 
-      # -backend=false: no state, no credentials. This checks the configuration itself — provider
-      # schema, argument names, variable validation, module wiring.
       - name: terraform validate
         run: |
           for root in oxide/version relayer resolver/services; do

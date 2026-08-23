@@ -10,6 +10,6 @@ output "name_servers" {
 }
 
 output "oxide_zkmoney_staging_certificate_arn" {
-  description = "Validated wildcard cert ARN; pin this in infra/oxide/bootstrap/envs/staging.tfvars."
+  description = "Validated wildcard cert ARN; pin this in infra/oxide/deploy.yaml under environments.staging.bootstrap."
   value       = var.enable_certificate ? aws_acm_certificate_validation.oxide_zkmoney_staging[0].certificate_arn : null
 }

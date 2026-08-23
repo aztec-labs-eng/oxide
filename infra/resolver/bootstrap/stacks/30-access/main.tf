@@ -1,33 +1,13 @@
-# The resolver's access wave. `00-core` created `oxide-resolver-deploy`, its boundary and its OIDC trust
-# before anything it can be granted on existed; this root attaches the policies, once every producer
-# state is up.
-#
-# Written inline rather than through `modules/deploy-role`: that module is the protocol's role, built
-# around a TEE fleet this layer does not have, and the resolver's surface is a different one — one
-# Lambda, one host, two sites, two stores. The relayer's flat root writes its grants the same way.
-#
-# The whole point of the split is that this list is short and readable. Everything under
-# `/oxide/<env>/resolver/*` and `oxide/<env>/resolver/*` is the resolver's own and is granted by prefix;
-# everything else is the seam, and every row of it is named.
 
 locals {
-  role_name      = "oxide-resolver-deploy"
-  ssm_prefix     = "/oxide/${var.env_name}/resolver"
-  secrets_prefix = "oxide/${var.env_name}/resolver"
-  state_bucket   = "oxide-infra-tfstate-${local.account_id}"
-  # Protocol 20-platform publishes this policy under a deterministic name. Attaching by ARN keeps this
-  # state from reading protocol outputs during plan. The parallel bootstrap intentionally accepts the
-  # timing race: protocol reaches policy creation before resolver's edge + data waves reach this stack
-  # today, and AttachRolePolicy fails without partially granting anything if that ceases to be true.
+  role_name                    = "oxide-resolver-deploy"
+  ssm_prefix                   = "/oxide/${var.env_name}/resolver"
+  secrets_prefix               = "oxide/${var.env_name}/resolver"
+  state_bucket                 = "oxide-infra-tfstate-${local.account_id}"
   protocol_manifest_policy_arn = "arn:aws:iam::${local.account_id}:policy/oxide-resolver-manifest-publisher-${var.env_name}"
 
-  # The two images this layer builds and pushes. The four tee repositories are the protocol's and
-  # `oxide-relayer` is the relayer tree's.
   ecr_repositories = ["oxide-account-service", "oxide-resolver-service"]
 
-  # What the resolver reads out of the protocol's version space. Named one by one, like the
-  # relayer's: `/oxide/<env>/versions/*` also holds the operator account's key material and the
-  # protocol's own outputs, and the resolver has no business with either.
   protocol_version_reads = [
     "pool",
     "aztec-node-url",
@@ -38,17 +18,12 @@ locals {
     "enclave-url",
   ]
 
-  # The resolver's own per-version state, which happens to live in the protocol's version space
-  # because it is scoped to a version: the L2 account the watcher broadcasts SIPA notes from, its
-  # re-derivation material, and the crash-safe fee-juice claim beside it. The resolver writes these.
   resolver_version_writes = [
     "l2-resolver-account",
     "l2-resolver-account-secret",
     "resolver-fee-juice-pending-claim",
   ]
 
-  # Protocol secrets the resolver reads. `prover-node-url` is absent because it is not one: only the
-  # relayer reads it, so it is declared and granted in the relayer's own tree.
   protocol_secret_reads = [
     "l1-rpc-url",
     "portal-deployer-key",
@@ -69,7 +44,6 @@ locals {
   registration_ui_bucket_arn = "arn:aws:s3:::${data.aws_ssm_parameter.registration_ui_bucket.value}"
 }
 
-# ---------- Artifacts: the images, the sites, the manifest, and this layer's state ----------
 
 data "aws_iam_policy_document" "artifacts" {
   statement {
@@ -128,9 +102,6 @@ data "aws_iam_policy_document" "artifacts" {
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/${data.aws_ssm_parameter.registration_ui_cf.value}"]
   }
 
-  # The deploy applies `infra/resolver/services`, whose state sits under this layer's own prefix in the
-  # account's shared state bucket. Locking is the S3 lock object beside the state (`use_lockfile`),
-  # which is why the boundary needs no dynamodb.
   statement {
     sid       = "TerraformStateObjects"
     effect    = "Allow"
@@ -146,12 +117,8 @@ data "aws_iam_policy_document" "artifacts" {
   }
 }
 
-# ---------- Compute: the gateway function, the service host, and staging onto it ----------
 
 data "aws_iam_policy_document" "compute" {
-  # `20-edge` owns the gateway's substrate — the execution role, the HTTP API, the security group;
-  # `infra/resolver/services` owns the function, because the function needs an image and an image is a
-  # deploy-time fact. Scoped to that one name prefix.
   statement {
     sid    = "ResolverGatewayFunction"
     effect = "Allow"
@@ -204,8 +171,6 @@ data "aws_iam_policy_document" "compute" {
     ]
   }
 
-  # Terraform reads an `aws_instance` back through more of this family than a RunInstances call
-  # needs, so the list covers a refresh as well as a create. None of it is resource-scopable.
   statement {
     sid    = "Ec2Describe"
     effect = "Allow"
@@ -259,8 +224,6 @@ data "aws_iam_policy_document" "compute" {
     }
   }
 
-  # account-service is published at a stable address, so the deploy moves the EIP onto whichever
-  # instance is current.
   statement {
     sid       = "Ec2ElasticIps"
     effect    = "Allow"
@@ -312,7 +275,6 @@ data "aws_iam_policy_document" "compute" {
   }
 }
 
-# ---------- State: this layer's own space, plus the seam ----------
 
 data "aws_iam_policy_document" "state" {
   statement {
@@ -336,8 +298,6 @@ data "aws_iam_policy_document" "state" {
     actions = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
     resources = concat(
       [
-        # The shared L1 facts. This layer's own key handles are under its own prefix, granted above —
-        # it reads nothing out of oxide's key space.
         "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/l1/*",
         "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/shared/env-manifest-bucket",
         "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/shared/env-manifest-cloudfront-id",
@@ -377,9 +337,6 @@ data "aws_iam_policy_document" "state" {
     ]
   }
 
-  # The resolver's L2 account material and its fee-juice claim are SecureStrings written with no
-  # KeyId, like every other SecureString in this repo, so they decrypt under the account's
-  # AWS-managed SSM key. Scoped by ViaService: this grants SSM, not KMS at large.
   statement {
     sid       = "AwsManagedSsmKey"
     effect    = "Allow"
@@ -411,9 +368,6 @@ resource "aws_iam_role_policy" "state" {
   policy = data.aws_iam_policy_document.state.json
 }
 
-# The protocol owns and versions this managed policy; the resolver owns the decision to attach it to its
-# deploy identity. Keeping the attachment here also makes resolver teardown detach before an ephemeral
-# protocol bootstrap removes the policy, provided environment destroy walks consumers before producers.
 resource "aws_iam_role_policy_attachment" "protocol_manifest_publisher" {
   role       = data.aws_iam_role.deploy.name
   policy_arn = local.protocol_manifest_policy_arn

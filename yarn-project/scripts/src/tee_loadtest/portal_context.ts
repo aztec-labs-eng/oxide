@@ -32,9 +32,7 @@ export async function hydratePortalEnvFromAws(env: Env, version: string): Promis
     st.getEnclaveUrl(),
   ]);
   if (!portal || !l2Token || !rollupVersion) {
-    throw new Error(
-      `version ${env}/${version} is missing portal/l2-token/rollup-version in SSM — not fully deployed?`,
-    );
+    throw new Error(`version ${env}/${version} is missing portal/l2-token/rollup-version in SSM — not fully deployed?`);
   }
   const setIfUnset = (name: string, value: string) => {
     process.env[name] ??= value;

@@ -21,18 +21,6 @@ import {
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
-/**
- * fleet-launch: the owner half of fleet registration, then bring the fleet up.
- *
- *   1. Approve the version's locally-measured PCR0 on the portal (owner-only, from SSM — no live
- *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
- *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
- *   2. Check the registrar EOA is funded — it pays every per-instance registration.
- *   3. Raise the ASG minimum to the env profile's floor. New instances freeze in Pending:Wait until
- *      the per-version registrar Lambda registers them and releases the launch hook.
- *   4. Wait until the floor is InService and Cloud Map-healthy.
- */
-
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -59,7 +47,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`no fleet for '${version}' — run the enclave-fleet step first.`);
   }
 
-  // ── Owner half: approve the locally-measured PCR0, then renounce ────────────
   const pcr0Hex = await state.getPcr0();
   if (!pcr0Hex) {
     throw new Error(`no pcr0 in SSM for '${version}' — run the enclave-fleet step first.`);
@@ -87,7 +74,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(`Portal ownership already renounced / not held by us (owner=${currentOwner}); skipping.`);
   }
 
-  // ── Registrar funding gate ───────────────────────────────────────────────────
   const registrarAddress = await signingAddress(state, 'tee-registrar', () => state.registrarKey());
   const balance = await l1Client.getBalance({ address: registrarAddress as `0x${string}` });
   console.log(`Registrar EOA ${registrarAddress} balance: ${balance} wei`);
@@ -95,12 +81,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`registrar EOA ${registrarAddress} is unfunded — it pays every instance registration.`);
   }
 
-  // ── Bring the fleet up ───────────────────────────────────────────────────────
-  //
-  // Retire whatever is running first. Hosts that booted an earlier launch template hold enclaves
-  // bound to an earlier image, and an enclave identity cannot be re-pointed — replacement is the only
-  // way for the fleet to end up on the image this step just approved. On a fresh version there is
-  // nothing to retire and this is a no-op.
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const clients = fleetClients(region);
   const names = fleetNames(env, version);
@@ -121,8 +101,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`Clients reach the fleet at ${await state.getEnclaveUrl()}.`);
 }
 
-/** The registrar's funding is external and pays every instance registration; the fleet and PCR0 come from
- *  enclave-fleet. The portal-owner state is not checked here: fleet-launch renounces it itself. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
@@ -137,7 +115,6 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'registrar-funded',
-      // The address is a bootstrap output; the balance itself remains an operator-supplied prerequisite.
       producedBy: 'bootstrap:protocol',
       check: async () => {
         const [rpcUrl, address] = await Promise.all([

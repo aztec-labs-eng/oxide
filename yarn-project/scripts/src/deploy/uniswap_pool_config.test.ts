@@ -22,9 +22,7 @@ describe('Uniswap pool identity', () => {
   });
 
   it('is independent of which currency the caller names first', () => {
-    expect(uniswapPoolId(uniswapPoolKey(TOKEN, FEE_ASSET))).toBe(
-      uniswapPoolId(uniswapPoolKey(FEE_ASSET, TOKEN)),
-    );
+    expect(uniswapPoolId(uniswapPoolKey(TOKEN, FEE_ASSET))).toBe(uniswapPoolId(uniswapPoolKey(FEE_ASSET, TOKEN)));
   });
 });
 

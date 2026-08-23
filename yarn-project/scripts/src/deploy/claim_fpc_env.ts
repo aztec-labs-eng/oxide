@@ -4,20 +4,11 @@ import type { Env } from '@oxide/deploy-lib/state.js';
 import { createPublicClient, http, parseAbi } from 'viem';
 
 import type { SharedClaimFpc } from '../lib/env_manifest.js';
-
 import { type ClaimFpcBinding, bindingFingerprint, resolveClaimFpc } from './claim_fpc.js';
-
-/** The AWS + chain reads behind the ClaimFPC block, kept out of `claim_fpc.ts` so the
- *  mint/reuse/rotate rule stays unit-testable without either. */
 
 const REGISTRY_ABI = parseAbi(['function domainOwner() view returns (address)']);
 const FACTORY_ABI = parseAbi(['function implementation() view returns (address)']);
 
-/**
- * The live values of everything ClaimFPC's one-shot `configure` binds. The factory implementation is
- * read off L1 because it only moves when the factory is redeployed, which on prod is a third party's
- * decision and moves nothing of oxide's.
- */
 export async function readClaimFpcBinding(state: ResolverState): Promise<ClaimFpcBinding> {
   const contracts = await state.getContracts();
   if (!contracts) {
@@ -44,11 +35,6 @@ export async function readClaimFpcBinding(state: ResolverState): Promise<ClaimFp
   };
 }
 
-/**
- * The owner ClaimFPC will bind, which is the one at `configure` time and so after any handover — not the
- * live `domainOwner()`. Fingerprinting the settled value is what stops `resolver apply`'s transfer from
- * invalidating a beneficiary minted before it.
- */
 async function settledDomainOwner(state: ResolverState, accountRegistry: `0x${string}`): Promise<string> {
   const [transferTo, supplied] = await Promise.all([state.getDomainOwnerTransferTo(), state.suppliedDomainOwner()]);
   if (transferTo) {
@@ -61,10 +47,6 @@ async function settledDomainOwner(state: ResolverState, accountRegistry: `0x${st
   return client.readContract({ address: accountRegistry, abi: REGISTRY_ABI, functionName: 'domainOwner' });
 }
 
-/**
- * Settle the env's ClaimFPC block, writing it only when it moved. Runs at `publish-contracts` because
- * that is exactly when every constant it fingerprints has been deployed and recorded.
- */
 export async function mintOrCheckClaimFpc(state: ResolverState, rotate: boolean): Promise<ClaimFpcRecord> {
   const [existing, inputs, binding] = await Promise.all([
     state.getClaimFpc(),
@@ -90,7 +72,6 @@ export async function mintOrCheckClaimFpc(state: ResolverState, rotate: boolean)
   return record;
 }
 
-/** The publishable half of the record. The password hash never leaves oxide. */
 export function sharedClaimFpc(record: ClaimFpcRecord): SharedClaimFpc {
   return {
     classId: record.classId,
@@ -103,11 +84,6 @@ export function sharedClaimFpc(record: ClaimFpcRecord): SharedClaimFpc {
   };
 }
 
-/**
- * The beneficiary a version's FPCFunder should bake, re-checked against the live constants. The resolver
- * deploy already gated this at mint time; the check runs again because a version deploy can land long
- * after, and `FPCFunder.L2_BENEFICIARY` is immutable — a stale value is unrecoverable once broadcast.
- */
 export async function requireFpcBeneficiary(env: Env): Promise<string> {
   const state = ResolverState.forEnv(env);
   const record = await state.getClaimFpc();

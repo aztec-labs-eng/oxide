@@ -29,7 +29,6 @@ export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<
   return alias;
 }
 
-/** The scope-agnostic mirror: any {@link L2AccountStore} that has provisioned `role` can be loaded this way. */
 export async function mirrorL2AccountFromStore<R extends L2AccountRole>(
   store: L2AccountStore<R>,
   role: R,

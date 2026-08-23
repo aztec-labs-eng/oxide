@@ -18,19 +18,6 @@ import { expectL1Success } from './l1_tx.js';
 import { type ScriptContext, setupContext } from './setup.js';
 import type { VersionState } from './state.js';
 
-/**
- * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, `registerTee`,
- * then consume the resulting L1→L2 message into the L2 token's `approved_signers` map. This is the
- * permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
- * runs once in fleet-launch before any instance comes up.
- *
- * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
- * process.env for the version first.
- *
- * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
- * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
- */
-
 interface SignerCoords {
   xHi: Fr;
   xLo: Fr;
@@ -41,7 +28,6 @@ interface SignerCoords {
 export interface RegisterInstanceOpts {
   version: string;
   state: VersionState;
-  /** Held while sending L1 txs; registrars share the env's key. */
   l1Lock: L1Lock;
 }
 
@@ -61,7 +47,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   console.log(`  enclave: eth=${ethAddress} secp256k1X=${publicKeyX.toString()}`);
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the
-  // deploy staged (and fleet-launch approved). A mismatch means the host is running different bytes.
   const pcr0Hash = getPcr0Hash(attestation);
   const expectedPcr0Hex = await state.getPcr0();
   if (!expectedPcr0Hex) {

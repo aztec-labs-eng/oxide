@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-#
-# Builds and pushes the env's off-chain service images, and reports what it pushed. Split
-# from the staging that consumes them because the gateway function is Terraform's, and Terraform needs
-# the image URI before it can converge — the same shape as build/enclave-fleet.sh, which measures artifacts
-# for `infra/oxide/version`.
-#
-# resolver-service is one image serving both halves: OXIDE_RESOLVER_MODE picks the EC2 watcher or the
-# Lambda gateway, so the two can never skew.
-#
-# Emits one JSON line on stdout; diagnostics go to stderr:
-#
-#   {"tag":"…","accountImage":"…","resolverImage":"…"}
-#
-# `accountImage` is empty when STAGE_ACCOUNT=false. Inputs:
-#   ENV_NAME                        env name (default dev)
-#   STAGE_ACCOUNT                   "false" skips account-service entirely (default true)
-#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs (account only when staged)
-#   FORCE                           "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
 
@@ -39,8 +21,6 @@ for t in aws docker jq git; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
 
-# Tag by env + commit. Same inputs ⇒ same tag ⇒ reuse (the build is deterministic). FORCE pushes under
-# a fresh tag rather than failing on the immutable-tag overwrite.
 TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 if [ "$FORCE" = true ]; then
   present=false
@@ -52,7 +32,6 @@ if [ "$FORCE" = true ]; then
   fi
 fi
 
-# Source-epoch stamps deterministic mtimes so two builds of the same commit match.
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO_ROOT" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
 export SOURCE_DATE_EPOCH
 

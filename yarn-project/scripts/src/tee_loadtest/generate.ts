@@ -46,7 +46,7 @@ async function main() {
       'out-notes': { type: 'string' },
       'out-withdrawals': { type: 'string' },
       'creation-withdrawals': { type: 'string', default: '1' },
-      'env': { type: 'string' },
+      env: { type: 'string' },
       version: { type: 'string' },
     },
   });

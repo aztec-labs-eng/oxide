@@ -1,5 +1,4 @@
 import { describe, expect, it } from '@jest/globals';
-
 import { privateKeyToAccount } from 'viem/accounts';
 
 import type { SeedArgs } from './cli_args.js';
@@ -15,7 +14,6 @@ describe('validateSeedInputs', () => {
     expect(validateSeedInputs(args({}))).toEqual({ feeJuiceAmount: undefined });
   });
 
-  // The node moved to the env, so a version passing one is a stale command, not a valid override.
   it('rejects a node URL and says where it went', () => {
     expect(() => validateSeedInputs(args({ aztecNodeUrl: 'https://node.example/' }))).toThrow(
       /aztec-node-url is env-scoped/,
@@ -38,8 +36,6 @@ describe('validateSeedInputs', () => {
 });
 
 describe('generateRelayerKey', () => {
-  // The signer is gas-only and its address is published to fund, so generating it is what keeps a walk
-  // from stopping here — and a fresh key per version is what keeps two live relayers off one nonce space.
   it('generates a distinct 32-byte signer each time, with the matching address', () => {
     const first = generateRelayerKey();
     const second = generateRelayerKey();

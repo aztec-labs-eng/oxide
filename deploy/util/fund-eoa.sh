@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-#
-# Fund an address on the env's L1 from a funder EOA — the step no walk can do, because the money comes
-# from outside the estate. Testnet only: it holds a raw private key, which is why nothing else here does.
-#
-#   FUNDER_KEY=0x… deploy/util/fund-eoa.sh --env dev --to 0x…      --amount 0.05 [--top-up]
-#   FUNDER_KEY=0x… deploy/util/fund-eoa.sh --env dev --role deployer --amount 0.05 [--top-up]
-#   FUNDER_KEY=0x… deploy/util/fund-eoa.sh --env dev --to 0x…      --amount 100 --token 0x…
-#
-#     --to        recipient address
-#     --role      recipient resolved from SSM instead: deployer, tee-registrar, resolver-deployer,
-#                 resolver-record-owner, or relayer (needs --version)
-#     --amount    whole ether, or whole tokens with --token (integers only there, so the scaling is exact)
-#     --token     send this ERC20 instead of ether
-#     --top-up    send only the shortfall to reach --amount, so a re-run on a funded address does nothing
-#     --plan      report the balances and what would be sent; broadcast nothing
-#
-# Break-glass primitive only; normal environment funding is `oxide env fund`. The key briefly reaches the
-# `cast wallet import` child argv, then lives in an ephemeral keystore under a 0600 temp dir.
-#
-# Environment overrides:
-#   FUNDER_KEY  the funder's private key (required)
-#   L1_RPC      L1 RPC URL, overriding the env's Secrets Manager one
 
 set -euo pipefail
 
@@ -64,25 +42,23 @@ done
 [[ "$FUNDER_KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "FUNDER_KEY must be a 32-byte 0x-prefixed hex key."
 [ -z "$TOKEN" ] || [[ "$TOKEN" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token must be a 20-byte 0x address."
 
-for tool in aws cast jq bc openssl; do
+for tool in aws cast jq bc openssl yq; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
 
-ENVS_JSON="$INFRA_DIR/oxide/envs.json"
-ACCOUNT_ID="$(jq -re --arg e "$ENV_NAME" '.[$e].account_id' "$ENVS_JSON")" \
-  || die "no account_id for '${ENV_NAME}' in ${ENVS_JSON}."
-AWS_REGION="$(jq -re --arg e "$ENV_NAME" '.[$e].region' "$ENVS_JSON")" || die "no region for '${ENV_NAME}'."
+CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
+ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
+  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
+AWS_REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" || die "no region for '${ENV_NAME}'."
 export AWS_REGION
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${ENVS_JSON} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 ssm_get() { aws ssm get-parameter --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 sm_get() { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
 
-# The four KMS addresses and the relayer signer are published as plain parameters, so a role name is
-# enough to find one. The relayer's is per version; the rest are per environment.
 if [ -n "$ROLE" ]; then
   case "$ROLE" in
     deployer)              PARAM="/oxide/${ENV_NAME}/keys/deployer/address" ;;
@@ -107,7 +83,6 @@ L1_RPC_URL="${L1_RPC:-$(sm_get "oxide/${ENV_NAME}/l1-rpc-url")}"
 export ETH_RPC_URL="$L1_RPC_URL"
 CHAIN_ID="$(cast chain-id)"
 
-# The key exists in the import child's argv briefly, then only as a keystore file the trap removes.
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
 KS_PW="$(openssl rand -hex 24)"

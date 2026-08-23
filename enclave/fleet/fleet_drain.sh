@@ -14,7 +14,6 @@ source /etc/default/oxide-tee-fleet
 export AWS_DEFAULT_REGION
 DRAIN_GRACE_SECONDS="${DRAIN_GRACE_SECONDS:-240}"
 # Linger after deregistering so router snapshots (polled every DISCOVERY_INTERVAL_MS, 10s, router.ts)
-# forget this IP before it dies. Prod must exceed that interval + Cloud Map propagation; test envs run
 # 0 and accept the race.
 DEREGISTER_SETTLE_SECONDS="${DEREGISTER_SETTLE_SECONDS:-30}"
 

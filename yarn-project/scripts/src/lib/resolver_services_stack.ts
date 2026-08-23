@@ -10,28 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 import { requireOutput, runTerraform } from '../deploy/terraform.js';
 
-/**
- * Builds the resolver's service images and converges `infra/resolver/services` from them.
- *
- * The order is forced by the gateway: it runs a container image, so the image has to exist before
- * Terraform can converge the function. The service host has no such dependency — it is launched from
- * the bootstrap's template and configured afterwards over SSM — but both live in one root, so one
- * apply covers them.
- *
- * Run by `oxide resolver apply` (services) and by nothing else. A cutover restages from the
- * record this leaves behind: the image tag is (env, commit) and never (env, version), so an apply on
- * a cutover either changes nothing or swaps the gateway's image under a go-live.
- *
- * The destroy lives here too, beside the apply whose variables it has to reproduce. That is the whole of
- * finding 26: this root was in no destroy wave, so tearing it down meant synthesizing its tfvars by hand.
- */
-
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const IMAGES_SCRIPT = path.join(REPO_ROOT, 'deploy', 'build', 'service-images.sh');
 
 interface ServiceImages {
   tag: string;
-  /** Empty on envs that deploy no ERC-4337 stack. */
   accountImage: string;
   resolverImage: string;
 }
@@ -66,13 +49,11 @@ export async function applyResolverServicesStack(
     root: 'resolver',
     env: state.env,
     vars: {
-      env_name: state.env,
-      resolver_gateway_image: images.resolverImage,
-      account_registry_address: contracts.accountRegistry,
-      deposit_tokens: depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken)).join(','),
-      // Written into the gateway's function environment, so it reaches Terraform state. See
-      // infra/resolver/services/README.md — the fix is a secret-id indirection in resolver-service.
-      l1_rpc_url: l1RpcUrl,
+      'env_name': state.env,
+      'resolver_gateway_image': images.resolverImage,
+      'account_registry_address': contracts.accountRegistry,
+      'deposit_tokens': depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken)).join(','),
+      'l1_rpc_url': l1RpcUrl,
     },
   });
 
@@ -83,11 +64,6 @@ export async function applyResolverServicesStack(
   };
 }
 
-/**
- * Destroy `infra/resolver/services`. Terraform needs every declared variable to have a value, not a true one,
- * so the image references are inert here — nothing is built to tear something down. Everything else is read
- * from state exactly as the apply reads it.
- */
 export async function destroyResolverServicesStack(state: ResolverState): Promise<void> {
   const contracts = await state.getContracts();
   const [l1RpcUrl, portalToken, chainId] = await Promise.all([state.l1RpcUrl(), state.token(), state.chainId()]);
@@ -96,11 +72,11 @@ export async function destroyResolverServicesStack(state: ResolverState): Promis
     env: state.env,
     action: 'destroy',
     vars: {
-      env_name: state.env,
-      resolver_gateway_image: 'unused-on-destroy',
-      account_registry_address: contracts?.accountRegistry ?? '0x0000000000000000000000000000000000000000',
-      deposit_tokens: depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken)).join(','),
-      l1_rpc_url: l1RpcUrl,
+      'env_name': state.env,
+      'resolver_gateway_image': 'unused-on-destroy',
+      'account_registry_address': contracts?.accountRegistry ?? '0x0000000000000000000000000000000000000000',
+      'deposit_tokens': depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken)).join(','),
+      'l1_rpc_url': l1RpcUrl,
     },
   });
 }

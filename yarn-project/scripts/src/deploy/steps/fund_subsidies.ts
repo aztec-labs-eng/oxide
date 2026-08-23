@@ -15,18 +15,6 @@ import type { StepOpts } from '../cli_args.js';
 /** Whole tokens each subsidy manager is topped up to (scaled by the token's live decimals). */
 const TARGET_TOKENS = 10_000n;
 
-/**
- * Mint the test token to the version's subsidy managers so they can pay out. Both managers settle
- * subsidies from their token balance: the DepositSubsidyManager tops up sweep rewards, the
- * WithdrawalSubsidyManager pays withdrawal + prover batch profits. Tops each up to
- * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Test envs only — the
- * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
- *
- * The FPCFunder is funded by `oxide env fund-fpc`, not here: its swap needs a running relayer, which
- * is a different deployable, and a step of the protocol unit must not block on one.
- *
- *   --env dev --version v4 [--plan]
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -93,8 +81,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
   for (const [label, address, amount] of shortfalls) {
     console.error(`Minting ${formatUnits(amount, decimals)} tokens to the ${label} (${address})...`);
-    // Pad the gas estimate 50%: the first mint to a manager grows a new balance slot (cold SSTORE),
-    // which some RPCs' eth_estimateGas comes up short on. The pad is refunded if unused.
     const call = {
       address: token as Address,
       abi: TestERC20Abi,
@@ -108,7 +94,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`Subsidy managers funded for '${version}'.`);
 }
 
-/** The managers come from portal-contracts; the token has to be one the deploy can mint. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [

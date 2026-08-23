@@ -9,8 +9,6 @@ import {
   versionLedger,
 } from './ledger.js';
 
-/** In-memory stand-in for a parameter store, with the same absent-key compare-and-set. Each scope gets a
- *  subclass, because the scope is what decides which ledger may be built over it. */
 abstract class FakeParams {
   readonly params = new Map<string, string>();
 
@@ -100,30 +98,20 @@ describe('Ledger claim', () => {
     expect(await ledger.claim('deploy-portal', INPUTS, { force: true })).toBeDefined();
   });
 
-  // The failure window this whole design exists to close: a task that died between its broadcast and its
-  // completion must re-run, not read as done.
   it('re-runs a task left running by a dead run when forced, and refuses without force', async () => {
     const { ledger } = newLedger();
     const first = await ledger.claim('deploy-portal', INPUTS);
     expect(first).toBeDefined();
 
-    await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(/already claimed by run/);
+    await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(first!.runId);
 
     const forced = await ledger.claim('deploy-portal', INPUTS, { force: true });
     expect(forced).toBeDefined();
     expect(forced!.runId).not.toBe(first!.runId);
   });
 
-  it('reports the dead run and its start time so an operator can go look at the chain', async () => {
-    const { ledger } = newLedger();
-    const claim = await ledger.claim('deploy-portal', INPUTS);
-
-    await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(claim!.runId);
-  });
-
   it('fails a claim lost to a concurrent run rather than racing it', async () => {
     const { ledger, store } = newLedger();
-    // Another runner wins between this run's read and its write.
     store.putParamIfAbsent = () => Promise.resolve(false);
 
     await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(/claimed by another run/);
@@ -176,8 +164,6 @@ describe('Ledger scopes', () => {
     expect(both).toEqual([]);
   });
 
-  // A version teardown used to iterate the resolver's task too, deleting a path under the version prefix where
-  // no such parameter has ever existed. Its own set is now the default, so it cannot reach past it.
   it('clears only the tasks its own store holds', async () => {
     const { ledger, store } = newLedger();
     await ledger.claim('deploy-portal', INPUTS);

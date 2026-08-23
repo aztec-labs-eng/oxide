@@ -97,7 +97,6 @@ export class L1Lock {
   }
 }
 
-/** Table created per env by the tee-fleet Terraform module. */
 export function l1LockTable(env: string): string {
   return `oxide-l1-lock-${env}`;
 }

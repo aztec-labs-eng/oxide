@@ -1,19 +1,9 @@
 import type { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
-/**
- * Confirm the ENS CCIP gateway answers at its HTTP API before anything is pointed at it.
- *
- * The function itself is `infra/resolver/services`'s, converged by {@link applyResolverServicesStack}. What
- * an apply cannot tell you is whether the image it just deployed actually boots: a gateway that
- * exists but fails at cold start looks identical to a healthy one from Terraform's side, and the very
- * next thing the cutover does is write its URL into the on-chain resolver record.
- */
 export async function smokeResolverGateway(state: ResolverState): Promise<void> {
   const endpoint = (await state.resolverServiceUrl()).replace(/\/$/, '');
   const url = `${endpoint}/health`;
 
-  // Cold start on a 5 GB function pulling a fresh image is slow, and API Gateway surfaces that as a
-  // 503 rather than a wait.
   const delaysMs = [0, 5_000, 15_000, 45_000];
   let lastError = '';
   for (const delay of delaysMs) {

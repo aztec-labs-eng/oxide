@@ -1,5 +1,3 @@
-# Oxide staging resolver keys. These are independent from the protocol keys: the two deployers are
-# separate EOAs and publish handles under separate SSM prefixes.
 
 version: 1
 project: oxide
@@ -10,7 +8,6 @@ signers:
     users: ["randy@aztec-labs.com"]
 
 keys:
-  # Provisioned here.
   - id: deployer
     owner: oxide
     use_case: A1
@@ -48,7 +45,6 @@ keys:
         accepted-risk: testnet, and not enforced here. The workload grant keeps staging rebuilds
         unattended; the ops signer remains a rehearsal path and must not be copied to mainnet.
 
-  # Declared here; provisioned, generated or owned by their consumers.
   - id: domain-owner
     owner: zkmoney
     use_case: A3

@@ -8,7 +8,7 @@ variable "env_name" {
 }
 
 variable "resolver_gateway_image" {
-  description = "Fully-qualified resolver-service image URI the gateway runs. The same image the svc-host watcher runs; OXIDE_RESOLVER_MODE selects the half, so the two can never skew. Pushed by the deploy before this root is applied."
+  description = "Resolver-service image URI used by the gateway and watcher."
   type        = string
 }
 
@@ -26,13 +26,8 @@ variable "deposit_tokens" {
   type        = string
 }
 
-# The gateway reads its private key, store URL and cache URL by NAME and resolves the values at cold
-# start, so none of them lands in function config or in state. The L1 RPC URL is the exception: the
-# resolver only accepts it as a literal today, and it carries a provider API key, so this value is
-# written into the function's environment and therefore into this root's state. Give resolver-service
-# an OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID and this variable disappears.
 variable "l1_rpc_url" {
-  description = "L1 RPC URL the gateway calls. Carries a provider API key: it lands in the function environment and in Terraform state."
+  description = "L1 RPC URL stored in function configuration and Terraform state."
   type        = string
   sensitive   = true
 }
@@ -44,7 +39,7 @@ variable "memory_size_mb" {
 }
 
 variable "timeout_s" {
-  description = "Gateway function timeout. 30s is the HTTP API's own ceiling — a longer value cannot be observed by a caller."
+  description = "Gateway timeout, capped by the HTTP API's 30-second limit."
   type        = number
   default     = 30
   validation {
@@ -58,4 +53,3 @@ variable "prover_threads" {
   type        = number
   default     = 3
 }
-

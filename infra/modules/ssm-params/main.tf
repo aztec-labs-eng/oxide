@@ -9,7 +9,6 @@ terraform {
 }
 
 # SSM Parameter Store wrapper for non-secret config (chain IDs, RPC URLs,
-# CloudFront distribution IDs, env manifest bucket name — anything the cd-dev
 # workflow looks up at deploy time but that's safe to log).
 #
 # This module deliberately rejects `SecureString`. Secret material lives in
@@ -18,7 +17,6 @@ terraform {
 # half-rotated secrets sitting in SSM forever.
 
 locals {
-  # Build the full /oxide/<env>/<key> name from the env prefix + each map key.
   # Centralized so consumers can't accidentally write a parameter outside the
   # convention.
   full_names = {

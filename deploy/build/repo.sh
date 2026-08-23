@@ -1,30 +1,4 @@
 #!/usr/bin/env bash
-#
-# Build every artifact a per-version deploy consumes, in dependency order. Run
-# identically from a laptop and from the GitHub Action — CI adds only a clean
-# toolchain (foundry + aztec + node/yarn + docker), never a different recipe, so
-# a green build here is real evidence the Action's build will pass.
-#
-# Order is load-bearing:
-#   1. Submodules — OxidePortal imports ICertManager + the nitro-validator primitives,
-#      and the forge test fixtures import the cert-manager / validator forks,
-#      all resolving from the nitro-validator submodule under l1-contracts/lib.
-#   2. yarn install — noir-projects + the codegen below call bb / aztec / builder
-#      from yarn-project/node_modules/.bin.
-#   3. noir-projects — compile the oxide-token contract + both escape-door
-#      circuits, writing each circuit's vk.
-#   4. l1-contracts — `bb write_solidity_verifier` regenerates the two escape-door
-#      Solidity verifiers FROM those vks, then `forge build`. DeployOxide.s.sol
-#      imports the generated verifiers, so codegen must precede the forge build.
-#   5. @oxide/l1-contracts ABI codegen (gen_abis) — reads foundry out/, so it runs
-#      after the forge build.
-#   6. @oxide/scripts (+ its workspace deps) — the TS the L2 / register / smoke
-#      steps run.
-#
-# Idempotent: every delegated bootstrap short-circuits warm runs, so re-running
-# only rebuilds what changed.
-#
-# Usage: deploy/build/repo.sh
 
 set -euo pipefail
 
@@ -35,8 +9,6 @@ cd "$REPO_ROOT"
 # shellcheck source=../util/lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
 
-# `yarn install` resolves @aztec-labs-eng/kms-signer from GitHub Packages, so it needs the token the
-# image builds already require.
 oxide::require_packages_token
 
 echo "== 1/6  Submodules =="

@@ -1,33 +1,10 @@
 #!/usr/bin/env bash
-#
-# Buy a Sepolia `.eth` name and leave it owned by an address you name — the one input `oxide resolver
-# apply` cannot produce for itself. Testnet only: it holds a raw funder key, like deploy/util/fund-eoa.sh.
-#
-#   FUNDER_KEY=0x… deploy/util/ens-register.sh --env dev --label oxide-dev --owner 0x… [--years 1]
-#
-#     --label   the second-level label, with no `.eth` (so `oxide-dev` buys `oxide-dev.eth`)
-#     --owner   who holds the name afterwards, in the ENS registry — the resolver deployer's KMS address
-#     --years   registration length (default 1)
-#     --plan    report availability, price and what would be sent; broadcast nothing
-#
-# Three transactions from the funder: `commit`, `register` after the 60-second commitment age, then
-# `unwrapETH2LD`, which is what moves the name out of the NameWrapper. That last one matters: a wrapped
-# name is owned in the registry by the wrapper, and `ens` calls `setResolver` on the registry as the
-# resolver deployer, so the name has to be a plain registry entry owned by that address.
-#
-# Idempotent: a name the owner already holds is reported and left alone.
-#
-# Environment overrides:
-#   FUNDER_KEY  the funder's private key (required)
-#   L1_RPC      L1 RPC URL, overriding the env's Secrets Manager one
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../../infra" && pwd)"
 
-# Sepolia ENS. The controller answers `nameWrapper()` with the wrapper below and the wrapper answers
-# `ens()` with the registry, so the three are consistent by construction rather than by copying.
 readonly SEPOLIA_CHAIN_ID=11155111
 readonly ENS_REGISTRY=0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e
 readonly ENS_CONTROLLER=0xFED6a969AaA60E4961FCD3EBF1A2e8913ac65B72
@@ -43,7 +20,6 @@ export AWS_PAGER=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
-# Address comparison is case-insensitive; bash 3.2 has no ${var,,}.
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 while [ "$#" -gt 0 ]; do
@@ -69,19 +45,19 @@ done
 [ -n "${FUNDER_KEY:-}" ] || die "FUNDER_KEY is unset. Export the funder's private key."
 [[ "$FUNDER_KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "FUNDER_KEY must be a 32-byte 0x-prefixed hex key."
 
-for tool in aws cast jq bc openssl; do
+for tool in aws cast jq bc openssl yq; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
 
-ENVS_JSON="$INFRA_DIR/oxide/envs.json"
-ACCOUNT_ID="$(jq -re --arg e "$ENV_NAME" '.[$e].account_id' "$ENVS_JSON")" \
-  || die "no account_id for '${ENV_NAME}' in ${ENVS_JSON}."
-AWS_REGION="$(jq -re --arg e "$ENV_NAME" '.[$e].region' "$ENVS_JSON")" || die "no region for '${ENV_NAME}'."
+CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
+ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
+  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
+AWS_REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" || die "no region for '${ENV_NAME}'."
 export AWS_REGION
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${ENVS_JSON} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 sm_get() { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
 
@@ -111,13 +87,11 @@ fi
 AVAILABLE="$(cast call "$ENS_CONTROLLER" 'available(string) returns (bool)' "$LABEL")"
 [ "$AVAILABLE" = "true" ] || die "${NAME} is not available on Sepolia. Pick another label."
 
-# rentPrice answers (base, premium); the sum is the minimum and the register call keeps any excess.
 PRICE_BASE="$(cast call "$ENS_CONTROLLER" 'rentPrice(string,uint256) returns (uint256,uint256)' "$LABEL" "$DURATION" \
   | sed -n 1p | awk '{print $1}')"
 PRICE_PREMIUM="$(cast call "$ENS_CONTROLLER" 'rentPrice(string,uint256) returns (uint256,uint256)' "$LABEL" "$DURATION" \
   | sed -n 2p | awk '{print $1}')"
 PRICE="$(echo "$PRICE_BASE + $PRICE_PREMIUM" | bc)"
-# The oracle moves between the quote and the register, so the call carries a tenth more and is refunded.
 VALUE="$(echo "$PRICE + $PRICE / 10" | bc)"
 
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
@@ -149,8 +123,6 @@ if [ "$PLAN" = true ]; then
   exit 0
 fi
 
-# The commitment binds every register argument, so the two calls share these exactly. The owner is the
-# funder because the unwrap that follows has to be sent by whoever holds the wrapped name.
 SECRET="0x$(openssl rand -hex 32)"
 COMMITMENT="$(cast call "$ENS_CONTROLLER" \
   'makeCommitment(string,address,uint256,bytes32,address,bytes[],bool,uint16) returns (bytes32)' \

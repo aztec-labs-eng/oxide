@@ -12,9 +12,6 @@ import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { type Env, type L2AccountRole, type L2AccountStore, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   type Address,
   type Hex,
@@ -39,6 +36,7 @@ import {
   planFunding,
 } from './funding_plan.js';
 import { type EthFundingRole, fundingPolicyFor } from './funding_policy.js';
+import { deployConfigFor } from './infra_config.js';
 import { SEPOLIA_STATE_VIEW, STATE_VIEW_ABI } from './steps/uniswap_pool.js';
 import { parseLiquidityTokens, uniswapPoolId, uniswapPoolKey } from './uniswap_pool_config.js';
 
@@ -67,14 +65,12 @@ interface ResolvedFunding {
   mode: 'pimlico' | 'self-hosted';
 }
 
-/** Inventory and, unless `plan`, converge every externally-funded L1 account needed by an environment/version. */
 export async function fundEnvironment(opts: FundEnvironmentOpts): Promise<void> {
   const policy = fundingPolicyFor(opts.env);
   if (!policy.automated && !opts.plan) {
     throw new Error(`oxide env fund refuses '${opts.env}': production funding remains external.`);
   }
 
-  // Read once, remove before any AWS/RPC client or child process can inherit it, and never accept it on argv.
   const privateKey = opts.plan ? undefined : takeFunderKey();
   const resolved = await discoverFunding(opts);
   printPlan(opts, resolved);
@@ -385,14 +381,9 @@ async function verifyTargets(
 }
 
 async function assertAwsAccount(env: Env): Promise<void> {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-  const parsed = JSON.parse(await readFile(path.join(repoRoot, 'infra', 'oxide', 'envs.json'), 'utf8')) as Record<
-    string,
-    { account_id?: string; region?: string }
-  >;
-  const expected = parsed[env];
+  const expected = deployConfigFor('oxide').environments[env]?.aws;
   if (!expected?.account_id || !expected.region) {
-    throw new Error(`infra/oxide/envs.json has no account/region for '${env}'.`);
+    throw new Error(`infra/oxide/deploy.yaml has no account/region for '${env}'.`);
   }
   const sts = new STSClient({ region: expected.region, credentials: cliCredentialProvider() });
   const actual = (await sts.send(new GetCallerIdentityCommand({}))).Account;

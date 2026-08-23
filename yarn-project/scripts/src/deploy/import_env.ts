@@ -4,32 +4,6 @@ import { SEED_INPUT_KEYS, VersionState } from '@oxide/deploy-lib/state.js';
 import { parseImportArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
-/**
- * Copy a deployed version's chain-bound state from another env — possibly in another AWS account —
- * into this one, so an env can serve contracts it did not deploy itself. This is the re-homing
- * primitive: the L1/L2 contracts live on their chains, not in an AWS account, so moving a live
- * deployment between accounts is a state copy plus a fresh enclave, never a redeploy.
- *
- *   oxide version import --env staging --version v4 --from-env dev --from-profile oxide
- *     [--plan] [--force]
- *
- * What is copied: the shared L1 handles (cert-manager, nitro-validator, the token address, price-feed) and the
- * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
- * rollup-version). What is not: pcr0, enclave-url, and the
- * L2 operator pair — those are bound to the target's own enclave host and are produced by its
- * enclave-fleet / fleet-launch steps — and the relayer key: the target seeds its own (`seed
- * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
- * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
- * mismatch means the envs are on different L1s.
- *
- * The source is read with `--from-profile` credentials (`aws configure export-credentials`); the
- * target uses the ambient credentials like every other subcommand, and the usual account guard
- * confirms they match the target env's account. Idempotent: values already equal on the target are
- * skipped; differing target values refuse to be clobbered without `--force`.
- */
-
-/** l1Param keys copied verbatim (chain-id is asserted, not copied). The token keys and `price-feed`
- * are individually optional, but the source must have at least one token key. */
 export const L1_IMPORT_KEYS = [
   'cert-manager',
   'nitro-validator',
@@ -38,9 +12,6 @@ export const L1_IMPORT_KEYS = [
   'price-feed',
 ] as const;
 
-/** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
- * rollup-version may be absent on the source. The FPC beneficiary is deliberately not here: it is
- * env-level and each env derives its own, so copying one across envs would name a foreign ClaimFPC. */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
@@ -57,7 +28,6 @@ const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 export interface ImportItem {
-  /** 'l1' params land under /oxide/<env>/l1/, 'version' params under /oxide/<env>/versions/<v>/. */
   scope: 'l1' | 'version';
   key: string;
   value: string;
@@ -70,11 +40,6 @@ function toItem(scope: 'l1' | 'version', key: string, value: string, current?: s
   return { scope, key, value, current, action };
 }
 
-/**
- * Read every importable key from the source and diff it against the target. Throws when the two
- * envs disagree on chain-id or when a required source key is missing (a partial source is not a
- * deployment worth re-homing).
- */
 export async function planImport(source: VersionState, target: VersionState): Promise<ImportItem[]> {
   const [sourceChain, targetChain] = await Promise.all([source.chainId(), target.chainId()]);
   if (sourceChain !== targetChain) {
@@ -125,7 +90,6 @@ function targetParam(target: VersionState, item: ImportItem): string {
   return item.scope === 'l1' ? target.l1Param(item.key) : target.versionParam(item.key);
 }
 
-/** Write the planned items to the target. Conflicting target values require `force`. */
 export async function applyImport(target: VersionState, items: readonly ImportItem[], force: boolean): Promise<void> {
   const conflicts = items.filter(i => i.action === 'conflict');
   if (conflicts.length > 0 && !force) {

@@ -11,24 +11,6 @@ import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
 
-/**
- * Idempotent L2 account provisioning, scoped to one version and one role: `operator` (the account
- * the registrar Lambda sends `consume_signer_registration` from) or `resolver` (the account
- * resolver-service broadcasts SIPA notes from). Exactly one account per version and role —
- * minting a fresh one each run would drift the L2-side note-tag index and complicate reconciliation.
- *
- * The keypair lives in two version-scoped SSM parameters, the only place consumers read it from:
- *   - `/oxide/<env>/versions/<version>/l2-<role>-account` (String): the AztecAddress.
- *   - `/oxide/<env>/versions/<version>/l2-<role>-account-secret` (SecureString): JSON
- *     `{secret, salt}` for re-deriving the schnorr account on a fresh runner. KMS-encrypted.
- *
- * A cached keypair is re-deployed when the live rollup doesn't have it initialized (a testnet reset
- * outlives the SSM pin); a missing one is generated, deployed with a bridged fee-juice claim, and
- * pinned with Overwrite=false so a concurrent runner surfaces the race. Partial SSM state (one param
- * set) is a hard error — a bad manual edit, not a fresh version. A pinned address that no longer
- * matches the secret's derivation (account-artifact drift) is re-pinned to the derived address.
- */
-
 export async function run(opts?: StepOpts & { role?: VersionL2AccountRole }): Promise<CachedL2Account> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -45,11 +27,6 @@ export async function run(opts?: StepOpts & { role?: VersionL2AccountRole }): Pr
   return ensureL2AccountIn(VersionState.forEnv(env, version), role, `${role}-${version}`);
 }
 
-/**
- * The scope-agnostic core: everything above only resolves which store and alias to drive. A version passes its
- * `VersionState`, the resolver its `ResolverState` — the provisioning, the drift re-pin and the fee-juice
- * bridge are identical, and duplicating them would be two copies of a path that moves real funds.
- */
 export async function ensureL2AccountIn<R extends L2AccountRole>(
   store: L2AccountStore<R>,
   role: R,

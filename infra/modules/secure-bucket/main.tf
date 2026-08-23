@@ -15,7 +15,6 @@ terraform {
 # when `log_bucket_name` is set.
 #
 # This module deliberately has no opt-out for the public-access block. The
-# one bucket that needs to serve public content (the env registry) sits
 # behind CloudFront with an Origin Access Control identity, so the S3
 # bucket itself stays private.
 

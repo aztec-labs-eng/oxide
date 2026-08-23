@@ -3,12 +3,6 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFile } from 'node:fs/promises';
 
-/**
- * Reader for the published `<env>.json` env manifest
- * (shape: scripts/src/generated/env-manifest.schema.json).
- */
-
-/** The env-manifest fields the relayer uses for a selected version. */
 export interface EnvManifestPublicConfig {
   portal: EthAddress;
   l2Token: AztecAddress;
@@ -16,9 +10,7 @@ export interface EnvManifestPublicConfig {
   enclaveUrl: string;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
-  /** DepositSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   depositSubsidyManager: EthAddress;
-  /** WithdrawalSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
@@ -29,14 +21,12 @@ export interface ResolvedEnvManifest {
   publicConfig: EnvManifestPublicConfig;
 }
 
-/** Inputs for env-manifest resolution. Tests inject `fetch` to avoid network access. */
 export interface ResolveEnvManifestOptions {
   envManifestUrl: string;
   version: string;
   fetch?: typeof fetch;
 }
 
-/** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface EnvManifestDocument {
   schemaVersion?: unknown;
   shared: { accountRegistry: string; sipaBroadcaster?: string };
@@ -53,7 +43,6 @@ interface VersionEntry {
   fpcFunder: string;
 }
 
-/** A `shared` key the relayer needs but the schema cannot make required, since older documents predate it. */
 function requireShared(doc: EnvManifestDocument, key: 'sipaBroadcaster', url: string): string {
   const value = doc.shared[key];
   if (!value) {
@@ -62,7 +51,6 @@ function requireShared(doc: EnvManifestDocument, key: 'sipaBroadcaster', url: st
   return value;
 }
 
-/** Fetch `<env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
 export async function resolveEnvManifest(opts: ResolveEnvManifestOptions): Promise<ResolvedEnvManifest> {
   const doc = await readDocument(opts.envManifestUrl, opts.fetch ?? fetch);
 
@@ -92,8 +80,6 @@ export async function resolveEnvManifest(opts: ResolveEnvManifestOptions): Promi
   };
 }
 
-/** Parse a manifest address field, defaulting an absent field (older/hand-built documents predating it) to the
- *  same zero-address sentinel the schema uses for "not yet provisioned". */
 function parseAddressOrZero(value: string | undefined): EthAddress {
   return value ? EthAddress.fromString(value) : EthAddress.ZERO;
 }

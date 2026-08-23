@@ -16,70 +16,35 @@ import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
 import { runAsScript } from '../../lib/entrypoint.js';
+import { requireFpcBeneficiary } from '../claim_fpc_env.js';
 import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
-import { requireFpcBeneficiary } from '../claim_fpc_env.js';
 import { readPricingConfigEnv } from './config.js';
-
-/**
- * The `portal-contracts` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
- * (DeployOxide.s.sol), then record their addresses in version SSM.
- *
- * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
- * `VersionState`), the Aztec-deployment discovery, the chain + funding guards, and the state writes.
- * forge owns the broadcast and writes a typed address manifest this reads back — no console grepping.
- *
- * Two ledgered tasks, one per broadcast: `deploy-portal` and `deploy-withdrawal-subsidy-manager`. Each is gated
- * on its own ledger record rather than on a published address, so a run that dies between the two broadcasts
- * re-runs only the one that did not finish. `--verify` re-runs explorer verification alone from the recorded
- * addresses, with no broadcast.
- *
- * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
- * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/config/pricing.testnet.json`;
- * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
- * never pay a subsidy.
- *
- * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the env's
- * counterfactual ClaimFPC, derived once by `resolver contracts --only publish-contracts` and re-checked
- * here against the live constants — `FPCFunder.L2_BENEFICIARY` is immutable, so a stale value strands the
- * funder for the life of the version. The portal's funding cut comes from the env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
- * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
- * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
- */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-/** Pricing preset test envs deploy with when no --pricing-config is passed. */
 const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'config', 'pricing.testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
-/** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
-/** Forge keys its broadcast records by script file name, not by the `file:contract` target. */
 const FORGE_SCRIPT_FILE = 'DeployOxide.s.sol';
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT_FILE = 'DeployWithdrawalSubsidyManager.s.sol';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
   pool: string;
-  /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
-  /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
-  /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
   firstProverProofSubmitter: string;
-  /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;
 }
 
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
 type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -113,7 +78,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const ledger = versionLedger(state);
   ensureBuilt();
 
-  // Resolve every input from version + shared SSM and Secrets Manager.
   const [
     token,
     certManager,
@@ -140,10 +104,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     requireFpcBeneficiary(env),
   ]);
 
-  // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
 
-  // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
 
   console.error(
@@ -171,8 +133,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (plan) {
-    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass. Only
-    // the address is needed, so take the published one when it exists rather than reading the key.
     const owner = process.env.OXIDE_OWNER ?? (await deployerAddress(state));
     forgeEnv.OXIDE_OWNER = owner;
     console.error('== Simulation (no broadcast) ==');
@@ -188,7 +148,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Deployer signer (KMS when the key is provisioned, ephemeral keystore otherwise) + funding guard.
   const signer = await resolveDeployerSigner(state);
   try {
     forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? signer.address;
@@ -220,8 +179,6 @@ export async function run(opts?: StepOpts): Promise<void> {
         `deployer ${signer.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`,
       );
     }
-    // Both forge scripts read OXIDE_POST_DEPLOY_OWNER from the inherited env; name it here so the operator sees
-    // where the subsidy managers land before signing, and sees that they stay put when the var is unset.
     const postDeployOwner = process.env.OXIDE_POST_DEPLOY_OWNER;
     console.error(
       `Ready to deploy the '${version}' L1 tuple: deployer/owner=${signer.address} via ${signer.kind} ` +
@@ -229,7 +186,6 @@ export async function run(opts?: StepOpts): Promise<void> {
         `subsidy managers end up owned by ${postDeployOwner ?? `${forgeEnv.OXIDE_OWNER} (OXIDE_POST_DEPLOY_OWNER unset)`}`,
     );
 
-    // The step does not ask. Its entrypoint decided, per the env's approval policy, before anything ran.
     if (!approved) {
       throw new Error(
         `'${env}' requires an approval before broadcasting. Re-run through \`oxide version deploy\`, which asks, ` +
@@ -237,9 +193,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    // --sender pins the script-frame msg.sender to the broadcasting signer: the deploy scripts read
-    // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
-    // at its default sender while the broadcast txs sign as the signer — owner-only config reverts.
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
@@ -259,19 +212,14 @@ export async function run(opts?: StepOpts): Promise<void> {
       await state.setOperationExecutor(manifest.operationExecutor);
       await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
       await state.setFpcFunder(manifest.fpcFunder);
-      // Version provenance, not an input: a diff against the env record is how a stranded funder surfaces.
       await state.writeFpcBeneficiary(fpcBeneficiary);
       await state.setVerifiers({
         frozenNotes: manifest.frozenNotes,
         frozenDeposit: manifest.frozenDeposit,
         unprocessedDeposit: manifest.unprocessedDeposit,
       });
-      // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
-      // from here rather than re-resolving and risking mid-deploy drift.
       await state.setAztecDeployment(aztecDeployment);
 
-      // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
-      // Skip while nothing is proven.
       const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
       if (provenCheckpoint >= 1) {
         await state.setDeploymentStartCheckpoint(provenCheckpoint);
@@ -287,8 +235,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       console.error('deploy-portal: already complete for these inputs — skipping.');
     }
 
-    // The subsidy manager takes the portal as a constructor argument, so it reads the address from the task
-    // that produced it rather than from a manifest file this run may not have written.
     const portal = await recordedPortal(ledger, state);
     const subsidyInputs = { ...definedEnv(pricingConfigEnv), portal, chainId, owner };
     const subsidyClaim = await ledger.claim('deploy-withdrawal-subsidy-manager', subsidyInputs, { force });
@@ -323,7 +269,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 }
 
-/** True while either L1 task still has work, so an operator is only prompted when something will broadcast. */
 async function hasWork(
   ledger: Ledger<VersionLedgerTask>,
   portalInputs: Record<string, string>,
@@ -340,7 +285,6 @@ async function hasWork(
   return ledger.pending('deploy-withdrawal-subsidy-manager', subsidyInputs, { force });
 }
 
-/** The portal this version deployed, from the ledger and falling back to the published parameter. */
 async function recordedPortal(ledger: Ledger<VersionLedgerTask>, state: VersionState): Promise<string> {
   const fromLedger = ((await ledger.outputs('deploy-portal')) as { portal?: string } | undefined)?.portal;
   const portal = fromLedger ?? (await state.getPortal());
@@ -350,7 +294,6 @@ async function recordedPortal(ledger: Ledger<VersionLedgerTask>, state: VersionS
   return portal;
 }
 
-/** Drop unset variables so the hash covers the values that were actually passed to forge. */
 function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as Record<string, string>;
 }
@@ -362,10 +305,6 @@ interface BroadcastTx {
   hash?: string;
 }
 
-/**
- * Forge's own per-contract record of the run — every deployed contract with its address and transaction. Read
- * best-effort: a successful deploy is never failed because this forensic file is absent.
- */
 function readBroadcastRecord(scriptFile: string, chainId: string): Record<string, unknown> | undefined {
   const recordPath = path.join(L1_DIR, 'broadcast', scriptFile, chainId, 'run-latest.json');
   try {
@@ -388,30 +327,13 @@ function readBroadcastRecord(scriptFile: string, chainId: string): Record<string
 }
 
 interface DeployerSigner {
-  /** For `--sender` and the funding guard. */
   address: string;
-  /** How it signs, for the pre-broadcast banner. */
   kind: string;
-  /** Signing flags appended to every `forge script` broadcast. */
   forgeArgs: string[];
-  /** Extra environment forge needs (the KMS key id; empty for the keystore). */
   env: NodeJS.ProcessEnv;
   cleanup: () => void;
 }
 
-/**
- * Prefer the KMS deployer key when `30-keys` has published one for this env, and fall
- * back to the ephemeral keystore otherwise. Both paths are kept until the whole estate has moved,
- * so a sandbox rebuild runs either way and a KMS problem never blocks a deploy.
- *
- * forge signs against KMS natively with `--aws` + `AWS_KMS_KEY_ID` (present in the pinned v1.4.1),
- * so this path never materialises key material: no `cast wallet import`, no keystore on disk, and
- * the raw `portal-deployer-key` secret is not read at all.
- *
- * The address comes from SSM rather than from the key, because `--sender` is needed before any
- * signature exists. That makes the published address load-bearing: if it disagrees with the key,
- * forge simulates as one address and broadcasts as another, and the owner-only calls revert.
- */
 async function resolveDeployerSigner(state: VersionState): Promise<DeployerSigner> {
   const keyArn = await state.signingKeyArn('deployer');
   if (keyArn) {
@@ -476,7 +398,6 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
 function readWithdrawalSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let manager: string | undefined;
@@ -494,7 +415,6 @@ function readWithdrawalSubsidyManager(): string {
   return manager;
 }
 
-/** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
 async function verifyRecorded(state: VersionState, version: string): Promise<void> {
   const [
     chainId,
@@ -544,7 +464,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   });
 }
 
-/** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
 function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: VerifyManifest): void {
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
   const targets: Array<[keyof VerifyManifest, string]> = [
@@ -554,7 +473,6 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
-    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.
     [
       'fpcFunder',
       chainId === '1'
@@ -593,7 +511,6 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   }
 }
 
-/** What must hold before this step broadcasts. All are also checked inline, since a balance can move. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
@@ -623,8 +540,6 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'deployer-funded',
-      // Bootstrap publishes the signer handle. Funding is still an operator responsibility and is checked as
-      // soon as that handle exists, before portal-contracts can broadcast.
       producedBy: 'bootstrap:protocol',
       check: async () => {
         const [rpcUrl, chainId, address] = await Promise.all([

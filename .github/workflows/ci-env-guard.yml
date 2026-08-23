@@ -1,12 +1,9 @@
 name: ci-env-guard
 
-# Fails PRs that change files deployed once per env (dev, staging, prod) and shared by
-# every version running in it, unless the PR carries the `environment-breaking` label.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
-  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
   push:
     branches: [main]
 
@@ -30,30 +27,19 @@ jobs:
           script: |
             const LABEL = 'environment-breaking';
 
-            // The env-wide surface: files whose changes only take effect by mutating
-            // env state. Entries ending in '/' are prefixes; anything else is an exact path.
             const ENV_PATHS = [
-              // Per-env terraform.
               'infra/',
-              // Hand-run account bring-up: the bootstrap waves, the out-of-band secrets, and the core
-              // L1 contracts. These moved out of infra/ into deploy/, so the prefix above no longer
-              // covers them and each needs naming.
               'deploy/bootstrap.sh',
               'deploy/secrets.sh',
               'deploy/contracts.sh',
               'deploy/util/terraform-stack.sh',
-              // The dispatcher: it is the entrypoint for the env-scoped commands (the resolver's
-              // contracts, its services, the relayer), so a routing change reaches them all.
               'deploy/oxide',
               'deploy/install/service-host.sh',
-              // Attestation stack deployed by deploy/contracts.sh.
               'l1-contracts/src/core/lib/Asn1Decode.sol',
               'l1-contracts/src/core/lib/CertManager.sol',
               'l1-contracts/src/core/lib/Decoder.sol',
               'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
               'l1-contracts/src/core/lib/NitroValidator.sol',
-              // Contracts deployed by the env registry-contracts step, incl. the pinned resolver
-              // verifier (the artifact envs actually ship; see gen_abis.mjs).
               'l1-contracts/src/pinned/',
               'l1-contracts/src/periphery/DepositFeeStore.sol',
               'l1-contracts/src/periphery/OxideAccount.sol',
@@ -64,9 +50,7 @@ jobs:
               'l1-contracts/src/periphery/SIPAFactory.sol',
               'l1-contracts/src/periphery/interfaces/IDepositFeeStore.sol',
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
-              // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',
-              // Environment-scoped orchestrators + env state/manifest/profile.
               'yarn-project/scripts/src/deploy/resolver_contracts_cli.ts',
               'yarn-project/scripts/src/deploy/resolver_cli.ts',
               'yarn-project/scripts/src/deploy/steps/ens.ts',
@@ -95,7 +79,6 @@ jobs:
               pull_number: pr.number,
               per_page: 100,
             });
-            // A rename out of the env surface still mutates it, so match old paths too.
             const envFiles = [
               ...new Set(
                 files
@@ -130,8 +113,6 @@ jobs:
               return;
             }
 
-            // One standing review per PR: it survives pushes until acknowledged or the env files
-            // drop out, so don't stack a new one per run.
             if (activeBotReviews.length === 0) {
               const list = envFiles.map(f => `- \`${f}\``).join('\n');
               await github.rest.pulls.createReview({

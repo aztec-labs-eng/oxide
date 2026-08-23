@@ -9,7 +9,6 @@
 # version's SSM state and the report records the host it ran against, so every number is attributable.
 #
 # Usage:
-#   ./tee_benchmark.sh --env dev --version load [--config F] [--out F] [--only CATEGORY] [--reuse-corpus]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,13 +1,3 @@
-# The resolver's signing keys, under KMS custody. The wiring is `modules/key-registry`, shared with
-# the protocol's root; what is resolver-specific is the manifest, the SSM prefix and the signer names.
-#
-# Its own root because these keys must outlive the environment around them. A KMS key can only be
-# scheduled for deletion, never deleted immediately, and `derive_address` means a replacement key is
-# a different Ethereum address — losing the ENS name that address owns and the funds it holds. So a
-# rip-up destroys bootstrap, env and every version, and leaves this root alone.
-#
-# The handles land under the resolver's own prefix, so its deploy role reaches them without a grant
-# on oxide's key space and vice versa: /oxide/<env>/resolver/keys/<id>/{arn,address}.
 
 module "keys" {
   source = "../../../../modules/key-registry"

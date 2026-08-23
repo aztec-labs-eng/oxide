@@ -31,11 +31,6 @@ export class DomainSignerService implements SubService {
     };
   }
 
-  /**
-   * Signs a domain-owner NameClaim authorizing `userAddress` to claim `nameHash`. Where the owner is
-   * external its own service issues the claim, so this deployment refuses rather than signing something
-   * the registry would reject.
-   */
   async signName(nameHash: Hex, userAddress: Address): Promise<{ signature: Hex; nonce: bigint; deadline: bigint }> {
     const { signer, address } = this.config.domainOwner;
     if (!signer) {

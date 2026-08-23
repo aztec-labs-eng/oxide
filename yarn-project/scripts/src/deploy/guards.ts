@@ -12,12 +12,6 @@ import { createPublicClient, http } from 'viem';
  * the same checks.
  */
 
-/**
- * Shared subcommand preamble: resolve `--env`, build the version's {@link VersionState}, print the
- * banner, and run {@link accountGuard}. Each subcommand (seed / teardown / import) passes its
- * already-parsed version and a banner builder (handed the resolved env) and gets back the guarded
- * state. Command-specific `--plan` handling stays in the caller — each prints different intent.
- */
 export async function withVersionState(
   args: readonly string[],
   opts: { version: string; banner: (env: Env) => string },
@@ -37,11 +31,6 @@ export function requireTools(tools: readonly string[]): void {
   }
 }
 
-/**
- * Confirm the ambient AWS credentials target the same account the env's shared handles live in. The
- * `deploy-role-arn` handle embeds that account id, so a present handle also proves the bootstrap ran
- * for this env. Returns the caller's account id.
- */
 export async function accountGuard(state: VersionState, region = 'us-east-1'): Promise<string> {
   const sts = new STSClient({ region, credentials: cliCredentialProvider() });
   let caller: string | undefined;
@@ -66,18 +55,12 @@ export async function accountGuard(state: VersionState, region = 'us-east-1'): P
   return caller;
 }
 
-/**
- * Confirm the L1 RPC the deploy will broadcast to is the chain the env expects (its shared
- * `l1/chain-id`). Reads the chain id straight off the RPC. Returns it as a string.
- */
 export async function chainGuard(state: VersionState, rpcUrl: string): Promise<string> {
   const client = createPublicClient({ transport: http(rpcUrl) });
   const actual = String(await client.getChainId());
   const expected = await state.chainId();
   if (actual !== expected) {
-    throw new Error(
-      `chain-id guard: RPC reports ${actual}, but ${state.env} expects ${expected}. Wrong RPC.`,
-    );
+    throw new Error(`chain-id guard: RPC reports ${actual}, but ${state.env} expects ${expected}. Wrong RPC.`);
   }
   return actual;
 }

@@ -8,9 +8,8 @@ variable "env_name" {
 }
 
 variable "version_name" {
-  description = "Version slot id (e.g. v4). Scopes the host's name tag and this root's state key."
+  description = "Version identifier used in the host tag and state key."
   type        = string
-  # Matches requireVersionLabel in cli_args.ts.
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.version_name))
     error_message = "version_name must be lowercase [a-z0-9-] starting with a letter (e.g. v4)."

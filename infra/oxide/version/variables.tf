@@ -1,9 +1,3 @@
-# Inputs split three ways: identity (account/env/version), the fleet sizing the env profile
-# dictates, and the artifact facts build/enclave-fleet.sh measured this run. Nothing here is a secret — the
-# fleet's runtime config reaches instances through the boot bundle and SSM, never through state.
-#
-# The sizing values deliberately have no defaults. `env_profile.ts` is the single source of
-# truth for them and the wrapper passes each one; a default here would be a second, silently-stale copy.
 
 variable "env_name" {
   description = "Logical env name (dev | staging | prod). Selects the /oxide/<env>/shared/* handles this root reads."
@@ -15,17 +9,14 @@ variable "env_name" {
 }
 
 variable "version_name" {
-  description = "Version slot id (e.g. v4). Scopes every resource name and the /oxide/<env>/versions/<version>/* SSM prefix."
+  description = "Version identifier used in resource names and SSM paths."
   type        = string
-  # Matches requireVersionLabel in cli_args.ts. Length is bounded there at 31; the real ceiling for a
-  # fleet is the 32-char ELB name, which the check block in main.tf enforces against the full name.
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{0,30}$", var.version_name))
     error_message = "version_name must be lowercase [a-z0-9-] starting with a letter (e.g. v4)."
   }
 }
 
-# ---------- Fleet sizing (env profile) ----------
 
 variable "instance_type" {
   description = "Enclave host EC2 type. Must be a Nitro Enclaves-capable type; the launch template enables enclaves."
@@ -33,7 +24,7 @@ variable "instance_type" {
 }
 
 variable "max_size" {
-  description = "Ceiling on fleet capacity. The floor is raised by fleet-launch after it approves the PCR0, never here."
+  description = "Fleet capacity ceiling."
   type        = number
   validation {
     condition     = var.max_size >= 1
@@ -42,7 +33,7 @@ variable "max_size" {
 }
 
 variable "min_capacity" {
-  description = "Capacity floor fleet-launch raises the group to. Read here only as the below-floor alarm's threshold — the ASG is created at 0 and this root never sets its min."
+  description = "Post-launch capacity floor and alarm threshold."
   type        = number
   validation {
     condition     = var.min_capacity >= 1
@@ -60,12 +51,12 @@ variable "router_count" {
 }
 
 variable "drain_grace_seconds" {
-  description = "How long a terminating host stays resolvable for sealed calls already addressed to it. Sized to the longest legal request on prod; short on test envs, where a client retry is free."
+  description = "Grace period for in-flight calls to terminating hosts."
   type        = number
 }
 
 variable "deregister_settle_seconds" {
-  description = "Linger between Cloud Map deregistration and releasing the termination hook, so router caches forget the host before its IP dies."
+  description = "Delay after deregistration before releasing termination."
   type        = number
 }
 
@@ -74,10 +65,9 @@ variable "fee_juice_low_threshold" {
   type        = number
 }
 
-# ---------- Artifact facts (build/enclave-fleet.sh output) ----------
 
 variable "eif_s3_key" {
-  description = "Key of this version's EIF in the fleet artifacts bucket. Hosts pull exactly this object, so the running PCR0 is the measured one."
+  description = "Version EIF object key in the fleet artifact bucket."
   type        = string
 }
 

@@ -264,7 +264,6 @@ describe('VersionState required reads + deletes', () => {
     await expect(st.relayerKey()).rejects.toThrow(/relayer seed/);
   });
 
-  // The node moved to the env, so a version asking for one names the env-level command that sets it.
   it('points at the env-scoped command when no Aztec node is set', async () => {
     const { st } = newState();
     await expect(st.aztecNodeUrl()).rejects.toThrow(/resolver seed --env dev --aztec-node-url/);
@@ -283,7 +282,6 @@ describe('VersionState required reads + deletes', () => {
     expect(await st.getPortal()).toBeUndefined();
   });
 
-  // The ledger's lock is this and nothing else, so the request has to carry Overwrite: false.
   it('putParamIfAbsent writes once, refuses the second write, and never overwrites', async () => {
     const { st, ssm } = newState();
     expect(await st.putParamIfAbsent('ledger/deploy-portal', 'first')).toBe(true);
@@ -437,8 +435,6 @@ describe('ResolverState lifecycle record', () => {
     expect(await st.getStagedServices()).toEqual(staged);
   });
 
-  // A half-written record must not read back as usable: the restage would then run against a host id
-  // with no image, or an image with no host.
   it('treats a partial staged record as absent', async () => {
     const { st, ssm } = newResolverState();
     ssm.seed('/oxide/dev/resolver/staged/svc-host-instance-id', 'i-abc');

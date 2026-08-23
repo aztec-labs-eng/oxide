@@ -2,16 +2,12 @@ locals {
   kms_alias = "alias/oxide-resolver-${var.env_name}"
   repo_full = "${var.github_owner}/${var.oxide_repo}"
 
-  # The resolver's own images. The four tee repositories stay with the protocol and the relayer's
-  # is in the relayer's tree.
   repositories = {
     oxide-account-service  = "account-service image: bundler + paymaster + domain signer."
     oxide-resolver-service = "resolver-service image: ENS CCIP gateway + SIPA watcher."
   }
 }
 
-# The resolver's CMK. Its policy names no distribution: CloudFront is admitted by source account, so
-# a site can be added or moved without editing the key.
 data "aws_iam_policy_document" "kms" {
   statement {
     sid       = "EnableIAMUserPermissions"
@@ -59,8 +55,6 @@ data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# The resolver's ceiling. Narrower than the protocol's: it runs no fleet, so there is no ECS, no
-# autoscaling and no attestation surface in it.
 module "deploy_boundary" {
   source     = "../../../../modules/deploy-boundary"
   name       = "oxide-resolver-deploy-boundary"
@@ -90,9 +84,6 @@ module "deploy_boundary" {
   ]
 }
 
-# `oxide-resolver-deploy` is minted here, with its boundary and its trust, and granted in `30-access` —
-# the same identity-before-access split the protocol's `10-core` and `30-access` use, and for the
-# same reason: the grants name resources the later stacks create.
 module "deploy_oidc" {
   source       = "../../../../modules/github-oidc"
   account_id   = local.account_id

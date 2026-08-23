@@ -5,9 +5,9 @@ on:
     paths:
       - "infra/oxide/**"
       - "infra/resolver/bootstrap/**"
-      - "infra/resolver/envs.json"
+      - "infra/resolver/deploy.yaml"
       - "infra/relayer/bootstrap/**"
-      - "infra/relayer/envs.json"
+      - "infra/relayer/deploy.yaml"
       - "infra/modules/**"
       - "deploy/bootstrap.sh"
       - "deploy/util/terraform-stack.sh"
@@ -81,8 +81,6 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
 
-  # Its own job in the same wave, so the kms module credential is passed to the one stack that needs
-  # it. A pull request from a fork gets no secrets, and this job fails at `terraform init`.
   plan-wave-30-keys:
     name: wave 30 / 30-keys
     needs: plan-wave-20
@@ -94,8 +92,6 @@ jobs:
       kms_modules_app_id: ${{ secrets.KMS_MODULES_APP_ID }}
       kms_modules_app_private_key: ${{ secrets.KMS_MODULES_APP_PRIVATE_KEY }}
 
-  # The resolver's own bootstrap. Linear rather than fanned out: the gateway is granted on the
-  # secret ARNs the edge creates, and the stores read the gateway's security group back.
   plan-resolver-00:
     name: resolver / ${{ matrix.stack }}
     strategy:
@@ -107,9 +103,7 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
       root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
-      tfvars_dir: infra/resolver/bootstrap/envs
-      state_prefix: oxide-resolver
-      envs_json_dir: infra/resolver
+      config_file: infra/resolver/deploy.yaml
 
   plan-resolver-10:
     name: resolver / ${{ matrix.stack }}
@@ -123,9 +117,7 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
       root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
-      tfvars_dir: infra/resolver/bootstrap/envs
-      state_prefix: oxide-resolver
-      envs_json_dir: infra/resolver
+      config_file: infra/resolver/deploy.yaml
 
   plan-resolver-20:
     name: resolver / ${{ matrix.stack }}
@@ -139,9 +131,7 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
       root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
-      tfvars_dir: infra/resolver/bootstrap/envs
-      state_prefix: oxide-resolver
-      envs_json_dir: infra/resolver
+      config_file: infra/resolver/deploy.yaml
 
   plan-resolver-20-data:
     name: resolver / ${{ matrix.stack }}
@@ -155,9 +145,7 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
       root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
-      tfvars_dir: infra/resolver/bootstrap/envs
-      state_prefix: oxide-resolver
-      envs_json_dir: infra/resolver
+      config_file: infra/resolver/deploy.yaml
 
   plan-resolver-30:
     name: resolver / ${{ matrix.stack }}
@@ -171,11 +159,8 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: ${{ matrix.stack }}
       root_dir: infra/resolver/bootstrap/stacks/${{ matrix.stack }}
-      tfvars_dir: infra/resolver/bootstrap/envs
-      state_prefix: oxide-resolver
-      envs_json_dir: infra/resolver
+      config_file: infra/resolver/deploy.yaml
 
-  # The relayer's bootstrap is one flat root, so it plans as a single job with no wave around it.
   plan-relayer:
     name: relayer / bootstrap
     uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
@@ -183,6 +168,4 @@ jobs:
       env: ${{ github.event.inputs.env || 'dev' }}
       stack: bootstrap
       root_dir: infra/relayer/bootstrap
-      tfvars_dir: infra/relayer/bootstrap/envs
-      state_prefix: oxide-relayer
-      envs_json_dir: infra/relayer
+      config_file: infra/relayer/deploy.yaml

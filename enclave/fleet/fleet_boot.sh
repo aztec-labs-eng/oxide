@@ -7,7 +7,6 @@
 # artifact the deploy measured locally, so the running PCR0 is the allow-listed one by construction.
 #
 # Consumes /etc/default/oxide-tee-fleet:
-#   ENV_NAME VERSION AWS_DEFAULT_REGION      identity + region
 #   EIF_S3_URI EIF_SHA256                    the artifact to run
 #   PROXY_IMAGE_URI                          tee-proxy bundle image in ECR
 #   CLOUDMAP_SERVICE_ID ASG_NAME             handles for the probe/drain agents

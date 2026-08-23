@@ -29,7 +29,14 @@ describe('parseEnvFlag', () => {
 
 describe('hydrateProcessEnvForResolver', () => {
   it('reads the namespaced resolver manifest id and never falls back when KMS is present', async () => {
-    const names = ['L1_PRIVATE_KEY', 'OXIDE_L1_KMS_KEY_ID', 'OXIDE_L1_KMS_ADDRESS', 'ETHEREUM_HOST', 'AZTEC_NODE_URL', 'L1_CHAIN_ID'] as const;
+    const names = [
+      'L1_PRIVATE_KEY',
+      'OXIDE_L1_KMS_KEY_ID',
+      'OXIDE_L1_KMS_ADDRESS',
+      'ETHEREUM_HOST',
+      'AZTEC_NODE_URL',
+      'L1_CHAIN_ID',
+    ] as const;
     const previous = new Map(names.map(name => [name, process.env[name]]));
     for (const name of names) {
       delete process.env[name];

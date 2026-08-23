@@ -12,18 +12,6 @@ export type CredentialProvider = () => Promise<ResolvedCredentials>;
 
 const cached = new Map<string, CredentialProvider>();
 
-/**
- * One credential source for every AWS SDK client in the deploy: resolve credentials by shelling to
- * `aws configure export-credentials`. Returning the `expiration` lets the SDK re-invoke the provider
- * when the creds near expiry — and because the CLI auto-refreshes the underlying SSO/role session,
- * a long deploy (which can outlive a single 1-hour role-credential window) keeps working without the
- * SDK doing its own SSO resolution (which returns `ExpiredToken` against the CLI's token cache).
- *
- * Works the same in CI, where the credential chain is OIDC-provided env vars: `export-credentials`
- * just hands those back. The provider is shared per profile so the SDK's per-client credential
- * caches all refresh off the same source. Passing `profile` resolves a named AWS profile instead of
- * the ambient chain — how the import subcommand reads a source env in another account.
- */
 function resolveOnce(profile?: string): ResolvedCredentials {
   const cliArgs = ['configure', 'export-credentials', '--format', 'process'];
   if (profile) {

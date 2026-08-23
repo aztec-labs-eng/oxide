@@ -14,32 +14,19 @@ import { type Address, createPublicClient, createWalletClient, encodeFunctionDat
 import { type FundedDeposit, waitForFPCDepositToBeClaimableAndClaim } from '../../lib/fpc_claims.js';
 import { mirrorOperatorFromSsm } from '../../lib/operator_alias.js';
 
-/** Whole tokens the FPCFunder is topped up to — small, since the uniswap testnet pools are not large. */
 const FPC_FUNDER_TOKENS = 100n;
 const SWAP_POLL_MS = 10_000;
 
-/** Uniswap v4's `PoolNotInitialized()`. It is a core error, not one of ours, so it arrives as a bare selector. */
 const POOL_NOT_INITIALIZED = '0x486aa307';
 
 export interface FundFpcOpts {
   env: Env;
   version: string;
   plan?: boolean;
-  /** How long to wait for a relayer to swap. 0 tops the funder up and returns. */
   waitMinutes: number;
-  /** Stop after the swap and leave the L1→L2 deposit claimable. */
   noClaim?: boolean;
 }
 
-/**
- * Top the version's FPCFunder up, wait for a relayer to swap the balance into fee juice, and claim the
- * resulting deposit on L2 for the funder's beneficiary. This is the one join between the protocol and the
- * relayer, so it is a node of its own rather than a step of either unit.
- *
- * The swap is permissionless, but on a fresh environment our relayer is the only party running, so this
- * needs `oxide relayer apply` to have run for the same version. Every part of it repeats: a swapped funder
- * is empty again.
- */
 export async function fundFpc(opts: FundFpcOpts): Promise<void> {
   const { env, version, plan, noClaim } = opts;
   const profile = profileFor(env);
@@ -64,7 +51,6 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
-  // Funded logs from here on prove the swap + deposit this run pays for (or one still in flight).
   const startBlock = await publicClient.getBlockNumber();
 
   const decimals = await publicClient.readContract({
@@ -128,7 +114,6 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
     return;
   }
 
-  // Claim the deposit on L2 for the funder's beneficiary; the version's operator account sends the claim.
   const l2Beneficiary = AztecAddress.fromStringUnsafe(
     await publicClient.readContract({
       address: fpcFunder as Address,
@@ -149,11 +134,6 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
   console.error(`FPC beneficiary ${l2Beneficiary.toString()} funded with fee juice for '${version}'.`);
 }
 
-/**
- * Simulate the swap the relayer performs and say what it would do. `PoolNotInitialized()` is fatal — the
- * funder routes through the per-environment Uniswap v4 pool `env:uniswap-pool` owns — while any
- * other revert is the funder's idle state, which the bounty ramp resolves by waiting.
- */
 async function reportSwapability(
   publicClient: ReturnType<typeof createPublicClient>,
   fpcFunder: Address,
@@ -189,13 +169,10 @@ async function reportSwapability(
           `'oxide env uniswap-pool --env ${env} --version ${version}' before funding it.`,
       );
     }
-    // Below the fundable minimum the simulation reverts, which is what the relayer sees while it defers.
     console.error(`Swap does not simulate yet (${message.split('\n')[0]}). The bounty ramps over 24h from deploy.`);
   }
 }
 
-/** Poll the funder's `Funded` logs from `fromBlock` — positive proof of the swap + fee juice deposit, with the
- *  L1→L2 message key and inbox leaf index that locate the deposit. */
 async function waitForFpcSwap(
   publicClient: ReturnType<typeof createPublicClient>,
   fpcFunder: Address,

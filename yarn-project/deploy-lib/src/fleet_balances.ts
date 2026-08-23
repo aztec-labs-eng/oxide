@@ -6,8 +6,8 @@ import { Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { createPublicClient, http } from 'viem';
 
-import { readDevL2AccountAddress } from './env.js';
 import { ethereumHost, l1Account, nodeUrl } from './config.js';
+import { readDevL2AccountAddress } from './env.js';
 import type { Env } from './state.js';
 
 /**

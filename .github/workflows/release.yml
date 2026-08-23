@@ -18,7 +18,6 @@ concurrency:
 
 env:
   IMAGE: azteclabs/oxide-relayer
-  # yarn-project/.yarnrc.yml reads this for the @aztec-labs-eng scope on GitHub Packages.
   GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:

@@ -8,13 +8,6 @@ terraform {
   }
 }
 
-# Signing keys — KMS custody. The manifest the caller points at is ours; the rules it must satisfy
-# come from the kms repo's registry module, pinned to a tag. The manifest's existence is the per-env
-# switch.
-#
-# One module, two callers: the protocol's 30-keys root and the resolver's. They differ only in which
-# SSM prefix the handles land under and what the human-signer roles are called, which keeps the two
-# layers' keys in separate spaces without two copies of the wiring.
 
 module "key_registry" {
   source = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/registry?ref=v0.1.0"
@@ -24,8 +17,6 @@ module "key_registry" {
 }
 
 locals {
-  # merge() over the module's count, not a conditional: a conditional referencing
-  # module.key_registry[0] evaluates both arms and errors on an env with no manifest.
   declared      = merge([for r in module.key_registry : r.keys]...)
   provisioned   = merge([for r in module.key_registry : r.provisioned]...)
   signers       = merge([for r in module.key_registry : r.signers]...)
@@ -34,13 +25,8 @@ locals {
   signing_keys = { for id, k in local.provisioned : id => k if contains(["kms", "kms-remote"], k.tier) }
   wrapped_keys = { for id, k in local.provisioned : id => k if k.tier == "kms-wrapped" }
 
-  # Which keys publish an address, decided from the manifest rather than from the module's output.
-  # `ethereum_address` is null exactly when `derive_address` is false, but it is unknown until apply —
-  # and an SSM parameter map whose KEY set depends on an unknown cannot be a `for_each`.
   address_keys = { for id, k in local.signing_keys : id => k if try(k.derive_address, true) }
 
-  # An A2 key takes the signer roles this module builds; everything else takes the account-wide
-  # step-up mechanism, which A2 is refused because none of its values is sound on Identity Center.
   key_human_signers = {
     for id, k in local.signing_keys : id => length(try(k.human_signers, [])) > 0 ? {
       role_arns     = [for s in k.human_signers : module.human_signer[s].role_arn]
@@ -54,8 +40,6 @@ locals {
   }
 }
 
-# A manifest that provisions keys with no administrator and no provisioning role produces a key
-# nobody can administer and a grant nobody can issue. Fail the plan, not the apply.
 resource "terraform_data" "signing_key_inputs" {
   count = length(local.provisioned) > 0 ? 1 : 0
   input = sort(keys(local.provisioned))
@@ -63,7 +47,7 @@ resource "terraform_data" "signing_key_inputs" {
   lifecycle {
     precondition {
       condition     = length(try(trimspace(var.key_provisioning_role_arn), "")) > 0 && length(var.key_admin_role_arns) > 0
-      error_message = "${var.keys_manifest_path} provisions keys, so key_provisioning_role_arn and key_admin_role_arns must be set in envs/${var.env_name}.tfvars."
+      error_message = "${var.keys_manifest_path} provisions keys, so key_provisioning_role_arn and key_admin_role_arns must be set in the ${var.env_name} bootstrap mapping in deploy.yaml."
     }
   }
 }
@@ -100,7 +84,6 @@ module "signing_key" {
   organization_id         = var.organization_id
   deletion_window_in_days = var.key_deletion_window_days
 
-  # Grants take no IAM condition keys, so the step-up condition lives in the key policy.
   human_signers = local.key_human_signers[each.key]
 
   tags = {
@@ -119,8 +102,6 @@ module "signing_access" {
   key_arn  = module.signing_key[each.key].key_arn
   key_name = each.value.name
 
-  # [] rather than null for "no CI signs with this key": the variable is typed list(object) with a
-  # default of [], and its own validations iterate it unguarded, so null fails them.
   github = [
     for g in local.github_blocks[each.key] : {
       repo              = g.repo
@@ -143,8 +124,6 @@ module "signing_access" {
   tags = { RegistryId = each.key }
 }
 
-# The wrapped tier stores ciphertext in Secrets Manager under its own wrapping key. The stored
-# bytes are inert without that key's policy, which is the real access control.
 module "wrapped_key" {
   source   = "git::https://github.com/aztec-labs-eng/kms.git//keygen/modules/kms-wrapped-key?ref=v0.1.0"
   for_each = local.wrapped_keys
@@ -179,10 +158,6 @@ module "wrapped_access" {
   tags = { RegistryId = each.key }
 }
 
-# Key ARNs and derived addresses are not secret, so they ride the SSM anchor tree the deploy
-# already reads. Publishing the address lets a deploy assert it is signing with the key the
-# registry declares. Each caller's prefix is its own, so one layer's deploy role reaches its keys
-# without a grant on the other's key space.
 module "signing_key_ssm" {
   source   = "../ssm-params"
   env_name = var.env_name
@@ -206,11 +181,9 @@ module "signing_key_ssm" {
         value       = k.secret_arn
       }
     },
-    # Only the assumed-role path publishes one, so its presence is the signal: a deploy that finds this
-    # parameter assumes the role for the KMS call alone, and every other key stays on the ambient session.
     {
       for id, s in local.key_human_signers : "${var.ssm_key_prefix}/${id}/signer-role-arn" => {
-        description = "Role a signer assumes to use the '${id}' key. Scope it to the KMS client, never to the run."
+        description = "Role assumed for KMS signing with the '${id}' key."
         value       = s.role_arns[0]
       } if s != null && s.mfa_mechanism == "assumed-role"
     },

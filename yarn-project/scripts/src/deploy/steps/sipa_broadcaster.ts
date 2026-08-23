@@ -12,18 +12,6 @@ import { mirrorL2AccountFromStore } from '../../lib/operator_alias.js';
 import type { StepOpts } from '../cli_args.js';
 import { ensureL2AccountIn } from '../ensure_l2_account.js';
 
-/**
- * The env's L2 `SIPABroadcaster`: resolver-service publishes funded-SIPA notes through it, oxide-relayer pages
- * its logs to discover deposits and L1 operations, and clients read their notes back to re-derive a SIPA.
- *
- * It belongs to the resolver rather than the protocol because no protocol contract references it — not the L2
- * token, not the portal, not the Pool — and the smoke test never touches it. It is delivery machinery.
- *
- * It is also not per-release. The contract takes no constructor arguments and stores no addresses: the deposit
- * pool and fee store travel as arguments on every `broadcast_sipa` call, and the relayer already discriminates
- * on them, so one broadcaster serves every version on a rollup. What it cannot survive is the rollup being
- * replaced, so the ledger keys the task on the rollup version and on nothing else.
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const force = opts?.force ?? process.argv.includes('--force');
@@ -32,8 +20,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const ledger = resolverLedger(state);
 
   const [nodeUrl, recorded] = await Promise.all([state.aztecNodeUrl(), state.getSipaBroadcaster()]);
-  // Read the rollup from the node, not from SSM: this step's whole correctness is the rollup identity, and no
-  // earlier node records it env-wide.
   const { rollupVersion } = await createAztecNodeClient(nodeUrl).getNodeInfo();
   const inputs = { rollupVersion: String(rollupVersion) };
 
@@ -53,8 +39,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   await hydrateProcessEnvForResolver(state);
 
-  // The env's own L2 account, so this node needs no version to pay with. Provisioning bridges fee juice, so it
-  // runs before the context that spends it.
   const account = await ensureL2AccountIn(state, 'broadcaster', ALIAS);
   console.log(`Broadcaster L2 account: ${account.address}`);
 
@@ -78,10 +62,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`Recorded the env SIPABroadcaster: ${address}`);
 }
 
-/** The alias the account is mirrored under; env-scoped, so it carries no version. */
 const ALIAS = 'broadcaster';
 
-/** The node URL is the only input, and no other node produces it — an operator supplies it once. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   return [

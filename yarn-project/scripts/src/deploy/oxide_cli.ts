@@ -6,12 +6,6 @@ import { verbs as resolver } from './resolver_cli.js';
 import { contracts as resolverContracts } from './resolver_contracts_cli.js';
 import { verbs as version } from './version_cli.js';
 
-/**
- * The one compiled entrypoint behind the bash dispatcher. `oxide` validates --env and execs this with
- * `<group> <verb> …`; every group's verbs live in that group's module, and this file only routes. `build` is
- * the one verbless group — artifacts are a function of the source, not of an env.
- */
-
 type Handler = (argv: readonly string[]) => Promise<void>;
 
 const GROUPS: Record<string, Record<string, Handler>> = {

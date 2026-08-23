@@ -103,9 +103,6 @@ COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 # node-gyp postinstalls run python; its implicit .pyc caches embed source mtimes, so keep them out
 # of node_modules entirely.
 ENV PYTHONDONTWRITEBYTECODE=1
-# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
-# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
-# rather than an ARG: an ARG lands in `docker history` and this is a credential.
 RUN --mount=type=secret,id=github_packages_token \
     export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
     cd yarn-project && \

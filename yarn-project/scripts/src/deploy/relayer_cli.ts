@@ -6,23 +6,6 @@ import { preflight } from './preflight.js';
 import { seedRelayer } from './seed_relayer.js';
 import { run as relayerApply, preconditions as relayerPreconditions } from './steps/relayer.js';
 
-/**
- * The relayer deployable: one host per (env, version), its own image, its own signing key and a lifetime
- * nothing else shares — two versions' relayers run side by side through a migration. It has its own
- * bootstrap (`infra/relayer/bootstrap`), its own deploy role and its own state prefix, so it has its own
- * entrypoint rather than living under the resolver's.
- *
- * There is no pipeline here. A Terraform root, an image tag and a systemd unit are all desired state, so
- * `apply` converges them and is safe to run as often as you like.
- *
- *   oxide relayer apply --env <name> --version v4 [--force] [--plan]
- *   oxide relayer seed  --env <name> --version v4 [--relayer-key 0x…] [--force] [--plan]
- *
- * `seed` writes the version's L1 signer, generating one unless `--relayer-key` imports an already-funded
- * signer; `apply` applies `infra/relayer` for that version and starts the unit on the host it creates. An env
- * whose profile runs no first-party relayer has nothing to apply.
- */
-
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
 }
@@ -42,5 +25,4 @@ async function apply(argv: readonly string[]): Promise<void> {
   await relayerApply(opts);
 }
 
-/** This group's verbs, routed by oxide_cli. */
 export const verbs = { apply, seed: seedRelayer };

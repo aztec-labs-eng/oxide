@@ -60,9 +60,6 @@ COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.
 
 # Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern: its prebuilt
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), so we just tsc-compile them here.
-# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
-# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
-# rather than an ARG: an ARG lands in `docker history` and this is a credential.
 RUN --mount=type=secret,id=github_packages_token \
     export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
     cd yarn-project && \

@@ -8,38 +8,11 @@ import type { ClaimFpcRecord } from '@oxide/deploy-lib/resolver_state.js';
 
 import { keccak256, stringToHex } from 'viem';
 
-/**
- * The FPC beneficiary — the L2 address a version's FPCFunder deposits fee juice to — derived here rather
- * than hand-carried. It is zkmoney's counterfactual ClaimFPC: a universal deploy (zero deployer) whose
- * sole initializer arg is the configure-password hash, so the address is `f(class id, salt, password
- * hash)` and oxide computes it from a class id alone.
- *
- * ClaimFPC's `configure` is one-shot and binds oxide's env-level constants immutably, so those constants
- * moving means the live instance can never be rebound and a fresh address is the only move. A
- * {@link bindingFingerprint} over exactly that constant set is recorded beside the salt, and a deploy
- * that finds it changed refuses rather than baking a stranded beneficiary into an immutable
- * `FPCFunder.L2_BENEFICIARY`.
- *
- * The salt has two sources. Today it is seeded with zkmoney's own `CLAIM_FPC_SALT`, because their
- * deployer still owns the constant; {@link saltFor} derives it from the fingerprint instead, which is
- * what makes rotation oxide-led, and switches on when their side reads the salt off our manifest.
- *
- * The password itself never comes here — only its hash, which is all the address preimage needs.
- * `configure` is called on the zkmoney side and it is the only thing the plaintext gates.
- */
-
-/** ClaimFPC's sole initializer. Hardcoded because oxide derives from a class id, never an artifact. */
 const CONSTRUCTOR_SIGNATURE = 'constructor(Field)';
 
 const HEX32 = /^0x[0-9a-fA-F]{1,64}$/;
 const HEX20 = /^0x[0-9a-fA-F]{40}$/;
 
-/**
- * The env-level constants ClaimFPC's one-shot `configure` binds, as oxide can see them.
- * `accountFactoryImplementation` and `domainOwner` are chain reads rather than recorded handles: the
- * implementation only moves when the factory is redeployed, which on prod is a third party's decision,
- * and `resolver apply` can hand `domainOwner` to another EOA after the registry deploy.
- */
 export interface ClaimFpcBinding {
   chainId: string;
   accountRegistry: string;
@@ -56,8 +29,6 @@ export const CLAIM_FPC_BINDING_FIELDS: readonly (keyof ClaimFpcBinding)[] = [
   'domainOwner',
 ];
 
-/** Addresses arrive from Secrets Manager, chain reads and CLI flags with inconsistent casing; the
- *  fingerprint must not move because one source checksummed and another did not. */
 function canonical(binding: ClaimFpcBinding): string {
   return CLAIM_FPC_BINDING_FIELDS.map(f => binding[f].trim().toLowerCase()).join('|');
 }
@@ -66,19 +37,11 @@ export function bindingFingerprint(binding: ClaimFpcBinding): string {
   return keccak256(stringToHex(`oxide.claim-fpc.binding.v1|${canonical(binding)}`));
 }
 
-/**
- * Deterministic so the salt is reproducible from the published record rather than an opaque nonce. The
- * `epoch` is the only lever that moves the address when nothing else in the preimage has: a class id,
- * password hash or bound constant all move it on their own, so what the epoch is for is a live instance
- * zkmoney configured wrong, which `configure` being one-shot has welded shut.
- */
 export function saltFor(fingerprint: string, epoch: number): Fr {
   const digest = keccak256(stringToHex(`oxide.claim-fpc.salt.v1|${fingerprint}|${epoch}`));
   return Fr.fromBufferReduce(Buffer.from(digest.slice(2), 'hex'));
 }
 
-/** The counterfactual ClaimFPC address. Mirrors zkmoney's `getClaimFpcInstance` minus the artifact: a
- *  class id plus the constructor selector is the whole of what the artifact contributes. */
 export async function deriveBeneficiary(classId: string, passwordHash: string, salt: Fr): Promise<string> {
   const initializationHash = await computeInitializationHashFromEncodedArgs(
     await FunctionSelector.fromSignature(CONSTRUCTOR_SIGNATURE),
@@ -96,8 +59,6 @@ export async function deriveBeneficiary(classId: string, passwordHash: string, s
   return address.toString();
 }
 
-/** The seeded inputs behind the address. The class id and password hash are zkmoney's handover; `salt`
- *  is theirs too until their deployer reads ours, and its absence is what selects {@link saltFor}. */
 export interface ClaimFpcInputs {
   classId?: string;
   passwordHash?: string;
@@ -153,8 +114,6 @@ function movedFields(recorded: ClaimFpcRecord, binding: ClaimFpcBinding, inputs:
         moved.push(`${field} ${before ?? '(unrecorded)'} -> ${binding[field]}`);
       }
     }
-    // A fingerprint that moved with no field differing means the recorded binding is stale or absent;
-    // refuse rather than silently reuse, since the record is the only evidence of what was bound.
     if (moved.length === 0) {
       moved.push(`bindingFingerprint ${recorded.bindingFingerprint} -> ${live}`);
     }
@@ -171,20 +130,10 @@ function movedFields(recorded: ClaimFpcRecord, binding: ClaimFpcBinding, inputs:
   return moved;
 }
 
-/** Field elements round-trip through `Fr` as 32-byte hex, but arrive seeded as whatever length was
- *  typed, so compare the values rather than the strings. */
 function sameField(a: string, b: string): boolean {
   return Fr.fromHexString(a).equals(Fr.fromHexString(b));
 }
 
-/**
- * Decide what this env's claim-fpc block should be. Pure: every input is resolved by the caller, so the
- * mint/reuse/rotate rule is testable without AWS or a chain.
- *
- * Refuses rather than rotating by default. A rotation strands the live ClaimFPC — its `configure` is
- * one-shot — and forces zkmoney to deploy a fresh instance at the new address, so it is a decision an
- * operator makes, not one a deploy makes on their behalf.
- */
 export async function resolveClaimFpc(opts: {
   existing?: ClaimFpcRecord;
   inputs: ClaimFpcInputs;
@@ -230,8 +179,6 @@ export async function resolveClaimFpc(opts: {
     fingerprint,
     existing.epoch + 1,
   );
-  // A seeded salt takes the epoch out of the preimage, so a rotation that moves nothing else lands back
-  // on the same address — silently succeeding while the stranded instance stays stranded.
   if (record.beneficiary === existing.beneficiary) {
     throw new Error(
       `--rotate-claim-fpc would re-derive the same beneficiary ${existing.beneficiary} on '${env}'. ` +
@@ -241,8 +188,6 @@ export async function resolveClaimFpc(opts: {
   return { action: 'rotate', record, moved: moved.length > 0 ? moved : ['deliberate rotation'] };
 }
 
-/** With a seeded salt the epoch cannot move the address, so the next actor is zkmoney bumping their
- *  `CLAIM_FPC_SALT`; only a derived salt makes rotation a one-sided flag. */
 function rotationInstruction(existing: ClaimFpcRecord): string {
   return existing.saltSource === 'seeded'
     ? `The salt is still zkmoney's, so a fresh address is theirs to mint: they bump CLAIM_FPC_SALT and ` +

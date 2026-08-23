@@ -10,10 +10,8 @@ provider "aws" {
   allowed_account_ids = [local.account_id]
   default_tags { tags = module.account.default_tags }
 }
-# Where this env lives, per infra/oxide/envs.json — the one file every root reads. The tfvars
-# carry only the settings the bootstrap alone has.
 locals {
-  env_config = jsondecode(file("${path.module}/../../../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
@@ -33,16 +31,14 @@ variable "geo_blocked_countries" {
   type    = list(string)
   default = []
 }
-# The fleet's HTTPS capability: two choices the env makes. The hosted zone is not one of them — it is a fact
-# about the apex, so it is looked up where it is used and cannot name a zone that does not serve the name.
 variable "fleet_certificate_arn" {
-  description = "ACM certificate for `*.<fleet_domain_name>`, in this env's region. Empty leaves the fleet on HTTP."
+  description = "Regional ACM wildcard certificate; empty enables HTTP only."
   type        = string
   default     = ""
 }
 
 variable "fleet_domain_name" {
-  description = "Zone apex the per-version fleet names hang off, e.g. `v4.<fleet_domain_name>`. Empty leaves the fleet on HTTP."
+  description = "Fleet DNS apex; empty enables HTTP only."
   type        = string
   default     = ""
 }

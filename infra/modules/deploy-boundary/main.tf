@@ -8,12 +8,6 @@ terraform {
   }
 }
 
-# The permissions boundary on a deploy role. Two statements: a service ceiling the caller supplies,
-# and a Deny on IAM and organizations that every deployable shares.
-#
-# The Deny is the security control, so it lives here and nowhere else. Copied per tree it would drift
-# — three boundaries, one edited, nothing to notice. The ceiling genuinely differs per tree: the
-# protocol runs a fleet, the resolver runs a database and a function, the relayer runs one host.
 
 data "aws_iam_policy_document" "this" {
   statement {
@@ -23,8 +17,6 @@ data "aws_iam_policy_document" "this" {
     resources = ["*"]
   }
 
-  # A deploy role that can write IAM can widen itself. Role and policy creation stay with the
-  # hand-applied bootstrap; the deploy consumes what the bootstrap minted.
   statement {
     sid    = "DenyIamAndOrgWrites"
     effect = "Deny"

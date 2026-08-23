@@ -27,9 +27,7 @@ module "account" {
 }
 
 locals {
-  # Where this env lives, per infra/oxide/envs.json — the one file every root reads. The tfvars
-  # carry only the settings the bootstrap alone has.
-  env_config = jsondecode(file("${path.module}/../../../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 
@@ -44,8 +42,6 @@ data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# The state bucket is deliberately created before Terraform by bootstrap.sh.
-# This root owns only the read-only identity used by the plan workflow.
 module "github_oidc" {
   source       = "../../../../modules/github-oidc"
   account_id   = local.account_id
@@ -100,4 +96,3 @@ variable "oxide_repo" {
 output "ci_role_arn" {
   value = module.github_oidc.role_arns["ci-readonly"]
 }
-

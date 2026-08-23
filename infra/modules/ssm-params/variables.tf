@@ -1,5 +1,5 @@
 variable "env_name" {
-  description = "Environment slug. Parameter names are forced to `/oxide/<env>/<key>` so the IAM wildcard `arn:aws:ssm:*:*:parameter/oxide/<env>/*` always matches everything in one place."
+  description = "Environment slug used in /oxide/<env>/<key>."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env_name))

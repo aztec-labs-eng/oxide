@@ -1,5 +1,3 @@
-# Inputs for a signing-key registry. Identity values are account-level facts the org owns, not
-# something a caller can derive; each is a placeholder until the target account has it.
 
 variable "env_name" {
   description = "Logical env name (dev | staging | prod). Names the SSM tree the handles land in."
@@ -12,12 +10,12 @@ variable "account_id" {
 }
 
 variable "keys_manifest_path" {
-  description = "Path to the caller's keys/<env>.keys.yaml. Its absence is the per-env off switch — no manifest provisions nothing."
+  description = "Path to keys/<env>.keys.yaml; absence disables the registry."
   type        = string
 }
 
 variable "ssm_key_prefix" {
-  description = "Prefix under /oxide/<env>/ for the published handles, e.g. `keys` or `resolver/keys`. One prefix per layer is what keeps the layers' deploy roles apart."
+  description = "Layer-scoped SSM prefix for published key handles."
   type        = string
 }
 
@@ -73,7 +71,7 @@ variable "organization_id" {
 }
 
 variable "human_signer_role_arns" {
-  description = "Raw SSO role ARNs for the human path on non-A2 keys. A2 keys take declared signer ids instead."
+  description = "Human signer role ARNs for non-A2 keys."
   type        = list(string)
   default     = []
 }

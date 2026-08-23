@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Secret name. Convention: `oxide/<env>/<purpose>` (e.g. `oxide/dev/portal-deployer-key`). The slash-delimited prefix groups secrets in the Secrets Manager console and lets IAM policies wildcard on a path."
+  description = "Secret name using oxide/<env>/<purpose>."
   type        = string
   validation {
     condition     = can(regex("^oxide/[a-z][a-z0-9-]{0,30}/[a-z][a-z0-9/-]{0,200}$", var.name))

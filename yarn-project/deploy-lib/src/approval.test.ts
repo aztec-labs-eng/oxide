@@ -2,7 +2,6 @@ import { describe, expect, it } from '@jest/globals';
 
 import { approvalFor, approve, confirmPhrase } from './approval.js';
 
-/** Runs `fn` with stdin claiming to be, or not to be, a terminal. */
 async function withTty<T>(isTTY: boolean, fn: () => Promise<T>): Promise<T> {
   const original = process.stdin.isTTY;
   Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });

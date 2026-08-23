@@ -11,7 +11,6 @@ terraform {
 # Shared substrate for the per-version TEE fleets. A fleet is an Auto Scaling group of Nitro hosts
 # (one enclave per host) behind a per-version ALB + Fargate router, with a per-version registrar
 # Lambda that registers each new enclave on L1/L2 before it receives traffic. This module owns the
-# once-per-account pieces — everything IAM-shaped plus the env-wide network, container, and discovery
 # substrate:
 #
 #   - the private subnet tier + one NAT gateway: hosts and the registrar Lambda run there with no
@@ -28,7 +27,6 @@ terraform {
 #   - the L1 send-lock table (a DynamoDB lease per sender EOA; registrars serialize their
 #     registration txs on it).
 #
-# It does NOT create any per-version resource. The per-version deploy (enclave-fleet) creates the
 # launch template, ASG + lifecycle hooks, ALB/target group/listener, Cloud Map service, router ECS
 # service, and registrar Lambda — and the version teardown deletes them.
 
@@ -66,7 +64,6 @@ data "aws_subnets" "public" {
 # TEE hosts hold no public address and admit no inbound traffic: the only way to reach an enclave is
 # ALB -> router -> private IP. Their egress (ECR, S3, SSM, package mirrors) and the registrar
 # Lambda's (L1 RPC, Aztec node, CRS) go out through a single NAT gateway. One gateway, not one per
-# AZ: it is a per-env cost that must not scale with live versions, and an AZ-level outage on the
 # fleet is a capacity event the ASG already handles by replacement.
 
 data "aws_subnet" "nat_public" {
@@ -168,9 +165,6 @@ resource "aws_service_discovery_http_namespace" "fleet" {
 
 # ---------- Security groups ----------
 
-# Per-version ALBs share this SG. Plain HTTP: dev/staging are reached at the ALB's AWS DNS name
-# (no cert is possible for *.elb.amazonaws.com); prod adds an HTTPS listener + ACM cert when the
-# domain lands, at which point 443 joins this SG.
 resource "aws_security_group" "alb" {
   name        = "oxide-tee-fleet-alb-${var.env_name}"
   description = "Per-version TEE fleet ALBs"
@@ -544,7 +538,6 @@ resource "aws_iam_role_policy" "host_fleet" {
 # ---------- L1 send-lock table ----------
 
 # Lease table serializing L1 sends per sender EOA (items keyed by address). Every version's
-# registrar Lambda signs with the shared per-env key and holds its lease while registering.
 resource "aws_dynamodb_table" "l1_lock" {
   name         = "oxide-l1-lock-${var.env_name}"
   billing_mode = "PAY_PER_REQUEST"
@@ -637,14 +630,12 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
 
 # ---------- Alarm topic + registrar balance alarm ----------
 
-# All fleet alarms publish here: this one, and the per-version set the deploy creates (enclave-fleet / fleet-launch)
 # and teardown deletes.
 resource "aws_sns_topic" "fleet_alarms" {
   name = "oxide-tee-fleet-alarms-${var.env_name}"
   tags = var.tags
 }
 
-# The registrar key is shared by every version's registrar, so this gauge is env-level
 # (modules/otel-collector declares its version-free dimension set); the per-version fee-juice alarm
 # lives with the version. The balance only moves when a registrar spends, so datapoints are sparse:
 # ignore missing data and alarm on the latest reading.

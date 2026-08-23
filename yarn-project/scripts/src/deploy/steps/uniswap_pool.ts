@@ -50,7 +50,6 @@ export const STATE_VIEW_ABI = parseAbi(['function getLiquidity(bytes32 poolId) v
 export interface UniswapPoolOpts {
   env: Env;
   version: string;
-  /** Initial full-range liquidity in whole tokens per side. */
   tokens: bigint;
   plan?: boolean;
   yes?: boolean;
@@ -59,11 +58,6 @@ export interface UniswapPoolOpts {
   stateView?: string;
 }
 
-/**
- * Converge the testnet FPC funder's shared Uniswap v4 route. Pool identity comes from the env token and the
- * version's rollup fee asset, not the FPCFunder address, so a version redeploy is an on-chain no-op while the
- * pair remains the same. A changed token or fee asset naturally selects a new pool.
- */
 export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
   const { env, version } = opts;
   if (profileFor(env).l1Token !== 'deploy-test') {
@@ -98,7 +92,12 @@ export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
   const needsInitialization = await poolNeedsInitialization(publicClient, poolManager, poolKey, deployer as Address);
   const activeLiquidity = needsInitialization
     ? 0n
-    : await publicClient.readContract({ address: stateView, abi: STATE_VIEW_ABI, functionName: 'getLiquidity', args: [poolId] });
+    : await publicClient.readContract({
+        address: stateView,
+        abi: STATE_VIEW_ABI,
+        functionName: 'getLiquidity',
+        args: [poolId],
+      });
   const action = requiredUniswapPoolAction(needsInitialization, activeLiquidity);
 
   console.error(
@@ -243,10 +242,10 @@ export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
     }
   }
 
-  // At a 1:1 price a full-range position of liquidity L settles approximately L of each side; the 1% headroom
-  // covers rounding. No native currency is in this pool, so modifyLiquidities receives no ETH value.
   const amountMax = amount + amount / 100n;
-  const actions = encodePacked(['uint8', 'uint8'], [0x02, 0x0d]); // MINT_POSITION, SETTLE_PAIR
+  const mintPosition = 0x02;
+  const settlePair = 0x0d;
+  const actions = encodePacked(['uint8', 'uint8'], [mintPosition, settlePair]);
   const mintParams = encodeAbiParameters(
     [
       {
@@ -269,10 +268,7 @@ export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
     ],
     [poolKey, -FULL_RANGE_TICK, FULL_RANGE_TICK, amount, amountMax, amountMax, deployer as Address, '0x'],
   );
-  const settleParams = encodeAbiParameters(
-    [{ type: 'address' }, { type: 'address' }],
-    [poolKey[0], poolKey[1]],
-  );
+  const settleParams = encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [poolKey[0], poolKey[1]]);
   const unlockData = encodeAbiParameters(
     [{ type: 'bytes' }, { type: 'bytes[]' }],
     [actions, [mintParams, settleParams]],
@@ -301,12 +297,7 @@ export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
   );
 }
 
-function resolveAddress(
-  supplied: string | undefined,
-  chainId: string,
-  sepoliaDefault: Address,
-  flag: string,
-): Address {
+function resolveAddress(supplied: string | undefined, chainId: string, sepoliaDefault: Address, flag: string): Address {
   if (supplied) {
     return getAddress(supplied);
   }
@@ -316,7 +307,6 @@ function resolveAddress(
   throw new Error(`chain ${chainId} has no built-in --${flag}; pass --${flag} 0x… explicitly.`);
 }
 
-/** True when initialize would succeed; PoolAlreadyInitialized proves the key already exists. */
 async function poolNeedsInitialization(
   publicClient: ReturnType<typeof createPublicClient>,
   poolManager: Address,

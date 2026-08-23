@@ -16,31 +16,6 @@ import { preconditions as cutoverPreconditions, run as resolverCutover } from '.
 import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_record.js';
 import { preconditions as broadcasterPreconditions, run as sipaBroadcasterStep } from './steps/sipa_broadcaster.js';
 
-/**
- * The resolver deployable: the resolver's two halves, account-service, ENS, and the go-live. Its `apply`
- * runs once per environment; after that it only moves when a version goes live, and the cutover is the
- * go-live: until it runs, a deployed version has nothing pointing at it, and re-running it against the
- * previous version is the rollback.
- *
- *   oxide resolver apply   --env <name> [--only <step>] [--force]
- *   oxide resolver seed    --env <name> --aztec-node-url <url> [ENS flags]
- *   oxide resolver destroy --env <name> [--yes]
- *   oxide resolver cutover  --env <name> --version v4 [--plan]
- *
- * The relayer is a deployable of its own and has its own verbs, `oxide relayer apply|seed`.
- *
- * Steps: ens, sipa-broadcaster, resolver-record, services, publish-endpoints. The profile skips ens where the
- * env has no name of its own. `services` applies the `infra/resolver/services` Terraform root, records the
- * host and images it produced, and stages the units; the resolver watcher is staged *disabled* before the
- * first cutover and re-staged against whichever version is live after one. `publish-endpoints` announces this
- * unit's two endpoints into the env manifest and touches no other key in it.
- *
- * The two commands are cleanly split: `apply` builds images and applies Terraform, `cutover` does
- * neither — it re-points the record and restages the watcher from what `apply` recorded.
- *
- * Hand-run under an admin session today. `oxide-resolver-deploy` carries the grants for everything here.
- */
-
 const APPLY_STEPS = ['ens', 'sipa-broadcaster', 'resolver-record', 'services', 'publish-endpoints'] as const;
 type ApplyStep = (typeof APPLY_STEPS)[number];
 
@@ -48,7 +23,6 @@ function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
 }
 
-/** The steps a profile runs. Only ENS is optional — an env without a name of its own skips it. */
 function applyStepsFor(profile: EnvProfile): ApplyStep[] {
   return APPLY_STEPS.filter(s => s !== 'ens' || profile.doesEns);
 }
@@ -65,12 +39,6 @@ async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: Re
       await resolverSignupStep({ env, force });
       break;
     case 'services': {
-      // Images, then the stack that runs them, then the units on the host. The host and the images
-      // are recorded so a cutover can restage without re-applying the root.
-      //
-      // The resolver block comes from whichever version is live. Before the first cutover there is
-      // none and the watcher is staged disabled, which is correct; after one, staging without a
-      // block would install the watcher disabled and stop a running service.
       const staged = await applyResolverServicesStack(state, { force });
       await state.writeStagedServices(staged);
       const live = await state.getLiveVersion();
@@ -111,7 +79,6 @@ function selectApplySteps(args: readonly string[], profile: EnvProfile): ApplySt
   return [only as ApplyStep];
 }
 
-/** Declared per step; a step with none contributes nothing. `ens` reads what `resolver-record` reads. */
 function preconditionsFor(steps: readonly ApplyStep[], env: Env): StepPreconditions[] {
   return steps.flatMap((step): StepPreconditions[] => {
     if (step === 'ens') {
@@ -133,7 +100,6 @@ async function apply(argv: readonly string[]): Promise<void> {
 
   await preflight(preconditionsFor(steps, env), steps, { log });
 
-  // Surface the deployer address; it must be funded for anything that broadcasts.
   log(`deployer=${await deployerAddress(state)}`);
 
   for (const step of steps) {
@@ -144,14 +110,12 @@ async function apply(argv: readonly string[]): Promise<void> {
   log(`\nResolver apply complete for '${env}'.`);
 }
 
-/** The go-live flip, per version. The only user-visible state change in the estate. */
 async function cutover(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = requireVersionLabel(parseStringFlag(argv, 'version') ?? '');
   const plan = argv.includes('--plan');
   log(`\noxide resolver cutover: env=${env} version=${version}`);
 
-  // Preflight first: it is the pass that proves state is reachable at all, so anything reading state runs after it.
   const opts = { env, version, plan };
   await preflight([{ step: 'cutover', preconditions: cutoverPreconditions(opts) }], ['cutover'], { plan, log });
 
@@ -168,11 +132,6 @@ async function cutover(argv: readonly string[]): Promise<void> {
   }
 }
 
-/**
- * Tear the env's services root down. The ENS name, the resolver record and the env's contracts are not
- * touched: they are on chain or in a registry that outlives the compute, and destroying compute is the only
- * thing this unit created that can be destroyed.
- */
 async function destroy(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   log(`\noxide resolver destroy: env=${env}`);
@@ -183,5 +142,4 @@ async function destroy(argv: readonly string[]): Promise<void> {
   log(`\nResolver services destroyed on '${env}'. The record, the name and the contracts remain.`);
 }
 
-/** This group's verbs, routed by oxide_cli; `contracts` is its own orchestrator and joins the table there. */
 export const verbs = { seed: seedResolver, apply, cutover, destroy };

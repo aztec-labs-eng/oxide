@@ -1,53 +1,4 @@
 #!/usr/bin/env bash
-#
-# Deploy the shared, version-independent L1 contracts once per account and publish
-# their addresses to SSM, where every oxide version's per-version deploy reads them:
-#
-#   /oxide/<env>/l1/token-address        bridge underlying (deployed TestERC20, or --token-address on prod)
-#   /oxide/<env>/l1/test-token-address   legacy alias of token-address, still written on test envs
-#   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
-#   /oxide/<env>/l1/nitro-validator      NitroValidator
-#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
-#
-# Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
-# broadcasts real L1 transactions from the funded deployer EOA and verifies the
-# deployed source on the block explorer. It is idempotent on the SSM handles
-# above — re-running once they exist is a no-op unless you pass --force.
-#
-# Secret handling: the L1 RPC URL (carries a provider API key) and the Etherscan
-# key come from Secrets Manager and are passed to forge via the environment
-# (ETH_RPC_URL / ETHERSCAN_API_KEY), never argv.
-#
-# The deployer signs through KMS when the 30-keys stack has provisioned a key for
-# this env — forge's `--aws`, so no key material exists anywhere in the
-# run. Without one it falls back to Secrets Manager: the key is imported into an
-# ephemeral, password-protected forge keystore under a 0600 temp dir (shredded on
-# exit), appearing in a process's argv only for the sub-second `cast wallet
-# import`. Either way nothing sensitive lands in shell history or durable disk.
-#
-# Usage:
-#   deploy/contracts.sh [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
-#                        [--verify-only] [--no-verify] [--yes]
-#
-#     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
-#                      without one, e.g. a mock aggregator on a fresh local anvil)
-#     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
-#                      (symbol/decimals). Required on prod (e.g. DAI), rejected elsewhere
-#     --plan           dry run: report SSM state, build, run the guards + an in-memory
-#                      simulation, print what would be written — no broadcast, no writes
-#     --force          deploy even if the SSM handles already exist
-#     --verify-only    re-submit explorer verification for the addresses already in SSM
-#                      (recovery when a broadcast succeeded but a verify call flaked)
-#     --no-verify      skip explorer source verification and its Etherscan-key requirement.
-#                      Pair with the L1_RPC override for a local-anvil deploy: a dev chain
-#                      has no block explorer to verify against and no Secrets-Manager RPC.
-#     --yes            skip the typed confirmation before broadcasting
-#
-# Environment overrides:
-#   ENV_NAME      env to deploy (looked up in infra/oxide/envs.json)     (default: dev)
-#   AWS_PROFILE   AWS profile / SSO session                            (default: inherited)
-#   L1_RPC        L1 RPC URL to broadcast against, overriding the Secrets-Manager URL. Set it
-#                 (with --no-verify) to target a local anvil instead of the env's real chain.
 
 set -euo pipefail
 
@@ -66,10 +17,6 @@ export AWS_PAGER=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# Build everything the deploy needs, in dependency order: the yarn deps provide bb (@aztec/bb.js),
-# noir-projects writes the resolver_circuit vk, then l1-contracts' generate turns that vk into
-# ResolverVerifier.sol before the forge build. Mirrors the root bootstrap's build order; a bare
-# l1-contracts build alone fails at generate when the noir vk has not been produced yet.
 build_all() {
   "$L1_DIR/bootstrap.sh" deps
   "$REPO_ROOT/noir-projects/bootstrap.sh"
@@ -92,7 +39,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# prod binds to a seeded mainnet ERC20; every other env deploys its own TestERC20.
 if [ "$ENV_NAME" = "prod" ]; then
   DEPLOY_TOKEN=false
 else
@@ -107,30 +53,26 @@ if [ "$MODE" != "verify-only" ]; then
   fi
 fi
 
-# Where this env lives, per infra/oxide/envs.json — the one file every root, script and workflow
-# reads. The bootstrap tfvars carry only the settings the bootstrap alone has.
-ENVS_JSON="$INFRA_DIR/oxide/envs.json"
+CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
 
-# ---------- Preflight ----------
 
-for t in aws forge cast jq yarn openssl; do
+for t in aws forge cast jq yarn openssl yq; do
   command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
 done
-[ -f "$ENVS_JSON" ] || die "envs.json not found: $ENVS_JSON"
+[ -f "$CONFIG_FILE" ] || die "deploy config not found: $CONFIG_FILE"
 [ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
 
-ACCOUNT_ID="$(jq -re --arg e "$ENV_NAME" '.[$e].account_id' "$ENVS_JSON")" \
-  || die "no account_id for '${ENV_NAME}' in ${ENVS_JSON} (set ENV_NAME)."
-REGION="$(jq -re --arg e "$ENV_NAME" '.[$e].region' "$ENVS_JSON")" \
-  || die "no region for '${ENV_NAME}' in ${ENVS_JSON}."
+ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
+  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE} (set ENV_NAME)."
+REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
+  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
 export AWS_REGION="$REGION"
 
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${ENVS_JSON} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
-# ---------- Names ----------
 
 L1="/oxide/${ENV_NAME}/l1"
 TOKEN_PARAM="$L1/token-address"
@@ -147,19 +89,15 @@ KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 
-# Contract source ids (path:Name) for explorer verification.
 TOKEN_CONTRACT="node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/TestERC20.sol:TestERC20"
 CERT_CONTRACT="src/core/lib/CertManager.sol:CertManager"
 VALIDATOR_CONTRACT="src/core/lib/NitroValidator.sol:NitroValidator"
 
-# ---------- AWS helpers ----------
 
 ssm_get() { aws ssm get-parameter --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 ssm_put() { aws ssm put-parameter --name "$1" --value "$2" --type String --overwrite >/dev/null; }
 sm_get()  { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
 
-# Submit explorer verification for one contract. Soft-fails with a warning: a flaky explorer must
-# never abort the run (recover with --verify-only). Needs CHAIN_ID + ETHERSCAN_API_KEY set.
 verify_one() {
   local addr="$1" contract="$2"
   echo "== Verify ${contract} @ ${addr} =="
@@ -168,7 +106,6 @@ verify_one() {
     || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
 }
 
-# ---------- Read current SSM state ----------
 
 T="$(ssm_get "$TOKEN_PARAM")"
 [ -n "$T" ] || T="$(ssm_get "$LEGACY_TOKEN_PARAM")"
@@ -190,9 +127,6 @@ oxide shared L1 deploy
 
 EOF
 
-# =============================================================================
-#  verify-only
-# =============================================================================
 
 if [ "$MODE" = "verify-only" ]; then
   [ -n "$C" ] && [ -n "$V" ] || die "verify-only needs ${CERT_PARAM} + ${VALIDATOR_PARAM} set."
@@ -204,7 +138,6 @@ if [ "$MODE" = "verify-only" ]; then
   ETHERSCAN_API_KEY="$(sm_get "$ETHERSCAN_SECRET")"; export ETHERSCAN_API_KEY
   CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
 
-  # The token is only ours to verify when this script deployed it.
   if [ "$DEPLOY_TOKEN" = true ]; then
     [ -n "$T" ] || die "verify-only needs ${TOKEN_PARAM} set."
     verify_one "$T" "$TOKEN_CONTRACT"
@@ -216,9 +149,6 @@ if [ "$MODE" = "verify-only" ]; then
   exit 0
 fi
 
-# =============================================================================
-#  Idempotency gate (deploy / plan)
-# =============================================================================
 
 if [ "$present" -eq 4 ] && [ "$FORCE" != true ]; then
   cat <<EOF
@@ -236,16 +166,11 @@ if [ "$present" -ne 0 ] && [ "$present" -ne 4 ] && [ "$FORCE" != true ]; then
   die "partial state: ${present}/4 ${L1}/* handles set. Resolve by hand (clear the stale ones or pass --force); refusing to half-deploy."
 fi
 
-# ---------- Build ----------
 
 echo "== Build =="
 build_all
 
-# ---------- Fetch inputs (RPC + Etherscan via env; key handled below) ----------
 
-# RPC: an explicit L1_RPC override (local-anvil mode) wins over the Secrets-Manager URL, which carries a
-# provider API key and points at the env's real chain. The foundry `l1` alias resolves L1_RPC_URL, so
-# exporting it here is enough to redirect every `--rpc-url l1` below.
 if [ -n "$RPC_OVERRIDE" ]; then
   L1_RPC_URL="$RPC_OVERRIDE"; export L1_RPC_URL
   echo "RPC override: broadcasting against ${L1_RPC_URL} (not ${RPC_SECRET})."
@@ -254,17 +179,12 @@ else
   [ -n "$L1_RPC_URL" ] || die "empty ${RPC_SECRET} — seed it with deploy/secrets.sh."
 fi
 
-# The Etherscan key is needed only to verify deployed source; --no-verify skips both the fetch and the
-# requirement (a local anvil has no explorer).
 if [ "$VERIFY" = true ]; then
   ETHERSCAN_API_KEY="$(sm_get "$ETHERSCAN_SECRET")"; export ETHERSCAN_API_KEY
   [ -n "$ETHERSCAN_API_KEY" ] || die "empty ${ETHERSCAN_SECRET} — seed it with deploy/secrets.sh."
 fi
 
-# ---------- Chain-id guard ----------
 
-# The guard pins the configured RPC to the env's expected chain. An explicit L1_RPC override is a
-# deliberate "point somewhere else" (local anvil), so the SSM chain-id guard does not apply there.
 CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
 if [ -z "$RPC_OVERRIDE" ]; then
   EXPECTED_CHAIN_ID="$(ssm_get "$CHAINID_PARAM")"
@@ -273,9 +193,7 @@ if [ -z "$RPC_OVERRIDE" ]; then
     || die "chain-id guard: RPC reports ${CHAIN_ID}, but ${CHAINID_PARAM}=${EXPECTED_CHAIN_ID}. Wrong RPC for ${ENV_NAME}."
 fi
 
-# ---------- Price feed ----------
 
-# One canonical Chainlink ETH/USD proxy per chain; --price-feed overrides for chains without one.
 if [ -z "$PRICE_FEED" ]; then
   case "$CHAIN_ID" in
     1)        PRICE_FEED="0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" ;;
@@ -283,16 +201,13 @@ if [ -z "$PRICE_FEED" ]; then
     *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
   esac
 fi
-# Catch misconfigured price feeds for the subisdy managers.
 if [ -z "$RPC_OVERRIDE" ]; then
   (cd "$L1_DIR" && cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
     || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."
 fi
 echo "Price feed: ${PRICE_FEED}"
 
-# ---------- Seeded-token sanity check (prod) ----------
 
-# Catch a mistyped --token-address before anything is published: the address must answer as an ERC20.
 if [ "$DEPLOY_TOKEN" = false ]; then
   TOKEN_SYMBOL="$(cd "$L1_DIR" && cast call "$TOKEN_ADDRESS" 'symbol()(string)' --rpc-url l1)" \
     || die "--token-address ${TOKEN_ADDRESS} does not answer symbol() on chain ${CHAIN_ID}."
@@ -301,15 +216,6 @@ if [ "$DEPLOY_TOKEN" = false ]; then
   echo "Seeded token: ${TOKEN_ADDRESS} (symbol=${TOKEN_SYMBOL}, decimals=${TOKEN_DECIMALS})"
 fi
 
-# ---------- Resolve the deployer signer ----------
-#
-# KMS when the 30-keys stack has published a deployer key for this env, the ephemeral
-# keystore otherwise. Both paths stay until the whole estate has moved, so an account without the
-# keys stack applied still deploys. On the KMS path nothing materialises key material: forge signs
-# through `--aws` (present in the pinned v1.4.1) and KEY_SECRET is never read.
-#
-# The address comes from SSM, because --sender is needed before any signature exists. If it
-# disagrees with the key, forge simulates as one address and broadcasts as another.
 
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
@@ -338,7 +244,6 @@ else
   SIGNER_DESC="an ephemeral keystore"
 fi
 
-# ---------- Funding guard ----------
 
 BAL="$(cd "$L1_DIR" && cast balance "$DEPLOYER_ADDR" --rpc-url l1)"
 [ "$BAL" != "0" ] || die "deployer ${DEPLOYER_ADDR} has zero balance on chain ${CHAIN_ID}. Fund it (faucet for testnets)."
@@ -351,7 +256,6 @@ Ready to deploy.
   verify   : $( [ "$VERIFY" = true ] && echo "yes (Etherscan V2)" || echo "no (--no-verify)" )
 EOF
 
-# ---------- Plan: simulate only, stop before broadcast ----------
 
 if [ "$MODE" = "plan" ]; then
   echo
@@ -367,7 +271,6 @@ EOF
   exit 0
 fi
 
-# ---------- Confirm ----------
 
 if [ "$AUTO_YES" != "true" ]; then
   echo
@@ -375,19 +278,14 @@ if [ "$AUTO_YES" != "true" ]; then
   [ "$reply" = "$ENV_NAME" ] || die "aborted (got '${reply}')."
 fi
 
-# ---------- Broadcast ----------
 
-# --sender pins msg.sender to the deployer EOA so the token owner/minter is a real,
-# signable address (not forge's keyless default sender).
 echo "== Broadcast =="
 (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
   --sig "deployVersionIndependentContracts()" \
   --rpc-url l1 "${SIGNER_ARGS[@]}" \
   --sender "$DEPLOYER_ADDR" --broadcast)
 
-# ---------- Capture deployed addresses from the broadcast record ----------
 
-# forge names the record after the --sig entrypoint, not `run`.
 RUN_LATEST="$L1_DIR/broadcast/DeployOxide.s.sol/${CHAIN_ID}/deployVersionIndependentContracts-latest.json"
 [ -f "$RUN_LATEST" ] || die "broadcast record not found at ${RUN_LATEST}."
 
@@ -400,7 +298,6 @@ while IFS=$'\t' read -r name addr; do
   esac
 done < <(jq -r '.transactions[] | select(.transactionType=="CREATE") | [.contractName, .contractAddress] | @tsv' "$RUN_LATEST")
 
-# A seeded token never appears in the broadcast record — publish the checked --token-address.
 if [ "$DEPLOY_TOKEN" = false ]; then
   T="$TOKEN_ADDRESS"
 fi
@@ -409,19 +306,16 @@ for pair in "token:$T" "CertManager:$C" "NitroValidator:$V"; do
   [ -n "${pair#*:}" ] || die "could not read ${pair%%:*} address from ${RUN_LATEST}."
 done
 
-# ---------- Publish to SSM ----------
 
 echo "== Publish to SSM =="
 ssm_put "$TOKEN_PARAM" "$T"
 if [ "$DEPLOY_TOKEN" = true ]; then
-  # Legacy alias older tooling still reads.
   ssm_put "$LEGACY_TOKEN_PARAM" "$T"
 fi
 ssm_put "$CERT_PARAM" "$C"
 ssm_put "$VALIDATOR_PARAM" "$V"
 ssm_put "$PRICE_FEED_PARAM" "$PRICE_FEED"
 
-# ---------- Verify (after publish: a flaky explorer must not lose the SSM record) ----------
 
 if [ "$VERIFY" = true ]; then
   if [ "$DEPLOY_TOKEN" = true ]; then

@@ -30,20 +30,6 @@ import { retryUntilConsistent } from '../lib/poll_consistency.js';
 import { getJson, postJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
 import { webAuthnSign } from '../lib/webauthn.js';
 
-/**
- * Register `<alias>.<envDomain>` for an existing account:
- *   1. derive a secp256k1 bootstrap key from the account's master secret,
- *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
- *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
- *      signs (which retires that key),
- *   3. get the domain owner's NameClaim, build the AccountRegistry `userSignup` as an `account.execute`
- *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
- *
- * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
- * if the name already resolves to this account).
- *
- *   ops:register-name --env dev --alias alice
- */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];

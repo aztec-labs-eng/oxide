@@ -50,7 +50,7 @@ async function main() {
   const info = await node.getNodeInfo();
   const chain = createEthereumChain([config.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([config.ethereumHost()], await config.l1Account(), chain);
-  const l1Public = createPublicClient({ chain, transport: http(config.ethereumHost()) }); // ccipRead on (default)
+  const l1Public = createPublicClient({ chain, transport: http(config.ethereumHost()) });
   const registry = config.accountRegistryAddress();
   const token = config.tokenAddress();
 

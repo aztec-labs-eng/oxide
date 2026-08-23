@@ -67,12 +67,6 @@ async function fleetSealTargets(url: string, env: Env, version: string): Promise
   return await Promise.all(addresses.map(address => fetchSealTarget(url, address)));
 }
 
-/**
- * Replays a fabricated corpus against a TEE fleet at fixed arrival rates and reports latency + verdict breakdown
- * per step. Rotates through histories, variants and enclaves (the fleet from Cloud Map with
- * --env, else whichever enclave answered the attestation fetch), sealing each request fresh for
- * the enclave it is pinned to.
- */
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -84,7 +78,7 @@ async function main() {
       'max-in-flight': { type: 'string', default: '256' },
       'prepare-depth': { type: 'string', default: '16' },
       out: { type: 'string' },
-      'env': { type: 'string' },
+      env: { type: 'string' },
       version: { type: 'string' },
     },
   });
@@ -127,9 +121,7 @@ async function main() {
       `~${(corpus.manifest.approxRequestBytes / 1024).toFixed(0)}KB/request, portal ${JSON.stringify(corpus.manifest.portalContext)}`,
   );
 
-  const targets = env
-    ? await fleetSealTargets(url, env, values.version!)
-    : [await fetchSealTarget(url)];
+  const targets = env ? await fleetSealTargets(url, env, values.version!) : [await fetchSealTarget(url)];
   console.log(`target ${url}: sealing for ${targets.length} enclave(s): ${targets.map(t => t.teeAddress).join(', ')}`);
 
   let cursor = 0;

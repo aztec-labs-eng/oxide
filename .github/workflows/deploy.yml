@@ -1,19 +1,10 @@
 name: deploy
 
-# Per-version protocol deploy (unit 2). A thin wrapper around `oxide version deploy` — the exact
-# entrypoint a laptop runs. workflow_dispatch picks the env + version + ref; the
-# `<env>` GitHub Environment gates the run and binds the OIDC token to that
 # account's scoped `oxide-deploy` role (each Environment carries its own
 # AWS_DEPLOY_ROLE_ARN variable). CI adds only authentication + a clean toolchain;
 # every deploy decision lives in the typed orchestrator
-# (yarn-project/scripts/dest/deploy/oxide_cli.js), which `oxide` execs directly.
-#
-# This run is not a go-live. It stands the version up, smoke-tests it and publishes its
-# manifest entry; nothing points at it until `oxide resolver cutover` runs, which is
-# deliberately not automated here.
 #
 # Prerequisite: the version must already be seeded once via
-#   oxide version seed --env <e> --version <v> --aztec-node-url … --fpc-beneficiary 0x…
 
 on:
   workflow_dispatch:
@@ -43,7 +34,6 @@ permissions:
   packages: read # @aztec-labs-eng/kms-signer, resolved by deploy/build.sh's yarn install
 
 concurrency:
-  # Serialize deploys of the same env+version; let other combinations run concurrently.
   group: deploy-${{ inputs.env }}-${{ inputs.version }}
   cancel-in-progress: false
 
@@ -51,7 +41,6 @@ env:
   AWS_REGION: us-east-1
   # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
   AZTEC_VERSION: "5.2.0"
-  # yarn-project/.yarnrc.yml reads this for the @aztec-labs-eng scope on GitHub Packages.
   GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
@@ -73,11 +62,6 @@ jobs:
         with:
           version: v1.4.1
 
-      # The fleet and env stacks are Terraform roots the deploy applies. Pinned to the
-      # same minor as infra/.terraform-version and the bootstrap's required_version — a newer CLI
-      # writes state the hand-applied bootstrap cannot read back.
-      # terraform_wrapper:false matters: the wrapper decorates stdout, and deploy/terraform.sh returns
-      # `terraform output -json` on stdout for the orchestrator to parse.
       - name: Install terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -109,15 +93,12 @@ jobs:
           done
 
       # OIDC -> the scoped, non-admin oxide-deploy role. Each GitHub Environment sets
-      # the AWS_DEPLOY_ROLE_ARN variable to /oxide/<env>/shared/deploy-role-arn's value.
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
 
-      # The build is a prerequisite, not a deploy step: it takes no environment, and the deploy checks
-      # the digest it records rather than rebuilding. Explicit here so the log shows which of the two failed.
       - name: Build
         run: ./oxide build
 

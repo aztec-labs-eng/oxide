@@ -1,5 +1,3 @@
-# The deploy reads these back and writes the ones the protocol cares about into the version's SSM
-# scope (enclave-url, fleet) — SSM stays the runtime contract, this root stays its producer.
 
 output "enclave_url" {
   description = "Public RPC endpoint for the version's fleet, published to clients as the enclave URL."
@@ -12,7 +10,7 @@ output "asg_name" {
 }
 
 output "fleet" {
-  description = "The version's fleet handles, recorded in SSM so ops tooling and teardown can find them without a plan."
+  description = "Version fleet handles for SSM publication."
   value = {
     asgName             = aws_autoscaling_group.fleet.name
     launchTemplateId    = aws_launch_template.fleet.id

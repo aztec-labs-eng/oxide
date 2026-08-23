@@ -17,7 +17,7 @@ variable "purpose" {
 }
 
 variable "bucket_name" {
-  description = "S3 bucket name. Convention: `oxide-<purpose>-<env>-<account-id>`. The S3 namespace is global and an env name is not, so two accounts standing up a `dev` collide on any name without the account in it — which is why the state and EIF buckets already carry it."
+  description = "Globally unique bucket name, normally including purpose, environment, and account."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,61}[a-z0-9]$", var.bucket_name))

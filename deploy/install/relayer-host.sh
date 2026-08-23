@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-#
-# Stages the version's relayer onto the host `infra/relayer` created: writes its env and unit over SSM
-# and starts the oxide-relayer service. The image arrives already built (deploy/build/relayer-image.sh)
-# and the host already exists; this script creates neither.
-#
-# One host per version, so relayers for two versions run side by side during a migration, and the
-# version teardown destroys it. The host is egress-only — no EIP, no ports, no health gate.
-#
-# All inputs arrive via env (the TS step resolves them from SSM + Secrets Manager); diagnostics go to
-# stderr. Inputs:
-#   ENV_NAME                env name (default dev)
-#   VERSION                 the per-version slot id (e.g. v4)
-#   RELAYER_IMAGE           fully-qualified image URI, from deploy/build/relayer-image.sh
-#   INSTANCE_ID             the relayer host, from infra/relayer's output
-#
-# relayer env (written into /etc/default/oxide-relayer):
-#   OXIDE_ENV_MANIFEST_URL OXIDE_VERSION L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY
-#   OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER
-#   [OXIDE_RELAYER_STATE_PATH] [OXIDE_RELAYER_PROVER_NODE_URL]
-#   plus the optional OXIDE_RELAYER_* tuning passthroughs below.
 
 set -euo pipefail
 
@@ -40,10 +20,7 @@ for t in aws jq; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
 
-# ---------- Wait for the host Terraform created ----------
 
-# A freshly-created instance is `running` before its SSM agent has checked in, and every command below
-# goes over SSM. Terraform returns as soon as the instance is running, so the wait is here.
 oxide::log "Waiting for ${INSTANCE_ID} to register with SSM..."
 aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
 ssm_online=
@@ -60,7 +37,6 @@ oxide::log "Waiting for host provisioning (cloud-init + docker)..."
 oxide::wait_host_provisioned "$INSTANCE_ID" docker \
   || oxide::die "host ${INSTANCE_ID} did not finish provisioning (cloud-init/docker) in time."
 
-# ---------- Build the relayer env body ----------
 
 RELAYER_STATE_PATH="${OXIDE_RELAYER_STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
 relayer_env="$(cat <<EOF
@@ -103,7 +79,6 @@ ${optional}=${!optional}"
   fi
 done
 
-# ---------- Stage over SSM (egress-only: no health port) ----------
 
 oxide::log "== Stage relayer on ${INSTANCE_ID} (start now) =="
 oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-relayer "$RELAYER_IMAGE" \

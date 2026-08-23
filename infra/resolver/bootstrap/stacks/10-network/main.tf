@@ -2,9 +2,6 @@ locals {
   name_prefix = "resolver-${var.env_name}"
 }
 
-# One VPC for the whole resolver: the gateway's Lambda ENIs and the stores in the private subnets,
-# the service host in a public one. Nothing here peers to anything — the host moved in, so the two
-# halves of the resolver reach each other over internal wiring.
 module "vpc" {
   source     = "../../../../modules/vpc"
   name       = local.name_prefix

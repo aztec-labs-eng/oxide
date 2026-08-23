@@ -19,18 +19,6 @@ import { mirrorOperatorFromSsm } from '../../lib/operator_alias.js';
 import type { StepOpts } from '../cli_args.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
-/**
- * The L2 half of the per-version deploy: this version's L2 `OxideToken`, bound to the already-deployed L1
- * portal and mirroring the L1 underlying's name/symbol/decimals, then `portal.initialize(l2Token)` to close
- * the binding from the other side. Every L2 tx here is paid from the sender's own bridged fee-juice balance.
- * The L1 tuple is deployed in forge by the portal-contracts step.
- *
- * Ledgered on the portal it binds and the rollup version it bakes into its domain separator: `initialize` is
- * one-shot per portal, so the task must not re-run for the same binding, and must re-run for a new one.
- *
- *   --env dev --version v4 [--force] [--plan]
- *       portal address comes from /oxide/<env>/versions/v4/portal via hydrate.
- */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -42,9 +30,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forEnv(env, version);
 
-  // Needs the L1 portal from the portal-contracts step. Skipped under --plan: the portal-contracts plan path only
-  // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
-  // has none yet.
   if (!plan && !(await state.hasPortal())) {
     throw new Error(`no portal for '${version}' — run the portal-contracts step first.`);
   }
@@ -58,9 +43,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  // Both inputs come from SSM rather than the live node: the ledger re-runs a task whenever its inputs move,
-  // so a live-discovered value here would re-deploy the token on every rollup-version wobble.
-  // `aztec-deployment` is what portal-contracts recorded the portal as bound to.
   const ledger = versionLedger(state);
   const tokenInputs = {
     portal: (await state.getPortal()) ?? '',
@@ -74,25 +56,17 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
   const config = await hydrateProcessEnvFor(env, version);
-  // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
   const expectedRollupVersion = config.l2RollupVersion || undefined;
 
-  // `initialize` needs the portal handle.
   const ctx = await setupContext({ l1: true, portal: true });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
-  // Every L2 tx here is sent from the version's `operator-<version>` account, which the l2-contracts step's
-  // `ensure_l2_account` run pinned in SSM and bridged fee juice to. Mirror it locally first so this
-  // step reuses that funded account instead of generating a second one under the same alias.
   const senderAlias = await mirrorOperatorFromSsm(env, version);
   console.log(`Loading L2 ${senderAlias} alias...`);
   const deployer = await getOrCreateAccount(senderAlias, ctx);
 
   const tokenClaim = needToken ? await ledger.claim('deploy-l2-token', tokenInputs, { force }) : undefined;
   if (tokenClaim) {
-    // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
-    // separator, so a portal bound to a stale rollup can't talk to its own L2 token. Refuse to
-    // proceed when a pinned version has drifted from what the live node reports.
     if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
       throw new Error(
         `Aztec node rollupVersion=${ctx.info.rollupVersion} ≠ pin ${expectedRollupVersion}. ` +
@@ -101,7 +75,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    // The L2 token mirrors the L1 underlying's metadata, read from the chain.
     const underlying = tokenAddress();
     const [name, symbol, decimals] = await Promise.all([
       ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'name' }),
@@ -123,9 +96,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
     console.log('Initializing L1 portal with the L2 token address...');
-    // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a
-    // revert fails the step here rather than silently recording a fresh L2 token against a portal
-    // still bound to an earlier one.
     const { txHash: initTxHash } = await expectL1Success(
       'portal.initialize',
       ctx.portal.initialize(l2Token.address.toField(), { waitForReceipt: true }),
@@ -134,8 +104,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     const l2TokenAddress = l2Token.address.toString();
     await state.setL2Token(l2TokenAddress);
-    // The portal goes in the outputs too, so a later step can check the recorded token belongs to the
-    // portal it is about to wire something to, rather than only that a token exists.
     await tokenClaim.complete({ l2Token: l2TokenAddress, portal: tokenInputs.portal });
     console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
   } else {
@@ -143,7 +111,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 }
 
-/** The portal comes from portal-contracts; the pin is external and is the one that has silently produced a dead token. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
@@ -153,8 +120,6 @@ export function preconditions(opts: StepOpts): Precondition[] {
       check: async () => ((await state.hasPortal()) ? undefined : `no portal for '${opts.version}'.`),
     },
     {
-      // Advisory: the bridge only runs when the version's L2 operator account is not yet live on the
-      // rollup, and `ensureFeeJuice` blocks on the same shortfall before it broadcasts anything.
       name: 'deployer-holds-fee-asset',
       severity: 'advisory',
       check: async () => {

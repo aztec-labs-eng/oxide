@@ -14,12 +14,6 @@ import {
   validateClaimFpcInputs,
 } from './claim_fpc.js';
 
-/**
- * The live zkmoney testnet + mainnet ClaimFPC, cross-checked against their own
- * `getContractInstanceFromInstantiationParams` on aztec 5.2.0 and against `CLAIM_FPC_ADDRESS_PINS`. If
- * this stops matching, oxide and zkmoney have diverged on the address preimage and every derived
- * beneficiary is wrong.
- */
 const PINNED = {
   classId: '0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69',
   passwordHash: '0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c',
@@ -35,9 +29,7 @@ const BINDING: ClaimFpcBinding = {
   domainOwner: '0xcFFD626BAd048A0ccf59A712B2F1A05F62b47A8E',
 };
 
-/** Today's shape: zkmoney owns the salt, so it arrives seeded alongside their two values. */
 const SEEDED = { classId: PINNED.classId, passwordHash: PINNED.passwordHash, salt: PINNED.saltV3 };
-/** The destination: no seeded salt, so `saltFor` mints one. */
 const DERIVED = { classId: PINNED.classId, passwordHash: PINNED.passwordHash };
 
 async function mintedRecord(inputs: ClaimFpcInputs = SEEDED, binding = BINDING): Promise<ClaimFpcRecord> {
@@ -52,23 +44,12 @@ describe('deriveBeneficiary', () => {
     );
   });
 
-  it('moves with the salt', async () => {
-    const v4 = Fr.fromHexString('0x636c61696d5f6670635f7634');
-    expect(await deriveBeneficiary(PINNED.classId, PINNED.passwordHash, v4)).not.toBe(PINNED.addressV3);
-  });
-
-  it('moves with the class id', async () => {
-    const other = `0x${'07'.repeat(32)}`;
-    expect(await deriveBeneficiary(other, PINNED.passwordHash, Fr.fromHexString(PINNED.saltV3))).not.toBe(
-      PINNED.addressV3,
-    );
-  });
-
-  it('moves with the password hash', async () => {
-    const other = `0x${'09'.repeat(32)}`;
-    expect(await deriveBeneficiary(PINNED.classId, other, Fr.fromHexString(PINNED.saltV3))).not.toBe(
-      PINNED.addressV3,
-    );
+  it.each([
+    ['salt', PINNED.classId, PINNED.passwordHash, '0x636c61696d5f6670635f7634'],
+    ['class id', `0x${'07'.repeat(32)}`, PINNED.passwordHash, PINNED.saltV3],
+    ['password hash', PINNED.classId, `0x${'09'.repeat(32)}`, PINNED.saltV3],
+  ])('moves with the %s', async (_name, classId, passwordHash, salt) => {
+    expect(await deriveBeneficiary(classId, passwordHash, Fr.fromHexString(salt))).not.toBe(PINNED.addressV3);
   });
 });
 
@@ -140,7 +121,13 @@ describe('resolveClaimFpc with a seeded salt', () => {
   it('tolerates a re-seeded salt that widened to 32 bytes', async () => {
     const existing = await mintedRecord();
     const padded = { ...SEEDED, salt: existing.salt };
-    const decision = await resolveClaimFpc({ existing, inputs: padded, binding: BINDING, rotate: false, env: 'staging' });
+    const decision = await resolveClaimFpc({
+      existing,
+      inputs: padded,
+      binding: BINDING,
+      rotate: false,
+      env: 'staging',
+    });
     expect(decision.action).toBe('reuse');
   });
 
@@ -260,7 +247,7 @@ describe('resolveClaimFpc with a derived salt', () => {
 });
 
 describe('validateBinding', () => {
-  it('refuses a zero account factory rather than welding it into a one-shot config', async () => {
+  it('refuses a zero account factory and names its seed slot', async () => {
     await expect(
       resolveClaimFpc({
         inputs: SEEDED,
@@ -268,17 +255,6 @@ describe('validateBinding', () => {
         rotate: false,
         env: 'prod',
       }),
-    ).rejects.toThrow(/accountFactory is the zero address/);
-  });
-
-  it('names the seed slot, since that is the fix on a profile with no account abstraction', async () => {
-    await expect(
-      resolveClaimFpc({
-        inputs: SEEDED,
-        binding: { ...BINDING, accountFactory: `0x${'00'.repeat(20)}` },
-        rotate: false,
-        env: 'prod',
-      }),
-    ).rejects.toThrow(/seed resolver\/account-factory/);
+    ).rejects.toThrow(/accountFactory is the zero address.*seed resolver\/account-factory/s);
   });
 });

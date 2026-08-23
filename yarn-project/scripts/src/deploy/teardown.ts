@@ -18,26 +18,6 @@ import { runTerraform } from './terraform.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
-/**
- * Tear down a version's fleet + hosts for a clean rebuild. Deletes the per-version fleet resources
- * (ASG + launch template, ALB, router service, registrar Lambda + rule, Cloud Map service) and the
- * version's relayer host (whose SQLite state dies with it) — two roots under one version prefix, so
- * two destroys — then terminates any straggler instances tagged `Name=oxide-tee-<env>-<version>-host`
- * or `Name=oxide-relayer-<env>-<version>-host`, and clears
- * the fleet-derived version SSM outputs (enclave-url, pcr0, fleet) so the next deploy re-creates the
- * fleet instead of treating the dead one as live. Orphaned L1 TEE registrations are harmless — their
- * keys died with enclave memory. The version's relayer key + address are seed inputs and survive
- * teardown, so a redeploy reuses the same funded signer.
- *
- * Also clears the version's L2 operator (SSM params + the on-disk `.accounts` file) so the next deploy
- * redeploys a fresh one. This is required, not just tidy: the deploy uses an ephemeral PXE, which
- * cannot recover a prior-run account's signing_public_key note from chain, so reusing the operator
- * would fail register with "Failed to get a note". A fresh operator is deployed in-run.
- *
- * Standard teardown leaves the L1/L2 outputs (portal, l2-token, verifiers, aztec-deployment) in place —
- * they're host-independent. `--complete` additionally clears them and the L1 task ledger, for a from-scratch
- * redeploy of the whole version.
- */
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
   const state = await withVersionState(args, {
@@ -63,9 +43,6 @@ export async function teardown(args: readonly string[]): Promise<void> {
   if (fleet) {
     destroyVersionStack(state.env, a.version, fleet.eifSha256);
   }
-  // The relayer is a separate root under the same version prefix. Destroyed unconditionally where the
-  // profile runs one: unlike the fleet there is no recorded output to test, and a destroy against a
-  // root that was never applied is a no-op.
   if (profileFor(state.env).requiresRelayer) {
     destroyRelayerStack(state.env, a.version);
   }
@@ -81,8 +58,6 @@ export async function teardown(args: readonly string[]): Promise<void> {
     console.log(`cleared ${name}`);
   }
 
-  // The ledger gates the L1 tasks that wrote those outputs, so it has to go with them. Left behind, the next
-  // deploy would skip a task whose addresses this teardown just cleared.
   if (a.complete) {
     for (const task of await versionLedger(state).clear()) {
       console.log(`cleared ledger/${task}`);
@@ -99,14 +74,6 @@ export async function teardown(args: readonly string[]): Promise<void> {
   console.log(`Teardown complete for '${a.version}'.`);
 }
 
-/**
- * Destroy the version's `infra/oxide/version` stack.
- *
- * Terraform evaluates every variable on a destroy even though nothing is built from them, so the
- * artifact inputs are supplied as placeholders — the EIF digest from the recorded fleet (it is the
- * one with a format validation), empty strings for the rest. Fleet sizing comes from the profile as
- * usual, so nothing here can disagree with what the apply used.
- */
 function destroyVersionStack(env: string, version: string, eifSha256: string): void {
   const profile = profileFor(env as Parameters<typeof profileFor>[0]);
   runTerraform({
@@ -115,45 +82,35 @@ function destroyVersionStack(env: string, version: string, eifSha256: string): v
     version,
     action: 'destroy',
     vars: {
-      env_name: env,
-      version_name: version,
-      instance_type: profile.teeFleet.instanceType,
-      max_size: profile.teeFleet.maxSize,
-      min_capacity: profile.teeFleet.minCapacity,
-      router_count: profile.teeFleet.routerCount,
-      drain_grace_seconds: profile.teeFleet.drainGraceSeconds,
-      deregister_settle_seconds: profile.teeFleet.deregisterSettleSeconds,
-      fee_juice_low_threshold: profile.teeFleet.feeJuiceLowThreshold,
-      eif_s3_key: '',
-      eif_sha256: eifSha256,
-      bundle_s3_key: '',
-      proxy_image: '',
-      router_image: '',
-      registrar_image: '',
+      'env_name': env,
+      'version_name': version,
+      'instance_type': profile.teeFleet.instanceType,
+      'max_size': profile.teeFleet.maxSize,
+      'min_capacity': profile.teeFleet.minCapacity,
+      'router_count': profile.teeFleet.routerCount,
+      'drain_grace_seconds': profile.teeFleet.drainGraceSeconds,
+      'deregister_settle_seconds': profile.teeFleet.deregisterSettleSeconds,
+      'fee_juice_low_threshold': profile.teeFleet.feeJuiceLowThreshold,
+      'eif_s3_key': '',
+      'eif_sha256': eifSha256,
+      'bundle_s3_key': '',
+      'proxy_image': '',
+      'router_image': '',
+      'registrar_image': '',
     },
   });
 }
 
-/**
- * Destroy the version's `infra/relayer` stack — the relayer host, whose SQLite store dies with it.
- *
- * Its own root because the relayer belongs to the resolver unit; the state key sits under the
- * version prefix, so this is the second destroy the one teardown has to make.
- */
 function destroyRelayerStack(env: string, version: string): void {
   runTerraform({
     root: 'relayer',
     env,
     version,
     action: 'destroy',
-    vars: { env_name: env, version_name: version },
+    vars: { 'env_name': env, 'version_name': version },
   });
 }
 
-/**
- * A teardown always asks, whatever the environment approves for a deploy: a disposable env is disposable, and
- * that is the argument for tearing it down rather than for doing so unasked.
- */
 async function confirmOrAbort(a: TeardownArgs): Promise<void> {
   if (a.yes) {
     return;

@@ -2,11 +2,6 @@ import { type Env, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import type { EnvProfile } from '@oxide/deploy-lib/env_profile.js';
 
 /**
- * Pure argument parsing for the per-version protocol deploy (`oxide version deploy`). Kept free of the
- * heavy step-module imports so it can be unit-tested in isolation.
- */
-
-/**
  * Validate a version label. It's interpolated into SSM paths and the EC2 host Name tag, so keep it
  * DNS/tag-safe: lowercase [a-z0-9-], starting with a letter, ≤31 chars (e.g. v4).
  */
@@ -17,13 +12,6 @@ export function requireVersionLabel(version: string): string {
   return version;
 }
 
-/**
- * The full per-version step sequence, in dependency order. The build is not in it: artifacts are a function
- * of the source, not of a version, so `oxide build` produces them once and a deploy consumes the digest. Nothing outward-facing is in it: the relayer
- * host and the resolver cutover belong to the resolver unit, so a version deploy stands its
- * protocol up, proves it with the smoke test, publishes it, and remains invisible until something points
- * at it.
- */
 export const STEPS = [
   'portal-contracts',
   'l2-contracts',
@@ -39,8 +27,6 @@ export type Step = (typeof STEPS)[number];
  *  broadcast, stage or publish for real. */
 const PLAN_CAPABLE: readonly Step[] = ['portal-contracts', 'l2-contracts', 'fund-subsidies'];
 
-/** The step sequence an env's profile runs. Subsidy funding mints the TestERC20, so it only
- *  runs where the deploy owns the token; everything else is uniform. */
 export function stepsFor(profile: EnvProfile): Step[] {
   return STEPS.filter(s => s !== 'fund-subsidies' || profile.l1Token === 'deploy-test');
 }
@@ -57,7 +43,6 @@ function requireFlag(args: readonly string[], name: string): string {
 
 export interface DeployArgs {
   version: string;
-  /** One step, for the orchestrator to drive a single graph node. Resuming a range is `oxide env apply --from`. */
   only?: Step;
   plan: boolean;
   force: boolean;
@@ -131,10 +116,7 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
 
 export interface ImportArgs {
   version: string;
-  /** Source env whose state is copied in. Validated against the env whitelist by the
-   *  subcommand. */
   fromEnv: string;
-  /** AWS profile that can read the source env (cross-account); ambient credentials when absent. */
   fromProfile?: string;
   plan: boolean;
   force: boolean;
@@ -174,6 +156,5 @@ export interface StepOpts {
   version?: string;
   force?: boolean;
   plan?: boolean;
-  /** Decided by the entrypoint, per the env's approval policy. Steps never ask. */
   approved?: boolean;
 }

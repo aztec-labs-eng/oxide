@@ -10,6 +10,6 @@ output "zone_id" {
 }
 
 output "oxide_zkmoney_certificate_arn" {
-  description = "Validated wildcard cert ARN; pin this in infra/oxide/bootstrap/envs/prod.tfvars when enabling fleet HTTPS."
+  description = "Wildcard certificate ARN for infra/oxide/deploy.yaml."
   value       = var.enable_certificate ? aws_acm_certificate_validation.oxide_zkmoney[0].certificate_arn : null
 }

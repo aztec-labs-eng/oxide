@@ -7,16 +7,10 @@ locals {
   account_service_port  = 8082
   resolver_service_port = 8081
 
-  # The resolver's own operator key pair, created by terraform-stack.sh at this stack's apply
-  # boundary. The protocol's `oxide-tee-<env>` pair stays with the protocol's hosts.
   ec2_key_name = "oxide-resolver-${var.env_name}"
 
-  # The resolver's own deploy role, created by `00-core`. Its grants are `30-access`'s.
   deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-resolver-deploy"
 
-  # Every secret the resolver owns. The three the gateway reads at runtime are granted to its
-  # execution role by ARN, which is why the slots are created here rather than beside the stores
-  # that fill two of them.
   secrets = {
     domain-owner                  = "AccountRegistry domainOwner address, on envs whose owner is external. NOT secret — it is here because it is a seeded input; the deployed value is published at the SSM domain-owner param."
     domain-owner-key              = "Account-service domain owner key, on envs that hold their own. Populated out of band."
@@ -48,8 +42,6 @@ module "secrets" {
   recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
-# The two store URLs. The stores themselves live in the data stack, which writes the values into
-# these slots; the slots are here because the gateway's execution role is granted on their ARNs.
 resource "aws_secretsmanager_secret" "resolver_db_url" {
   name                    = "${local.secrets_prefix}/db-url"
   description             = "Postgres URL for the resolver store."
@@ -106,9 +98,6 @@ module "resolver_gateway" {
   geo_blocked_countries = var.geo_blocked_countries
 }
 
-# The singleton half of the resolver, and account-service beside it. The elastic half above is a
-# Lambda fleet; both run the same image and share the stores in `20-data`, which admits this host's
-# security group directly now that it is in the resolver VPC.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags   = { Name = "oxide-svc-${var.env_name}-host" }
@@ -137,8 +126,6 @@ module "registration_ui" {
   force_destroy_bucket = var.ephemeral
 }
 
-# The throttle and the reserved concurrency must stay in one root: the concurrency is only ever read
-# back from the parameter this stack writes, so splitting them stops this check covering anything.
 check "resolver_throttle_fits_concurrency" {
   assert {
     condition     = (var.resolver_api_throttle_rate * local.resolve_time_worst_s + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency

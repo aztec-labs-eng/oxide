@@ -46,7 +46,6 @@ export function parseResolverSeedArgs(argv: readonly string[]): ResolverSeedArgs
   };
 }
 
-/** Resolve a complete desired configuration before writing any part of it. */
 export function resolverSeedPlan(
   args: ResolverSeedArgs,
   existing: {
@@ -123,16 +122,15 @@ export function resolverSeedPlan(
   return {
     values: { aztecNodeUrl: node, ens: { domain, registry, version } },
     writeAztecNode: existing.aztecNodeUrl !== node,
-    writeEns:
-      existing.ensDomain !== domain ||
-      existingRegistry !== registry ||
-      existing.ensVersion !== version,
+    writeEns: existing.ensDomain !== domain || existingRegistry !== registry || existing.ensVersion !== version,
   };
 }
 
 function refuseDrift(name: string, existing: string | undefined, desired: string, force: boolean): void {
   if (existing !== undefined && existing !== desired && !force) {
-    throw new Error(`${name} is already '${existing}', not '${desired}'; pass --force to change seeded resolver state.`);
+    throw new Error(
+      `${name} is already '${existing}', not '${desired}'; pass --force to change seeded resolver state.`,
+    );
   }
 }
 

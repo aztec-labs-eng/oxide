@@ -6,7 +6,6 @@ import { describe, expect, it } from '@jest/globals';
 
 import { L1_IMPORT_KEYS, VERSION_IMPORT_KEYS, applyImport, planImport } from './import_env.js';
 
-/** In-memory SSM stand-in covering the Get/Put commands the import drives. */
 class FakeSsm {
   readonly store = new Map<string, string>();
 
@@ -39,7 +38,6 @@ function makeState(env: 'dev' | 'staging', ssm: FakeSsm): VersionState {
   return new VersionState('v4', ssm as unknown as SSMClient, noSecrets as SecretsManagerClient, env);
 }
 
-/** A fully-deployed source: chain-id + every importable key. */
 function seededSource(): FakeSsm {
   const ssm = new FakeSsm();
   ssm.store.set('/oxide/dev/l1/chain-id', '11155111');

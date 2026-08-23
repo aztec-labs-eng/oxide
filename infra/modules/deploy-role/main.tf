@@ -8,19 +8,12 @@ terraform {
   }
 }
 
-# The scoped per-version deploy role — the protocol's, and only the protocol's. The resolver and
-# the relayer are deployables of their own and write their own grants in their own trees; this module
-# is not shared with them.
-#
-# This is the role the oxide repo's per-version deploy workflow assumes via GitHub OIDC to stand up a
 # (portal, L2 token, enclave) tuple. It is deliberately NOT PowerUserAccess and
 # NOT terraform-admin:
 #
 #   - It can read the deployer key + L1 RPC URL from Secrets Manager, push the
 #     two enclave images to ECR, launch a Nitro host from the shared launch
 #     template (RunInstances + a tightly-scoped PassRole on the host role),
-#     drive the host over SSM Run Command, read/write the protocol's SSM params,
-#     and sync + invalidate the env manifest CloudFront origin.
 #   - It can never mutate IAM. A permissions boundary attached to the role caps
 #     its effective permissions to the deploy service set and explicitly denies
 #     every IAM write action, so even a future over-broad inline policy cannot
@@ -128,8 +121,6 @@ data "aws_iam_policy_document" "artifacts" {
     resources = local.ssm_param_arns
   }
 
-  # Handles this role takes from another layer. Read-only and named one by one — the layer that owns
-  # a parameter is the only thing that writes it.
   dynamic "statement" {
     for_each = length(var.readonly_ssm_parameter_arns) > 0 ? [1] : []
     content {
@@ -155,10 +146,6 @@ data "aws_iam_policy_document" "artifacts" {
     resources = [var.kms_key_arn]
   }
 
-  # The deploy applies infra/oxide/version, so it reads and writes that root's state objects — and only
-  # those: `state_key_prefix` keeps it off the hand-applied bootstrap's states, which share the
-  # bucket. Locking is the S3 lock object beside the state (`use_lockfile`), not a DynamoDB table —
-  # which is why the boundary needs no dynamodb.
   dynamic "statement" {
     for_each = var.state_bucket_arn != "" ? [1] : []
     content {
@@ -452,8 +439,6 @@ data "aws_iam_policy_document" "fleet" {
     resources = ["*"]
   }
 
-  # The per-version fleet A record, written by `infra/oxide/version` and removed by its destroy. Scoped to the
-  # one zone the env declares: empty leaves the statement out entirely rather than granting a wildcard.
   dynamic "statement" {
     for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
     iterator = fleet_zone
@@ -539,9 +524,6 @@ resource "aws_iam_role_policy_attachment" "fleet" {
   policy_arn = aws_iam_policy.fleet.arn
 }
 
-# The role and its permissions boundary are owned by the 10-core state. This
-# module owns only the resource-specific policies and attaches them after all
-# producer states exist.
 resource "aws_iam_role_policy" "artifacts" {
   name   = "artifacts"
   role   = var.role_name

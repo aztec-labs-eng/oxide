@@ -1,6 +1,4 @@
 terraform {
-  # Same 1.15.x floor as the bootstrap: the roots share one state bucket, and a state file written by
-  # a newer CLI is unreadable to an older one.
   required_version = ">= 1.15.0, < 1.16.0"
 
   required_providers {

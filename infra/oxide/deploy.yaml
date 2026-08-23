@@ -1,0 +1,86 @@
+schema_version: 1
+
+bootstrap:
+  state_key_prefix: oxide-infra
+  layout: stacks
+  ec2_key_stack: null
+
+  apply:
+    - name: wave 00 (backend access)
+      stacks: [00-backend]
+    - name: wave 10 (shared core)
+      stacks: [10-core]
+    - name: wave 20 (independent platform branches)
+      stacks: [20-platform, 20-tee-fleet, 20-tee-ami]
+    - name: wave 30 (observability, access and keys)
+      stacks: [30-observability, 30-access, 30-keys]
+
+  destroy:
+    # Signing keys survive environment teardown.
+    - name: wave 30 (observability and access)
+      stacks: [30-observability, 30-access]
+    - name: wave 20 (independent platform branches)
+      stacks: [20-platform, 20-tee-fleet, 20-tee-ami]
+    - name: wave 10 (shared core)
+      stacks: [10-core]
+    - name: wave 00 (backend access)
+      stacks: [00-backend]
+
+  after_apply: Secret values and the env manifest remain operator-owned and must be seeded out of band as documented in infra/oxide/bootstrap/README.md.
+  after_destroy: The state bucket and the empty per-stack state records are retained on purpose.
+
+environments:
+  dev:
+    aws:
+      account_id: "936303389581"
+      region: us-east-1
+    bootstrap:
+      l1_chain_id: "11155111"
+
+      # Invalid placeholders prevent unadministrable key creation.
+      key_provisioning_role_arn: arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
+      key_admin_role_arns:
+        - arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
+      human_signer_role_arns:
+        - arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
+      # Dev keys hold no value, so step-up is unnecessary.
+      key_step_up_mechanism: none
+      organization_id: o-52h87hybly
+      # Enables destroy with the minimum key-deletion window.
+      ephemeral: true
+
+  staging:
+    aws:
+      account_id: "469938015483"
+      region: us-east-1
+    bootstrap:
+      l1_chain_id: "11155111"
+      key_provisioning_role_arn: arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178
+      key_admin_role_arns:
+        - arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178
+      human_signer_role_arns:
+        - arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178
+      key_step_up_mechanism: none
+      organization_id: o-ccp18nu0g2
+      # Set both values; the certificate must cover `*.<apex>`.
+      fleet_certificate_arn: arn:aws:acm:us-east-1:469938015483:certificate/36cc43b5-d1e4-4aab-a15d-ada36beb2e44
+      fleet_domain_name: staging.oxide.zk.money
+
+  prod:
+    aws:
+      account_id: "432342420910"
+      region: us-east-1
+    bootstrap:
+      l1_chain_id: "1"
+      tee_fleet_container_insights: true
+      # Quotes prevent YAML 1.1 boolean coercion.
+      geo_blocked_countries:
+        - "IR"
+        - "KP"
+        - "CU"
+        - "MM"
+        - "MT"
+        - "GB"
+      # Set both values; the certificate must cover `*.<apex>`.
+      fleet_certificate_arn: ""
+      fleet_domain_name: ""

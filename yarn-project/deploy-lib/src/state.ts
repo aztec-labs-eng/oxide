@@ -5,21 +5,6 @@ import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
 import { resolverLayerConfigFor } from './resolver_layer_config.js';
 
-/**
- * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
- * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
- * idempotency model lives in one typed place.
- *
- * Layout (the env is one of `dev` / `staging` / `prod`):
- *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
- *   /oxide/<env>/shared/*        shared protocol infra handles, read-only here
- *   /oxide/<env>/resolver/*           the resolver's own handles; the deploy reads exactly one of them
- *   /oxide/<env>/relayer/*       the relayer's own handles, this version's signer among them
- *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
- *
- * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
- */
-
 export type Env = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
@@ -76,7 +61,6 @@ export interface FleetShared {
   otelCollectorEndpoint: string;
 }
 
-/** Per-version fleet handles, written by enclave-fleet and deleted by teardown. */
 export interface FleetOutputs {
   asgName: string;
   launchTemplateId: string;
@@ -118,14 +102,6 @@ export const L1_L2_OUTPUT_KEYS = [
   'l2-token',
 ] as const;
 
-/**
- * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
- * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
- * signer, seeded by the resolver unit rather than the protocol seed (funded by hand; its
- * derived `relayerAddress` is published in the env manifest). Keyed by role so callers name an input
- * rather than re-typing its SSM suffix.
- */
 export const SEED_INPUT_KEYS = {
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
@@ -133,25 +109,16 @@ export const SEED_INPUT_KEYS = {
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
 } as const;
 
-/** Version-scoped record of the env-level FPC beneficiary this version's FPCFunder baked. An output of
- *  `portal-contracts`, not an input: the value is derived once per env and every version reads it. */
 export const FPC_BENEFICIARY_KEY = 'fpc-beneficiary';
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
 export type VersionL2AccountRole = 'operator' | 'resolver';
 
-/** The environment's own L2 account: the broadcaster deploys with no version to pay from. It lives in the
- *  resolver's store, so a version store must not be able to name it. */
 export type ResolverL2AccountRole = 'broadcaster';
 
 export type L2AccountRole = VersionL2AccountRole | ResolverL2AccountRole;
 
-/**
- * What `ensure_l2_account` needs of a state scope. `VersionState` and `ResolverState` both satisfy it at their
- * own role type, so the same provisioning path serves a version's operator account and the resolver's
- * env-scoped one without either being able to name the other's.
- */
 export interface L2AccountStore<R extends L2AccountRole = L2AccountRole> {
   l2AccountParam(role: R): string;
   getL2AccountAddress(role: R): Promise<string | undefined>;
@@ -171,8 +138,6 @@ export interface CachedL2Account {
   salt: string;
 }
 
-/** The per-version deployment tuple the env-manifest step publishes. Env-wide handles (token,
- *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
 export interface VersionDeployment {
   portal: string;
   pool: string;
@@ -185,8 +150,6 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent until the
-   *  resolver unit seeds one, and permanently absent on envs that run none. */
   relayerAddress?: string;
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
@@ -218,9 +181,6 @@ export class VersionState {
     this.env = env;
   }
 
-  /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
-   * `/oxide/<env>/…` and `oxide/<env>/…`). An optional named AWS profile reads the
-   * env from another account (the import subcommand's cross-account source). */
   static forEnv(env: Env, version: string, profile?: string): VersionState {
     const credentials = cliCredentialProvider(profile);
     return new VersionState(
@@ -241,37 +201,24 @@ export class VersionState {
   private get prefix(): string {
     return `/oxide/${this.env}`;
   }
-  /** /oxide/<env>/versions/<version> — the parent of every per-version param. The single authority
-   * for the version-scoped path layout; consumers outside TS (the migration's stale-SSM reset) read
-   * it through a helper rather than re-templating the path. */
   get versionPrefix(): string {
     return `${this.prefix}/versions/${this.version}`;
   }
-  /** /oxide/<env>/versions/<version>/<key> */
   versionParam(key: string): string {
     return `${this.versionPrefix}/${key}`;
   }
-  /** /oxide/<env>/l1/<key> */
   l1Param(key: string): string {
     return `${this.prefix}/l1/${key}`;
   }
-  /** /oxide/<env>/shared/<key> */
   sharedParam(key: string): string {
     return `${this.prefix}/shared/${key}`;
   }
-  /** A handle the resolver owns — the AccountRegistry the Pool binds to, and the ClaimFPC block the
-   * FPCFunder bakes. The prefix comes from the resolver's own configuration, not from this class. */
   private resolverParam(key: string): string {
     return `${resolverLayerConfigFor(this.env).resolver.paramPrefix}/${key}`;
   }
-  /** /oxide/<env>/relayer/versions/<version>/<key>. The relayer is version-scoped — two versions'
-   * relayers run side by side through a migration — but it is a deployable of its own, so its
-   * per-version inputs sit in its space and not in the protocol's version space. That is what lets
-   * the relayer's deploy role be granted on them without seeing the version's L2 account secrets. */
   relayerVersionParam(key: string): string {
     return `${resolverLayerConfigFor(this.env).relayer.paramPrefix}/versions/${this.version}/${key}`;
   }
-  /** /oxide/<env>/keys/<id>/<key> — published by the `30-keys` stack, one entry per manifest key. */
   keyParam(id: string, key: string): string {
     return `${this.prefix}/keys/${id}/${key}`;
   }
@@ -323,7 +270,6 @@ export class VersionState {
     );
   }
 
-  /** Which ledger this store owns. A release's, so `resolverLedger` cannot be built over it. */
   readonly ledgerScope = 'version' as const;
 
   /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
@@ -336,10 +282,6 @@ export class VersionState {
     return this.put(this.versionParam(key), value);
   }
 
-  /**
-   * Write a version-scoped parameter only if it is absent, returning false when it already exists. This is the
-   * one compare-and-set SSM offers, and it is what the ledger claims a task with.
-   */
   async putParamIfAbsent(key: string, value: string): Promise<boolean> {
     try {
       await this.put(this.versionParam(key), value, false, false);
@@ -381,15 +323,9 @@ export class VersionState {
   chainId(): Promise<string> {
     return this.getRequiredShared(this.l1Param('chain-id'));
   }
-  /**
-   * Write a shared L1 handle. The shared L1 deploy normally owns these; this exists for the import
-   * subcommand, which re-homes another env's handles into this one.
-   */
   putL1Param(key: string, value: string): Promise<void> {
     return this.put(this.l1Param(key), value);
   }
-  /** The bridge underlying. `token-address` is the canonical key; `test-token-address` is the
-   *  legacy fallback envs deployed before the rename still carry. */
   async token(): Promise<string> {
     const value =
       (await this.getOptional(this.l1Param('token-address'))) ??
@@ -412,7 +348,6 @@ export class VersionState {
     }
     return value;
   }
-  /** The resolver AccountRegistry the Pool binds to as the sole issuer of depositing SIPAs. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.resolverParam('account-registry'));
   }
@@ -438,7 +373,6 @@ export class VersionState {
   ecrProxyUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-proxy-uri'));
   }
-  /** The env manifest handles, written by the infra bootstrap. */
   envManifestBucket(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-manifest-bucket'));
   }
@@ -520,7 +454,6 @@ export class VersionState {
 
   // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
 
-  /** Env-scoped: an environment targets one Aztec network. What varies per version is the pin below. */
   async aztecNodeUrl(): Promise<string> {
     const param = this.resolverParam('aztec-node-url');
     const value = await this.getOptional(param);
@@ -543,8 +476,6 @@ export class VersionState {
     const rollupVersion = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion));
     return { rollupVersion };
   }
-  /** The beneficiary this version's FPCFunder actually baked, recorded by `portal-contracts`. Exists to
-   *  publish per-version provenance and to expose a stranded funder as a diff against the env record. */
   async getFpcBeneficiary(): Promise<string | undefined> {
     const value = (await this.getOptional(this.versionParam(FPC_BENEFICIARY_KEY)))?.trim();
     if (value && !/^0x[0-9a-fA-F]{64}$/.test(value)) {
@@ -555,8 +486,6 @@ export class VersionState {
   writeFpcBeneficiary(value: string): Promise<void> {
     return this.put(this.versionParam(FPC_BENEFICIARY_KEY), value);
   }
-  /** The env's ClaimFPC block, as JSON. Read here rather than parsed so a version's publish step can
-   *  forward the publishable half without this class owning the record's shape. */
   claimFpc(): Promise<string | undefined> {
     return this.getOptional(this.resolverParam('claim-fpc'));
   }
@@ -635,9 +564,6 @@ export class VersionState {
     return this.getOptional(this.relayerVersionParam(SEED_INPUT_KEYS.relayerAddress));
   }
 
-  /** Key as SecureString, derived address alongside so reads never need the key. The SecureString
-   *  takes no KeyId, so it is encrypted under the account's `alias/aws/ssm` key like every other
-   *  SecureString here — the relayer's CMK covers its image repository and its host volumes. */
   async writeRelayerKey(key: string, address: string): Promise<void> {
     await this.put(this.relayerVersionParam(SEED_INPUT_KEYS.relayerKey), key, true);
     await this.put(this.relayerVersionParam(SEED_INPUT_KEYS.relayerAddress), address);
@@ -657,34 +583,18 @@ export class VersionState {
     return value;
   }
 
-  // ── KMS signing keys ────────────────────────────────────────────────────────
-  //
-  // Published by the `30-keys` bootstrap stack, one pair per provisioned manifest entry. Both reads
-  // are optional on purpose: an env whose keys stack has not been applied has no such parameters,
-  // and every consumer keeps its Secrets Manager path until the whole estate has moved — so a
-  // missing key handle degrades to the raw-key path rather than failing a deploy.
-
-  /** KMS key ARN for a manifest key id, or undefined when `30-keys` has not been applied here. */
   signingKeyArn(id: string): Promise<string | undefined> {
     return this.getOptional(this.keyParam(id, 'arn'));
   }
 
-  /**
-   * The address the key derives, published alongside the ARN. Read it rather than deriving it from
-   * key material: it is what a signer asserts its recovered address against, and it lets a caller
-   * that only needs the address avoid touching a key at all.
-   */
   signingKeyAddress(id: string): Promise<string | undefined> {
     return this.getOptional(this.keyParam(id, 'address'));
   }
 
-  /** The role a signer must assume to use this key, when its manifest declares human signers. Absent for
-   *  every other key, which the ambient session reaches directly. */
   signingKeySignerRoleArn(id: string): Promise<string | undefined> {
     return this.getOptional(this.keyParam(id, 'signer-role-arn'));
   }
 
-  /** Prefer `deployerAccount(state)`, which uses the KMS key when one is provisioned. */
   async deployerKey(): Promise<string> {
     const id = this.secretId('portal-deployer-key');
     const value = (await this.getSecret(id))?.trim();
@@ -896,8 +806,6 @@ export class VersionState {
     return Boolean(await this.getL2Token());
   }
 
-  // ── Aggregate deployment tuple (for the env-manifest step) ───────────────────
-
   async readDeployment(): Promise<VersionDeployment> {
     const [
       portal,
@@ -920,8 +828,6 @@ export class VersionState {
       this.getRequired(this.versionParam('enclave-url')),
       this.getRequired(this.versionParam('aztec-deployment')),
     ]);
-    // The relayer belongs to the resolver unit, so it may not exist yet (or ever) when the
-    // protocol deploy publishes. Publish the address when it is seeded and omit it otherwise.
     const relayerAddress = await this.getRelayerAddress();
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();

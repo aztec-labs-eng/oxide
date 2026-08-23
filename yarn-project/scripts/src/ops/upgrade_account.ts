@@ -25,20 +25,6 @@ import { getJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user
 import { webAuthnSign } from '../lib/webauthn.js';
 import { ensureAccountDeployedSponsored } from './sponsored_fpc.js';
 
-/**
- * Move a registered account to a new rollup version:
- *   1. re-derive the L2 address from the stored secret+salt (it changes when the aztec version bumps
- *      the account contract class) and rewrite `.accounts/<alias>.json`,
- *   2. deploy the account contract at that address on the rollup `AZTEC_NODE_URL` serves, bridging it
- *      fee juice to pay for its own deploy (skipped when already initialized),
- *   3. call the AccountRegistry's `updateUserL2Address(address, rollupVersion)` from the account's L1 smart
- *      account as a sponsored, r1/WebAuthn-signed UserOp.
- *
- * Requires a prior `ops:register-name` (the smart account and AccountRegistry record must exist). Idempotent:
- * exits before the L2 deploy and L1 update when the AccountRegistry record already matches.
- *
- *   ops:upgrade-account --env dev --alias alice
- */
 export async function run(): Promise<void> {
   const env = parseEnvFlag(process.argv);
   const positional = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];

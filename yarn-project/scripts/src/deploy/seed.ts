@@ -3,26 +3,7 @@ import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
-/**
- * Seed the one-time per-version protocol inputs into SSM, before that version's first deploy. These are
- * the only values a deploy can't discover for itself:
- *
- *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
- *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
- *
- * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
- * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
- * portal-init bake in). Leave it unset on dev to track live; pin it on prod.
- *
- * The relayer key is NOT here — the relayer is a deployable of its own, so `oxide relayer seed` owns it.
- * Nor is the FPC beneficiary: it is env-level and derived by `resolver contracts`, so a version reads it
- * rather than carrying one.
- *
- * Idempotent: re-running once the inputs exist is a no-op unless `--force`.
- */
 export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
-  // The Aztec node is env-scoped now (`oxide resolver seed --aztec-node-url`), so a version seeds only
-  // what actually differs between two releases against it.
   if (a.aztecNodeUrl) {
     throw new Error('--aztec-node-url is env-scoped: oxide resolver seed --env <e> --aztec-node-url <url>.');
   }

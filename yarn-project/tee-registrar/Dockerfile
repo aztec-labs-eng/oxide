@@ -49,9 +49,6 @@ COPY noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json /repo
 COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
 COPY noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json /repo/noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json
 
-# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
-# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
-# rather than an ARG: an ARG lands in `docker history` and this is a credential.
 RUN --mount=type=secret,id=github_packages_token \
     export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
     cd yarn-project && \
@@ -83,7 +80,6 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 COPY --from=builder /repo/noir-projects /repo/noir-projects
 COPY --from=builder /ric/node_modules /ric/node_modules
 
-# Function config (OXIDE_ENV, OXIDE_VERSION, OXIDE_CLOUDMAP_SERVICE_ID, TEE_ATTESTATION_DIR, HOME,
 # CRS_PATH) is set at CreateFunction time; only /tmp is writable at runtime.
 ENTRYPOINT ["node", "/ric/node_modules/aws-lambda-ric/bin/index.mjs"]
 CMD ["tee-registrar/dest/registrar_handler.handler"]

@@ -1,18 +1,8 @@
-# Oxide dev keys — the PROTOCOL's, and only the protocol's. The resolver's are next door in
-# infra/resolver/bootstrap/stacks/30-keys/keys/dev.keys.yaml, under its own root and its own state,
-# because the two layers are separate deployables and no key straddles them any more.
-#
-# Every identity ARN this manifest depends on lives in envs/dev.tfvars and is a PLACEHOLDER. An apply
-# fails loudly on them (IAM rejects a non-existent principal in a trust policy); it will not silently
-# provision a key nobody can administer.
 
 version: 1
 project: oxide
 
 keys:
-  # ---------------------------------------------------------------------------
-  # Provisioned here
-  # ---------------------------------------------------------------------------
   - id: deployer
     owner: oxide
     use_case: A1
@@ -26,15 +16,6 @@ keys:
       name: oxide-dev-deployer
       description: Oxide dev L1 deployer — forge --aws signer for the protocol
       byok: false
-      # The deploy assumes oxide-deploy, so without this grant `forge --aws` gets AccessDenied on
-      # every broadcast and the rig can only be driven by hand from an Identity Center session. The
-      # account-wide human path still applies (this key names no human_signers of its own), so both
-      # work — which is the point: the unattended loop rebuilds, and the human path stays
-      # exercisable. Mainnet's deployer is a one-shot laptop run and must not copy this.
-      #
-      # This key no longer signs the resolver's contract deploys. That is `oxide-dev-resolver-deployer`,
-      # a different key in a different manifest, and the two are independent EOAs that each need
-      # funding — nothing on chain ties them together.
       workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-deploy"]
       two_person_rule: >-
         accepted-risk: testnet. This key exists to prove the forge --aws path works before the
@@ -55,9 +36,6 @@ keys:
       byok: false
       workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-tee-registrar-dev"]
 
-  # ---------------------------------------------------------------------------
-  # Declared
-  # ---------------------------------------------------------------------------
   - id: l2-operator-account
     owner: oxide
     tier: kms-wrapped
@@ -71,8 +49,6 @@ keys:
     signs: the L2 transaction that consumes the enclave registration message
     rotatable: true
     blast_radius: Loss stalls registration for a version; no user funds at risk.
-    # Recorded env-scoped while the deploy generates it per version. Provisioning it would fix that
-    # mismatch the wrong way.
 
   - id: enclave-signing
     owner: nobody
@@ -90,14 +66,6 @@ keys:
     rotatable: true
     blast_radius: Enclave-internal and ephemeral; its public half is attested in user_data.
 
-  # ---------------------------------------------------------------------------
-  # The relayer's, recorded here for want of a home
-  # ---------------------------------------------------------------------------
-  #
-  # The relayer is a deployable of its own and would own this line, but its bootstrap is one flat
-  # root that a teardown destroys — and a key registry must outlive the env around it. It provisions
-  # nothing, so the cost of it sitting here is the inventory reading one layer wide. Move it when the
-  # relayer has a root that is never destroyed.
   - id: relayer
     owner: oxide
     use_case: A4
@@ -106,13 +74,7 @@ keys:
     signs: deposit sweeps and withdrawal batches
     rotatable: true
     blast_radius: Gas, plus stalled sweeps until it is replaced.
-    # kms-remote, not kms: the relayer's signer backends are env and keystore, so it reaches a key
-    # through Web3Signer rather than KMS directly. Seeded per version at
-    # /oxide/<env>/relayer/versions/<v>/relayer-key.
 
-# ---------------------------------------------------------------------------
-# Credentials that are not keys
-# ---------------------------------------------------------------------------
 secrets:
   - id: l1-rpc-url
     owner: oxide
@@ -131,17 +93,3 @@ secrets:
     what: Prover node the relayer submits partial-epoch proofs to
     leak_cost: quota-theft
     rotation: provider
-
-# ---------------------------------------------------------------------------
-# Absent on purpose
-# ---------------------------------------------------------------------------
-#
-# fee-juice-claim is prod-only: this env pays through a SponsoredFPC and bridges nothing.
-#
-# OXIDE_OWNER, the Safe owning Pool and both subsidy managers: a multisig is `two_person_rule` on
-# a key here, never a key.
-#
-# The one EC2 keypair per env is not a signing key, and after the split only the resolver mints one.
-#
-# Every resolver key — the record owner, the domain owner, the paymaster signer, the bundler, the
-# circuit key, the L2 resolver account — is in the resolver's manifest, not this one.

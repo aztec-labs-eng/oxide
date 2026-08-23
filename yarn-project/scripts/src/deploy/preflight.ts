@@ -4,13 +4,6 @@ import {
   formatPreconditionResults,
 } from '@oxide/deploy-lib/preconditions.js';
 
-/**
- * Evaluate the declared preconditions of everything about to run and report them together, so a funding or
- * credential gap is one report rather than a restart per discovery.
- *
- * A plan reports and carries on: seeing the plan and the gaps in one pass is the point of running it. A real
- * run stops on a blocking failure. Advisory conditions never stop anything.
- */
 export async function preflight(
   entries: readonly StepPreconditions[],
   selected: readonly string[],

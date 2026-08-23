@@ -49,8 +49,6 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
   const state = VersionState.forEnv(env, version);
 
   // The registrar signs L1 txs with its own funded key; pin it before the hydrate so the
-  // deployer-key setIfUnset never wins. KMS when `30-keys` has provisioned the key, the raw secret
-  // otherwise — pinning either slot makes the hydrate leave both alone.
   const registrarKeyArn = await state.signingKeyArn('tee-registrar');
   if (registrarKeyArn) {
     const address = await state.signingKeyAddress('tee-registrar');

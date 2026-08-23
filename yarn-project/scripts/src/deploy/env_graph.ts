@@ -13,47 +13,21 @@ import { preconditions as cutoverPreconditions } from './steps/resolver_cutover.
 import { preconditions as signupPreconditions } from './steps/resolver_record.js';
 import { preconditions as broadcasterPreconditions } from './steps/sipa_broadcaster.js';
 
-/**
- * Bringing an environment up is a graph, and until now it lived in a runbook. Ordering is the one thing the
- * units must not know — a unit that encodes it ends up blocking on a different deployable, which is how the
- * FPC funding came to sit inside the protocol — so it is declared here instead, as data.
- *
- * One row per node, because the topology is the point. The unit, the version scope and the flags are derived
- * from the id and the command rather than restated, so there is no second field to disagree with the first.
- *
- * `plan`, `apply` and `destroy` all walk this, so a missing edge is a wave that runs two nodes concurrently
- * when one feeds the other. Declare an edge wherever a node reads state another node writes.
- */
-
 export type Preconditions = (opts: { env: Env; version?: string }) => Precondition[];
 
-/** `resolver apply` owns ENS, the SIPA broadcaster and the resolver record, so it declares all three sets. */
 const resolverApply: Preconditions = ({ env }) => [
   ...ensPreconditions({ env }),
   ...broadcasterPreconditions({ env }),
   ...signupPreconditions({ env }),
 ];
 
-/**
- * Per release rather than per environment, so a plan with no `--version` lists these and moves on. Read from
- * the command, not the id: the unit a node belongs to no longer decides its scope now that the protocol owns
- * an env-scoped node, but a command either takes a `--version` or it does not.
- */
 const PER_VERSION = /^(version |relayer |env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
 
-/**
- * What undoes a node: the command that removes what it made, `none` where there is nothing to remove, or
- * `missing` where it leaves something behind and no command removes it. Declared per node so that adding one
- * is a decision rather than an omission — `infra/resolver/services` sat in no destroy wave until a teardown
- * found it by hand.
- */
 export type Inverse = string | { none: string } | { missing: string };
 export type Interaction = 'automatic' | 'interactive' | 'manual';
 
-/** One `version teardown` undoes every protocol node and the relayer host at once, so those rows share it. */
 const TEARDOWN = 'version teardown --complete';
 
-/** `id` is `<unit>:<operation>`; `command` is what follows `oxide`, minus the env and version flags. */
 type Row = [
   id: string,
   needs: string[],
@@ -65,10 +39,6 @@ type Row = [
 ];
 
 const ROWS: Row[] = [
-  // These stay parallel deliberately. Two late cross-tree consumers rely on today's relative critical paths:
-  // the flat relayer root finishes before protocol reaches observability after its TEE AMI build, and protocol
-  // creates the named manifest policy before resolver reaches 30-access after its edge + data waves. Both reads
-  // fail closed if that changes. Their one shared prerequisite, the state bucket, is an explicit preceding node.
   [
     'bootstrap:state',
     [],
@@ -79,9 +49,6 @@ const ROWS: Row[] = [
   ['bootstrap:protocol', ['bootstrap:state'], 'bootstrap --tree oxide', 'bootstrap destroy --tree oxide', 'yes'],
   ['bootstrap:resolver', ['bootstrap:state'], 'bootstrap --tree resolver', 'bootstrap destroy --tree resolver', 'yes'],
   ['bootstrap:relayer', ['bootstrap:state'], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer', 'yes'],
-  // One seeding node per tree, each waiting on its own bootstrap and nothing else — a deployable's inputs
-  // are its own, so the resolver's slots do not queue behind the protocol's account. `env:secrets` holds
-  // only what every tree reads: the L1 RPC, the Etherscan key and the manifest object.
   [
     'env:secrets',
     ['bootstrap:protocol'],
@@ -103,8 +70,6 @@ const ROWS: Row[] = [
   [
     'resolver:seed',
     ['bootstrap:resolver'],
-    // Public operator inputs, deliberately visible rather than hidden in the secrets prompt. Interaction
-    // metadata makes this a manual boundary until env apply grows typed forwarding for seed values.
     'resolver seed --aztec-node-url … --ens-domain … --ens-registry …',
     { none: 'resolver configuration survives environment teardown and is reused deliberately' },
     'none',
@@ -120,7 +85,6 @@ const ROWS: Row[] = [
     undefined,
     'interactive',
   ],
-  // The version's bridge sizing is an input to the funding inventory, so seed it before either deployer spends.
   [
     'version:seed',
     ['env:secrets', 'resolver:seed'],
@@ -137,8 +101,6 @@ const ROWS: Row[] = [
     undefined,
     'manual',
   ],
-  // The protocol's, though it runs once per environment: the portal and the Pool bind these, and no other
-  // unit deploys them. Its command takes no `--version`, which is what keeps it out of the per-release set.
   [
     'protocol:root-contracts',
     ['env:fund'],
@@ -156,7 +118,6 @@ const ROWS: Row[] = [
     'none',
   ],
   ['resolver:apply', ['resolver:contracts'], 'resolver apply', 'resolver destroy', 'none', resolverApply],
-  // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.
   [
     'protocol:portal-contracts',
     ['protocol:root-contracts', 'resolver:contracts', 'version:seed'],
@@ -191,9 +152,6 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:fund-subsidies',
-    // `l2-contracts` can bridge fee juice and always initializes the portal on L1. Both it and this
-    // step sign as the protocol deployer, so they must never share a wave and independently select
-    // the same account nonce. This also matches `oxide version deploy`'s direct step order.
     ['protocol:l2-contracts'],
     'version deploy --only fund-subsidies',
     { none: 'a mint cannot be unminted, and the managers it mints to are contracts portal-contracts deployed.' },
@@ -202,9 +160,6 @@ const ROWS: Row[] = [
   ],
   [
     'env:uniswap-pool',
-    // This also signs as the protocol deployer. Put it after the protocol's last signing step so a parallel
-    // graph walk cannot allocate the same L1 nonce twice. The command itself no-ops when this token/fee-asset
-    // pair already has active liquidity, including on a normal version redeploy.
     ['protocol:fund-subsidies'],
     'env uniswap-pool',
     {
@@ -212,13 +167,7 @@ const ROWS: Row[] = [
     },
     'yes',
   ],
-  [
-    'protocol:smoke',
-    ['protocol:fleet-launch'],
-    'version deploy --only smoke',
-    { none: 'it deploys nothing' },
-    'yes',
-  ],
+  ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke', { none: 'it deploys nothing' }, 'yes'],
   [
     'protocol:publish-version',
     ['protocol:smoke'],
@@ -232,15 +181,10 @@ const ROWS: Row[] = [
   [
     'relayer:seed',
     ['bootstrap:relayer'],
-    // No `0x…`: it generates the signer, so the walk no longer stops here — and everything downstream of
-    // this node, through the FPC funding and the cutover, is reachable in one pass.
     'relayer seed',
     { none: 'the key is a seed input that survives teardown on purpose, so a redeploy reuses the same signer.' },
     'none',
   ],
-  // The relayer pages the broadcaster's logs for deposits and L1 operations, so it waits on the resolver for
-  // its feed rather than on the protocol.
-  // `prover-node-url` is the relayer's own input and this step is what reads it.
   [
     'relayer:apply',
     ['relayer:seed', 'relayer:secrets', 'protocol:fleet-launch', 'resolver:apply'],
@@ -266,27 +210,18 @@ const ROWS: Row[] = [
 ];
 
 export interface GraphNode {
-  /** `<unit>:<operation>`, the name a `--from`/`--only` takes. */
   id: string;
   unit: string;
-  /** Node ids that must be complete first. */
   needs: readonly string[];
-  /** Per release, so it needs a `--version`. */
   perVersion: boolean;
-  /** Its command needs a value only a person has, so a walk names it and stops rather than inventing one. */
   manual: boolean;
-  /** Execution behavior is declared independently of how the command happens to be rendered. */
   interaction: Interaction;
-  /** Whether the child accepts `--yes` after the coordinator has obtained approval. */
   childApproval: ChildApproval;
-  /** What undoes it, or why nothing does. Every node states one; {@link DESTROY_SEQUENCE} runs the commands. */
   inverse: Inverse;
   preconditions?: Preconditions;
-  /** The command an operator runs, with this environment and version already in it. */
   commandFor(env: Env, version?: string): string;
 }
 
-/** Flags go after the verb and its subcommand, before whatever the row already carries. */
 function render(command: string, id: string, env: Env, version?: string): string {
   const words = command.split(' ');
   const verb = words.filter((w, i) => !w.startsWith('--') && (i === 0 || !words[i - 1].startsWith('--')));
@@ -313,7 +248,6 @@ export const ENV_GRAPH: readonly GraphNode[] = ROWS.map(
   },
 );
 
-/** Every distinct inverse command the graph declares, with the nodes that name it. */
 export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<string, string[]> {
   const byCommand = new Map<string, string[]>();
   for (const node of graph) {
@@ -324,12 +258,6 @@ export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<s
   return byCommand;
 }
 
-/**
- * The order a teardown runs those commands in, and what each one takes with it. Order is a safety judgement
- * rather than a graph property — the protocol tree holds the VPC the others attach to, so it goes last — but
- * the *set* is not: a test asserts this covers exactly what the rows declare, so a node whose inverse nothing
- * runs fails the build instead of surfacing at the next teardown.
- */
 const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
   [TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
   ['resolver destroy', 'the resolver services host and gateway'],
@@ -341,7 +269,6 @@ const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
 export interface DestroyStep {
   what: string;
   command: string;
-  /** Derived from the command: only the version teardown takes a `--version`. */
   perVersion: boolean;
 }
 
@@ -351,10 +278,6 @@ export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([comm
   perVersion: command.startsWith('version '),
 }));
 
-/**
- * The graph in dependency order, and the depth of each node. Kahn's algorithm rather than the declaration
- * order, so a mis-declared edge surfaces as a cycle here instead of as a deploy that runs in the wrong order.
- */
 export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { node: GraphNode; depth: number }[] {
   const byId = new Map(graph.map(n => [n.id, n]));
   for (const node of graph) {
@@ -382,11 +305,6 @@ export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { nod
   return ordered.sort((a, b) => a.depth - b.depth || a.node.id.localeCompare(b.node.id));
 }
 
-/**
- * Nodes grouped into the sets that can run together: a wave has no edges between its members. The three
- * bootstrap trees are one such set after the state node. Their states and locks are independent; the two
- * acknowledged late timing dependencies are documented beside the rows above.
- */
 export function wavesOf(nodes: readonly GraphNode[], graph: readonly GraphNode[] = ENV_GRAPH): GraphNode[][] {
   const wanted = new Set(nodes.map(n => n.id));
   for (const node of nodes) {
@@ -394,7 +312,6 @@ export function wavesOf(nodes: readonly GraphNode[], graph: readonly GraphNode[]
       throw new Error(`${node.id} is not in the graph.`);
     }
   }
-  // Walked in topological order rather than the caller's, so a wave reads the same here as it does in `plan`.
   const grouped = new Map<number, GraphNode[]>();
   for (const { node, depth } of topologicalOrder(graph)) {
     if (wanted.has(node.id)) {

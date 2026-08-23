@@ -16,20 +16,6 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 import { requireOutput, runTerraform } from '../terraform.js';
 
-/**
- * enclave-fleet: build the version's artifacts locally, then stand up its (empty) fleet.
- *
- * Three halves, in order. `deploy/build/enclave-fleet.sh` builds: docker images, the nitro-cli EIF assembly
- * and its local PCR0 measurement, the ECR/S3 pushes. `infra/oxide/version` then converges the AWS resource
- * graph from those artifacts. This module owns the version state either side of them.
- *
- * The fleet is created at capacity 0 — fleet-launch approves the locally-measured PCR0 and only then
- * raises the minimum, so no enclave ever boots before its image is allow-listed.
- *
- * Idempotent on the `fleet` version param: re-running is a no-op unless --force (which rebuilds the
- * artifacts under a fresh tag and reconverges every resource).
- */
-
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const STAGE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'build', 'enclave-fleet.sh');
 
@@ -104,32 +90,27 @@ export async function run(opts?: StepOpts): Promise<void> {
   await assertPcr0Registrable(env, version, state, staged.pcr0);
 
   // ── AWS half: converge the per-version resource graph ───────────────────────
-  //
-  // The env profile is the single source of truth for fleet sizing, so it is passed in
-  // rather than restated in the root's variables — a Terraform default would be a second copy that
-  // drifts. Everything else the root needs (subnets, roles, the baked AMI, the cluster, the alarms
-  // topic) it reads from the shared SSM handles itself.
   const profile = profileFor(env);
   const outputs = runTerraform({
     root: 'version',
     env,
     version,
     vars: {
-      env_name: env,
-      version_name: version,
-      instance_type: process.env.OXIDE_FLEET_INSTANCE_TYPE ?? profile.teeFleet.instanceType,
-      max_size: profile.teeFleet.maxSize,
-      min_capacity: profile.teeFleet.minCapacity,
-      router_count: profile.teeFleet.routerCount,
-      drain_grace_seconds: profile.teeFleet.drainGraceSeconds,
-      deregister_settle_seconds: profile.teeFleet.deregisterSettleSeconds,
-      fee_juice_low_threshold: profile.teeFleet.feeJuiceLowThreshold,
-      eif_s3_key: staged.eifS3Key,
-      eif_sha256: staged.eifSha256,
-      bundle_s3_key: staged.bundleS3Key,
-      proxy_image: staged.proxyImage,
-      router_image: staged.routerImage,
-      registrar_image: staged.registrarImage,
+      'env_name': env,
+      'version_name': version,
+      'instance_type': process.env.OXIDE_FLEET_INSTANCE_TYPE ?? profile.teeFleet.instanceType,
+      'max_size': profile.teeFleet.maxSize,
+      'min_capacity': profile.teeFleet.minCapacity,
+      'router_count': profile.teeFleet.routerCount,
+      'drain_grace_seconds': profile.teeFleet.drainGraceSeconds,
+      'deregister_settle_seconds': profile.teeFleet.deregisterSettleSeconds,
+      'fee_juice_low_threshold': profile.teeFleet.feeJuiceLowThreshold,
+      'eif_s3_key': staged.eifS3Key,
+      'eif_sha256': staged.eifSha256,
+      'bundle_s3_key': staged.bundleS3Key,
+      'proxy_image': staged.proxyImage,
+      'router_image': staged.routerImage,
+      'registrar_image': staged.registrarImage,
     },
   });
 
@@ -139,21 +120,10 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   await state.setPcr0(staged.pcr0);
   await state.setEnclaveUrl(enclaveUrl);
-  // `tag` is an artifact fact, not an AWS resource, so it is merged in here rather than echoed
-  // through the root.
   await state.setFleet({ ...fleet, tag: staged.tag });
   console.log(`Fleet staged for '${version}'. Enclave URL: ${enclaveUrl}`);
 }
 
-/**
- * Refuse to point a live version at an enclave image its portal can never accept.
- *
- * A portal renounces ownership at fleet-launch, freezing its allow-listed PCR0 set for good, so an
- * enclave change needs a new version (new portal). Without this gate the step would happily rewrite
- * the launch template and the version's expected PCR0: running instances keep serving, but every
- * replacement boots the unapprovable image and churns — a fleet that looks healthy right up until a
- * host dies. Checked before anything is mutated; the rebuilt artifacts are immutable and harmless.
- */
 async function assertPcr0Registrable(
   env: Parameters<typeof hydrateProcessEnvFor>[0],
   version: string,
@@ -209,8 +179,6 @@ function parseStageOutput(stdout: string): StageResult {
   return parsed as StageResult;
 }
 
-/** The L1/L2 tuple this stages against. All of it comes from earlier steps, so preflight only checks it when
- *  those steps are not in the same run. */
 export function preconditions(opts: StepOpts): Precondition[] {
   const state = VersionState.forEnv(opts.env, opts.version!);
   return [
@@ -234,14 +202,12 @@ export function preconditions(opts: StepOpts): Precondition[] {
       },
     },
     {
-      // Presence is not agreement: a redeployed portal leaves the recorded token bound to its predecessor,
-      // and the fleet would be staged against a portal that was never initialized with it.
       name: 'l2-token-binds-this-portal',
       producedBy: 'l2-contracts',
       check: async () => {
         const [portal, bound] = await Promise.all([state.getPortal(), versionLedger(state).outputs('deploy-l2-token')]);
         if (!portal || !bound) {
-          return undefined; // l1-l2-tuple-recorded already reports a missing tuple.
+          return undefined;
         }
         return (bound.portal as string) === portal
           ? undefined

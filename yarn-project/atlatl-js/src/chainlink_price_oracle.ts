@@ -26,10 +26,6 @@ export interface ChainlinkPriceOracleOptions {
 /** Max age of a feed answer before it is rejected as stale. */
 const MAX_PRICE_AGE_SECONDS = 60n * 60n;
 
-/**
- * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
- * managers to (deploy/contracts.sh), so the oracle prices with the feed the managers price with.
- */
 const FEED_BY_CHAIN_ID: Record<string, string> = {
   '1': '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419',
   '11155111': '0x694AA1769357215DE4FAC081bf1f309aDC325306',

@@ -78,9 +78,6 @@ COPY noir-projects /repo/noir-projects
 # Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
 # → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
-# `.yarnrc.yml` reads ${GITHUB_PACKAGES_TOKEN} for the @aztec-labs-eng scope on GitHub Packages, and
-# yarn errors on an unset variable rather than falling through to an anonymous 401. A BuildKit secret
-# rather than an ARG: an ARG lands in `docker history` and this is a credential.
 RUN --mount=type=secret,id=github_packages_token \
     export GITHUB_PACKAGES_TOKEN="$(cat /run/secrets/github_packages_token)" && \
     cd yarn-project && \

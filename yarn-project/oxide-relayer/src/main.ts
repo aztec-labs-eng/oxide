@@ -9,10 +9,7 @@ import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } fro
 import { erc20Abi } from 'viem';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
-import {
-  type EnvManifestPublicConfig,
-  resolveEnvManifest,
-} from './config/env_manifest.js';
+import { type EnvManifestPublicConfig, resolveEnvManifest } from './config/env_manifest.js';
 import { resolveSubsidyManager } from './config/subsidy_managers.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
@@ -211,11 +208,6 @@ async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: E
   }
 }
 
-/**
- * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the env manifest's
- * published defaults. Only resolves (and requires) the withdrawal manager when the withdrawals or epoch-proofs
- * mode is active and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
- */
 function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,

@@ -20,10 +20,8 @@ provider "aws" {
   }
 }
 
-# Where this env lives, per infra/oxide/envs.json — the one file every root reads. The tfvars
-# carry only the settings the bootstrap alone has.
 locals {
-  env_config = jsondecode(file("${path.module}/../../../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
@@ -42,8 +40,6 @@ locals {
   ]
 }
 
-# The policy admits CloudFront by source account, not by distribution ARN: by account it does not
-# care which root, or which layer, a site lives in.
 data "aws_iam_policy_document" "kms" {
   statement {
     sid       = "EnableIAMUserPermissions"
@@ -97,8 +93,6 @@ module "deploy_boundary" {
     "kms:*",
     "logs:*",
     "lambda:*",
-    # The per-version fleet alarms. The fleet inline policy scopes the writes to oxide-tee-*;
-    # without the service here the boundary caps them away and every alarm call is denied.
     "cloudwatch:*",
     "sts:GetCallerIdentity",
     "iam:PassRole",

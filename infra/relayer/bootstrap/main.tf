@@ -1,6 +1,3 @@
-# The relayer's account bootstrap. Do not carve this into stacks to match the other trees — nothing
-# here is slow enough to hold a lock, and the grants reach the launch template and the host role as
-# direct references rather than through SSM handles. README.md has the argument.
 
 locals {
   kms_alias    = "alias/oxide-relayer-${var.env_name}"
@@ -9,15 +6,9 @@ locals {
   ecr_repo     = "oxide-relayer"
   state_bucket = "oxide-infra-tfstate-${local.account_id}"
 
-  # The relayer's own space. `relayer/versions/<v>/relayer-key` is the version's L1 signer: the
-  # relayer is version-scoped (two versions run side by side through a migration) but it is its own
-  # deployable, so its per-version inputs sit here and not in the protocol's version space.
   ssm_prefix     = "/oxide/${var.env_name}/relayer"
   secrets_prefix = "oxide/${var.env_name}/relayer"
 
-  # What the relayer reads out of the protocol. Named one by one rather than as a version-space
-  # wildcard: `/oxide/<env>/versions/*` also holds the L2 account secrets and the fee-juice claim
-  # secrets, and the relayer has no business with either.
   protocol_version_keys = [
     "deposit-subsidy-manager",
     "withdrawal-subsidy-manager",
@@ -32,8 +23,6 @@ data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# The relayer's CMK: its image repository and its hosts' root volumes. It does not cover the version
-# signer — that is an SSM SecureString under `alias/aws/ssm`, like every other SecureString here.
 module "kms" {
   source                  = "../../modules/kms-key"
   description             = "Customer-managed KMS key for the oxide ${var.env_name} relayer (ECR, EBS)."
@@ -50,8 +39,6 @@ module "ecr" {
   force_delete = var.ephemeral
 }
 
-# The relayer's one seeded input. It lived at the protocol's prefix, where nothing read it — this step is
-# its only reader — so the protocol granted two roles on a secret neither of them wants.
 module "prover_node_url" {
   source                  = "../../modules/secrets"
   name                    = "${local.secrets_prefix}/prover-node-url"
@@ -61,9 +48,6 @@ module "prover_node_url" {
   recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
-# The host substrate: launch template, security group, host role and instance profile, in the
-# account's default VPC. The relayer is egress-only — no inbound port, no EIP, no load balancer — so
-# a VPC of its own would buy a NAT gateway for one small instance and no isolation it needs.
 module "host" {
   source                 = "../../modules/relayer-host"
   name                   = local.host_name
@@ -73,10 +57,6 @@ module "host" {
   root_volume_kms_key_id = module.kms.arn
 }
 
-# ---------- The relayer's deploy role ----------
-#
-# Its ceiling. Much narrower than the protocol's: the relayer runs no fleet, no Lambda, no CDN and no
-# database, and it creates no IAM.
 module "deploy_boundary" {
   source     = "../../modules/deploy-boundary"
   name       = "oxide-relayer-deploy-boundary"
@@ -101,7 +81,6 @@ module "deploy_boundary" {
   ]
 }
 
-# Artifacts: the image, the key that encrypts it, and this tree's own Terraform state.
 data "aws_iam_policy_document" "artifacts" {
   statement {
     sid       = "EcrAuth"
@@ -157,8 +136,6 @@ data "aws_iam_policy_document" "artifacts" {
   }
 }
 
-# Compute: launch one host per version from this template, stage the image onto it over SSM Run
-# Command, and terminate it with the version.
 data "aws_iam_policy_document" "compute" {
   statement {
     sid       = "SsmSendCommandDocument"
@@ -264,8 +241,6 @@ data "aws_iam_policy_document" "compute" {
   }
 }
 
-# State: everything under the relayer's own prefix, plus the handful of protocol facts the relayer
-# takes as inputs. The inputs are reads, and each is named — this is the seam, written out.
 data "aws_iam_policy_document" "state" {
   statement {
     sid    = "RelayerParameters"
@@ -297,8 +272,6 @@ data "aws_iam_policy_document" "state" {
     )
   }
 
-  # The L1 RPC is genuinely shared — every tree reads it — so it stays a protocol input. The ProverNode URL
-  # is this tree's own secret, declared above.
   statement {
     sid     = "ProtocolInputSecrets"
     effect  = "Allow"
@@ -315,8 +288,6 @@ data "aws_iam_policy_document" "state" {
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${local.secrets_prefix}/*"]
   }
 
-  # The version signer is a SecureString with no KeyId, so it decrypts under the account's
-  # AWS-managed SSM key. Scoped by the ViaService condition: this grants SSM, not KMS at large.
   statement {
     sid       = "AwsManagedSsmKey"
     effect    = "Allow"

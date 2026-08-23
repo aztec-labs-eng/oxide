@@ -12,10 +12,8 @@ provider "aws" {
   default_tags { tags = module.account.default_tags }
 }
 
-# Where this env lives, per infra/oxide/envs.json — the one file every root reads. The tfvars
-# carry only the settings the bootstrap alone has.
 locals {
-  env_config = jsondecode(file("${path.module}/../../../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }

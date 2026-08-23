@@ -183,7 +183,6 @@ export interface PendingL1OperationFilter {
   limit?: number;
 }
 
-/** Env manifest Oxide deployment coordinates persisted with relayer state. */
 export interface RelayerDeployment {
   chainId: bigint;
   portal: string;

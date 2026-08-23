@@ -35,14 +35,6 @@ export interface DepositSubmissionConfig {
   retryBackoffMs: number;
 }
 
-/**
- * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
- * enabled and submission is not disabled.
- *
- * Operations submit through the env manifest's published OperationExecutor for the version. Wherever
- * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
- * races and unprofitable executions revert for free.
- */
 export interface L1OperationsSubmissionConfig {
   /** Backoff before re-checking a deferred operation. */
   retryBackoffMs: number;

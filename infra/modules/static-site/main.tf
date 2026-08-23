@@ -14,7 +14,6 @@ terraform {
 #     object with a 200 so deep links resolve, and the writer syncs assets
 #     (allow_writer_delete = true). Vite + React want default_root_object =
 #     `index.html`.
-#   - A path-served origin (e.g. the env manifest's `<env>.json`): spa_fallback
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
 #     silently 200-ing, and allow_writer_delete = false for an overwrite-only
 #     writer that never deletes.
@@ -169,7 +168,6 @@ data "aws_iam_policy_document" "bucket" {
   }
 
   # A sync-style writer (SPA assets) needs DeleteObject; an overwrite-only writer
-  # (the env registry, allow_writer_delete = false) must not. Kept in this
   # position so the rendered policy is unchanged for delete-enabled consumers.
   dynamic "statement" {
     for_each = var.allow_writer_delete ? [1] : []

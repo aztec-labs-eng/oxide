@@ -15,23 +15,6 @@ import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
 
-/**
- * Top an L2 account back up with fee juice bridged from L1. Every L2 tx oxide sends is paid by its
- * sender, so an account that runs dry stops working — this is the tool the `FeeJuiceLow` alarm points
- * at. The deploy never does this on its own: re-funding a live account spends real L1 funds, so it
- * stays a deliberate act.
- *
- * Two shapes, matching the two places account keys live:
- *
- *   ops:fund-l2-account --alias alice
- *       a local `.accounts/` alias. Reads AZTEC_NODE_URL / L1_PRIVATE_KEY from scripts/.env.
- *
- *   ops:fund-l2-account --env dev --version v5 --role resolver
- *       a version's SSM-pinned `operator` or `resolver` account, with its config hydrated from SSM.
- *
- * Idempotent and resumable: an account already at the minimum balance is left alone, and a crash
- * between the L1 bridge and the L2 claim resumes from the persisted claim on the next run.
- */
 export async function run(): Promise<void> {
   const alias = parseStringFlag(process.argv, 'alias');
   const version = parseStringFlag(process.argv, 'version');

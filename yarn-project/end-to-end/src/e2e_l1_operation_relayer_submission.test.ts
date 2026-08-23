@@ -28,7 +28,6 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const REWARD = 10n ** 18n;
-/** The l1-operations mode never touches the portal; the env manifest just needs a syntactically valid address. */
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 
 describe('e2e_l1_operation_relayer_submission', () => {

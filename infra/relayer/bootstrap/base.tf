@@ -12,16 +12,12 @@ provider "aws" {
   default_tags { tags = module.account.default_tags }
 }
 
-# Where this relayer env lives, per infra/relayer/envs.json — the relayer reads its own file, which
-# today is a replica of the protocol's. The tfvars carry only the settings this bootstrap has.
 locals {
-  env_config = jsondecode(file("${path.module}/../envs.json"))[var.env_name]
+  env_config = yamldecode(file("${path.module}/../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
 
-# `oxide:layer = relayer` is how a relayer resource is told from a protocol or app one while all
-# three live in the same account. It is the tag to filter on when a split happens.
 module "account" {
   source      = "../../modules/oxide-account"
   account_id  = local.account_id

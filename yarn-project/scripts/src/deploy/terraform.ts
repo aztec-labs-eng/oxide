@@ -4,14 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * Runs an infra/ Terraform root as a deploy step and returns its outputs.
- *
- * Inputs go in as a generated `.tfvars.json` under a 0700 temp dir rather than as `-var` flags: the
- * resolver root takes an L1 RPC URL carrying a provider API key, and argv is world-readable.
- * The file is removed whatever the outcome.
- */
-
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const WRAPPER = path.join(REPO_ROOT, 'deploy', 'util', 'terraform.sh');
 
@@ -21,13 +13,11 @@ export type TerraformAction = 'apply' | 'plan' | 'destroy';
 export interface TerraformRun {
   root: TerraformRoot;
   env: string;
-  /** Required for the `version` and `relayer` roots; it scopes the state key. */
   version?: string;
   action?: TerraformAction;
   vars: Record<string, unknown>;
 }
 
-/** One `terraform output -json` entry. */
 interface OutputEntry {
   value: unknown;
 }
@@ -62,10 +52,6 @@ export function runTerraform(run: TerraformRun): Record<string, unknown> {
 }
 
 function parseOutputs(stdout: string, root: TerraformRoot): Record<string, unknown> {
-  // `terraform output -json` pretty-prints, so the document spans many lines — reading only the last
-  // one gets `}`. The wrapper sends every diagnostic to stderr and only this JSON to stdout, so the
-  // whole of stdout is the document; slicing from the first brace tolerates a stray banner if one
-  // ever appears.
   const start = stdout.indexOf('{');
   const document = start === -1 ? '' : stdout.slice(start).trim();
   let parsed: Record<string, OutputEntry>;
@@ -80,7 +66,6 @@ function parseOutputs(stdout: string, root: TerraformRoot): Record<string, unkno
   return Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, v.value]));
 }
 
-/** Read one output, failing with the root's name rather than `undefined` leaking into a later call. */
 export function requireOutput<T>(outputs: Record<string, unknown>, key: string, root: TerraformRoot): T {
   const value = outputs[key];
   if (value === undefined || value === null) {

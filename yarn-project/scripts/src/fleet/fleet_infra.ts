@@ -7,19 +7,6 @@ import {
 } from '@aws-sdk/client-auto-scaling';
 import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 
-/**
- * Capacity moves on a version's fleet.
- *
- * The fleet's resource graph — ASG, launch template, ALB, router service, registrar Lambda, Cloud Map
- * service, alarms — belongs to the `infra/oxide/version` Terraform root, which creates the group at zero.
- * What lives here is the part that cannot be declarative: capacity is raised only after fleet-launch
- * has approved the version's locally-measured PCR0 on-chain, and hosts are retired by replacement
- * because an enclave's identity is bound to the image it booted.
- *
- * Names are derived from (env, version) so the root, the deploy, and a teardown agree
- * without threading state.
- */
-
 export interface FleetNames {
   asg: string;
   cloudMapService: string;
@@ -93,10 +80,6 @@ export async function drainFleetToZero(
   );
 }
 
-/**
- * Move the group's floor. The `infra/oxide/version` root holds min_size and desired_capacity in
- * ignore_changes precisely so this write is not reverted by the next apply.
- */
 export async function setFleetCapacity(c: FleetClients, asgName: string, min: number, desired?: number): Promise<void> {
   await c.asg.send(
     new UpdateAutoScalingGroupCommand({

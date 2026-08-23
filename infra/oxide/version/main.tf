@@ -1,35 +1,17 @@
-# oxide per-version fleet
-#
-# One (env, version) tuple's fleet: the Cloud Map service enclaves register into, the
-# launch template and ASG that run them, the ALB + Fargate router in front, and the registrar Lambda
-# that admits each new host. Applied by the per-version deploy once build/enclave-fleet.sh has built and
-# measured the artifacts, so every image and EIF this root references already exists.
-#
-# The version's runtime state (portal, l2-token, pcr0, enclave-url) stays in SSM, written by the
-# deploy — Terraform managing those would fight the deploy role's put-parameter writes.
 
-# =============================================================================
-#  Locals
-# =============================================================================
 
 locals {
-  # Every per-version resource is named from (env, version) so nothing has to be threaded
-  # between the roots, the deploy, and a teardown.
   fleet_name       = "oxide-tee-${var.env_name}-${var.version_name}"
   router_service   = "oxide-tee-router-${var.env_name}-${var.version_name}"
   registrar_name   = "oxide-tee-registrar-${var.env_name}-${var.version_name}"
   event_rule_name  = "${local.fleet_name}-registrar"
   cloudmap_service = "tee-${var.version_name}"
 
-  # Hook names the boot and drain agents on the host look for; the boot bundle reads them out of
-  # /etc/default/oxide-tee-fleet.
   launch_hook_name = "oxide-registrar"
   drain_hook_name  = "oxide-drain"
 
   router_port = 8080
 
-  # Both, or neither. Where the env declared them, the version answers on its own name under that apex and
-  # plain HTTP stops being served.
   fleet_domain_name     = data.aws_ssm_parameter.fleet_domain_name.insecure_value
   fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
   fleet_https           = local.fleet_domain_name != "" && local.fleet_certificate_arn != ""
@@ -37,8 +19,6 @@ locals {
   enclave_origin        = local.fleet_https ? "https://${local.fleet_hostname}" : "http://${aws_lb.fleet.dns_name}"
 }
 
-# ELB names cap at 32 characters and AWS truncates nothing — it rejects the call. A plan-time failure
-# beats discovering it mid-deploy.
 check "alb_name_fits" {
   assert {
     condition     = length(local.fleet_name) <= 32
@@ -46,9 +26,6 @@ check "alb_name_fits" {
   }
 }
 
-# =============================================================================
-#  Account guard + default tags
-# =============================================================================
 
 module "account" {
   source     = "../../modules/oxide-account"
@@ -56,38 +33,17 @@ module "account" {
   env_name   = var.env_name
 }
 
-# =============================================================================
-#  Cloud Map service
-# =============================================================================
-#
-# Custom (pushed) health: the registrar flips an instance HEALTHY only after its L1+L2 registration
-# lands, so an unregistered host is never routable.
 
 resource "aws_service_discovery_service" "tee" {
   name         = local.cloudmap_service
   namespace_id = data.aws_ssm_parameter.cloudmap_namespace_id.insecure_value
   description  = "TEE fleet instances for one version. Registered by the registrar after L1+L2 registration."
 
-  # `failure_threshold` is what makes this block real. An EMPTY `health_check_custom_config {}` is
-  # accepted by Terraform and then silently dropped: the created service comes back with
-  # HealthCheckCustomConfig null, `UpdateInstanceCustomHealthStatus` fails CustomHealthNotFound, and
-  # the registrar can never mark an instance healthy — so no host is ever routable.
-  #
-  # Measured against provider 6.46 in us-east-1: empty block gives null, `failure_threshold = 1` gives
-  # {"FailureThreshold": 1}. AWS pins the value to 1 whatever you pass; the argument's job here is to
-  # stop the block being empty.
   health_check_custom_config {
     failure_threshold = 1
   }
 }
 
-# =============================================================================
-#  Launch template
-# =============================================================================
-#
-# Hosts hold no public address: the router and the registrar reach them inside the VPC, and their
-# egress (EIF pull, ECR, SSM, package mirrors) goes through the fleet's NAT. Everything version-
-# specific reaches an instance through the user-data boot config; the toolchain is baked into the AMI.
 
 resource "aws_launch_template" "fleet" {
   name          = local.fleet_name
@@ -156,27 +112,20 @@ resource "aws_launch_template" "fleet" {
   }
 }
 
-# =============================================================================
-#  ALB + target group + listener
-# =============================================================================
 
 resource "aws_lb" "fleet" {
-  # checkov:skip=CKV_AWS_150:Per-version ALBs are deleted with their version; deletion protection would make every teardown a two-step.
+  # checkov:skip=CKV_AWS_150:Version teardown removes ALBs; deletion protection blocks one-pass teardown.
   name               = local.fleet_name
   load_balancer_type = "application"
   internal           = false
   subnets            = local.subnet_ids
   security_groups    = [data.aws_ssm_parameter.alb_security_group_id.insecure_value]
 
-  # Must exceed the router's 190s upstream cap, or long sealed calls die at the edge.
   idle_timeout = 240
 
   drop_invalid_header_fields = true
 }
 
-# The Web ACL itself is the env's, created once by the bootstrap and published to SSM; every version's
-# ALB attaches to that one ACL. The rule set is empty unless the env sets tee_fleet_geo_blocked_countries, so this
-# association is what makes the geo block reach the fleet rather than a config the bootstrap can apply on its own.
 resource "aws_wafv2_web_acl_association" "fleet" {
   resource_arn = aws_lb.fleet.arn
   web_acl_arn  = data.aws_ssm_parameter.web_acl_arn.insecure_value
@@ -189,7 +138,6 @@ resource "aws_lb_target_group" "fleet" {
   vpc_id      = data.aws_subnet.fleet.vpc_id
   target_type = "ip"
 
-  # Draining router tasks must be allowed to finish in-flight sealed calls.
   deregistration_delay = 200
 
   health_check {
@@ -200,12 +148,9 @@ resource "aws_lb_target_group" "fleet" {
   }
 }
 
-# Port 80 forwards where there is no certificate, and refuses where there is. A redirect would be the usual
-# choice; this is an RPC endpoint, so a client that sent a sealed payload in clear should be told, not
-# quietly retried against a URL it did not choose.
 resource "aws_lb_listener" "fleet" {
-  # checkov:skip=CKV_AWS_2:Plain HTTP only where the env has no certificate; the transport carries sealed payloads whose confidentiality comes from the enclave's key, not from TLS at the edge.
-  # checkov:skip=CKV_AWS_103:The TLS policy is set on the 443 listener below, which exists whenever a certificate does.
+  # checkov:skip=CKV_AWS_2:HTTP exists only without certificates; enclave encryption protects payloads.
+  # checkov:skip=CKV_AWS_103:The conditional HTTPS listener configures its TLS policy.
   load_balancer_arn = aws_lb.fleet.arn
   port              = 80
   protocol          = "HTTP"
@@ -245,8 +190,6 @@ resource "aws_lb_listener" "fleet_https" {
   }
 }
 
-# The name is the version's, so it is created and destroyed with the version — which is the whole reason this
-# is Terraform rather than a call in the deploy and a matching one in the teardown.
 resource "aws_route53_record" "fleet" {
   count   = local.fleet_https ? 1 : 0
   zone_id = data.aws_route53_zone.fleet[0].zone_id
@@ -260,13 +203,6 @@ resource "aws_route53_record" "fleet" {
   }
 }
 
-# =============================================================================
-#  Router (Fargate)
-# =============================================================================
-#
-# The router resolves the version's Cloud Map service and round-robins sealed calls across healthy,
-# non-draining enclaves. Its log group is env-scoped (shared across versions, one stream
-# prefix each), so ECS creates it rather than this root owning it.
 
 resource "aws_ecs_task_definition" "router" {
   family                   = local.router_service
@@ -330,18 +266,12 @@ resource "aws_ecs_service" "router" {
   depends_on = [aws_lb_listener.fleet]
 }
 
-# =============================================================================
-#  Registrar Lambda + launch-hook wiring
-# =============================================================================
-#
-# In-VPC so it can reach hosts on their private IPs; its own egress (L1 RPC, Aztec node, CRS) goes
-# through the NAT. Proving the L2 consume runs bb.js WASM in-process, hence the memory and disk.
 
 resource "aws_lambda_function" "registrar" {
-  # checkov:skip=CKV_AWS_272:Code-signing applies to zip packages; this is a container image, pinned by the tag build/enclave-fleet.sh pushed and resolved to a digest at update time.
-  # checkov:skip=CKV_AWS_116:A DLQ would collect events the launch hook has already ABANDONed and replaced; the hook timeout is the backstop, not a queue.
+  # checkov:skip=CKV_AWS_272:Lambda code signing does not support container images.
+  # checkov:skip=CKV_AWS_116:Failed launch events are replaced; lifecycle hooks provide retries.
   function_name = local.registrar_name
-  description   = "Registers new ${var.version_name} fleet enclaves on L1/L2, admits them to Cloud Map, releases the launch hook."
+  description   = "Registers ${var.version_name} enclaves and releases their launch hooks."
   role          = data.aws_ssm_parameter.registrar_role_arn.insecure_value
 
   package_type = "Image"
@@ -388,8 +318,6 @@ resource "aws_cloudwatch_event_target" "registrar" {
   target_id = "registrar"
   arn       = aws_lambda_function.registrar.arn
 
-  # Registration is resumable; a retry continues where a timed-out invocation stopped. The launch
-  # hook's own timeout (ABANDON -> replace) is the final backstop.
   retry_policy {
     maximum_retry_attempts       = 5
     maximum_event_age_in_seconds = 3600
@@ -404,14 +332,6 @@ resource "aws_lambda_permission" "registrar_events" {
   source_arn    = aws_cloudwatch_event_rule.registrar.arn
 }
 
-# =============================================================================
-#  ASG
-# =============================================================================
-#
-# Born at 0 capacity. fleet-launch approves the locally-measured PCR0 on the portal, renounces
-# ownership, and only then raises the floor — so no enclave ever boots before its image is
-# allow-listed. That raise is a deliberate out-of-band write, hence the ignore_changes below: this
-# root owns the group's shape, the deploy owns its capacity.
 
 resource "aws_autoscaling_group" "fleet" {
   name                = local.fleet_name
@@ -423,11 +343,9 @@ resource "aws_autoscaling_group" "fleet" {
   health_check_type         = "EC2"
   health_check_grace_period = 600
 
-  # The below-floor alarm reads GroupInServiceInstances, which is off by default.
   metrics_granularity = "1Minute"
   enabled_metrics     = ["GroupInServiceInstances", "GroupDesiredCapacity"]
 
-  # A teardown must not wait on drain agents; the version's enclaves are being retired wholesale.
   force_delete = true
 
   launch_template {
@@ -454,9 +372,6 @@ resource "aws_autoscaling_group" "fleet" {
   }
 }
 
-# Standalone rather than initial_lifecycle_hook: initial hooks are write-once at group creation, so a
-# changed timeout would silently never reach a live fleet. Capacity starts at 0, so there is no window
-# in which an instance can launch before these exist.
 resource "aws_autoscaling_lifecycle_hook" "launch" {
   name                   = local.launch_hook_name
   autoscaling_group_name = aws_autoscaling_group.fleet.name

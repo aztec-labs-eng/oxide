@@ -3,9 +3,6 @@ locals {
   ssm_prefix     = "/oxide/${var.env_name}/resolver"
 }
 
-# RDS and ElastiCache each block for many minutes on creation. They get their own state so that wait
-# holds no lock over the network or the edge — the same reason the protocol's AMI build is its own
-# root. It is a lock boundary, not a stage.
 
 data "aws_kms_alias" "resolver" { name = "alias/oxide-resolver-${var.env_name}" }
 data "aws_ssm_parameter" "vpc_id" { name = "${local.ssm_prefix}/vpc-id" }

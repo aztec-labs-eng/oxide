@@ -20,23 +20,6 @@ import { namehash } from 'viem/ens';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
-/**
- * Points the env's ENS name at our AccountRegistry, as the name owner (the deployer key), then relies on
- * ENSIP-10 wildcard resolution for every subname. Idempotent: a no-op once the name already resolves
- * to our AccountRegistry.
- *
- * `--ens-version` selects the ENS generation:
- *   v1 (default): the classic flat ENS registry / NameWrapper. `setResolver(bytes32 node, address)`
- *     keyed by the name's namehash; `--ens-registry` is the ENS registry (or the NameWrapper if wrapped).
- *   v2: the ENS v2 per-name registry (e.g. app.ens.dev on Sepolia). Names are ERC-1155 tokens, so the
- *     resolver is set with `setResolver(uint256 id, address)` keyed by the label's token id
- *     (`findTokenId(label)`); `--ens-registry` is the v2 registry that holds the name. v2 currently
- *     handles a direct child of that registry's parent (a 2LD like `<label>.eth`).
- *
- * `oxide resolver seed` owns the env's ENS configuration. This step only consumes that recorded state,
- * which keeps first-run input writes on the safe side of deployment preflight.
- */
-
 const ENS_V1_ABI = parseAbi([
   'function setResolver(bytes32 node, address resolver)',
   'function resolver(bytes32 node) view returns (address)',
@@ -62,8 +45,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.chainId(),
     state.l1RpcUrl(),
   ]);
-  // Annotated for the same reason as fund_paymaster: viem infers the wallet client's account from
-  // this type, and an unbuilt @oxide/deploy-lib would collapse it to `any`.
   const owner: LocalAccount = await deployerAccount(state);
   const version = (await state.getEnsVersion()) ?? 'v1';
   if (version !== 'v1' && version !== 'v2') {
@@ -131,13 +112,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(`setResolver (v2) confirmed (${hash}).`);
 }
 
-/** ENS configuration is an operator input owned by the preceding `resolver seed` graph node. */
 export function preconditions(opts: { env: Env }): Precondition[] {
   const state = ResolverState.forEnv(opts.env);
   return [
     {
-      // Undefined when `30-keys` has not been applied: the raw-key path still serves, and
-      // `record-owner-published` next door is what reports a missing registry.
       name: 'resolver-deployer-funded',
       producedBy: 'bootstrap:resolver',
       check: async () => {

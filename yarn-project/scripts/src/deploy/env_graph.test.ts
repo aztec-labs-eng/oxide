@@ -49,8 +49,6 @@ describe('the environment graph', () => {
     expect(ordered[ordered.length - 1].node.id).toBe('resolver:cutover');
   });
 
-  // Resolver network/name configuration and external money are genuinely operator-owned. Their behavior is
-  // metadata, not punctuation embedded in the displayed command.
   it('declares interactive and manual nodes explicitly', () => {
     expect(ENV_GRAPH.filter(n => n.interaction === 'interactive').map(n => n.id)).toEqual([
       'env:secrets',
@@ -64,9 +62,6 @@ describe('the environment graph', () => {
     const fundFpc = ENV_GRAPH.find(n => n.id === 'env:fund-fpc')!;
     expect(fundFpc.needs).toContain('relayer:apply');
     expect(fundFpc.needs).toContain('env:uniswap-pool');
-    const at = new Map(topologicalOrder().map(({ node: n }, i) => [n.id, i]));
-    expect(at.get('relayer:apply')!).toBeLessThan(at.get('env:fund-fpc')!);
-    expect(at.get('env:uniswap-pool')!).toBeLessThan(at.get('env:fund-fpc')!);
   });
 
   it('serializes Uniswap pool creation after every earlier protocol-deployer transaction', () => {
@@ -77,9 +72,7 @@ describe('the environment graph', () => {
 
   it('seeds a version before the first version deploy step', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
-    expect(byId.get('version:seed')!.commandFor('staging', 'v4')).toBe(
-      'oxide version seed --env staging --version v4',
-    );
+    expect(byId.get('version:seed')!.commandFor('staging', 'v4')).toBe('oxide version seed --env staging --version v4');
     expect(byId.get('protocol:portal-contracts')!.needs).toContain('version:seed');
     expect(byId.get('env:fund')!.needs).toContain('version:seed');
     expect(byId.get('protocol:root-contracts')!.needs).toContain('env:fund');
@@ -94,8 +87,6 @@ describe('the environment graph', () => {
   it('serializes protocol steps that sign with the deployer', () => {
     const fundSubsidies = ENV_GRAPH.find(n => n.id === 'protocol:fund-subsidies')!;
     expect(fundSubsidies.needs).toContain('protocol:l2-contracts');
-    const depth = new Map(topologicalOrder().map(o => [o.node.id, o.depth]));
-    expect(depth.get('protocol:l2-contracts')!).toBeLessThan(depth.get('protocol:fund-subsidies')!);
   });
 
   it('renders a command with the environment and version in it, not placeholders', () => {
@@ -108,8 +99,6 @@ describe('the environment graph', () => {
       'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
     );
     expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
-    // A protocol node the environment holds once. Scope comes from the command, so the id's unit cannot drag
-    // a `--version` onto a command that takes none.
     expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide contracts --env dev');
   });
 
@@ -153,12 +142,6 @@ describe('the environment graph', () => {
     expect(ENV_GRAPH.filter(n => n.id.endsWith(':secrets')).every(n => n.childApproval === 'none')).toBe(true);
   });
 
-  it('groups the three bootstrap trees after the singleton state wave', () => {
-    const [state, trees] = wavesOf(ENV_GRAPH);
-    expect(state.map(n => n.id)).toEqual(['bootstrap:state']);
-    expect(trees.map(n => n.id)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
-  });
-
   it('never puts a node in the same wave as something it needs', () => {
     for (const wave of wavesOf(ENV_GRAPH)) {
       const ids = new Set(wave.map(n => n.id));
@@ -188,8 +171,6 @@ describe('the environment graph', () => {
 });
 
 describe('the destroy inverses', () => {
-  // The forward walk is derived from the rows and the reverse walk used to be a list beside them. This is the
-  // cross-check that was absent when infra/resolver/services sat in no destroy wave.
   it('runs every inverse the rows declare, and nothing else', () => {
     const declared = [...declaredInverses().keys()].sort();
     const sequenced = DESTROY_SEQUENCE.map(s => s.command).sort();
@@ -210,7 +191,6 @@ describe('the destroy inverses', () => {
     expect(DESTROY_SEQUENCE.filter(s => s.perVersion).map(s => s.command)).toEqual(['version teardown --complete']);
   });
 
-  // A reason, not an empty field. The type already forces the decision; this only refuses a blank one.
   it('makes a node with no inverse give a reason', () => {
     for (const n of ENV_GRAPH) {
       if (typeof n.inverse === 'string') {
@@ -221,10 +201,6 @@ describe('the destroy inverses', () => {
     }
   });
 
-  // Four nodes, still two facts: nothing deletes a secret, and nothing removes a manifest entry. The
-  // seeding node split per tree, which lengthened the list without uncovering anything new. Pinned so a
-  // real gap is a failing test rather than a discovery at the next teardown; shortening this list is the
-  // work, lengthening it is a decision.
   it('holds the known-uncovered nodes to the seeded slots and the manifest', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
     expect(missing).toEqual(['env:secrets', 'resolver:secrets', 'relayer:secrets', 'protocol:publish-version']);

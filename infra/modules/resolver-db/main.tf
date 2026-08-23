@@ -15,7 +15,6 @@ terraform {
 # The resolver's shared SQL store: a single-AZ Postgres instance in private subnets, fronted by RDS Proxy so a
 # scaling gateway fleet multiplexes onto a handful of backend connections instead of opening one per instance.
 #
-# Reachable only from the gateway's Lambda security group and the security group of the host carrying the EC2 watcher.
 #
 # The master credential is static: `random_password` into a module-owned secret, no rotation schedule, so the URL
 # composed from it stays valid indefinitely. See README for what that trades away and what the real controls are.
@@ -130,7 +129,7 @@ resource "aws_vpc_security_group_egress_rule" "proxy_to_db" {
 
 resource "aws_db_instance" "this" {
   # checkov:skip=CKV_AWS_157:Single-AZ by design — the store holds ≤1 day of re-derivable resolution state and a failover replica doubles the fixed monthly cost.
-  # checkov:skip=CKV_AWS_293:Deletion protection is enabled for durable environments; only explicit ephemeral environments disable it.
+  # checkov:skip=CKV_AWS_293:Only ephemeral environments disable deletion protection.
   # checkov:skip=CKV_AWS_353:Performance Insights adds cost for a t4g.micro whose query set is four statements; CloudWatch metrics suffice.
   # checkov:skip=CKV_AWS_354:Performance Insights is off, so its KMS key is moot.
   identifier     = "oxide-${var.name}"

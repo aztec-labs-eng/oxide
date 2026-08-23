@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-#
-# Plan, apply, or destroy one root in the split oxide-infra bootstrap.
-#
-# Usage:
-#   deploy/util/terraform-stack.sh plan  <stack>
-#   deploy/util/terraform-stack.sh apply <stack> [--yes]
-#   deploy/util/terraform-stack.sh destroy-plan <stack>
-#   deploy/util/terraform-stack.sh destroy      <stack> [--yes]
-#
-# Direct apply/destroy operations require a typed env confirmation
-# unless --yes is supplied. bootstrap.sh supplies --yes only after confirming
-# the complete wave.
 
 set -euo pipefail
 
@@ -57,28 +45,25 @@ case "$ACTION" in
   *) die "action must be 'plan', 'apply', 'destroy-plan', or 'destroy' (got '${ACTION}')." ;;
 esac
 
-# The tree's shape and its roots come from the same file bootstrap.sh reads its wave order from, so a
-# stack cannot be applicable in one and unknown in the other. The whitelist is the apply waves: a root
-# that is deliberately never destroyed is still a root you can address directly.
 TREE_DIR="$INFRA_DIR/$OXIDE_TREE"
 BOOTSTRAP_DIR="$TREE_DIR/bootstrap"
-WAVES_JSON="$BOOTSTRAP_DIR/waves.json"
+CONFIG_FILE="$TREE_DIR/deploy.yaml"
 
 command -v jq >/dev/null 2>&1 || die "jq not found on PATH."
-[ -f "$WAVES_JSON" ] || die "OXIDE_TREE must name a directory under infra/ with a bootstrap/waves.json (got '${OXIDE_TREE}')."
+# Go yq v4 is required for strenv().
+yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq v4, mikefarah) not found on PATH."
+[ -f "$CONFIG_FILE" ] || die "OXIDE_TREE must name a directory under infra/ with a deploy.yaml (got '${OXIDE_TREE}')."
+BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")" \
+  || die "invalid deploy config: $CONFIG_FILE"
 
-jq -e --arg s "$STACK" '[.apply[].stacks[]] | index($s)' "$WAVES_JSON" >/dev/null \
-  || die "unknown ${OXIDE_TREE} stack '${STACK}'; ${WAVES_JSON} declares $(jq -r '[.apply[].stacks[]] | join(", ")' "$WAVES_JSON")."
+printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg s "$STACK" '[.apply[].stacks[]] | index($s)' >/dev/null \
+  || die "unknown ${OXIDE_TREE} stack '${STACK}'; ${CONFIG_FILE} declares $(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '[.apply[].stacks[]] | join(", ")')."
 
-STATE_KEY_PREFIX="$(jq -r '.state_key_prefix' "$WAVES_JSON")"
+STATE_KEY_PREFIX="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.state_key_prefix')"
 
-# A root the tree applies and never destroys is refused here too, so the omission from the destroy
-# waves is a rule rather than a habit bootstrap.sh happens to keep. Today that is 30-keys, in both
-# trees that have one: a KMS key can only be SCHEDULED for deletion, and `derive_address` makes a
-# replacement key a different Ethereum address — losing the ENS name it owns and the funds it holds.
 if [ "$ACTION" = "destroy" ] || [ "$ACTION" = "destroy-plan" ]; then
-  jq -e --arg s "$STACK" '[.destroy[].stacks[]] | index($s)' "$WAVES_JSON" >/dev/null \
-    || die "refusing to destroy ${STACK}: ${WAVES_JSON} applies it and never destroys it. For 30-keys that is because signing keys outlive the env around them — destroying the root schedules every key for deletion (7-day minimum, never immediate) and a rebuild mints new addresses. Retire keys one at a time by removing them from keys/<env>.keys.yaml and applying."
+  printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg s "$STACK" '[.destroy[].stacks[]] | index($s)' >/dev/null \
+    || die "refusing to destroy ${STACK}: ${CONFIG_FILE} applies it and never destroys it. For 30-keys that is because signing keys outlive the env around them — destroying the root schedules every key for deletion (7-day minimum, never immediate) and a rebuild mints new addresses. Retire keys one at a time by removing them from keys/<env>.keys.yaml and applying."
 fi
 
 case "$TF_PARALLELISM" in
@@ -87,10 +72,7 @@ case "$TF_PARALLELISM" in
        || die "TF_PARALLELISM must be a positive integer (got '${TF_PARALLELISM}')." ;;
 esac
 
-TFVARS="$BOOTSTRAP_DIR/envs/${ENV_NAME}.tfvars"
-ENVS_JSON="$TREE_DIR/envs.json"
-# A `flat` tree is one root with no stacks/ level to descend into.
-if [ "$(jq -r '.layout' "$WAVES_JSON")" = "flat" ]; then
+if [ "$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')" = "flat" ]; then
   STACK_DIR="$BOOTSTRAP_DIR"
 else
   STACK_DIR="$BOOTSTRAP_DIR/stacks/$STACK"
@@ -98,36 +80,29 @@ fi
 PLAN_FILE="$STACK_DIR/tfplan"
 DESTROY_PLAN_FILE="$STACK_DIR/tfplan.destroy"
 
-tfvar() {
-  sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$TFVARS" \
-    | head -1
-}
-
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
 command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
-[ -f "$TFVARS" ] || die "tfvars not found: $TFVARS"
-[ -f "$ENVS_JSON" ] || die "envs.json not found: $ENVS_JSON"
 [ -d "$STACK_DIR" ] || die "stack root not found: $STACK_DIR"
 
-# Account and region come from envs.json, the one file every root reads. The tfvars carry only the
-# settings the bootstrap alone has.
-ACCOUNT_ID="$(jq -re --arg e "$ENV_NAME" '.[$e].account_id' "$ENVS_JSON")" \
-  || die "no account_id for '${ENV_NAME}' in ${ENVS_JSON}."
-REGION="$(jq -re --arg e "$ENV_NAME" '.[$e].region' "$ENVS_JSON")" \
-  || die "no region for '${ENV_NAME}' in ${ENVS_JSON}."
-EPHEMERAL="$(tfvar ephemeral)"
+ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
+  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
+REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
+  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
+TFVARS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oxide-bootstrap-vars.XXXXXX")"
+TFVARS="$TFVARS_DIR/bootstrap.tfvars.json"
+trap 'rm -f "$TFVARS"; rmdir "$TFVARS_DIR"' EXIT
+# -e makes missing mappings fail.
+ENV_NAME="$ENV_NAME" yq -e -o=json '.environments[strenv(ENV_NAME)].bootstrap' "$CONFIG_FILE" > "$TFVARS" \
+  || die "no bootstrap inputs for '${ENV_NAME}' in ${CONFIG_FILE}."
+EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
 
-# The stack that owns a key-pair-bearing launch template, from the tree's waves.json; its key name is
-# derived, not configured. Only the resolver declares one — its service host is the last launch
-# template in the repo with a `key_name`, and the protocol's fleet hosts and the relayer are reached
-# over Session Manager. A null ec2_key_stack matches no stack.
-EC2_KEY_STACK="$(jq -r '.ec2_key_stack // ""' "$WAVES_JSON")"
+EC2_KEY_STACK="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.ec2_key_stack // ""')"
 EC2_KEY=""
 [ -z "$EC2_KEY_STACK" ] || EC2_KEY="oxide-${OXIDE_TREE}-${ENV_NAME}"
 
 if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
   && [ "$EPHEMERAL" != "true" ]; then
-  die "automated destroy is limited to tfvars with ephemeral = true."
+  die "automated destroy is limited to environments with ephemeral: true in deploy.yaml."
 fi
 
 export AWS_REGION="$REGION"
@@ -139,7 +114,7 @@ else
     || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 fi
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${ENVS_JSON} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
 STATE_KEY="${STATE_KEY_PREFIX}/${ENV_NAME}/${STACK}.tfstate"
@@ -179,8 +154,6 @@ confirm_direct_action() {
 }
 
 ensure_ec2_key_pair() {
-  # One state creates the launch template that references the operator-managed EC2 key pair. Keep the
-  # old bootstrap behavior at its apply boundary so planning remains read-only.
   if [ -z "$EC2_KEY_STACK" ] || [ "$STACK" != "$EC2_KEY_STACK" ]; then
     return 0
   fi
@@ -237,7 +210,6 @@ remove_owned_ec2_key_pair() {
 
 case "$ACTION" in
   plan)
-    # A failed re-plan must never leave an older saved plan eligible for apply.
     rm -f "$PLAN_FILE"
     echo "[$STACK] init (${STATE_KEY})"
     init_remote
