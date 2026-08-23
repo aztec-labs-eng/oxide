@@ -39,7 +39,7 @@ export const L1_IMPORT_KEYS = [
 ] as const;
 
 /** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
- * rollup-version and fpc-beneficiary may be absent on the source. */
+ * rollup-version and the fpc-beneficiary pair may be absent on the source. */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
@@ -48,11 +48,13 @@ export const VERSION_IMPORT_KEYS = [
   SEED_INPUT_KEYS.aztecNodeUrl,
   SEED_INPUT_KEYS.rollupVersion,
   SEED_INPUT_KEYS.fpcBeneficiary,
+  SEED_INPUT_KEYS.fpcBeneficiarySalt,
 ] as const;
 
 const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
   SEED_INPUT_KEYS.rollupVersion,
   SEED_INPUT_KEYS.fpcBeneficiary,
+  SEED_INPUT_KEYS.fpcBeneficiarySalt,
   'test-token-address',
   'token-address',
   'price-feed',

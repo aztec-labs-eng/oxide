@@ -1,4 +1,10 @@
-import type { FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
+import { Fr } from '@aztec/aztec.js/fields';
+import type { FunctionAbi } from '@aztec/stdlib/abi';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
+import { PublicKeys } from '@aztec/stdlib/keys';
+
+import type { ClaimFpcInputs, FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
 
 import { createPublicClient, http, parseAbi } from 'viem';
 
@@ -21,6 +27,30 @@ export async function readClaimFpcEligibility(l1RpcUrl: string, accountRegistry:
     functionName: 'domainOwner',
   });
   return { accountRegistry, domainOwner };
+}
+
+/** Only `name` and `parameters` feed `computeInitializationHash`; the ABI is not loaded from an artifact. */
+const CLAIM_FPC_CONSTRUCTOR = {
+  name: 'constructor',
+  parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
+} as unknown as FunctionAbi;
+
+/** The universal-deploy (zero deployer, default keys) ClaimFPC address for `(classId, passwordHash, salt)`. */
+export async function deriveClaimFpcAddress(inputs: ClaimFpcInputs): Promise<string> {
+  const classId = Fr.fromHexString(inputs.classId);
+  const initializationHash = await computeInitializationHash(CLAIM_FPC_CONSTRUCTOR, [
+    Fr.fromHexString(inputs.passwordHash),
+  ]);
+  const address = await computeContractAddressFromInstance({
+    version: 2,
+    salt: Fr.fromHexString(inputs.salt),
+    deployer: AztecAddress.ZERO,
+    originalContractClassId: classId,
+    initializationHash,
+    immutablesHash: Fr.ZERO,
+    publicKeys: PublicKeys.default(),
+  });
+  return address.toString();
 }
 
 function sameAddress(a: string | undefined, b: string | undefined): boolean {
@@ -63,8 +93,8 @@ export function assertFpcBeneficiaryFresh(
     `FPC beneficiary ${beneficiary} was baked into portal ${last.portal} (version ${last.version}) on ` +
       `'${ctx.deploymentEnv}', and the constants its ClaimFPC binds have since moved: ${moved.join(', ')}. ` +
       `That ClaimFPC's configure is one-shot, so it cannot be rebound, and both OxidePortal.FPC_FUNDER and ` +
-      `FPCFunder.L2_BENEFICIARY are immutable, so this pairing cannot be fixed after the broadcast. Bump ` +
-      `CLAIM_FPC_SALT on the zkmoney side, take the new counterfactual, and re-seed it ` +
-      `(seed --fpc-beneficiary 0x… --force). Pass --reuse-fpc-beneficiary only to override.`,
+      `FPCFunder.L2_BENEFICIARY are immutable, so this pairing cannot be fixed after the broadcast. Seed a new ` +
+      `salt (seed --claim-fpc-salt 0x… --force, with the class id and password hash) so 01-l1 derives a fresh ` +
+      `counterfactual. Pass --reuse-fpc-beneficiary only to override.`,
   );
 }

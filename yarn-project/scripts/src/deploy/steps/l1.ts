@@ -14,7 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
-import { assertFpcBeneficiaryFresh, readClaimFpcEligibility } from '../fpc_beneficiary.js';
+import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
@@ -38,9 +38,12 @@ import { readPricingConfigEnv } from './config.js';
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
  *
- * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
- * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
- * deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
+ * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the ClaimFPC
+ * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
+ * salt) and written back as the version's `fpc-beneficiary` + `fpc-beneficiary-salt` so the manifest carries
+ * the pair zkmoney deploys against. A salt whose address was already baked against a since-replaced
+ * AccountRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
+ * salt. The portal's funding cut comes from the deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
@@ -126,7 +129,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     pin,
     l1RpcUrl,
     etherscanKey,
-    fpcBeneficiary,
+    claimFpc,
     fpcBurns,
   ] = await Promise.all([
     state.token(),
@@ -139,7 +142,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
-    state.fpcBeneficiary(),
+    state.claimFpcInputs(),
     state.getFpcBeneficiaryBurns(),
   ]);
 
@@ -151,6 +154,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Immutable all the way down (portal -> funder -> beneficiary), so this is the last point a
   // beneficiary whose ClaimFPC binds retired constants can be caught.
+  const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
+  const fpcSalt = claimFpc.salt;
   const eligibility = await readClaimFpcEligibility(l1RpcUrl, accountRegistry);
   assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, {
     deploymentEnv,
@@ -271,8 +276,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setFpcFunder(manifest.fpcFunder);
+    await state.writeFpcBeneficiary(fpcBeneficiary, fpcSalt);
     await state.recordFpcBeneficiaryBurn({
       beneficiary: fpcBeneficiary,
+      salt: fpcSalt,
       portal: manifest.portal,
       fpcFunder: manifest.fpcFunder,
       version,

@@ -456,14 +456,24 @@ describe('VersionState FPC beneficiary', () => {
 
   it('round-trips the value', async () => {
     const { st } = newState('v9');
-    await st.writeFpcBeneficiary(value);
+    await st.writeFpcBeneficiary(value, '0x07');
     expect(await st.fpcBeneficiary()).toBe(value);
+    expect(await st.getFpcBeneficiarySalt()).toBe('0x07');
   });
 
-  it('points at the seed command when the value is missing', async () => {
+  it('points at 01-l1 when the value is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiary()).toBeUndefined();
-    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --deployment-env dev --version v9 --fpc-beneficiary/);
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/01-l1 derives it/);
+  });
+
+  it('round-trips the ClaimFPC inputs on the shared scope', async () => {
+    const { st } = newState('v9');
+    expect(await st.getClaimFpcInputs()).toBeUndefined();
+    await expect(st.claimFpcInputs()).rejects.toThrow(/--claim-fpc-class-id/);
+    const inputs = { classId: '0x01', passwordHash: '0x02', salt: '0x03' };
+    await st.writeClaimFpcInputs(inputs);
+    expect(await st.claimFpcInputs()).toEqual(inputs);
   });
 
   it('rejects a malformed stored value', async () => {
