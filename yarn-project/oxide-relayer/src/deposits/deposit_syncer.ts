@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
+import { addressKey } from '@oxide/watcher-lib/address-key';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
@@ -65,8 +66,8 @@ export class DepositSyncer {
       },
       onReorg: block => this.dropOrphanedTriggers(block),
     });
-    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock();
-    await ingester.ingestUpTo(chainTip!, chainTipHash!);
+    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
+    await ingester.ingestUpTo(chainTip, chainTipHash);
 
     return observedFromBalances + matched;
   }
@@ -125,10 +126,10 @@ export class DepositSyncer {
     if (matched.length === 0) {
       return 0;
     }
-    const matchedKeys = new Set(matched.map(a => a.toString().toLowerCase()));
+    const matchedKeys = new Set(matched.map(addressKey));
     let recorded = 0;
     for (const event of events) {
-      const recipientKey = event.recipient.toString().toLowerCase();
+      const recipientKey = addressKey(event.recipient);
       if (!matchedKeys.has(recipientKey)) {
         continue;
       }
@@ -225,7 +226,7 @@ export class DepositSyncer {
   }
 
   private balanceTriggerId(token: EthAddress, sipa: EthAddress): string {
-    return `balance:${this.deps.chainId}:${token.toString().toLowerCase()}:${sipa.toString().toLowerCase()}`;
+    return `balance:${this.deps.chainId}:${addressKey(token)}:${addressKey(sipa)}`;
   }
 
   private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
@@ -242,7 +243,7 @@ export class DepositSyncer {
 function dedupeAddresses(addresses: EthAddress[]): EthAddress[] {
   const byKey = new Map<string, EthAddress>();
   for (const address of addresses) {
-    const key = address.toString().toLowerCase();
+    const key = addressKey(address);
     if (!byKey.has(key)) {
       byKey.set(key, address);
     }

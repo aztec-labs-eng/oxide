@@ -255,6 +255,7 @@ function makeSubmitter(
     dateProvider?: ManualDateProvider;
     priceOracle?: ChainlinkPriceOracle;
     sipaScreener?: SipaScreener;
+    maxSweepsPerPoll?: number;
     telemetry?: RelayerTelemetry;
   } = {},
 ): DepositSweepSubmitter {
@@ -274,6 +275,7 @@ function makeSubmitter(
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
     sipaScreener: opts.sipaScreener ?? CLEAN_SCREENER,
+    maxSweepsPerPoll: opts.maxSweepsPerPoll,
     telemetry: opts.telemetry,
   });
 }
@@ -931,6 +933,20 @@ describe('DepositSweepSubmitter', () => {
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       expect(sweepOutcome).toHaveBeenCalledWith('deferred', 'unscreenable');
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({ lastReason: 'screening_error' });
+    });
+  });
+
+  it('caps how many due targets one poll processes, leaving the rest for the next poll', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      await store.upsertPendingSIPASweep(SWAP_SWEEP_TARGET);
+      const l1 = fakeL1TxUtils();
+
+      const summary = await makeSubmitter(store, { l1, maxSweepsPerPoll: 1 }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
     });
   });
 

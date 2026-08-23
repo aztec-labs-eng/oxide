@@ -4,8 +4,10 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import {
+  CompositeSipaScreener,
   type SanctionsList,
-  SanctionsListScreener,
+  SipaAddressScreener,
+  SipaFunderScreener,
   type SipaScreener,
   UnscreenableSipaError,
   scanFundersInRange,
@@ -35,17 +37,20 @@ export interface SipaScreeningOptions {
  * address that funded it, plus the Predicate policy where one is configured.
  */
 export function createSipaScreener(options: SipaScreeningOptions): SipaScreener {
-  const sdnScreener = new SanctionsListScreener(options.sanctionsList, sipa => findFunders(options, sipa));
-  if (!options.predicate) {
-    return sdnScreener;
-  }
-  const predicate = new PredicateScreener(options.predicate);
+  return new CompositeSipaScreener([
+    new SipaAddressScreener(options.sanctionsList),
+    ...(options.predicate ? [predicateScreener(options.predicate)] : []),
+    new SipaFunderScreener(options.sanctionsList, sipa => findFunders(options, sipa)),
+  ]);
+}
+
+/** The Predicate policy as a `SipaScreener`: one API call per address, so it runs before the funder scan. */
+function predicateScreener(config: PredicateScreenerConfig): SipaScreener {
+  const predicate = new PredicateScreener(config);
   const isSanctionedByPredicate = async (address: EthAddress) => !(await predicate.isCompliant(address));
   return {
-    isSanctioned: async addresses =>
-      (await sdnScreener.isSanctioned(addresses)) ||
-      (await isSanctionedByPredicate(addresses.sipa)) ||
-      (await isSanctionedByPredicate(addresses.recoveryAddress)),
+    isSanctioned: async ({ sipa, recoveryAddress }) =>
+      (await isSanctionedByPredicate(sipa)) || (await isSanctionedByPredicate(recoveryAddress)),
   };
 }
 

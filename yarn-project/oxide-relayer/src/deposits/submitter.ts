@@ -46,6 +46,9 @@ const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 
+/** Cap on sweeps evaluated per poll, so a large due set does not burst RPC calls (or gas) on one tick. */
+const DEFAULT_MAX_SWEEPS_PER_POLL = 50;
+
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
   l1TxUtils: RelayerL1TxUtils;
@@ -65,6 +68,7 @@ export interface DepositSweepSubmitterDeps {
   allowUnprofitable: boolean;
   config: DepositSubmissionConfig;
   sipaScreener: SipaScreener;
+  maxSweepsPerPoll?: number;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -121,7 +125,10 @@ export class DepositSweepSubmitter {
 
   private async runBatch(sender: L1SubmissionBatchSender): Promise<SweepRunSummary> {
     const summary = this.drainBackgroundSummary();
-    const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
+    const due = await this.deps.store.listPendingSIPASweeps({
+      dueAt: this.now(),
+      limit: this.deps.maxSweepsPerPoll ?? DEFAULT_MAX_SWEEPS_PER_POLL,
+    });
     if (due.length === 0) {
       return summary;
     }
