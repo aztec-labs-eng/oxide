@@ -3,6 +3,8 @@ use aztec::macros::aztec;
 pub mod registration_broadcast;
 pub mod sipa_note;
 
+mod test;
+
 #[aztec]
 pub contract SIPABroadcaster {
     use crate::sipa_note::SIPANote;
@@ -51,7 +53,8 @@ pub contract SIPABroadcaster {
         // A note that informs the `recipient` about the existence of the SIPA contract. Unconstrained delivery is
         // sufficient here as the resolver is trusted to broadcast honestly - see the trust model in
         // engineering-design-docs/sipa.md#resolver.
-        let note = SIPANote { shared_secret_salt, resweepable };
+        let note =
+            SIPANote { shared_secret_salt, resweepable, registration_hi: 0, registration_lo: 0 };
         self.storage.notes.at(recipient).insert(note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
@@ -73,12 +76,17 @@ pub contract SIPABroadcaster {
     // consentSig, domainAuth, feeWaiver) that are far larger than the private broadcast log can hold, so — like an
     // L1 operation broadcast — they ride the enqueued public call's arguments (short-lived DA the relayer reads
     // before the tx finalizes) rather than a private log. The metadata is the five plain fields the relayer
-    // predicts the SIPA address from; `registration = keccak256(registrationData)` is recomputed relayer-side from
-    // the payload. Everything is public: the registry writes the whole record on-chain at register(), and the
-    // sweep re-verifies every field, so a forged broadcast only wastes the caller's gas.
+    // predicts the SIPA address from; the relayer recomputes `registration = keccak256(registrationData)` from the
+    // payload to check its prediction. Like `broadcast_sipa`, a `SIPANote` is delivered to `recipient` so their own
+    // wallet can rediscover the deposit; a registration SIPA's create2 address commits to `registration`, so the note
+    // carries that `bytes32` word as two big-endian u128 limbs. A forged broadcast only self-harms — the registry
+    // re-verifies every field at register().
     #[external("private")]
     fn broadcast_registration_sipa(
-        recipient_commitment: Field,
+        recipient: AztecAddress,
+        shared_secret_salt: Field,
+        registration_hi: u128,
+        registration_lo: u128,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
@@ -86,6 +94,13 @@ pub contract SIPABroadcaster {
         payload_bytes_len: u32,
         payload: [Field; REGISTRATION_SWEEP_PAYLOAD_FIELDS],
     ) {
+        let note = SIPANote { shared_secret_salt, resweepable, registration_hi, registration_lo };
+        self.storage.notes.at(recipient).insert(note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
+
+        let recipient_commitment = compute_recipient_commitment(shared_secret_salt, recipient);
+
         let metadata = crate::registration_broadcast::build_metadata(
             recipient_commitment,
             recovery_address,

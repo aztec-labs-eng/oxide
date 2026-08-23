@@ -379,7 +379,7 @@ The fee beneficiary is an operator-curated allowlist, not a rate-limited sink. T
 
 #### Broadcasting a registration SIPA
 
-A third-party relayer must obtain the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`, and `feeWaiver` — that the plain SIPA fields do not carry. Together they are about 992 bytes (a 256-byte record and three 65-byte signatures, abi-encoded). The private broadcast log holds at most 15 fields (`PRIVATE_LOG_CIPHERTEXT_LEN`), far too few, so this payload cannot ride it. `SIPABroadcaster.broadcast_registration_sipa` instead carries it the same way an L1 operation broadcast does: it enqueues a public `registration_sipa_event()` call whose arguments are the five plain SIPA fields the relayer predicts the address from, the payload byte length, and the abi-encoded sweep arguments packed into 31-byte field chunks. The call emits a `RegistrationSIPA` event as the discovery signal; its arguments are held node-side only until the tx finalizes, which is all the window a relayer needs. Nothing here is secret: `AccountRegistry.register` writes the whole record publicly and the sweep re-verifies every field, so publishing the payload only lets anyone relay the deposit — the same permissionless property a plain SIPA has. The registering wallet publishes this broadcast itself (the registration flow has no resolver), and the plain `broadcast_sipa` private-log path is unchanged.
+A third-party relayer must obtain the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`, and `feeWaiver` — that the plain SIPA fields do not carry. Together they are about 992 bytes (a 256-byte record and three 65-byte signatures, abi-encoded). The private broadcast log holds at most 15 fields (`PRIVATE_LOG_CIPHERTEXT_LEN`), far too few, so this payload cannot ride it. `SIPABroadcaster.broadcast_registration_sipa` instead carries it the same way an L1 operation broadcast does: it enqueues a public `registration_sipa_event()` call whose arguments are the five plain SIPA fields the relayer predicts the address from, the payload byte length, and the abi-encoded sweep arguments packed into 31-byte field chunks. The call emits a `RegistrationSIPA` event as the discovery signal; its arguments are held node-side only until the tx finalizes, which is all the window a relayer needs. Nothing here is secret: `AccountRegistry.register` writes the whole record publicly and the sweep re-verifies every field, so publishing the payload only lets anyone relay the deposit — the same permissionless property a plain SIPA has. The registering wallet publishes this broadcast itself (the registration flow has no resolver). Like `broadcast_sipa`, it also delivers a recipient `SIPANote` — carrying the `registration` commitment the SIPA address is derived from — so the depositor's own wallet rediscovers the deposit through the same `get_sipa_notes` path. The plain `broadcast_sipa` private-log path is unchanged.
 
 ### Relayer
 
@@ -392,16 +392,18 @@ A registration SIPA is swept the same way, with one difference in discovery: the
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note carries the shared secret salt and the SIPA's `resweepable` flag. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
+The note carries the shared secret salt, the SIPA's `resweepable` flag, and `registration` (`0` for a plain SIPA, `keccak256(registrationData)` for a registration SIPA — the `bytes32` word the SIPA address commits to, which the recipient cannot otherwise derive). A full 256-bit keccak word does not fit a single BN254 `Field`, so it rides two big-endian `u128` limbs. Every other creation arg is resolver-selected metadata or derivable by the recipient, so the note stays minimal:
 
 ```rust
 struct SIPANote {
     shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
     resweepable: bool,
+    registration_hi: u128, // keccak256(registrationData) high 128 bits (0 for a plain SIPA)
+    registration_lo: u128, // keccak256(registrationData) low 128 bits
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its creation args (six for a plain SIPA; a registration SIPA adds a seventh):
 
 - `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
@@ -409,8 +411,9 @@ The recipient recomputes the SIPA contract's create2 address by reconstructing i
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
+- `registration` — carried in the SIPA note; `0` for a plain SIPA (so the six args above suffice), `keccak256(registrationData)` for a registration SIPA, which the recipient cannot otherwise reconstruct.
 
-These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
 #### Deposit spending
 
