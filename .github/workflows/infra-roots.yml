@@ -4,7 +4,7 @@ name: infra-roots
 on:
   pull_request:
     paths:
-      - "infra/oxide/version/**"
+      - "infra/protocol/version/**"
       - "infra/relayer/**"
       - "infra/resolver/services/**"
       - "infra/modules/**"
@@ -40,7 +40,7 @@ jobs:
 
       - name: terraform validate
         run: |
-          for root in oxide/version relayer resolver/services; do
+          for root in protocol/version relayer resolver/services; do
             echo "== infra/${root} =="
             terraform -chdir="infra/${root}" init -backend=false -input=false
             terraform -chdir="infra/${root}" validate

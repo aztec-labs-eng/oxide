@@ -43,7 +43,7 @@ function build(): void {
   }
   const after = computeBuildDigest(REPO_ROOT);
   recordBuild(REPO_ROOT, { ...after, builtAt: new Date().toISOString() });
-  log(`\nBuild recorded: ${after.digest}. Deploy with: oxide version deploy --env <e> --version <v>`);
+  log(`\nBuild recorded: ${after.digest}. Deploy with: oxide protocol deploy --env <e> --version <v>`);
 }
 
 function record(): void {

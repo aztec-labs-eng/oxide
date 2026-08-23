@@ -1,9 +1,9 @@
 import {
   type CachedL2Account,
   type Env,
+  ProtocolVersionState,
   type VersionDeployment,
   type VersionL2AccountRole,
-  VersionState,
 } from './state.js';
 
 export type { CachedL2Account, Env, VersionDeployment, VersionL2AccountRole };
@@ -80,7 +80,7 @@ export async function hydrateProcessEnvForResolver(state: {
 }
 
 export async function hydrateProcessEnvFor(env: Env, version: string): Promise<DevConfig> {
-  const st = VersionState.forEnv(env, version);
+  const st = ProtocolVersionState.forEnv(env, version);
 
   const signerPinned = Boolean(process.env.L1_PRIVATE_KEY || process.env.OXIDE_L1_KMS_KEY_ID);
 
@@ -148,10 +148,10 @@ function exportOutput(name: string, value: string): void {
 }
 
 export function devL2AccountParam(env: Env, version: string, role: VersionL2AccountRole): string {
-  return VersionState.forEnv(env, version).l2AccountParam(role);
+  return ProtocolVersionState.forEnv(env, version).l2AccountParam(role);
 }
 export function devL2AccountSecretParam(env: Env, version: string, role: VersionL2AccountRole): string {
-  return VersionState.forEnv(env, version).l2AccountSecretParam(role);
+  return ProtocolVersionState.forEnv(env, version).l2AccountSecretParam(role);
 }
 
 export function readDevL2AccountAddress(
@@ -159,7 +159,7 @@ export function readDevL2AccountAddress(
   version: string,
   role: VersionL2AccountRole,
 ): Promise<string | undefined> {
-  return VersionState.forEnv(env, version).getL2AccountAddress(role);
+  return ProtocolVersionState.forEnv(env, version).getL2AccountAddress(role);
 }
 
 export function readDevL2AccountSecret(
@@ -167,7 +167,7 @@ export function readDevL2AccountSecret(
   version: string,
   role: VersionL2AccountRole,
 ): Promise<{ secret: string; salt: string } | undefined> {
-  return VersionState.forEnv(env, version).getL2AccountSecret(role);
+  return ProtocolVersionState.forEnv(env, version).getL2AccountSecret(role);
 }
 
 export function writeDevL2Account(
@@ -176,7 +176,7 @@ export function writeDevL2Account(
   role: VersionL2AccountRole,
   account: CachedL2Account,
 ): Promise<void> {
-  return VersionState.forEnv(env, version).writeL2Account(role, account);
+  return ProtocolVersionState.forEnv(env, version).writeL2Account(role, account);
 }
 
 export function repinDevL2AccountAddress(
@@ -185,9 +185,9 @@ export function repinDevL2AccountAddress(
   role: VersionL2AccountRole,
   address: string,
 ): Promise<void> {
-  return VersionState.forEnv(env, version).repinL2AccountAddress(role, address);
+  return ProtocolVersionState.forEnv(env, version).repinL2AccountAddress(role, address);
 }
 
 export function readVersionDeployment(env: Env, version: string): Promise<VersionDeployment> {
-  return VersionState.forEnv(env, version).readDeployment();
+  return ProtocolVersionState.forEnv(env, version).readDeployment();
 }

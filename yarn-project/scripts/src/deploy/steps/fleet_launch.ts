@@ -8,7 +8,7 @@ import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import {
@@ -37,7 +37,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   const profile = profileFor(env);
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
   const { l1Client, portal } = ctx;
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
@@ -102,7 +102,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const state = VersionState.forEnv(opts.env, opts.version!);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'fleet-and-pcr0-recorded',

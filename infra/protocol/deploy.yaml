@@ -26,7 +26,7 @@ bootstrap:
     - name: wave 00 (backend access)
       stacks: [00-backend]
 
-  after_apply: Secret values and the env manifest remain operator-owned and must be seeded out of band as documented in infra/oxide/bootstrap/README.md.
+  after_apply: Secret values and the env manifest remain operator-owned and must be seeded out of band as documented in infra/protocol/bootstrap/README.md.
   after_destroy: The state bucket and the empty per-stack state records are retained on purpose.
 
 environments:

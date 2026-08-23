@@ -164,11 +164,11 @@ export interface VersionDeployment {
 }
 
 /**
- * Typed view of one version's deploy state. Construct with {@link VersionState.forDev} (real AWS
+ * Typed view of one version's deploy state. Construct with {@link ProtocolVersionState.forDev} (real AWS
  * clients) or directly with injected clients for tests. Reads validate required values and throw a
  * pointed error rather than letting a downstream tool fail on an empty string.
  */
-export class VersionState {
+export class ProtocolVersionState {
   readonly env: Env;
   readonly version: string;
   private readonly ssm: SSMClient;
@@ -181,9 +181,9 @@ export class VersionState {
     this.env = env;
   }
 
-  static forEnv(env: Env, version: string, profile?: string): VersionState {
+  static forEnv(env: Env, version: string, profile?: string): ProtocolVersionState {
     const credentials = cliCredentialProvider(profile);
-    return new VersionState(
+    return new ProtocolVersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
@@ -191,9 +191,9 @@ export class VersionState {
     );
   }
 
-  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
-  static forDev(version: string): VersionState {
-    return VersionState.forEnv('dev', version);
+  /** Build a `ProtocolVersionState` with real `dev` AWS clients in us-east-1. */
+  static forDev(version: string): ProtocolVersionState {
+    return ProtocolVersionState.forEnv('dev', version);
   }
 
   // ── Parameter-name helpers ──────────────────────────────────────────────────
@@ -332,7 +332,7 @@ export class VersionState {
       (await this.getOptional(this.l1Param('test-token-address')));
     if (!value) {
       throw new Error(
-        `missing shared handle ${this.l1Param('token-address')} — run the shared L1 deploy (deploy/contracts.sh) first.`,
+        `missing shared handle ${this.l1Param('token-address')} — run \`oxide protocol contracts\` first.`,
       );
     }
     return value;
@@ -342,7 +342,7 @@ export class VersionState {
     const value = await this.getOptional(this.l1Param('price-feed'));
     if (!value) {
       throw new Error(
-        `missing shared handle ${this.l1Param('price-feed')} — run the shared L1 deploy (deploy/contracts.sh) ` +
+        `missing shared handle ${this.l1Param('price-feed')} — run \`oxide protocol contracts\` ` +
           'first (or write the SSM parameter directly for an already-deployed env).',
       );
     }

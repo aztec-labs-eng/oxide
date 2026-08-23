@@ -6,13 +6,13 @@ const MAX_PARAM_CHARS = 4096;
 
 export type LedgerScope = 'version' | 'resolver';
 
-export const VERSION_LEDGER_TASKS = ['deploy-portal', 'deploy-withdrawal-subsidy-manager', 'deploy-l2-token'] as const;
+export const PROTOCOL_LEDGER_TASKS = ['deploy-portal', 'deploy-withdrawal-subsidy-manager', 'deploy-l2-token'] as const;
 
 export const RESOLVER_LEDGER_TASKS = ['deploy-sipa-broadcaster'] as const;
 
-export type VersionLedgerTask = (typeof VERSION_LEDGER_TASKS)[number];
+export type ProtocolLedgerTask = (typeof PROTOCOL_LEDGER_TASKS)[number];
 export type ResolverLedgerTask = (typeof RESOLVER_LEDGER_TASKS)[number];
-export type LedgerTask = VersionLedgerTask | ResolverLedgerTask;
+export type LedgerTask = ProtocolLedgerTask | ResolverLedgerTask;
 
 export interface LedgerEntry {
   status: 'running' | 'complete';
@@ -121,8 +121,8 @@ export class Ledger<T extends LedgerTask> {
   }
 }
 
-export function versionLedger(store: LedgerStore<'version'>): Ledger<VersionLedgerTask> {
-  return new Ledger(store, VERSION_LEDGER_TASKS);
+export function protocolLedger(store: LedgerStore<'version'>): Ledger<ProtocolLedgerTask> {
+  return new Ledger(store, PROTOCOL_LEDGER_TASKS);
 }
 
 export function resolverLedger(store: LedgerStore<'resolver'>): Ledger<ResolverLedgerTask> {

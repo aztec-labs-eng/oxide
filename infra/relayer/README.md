@@ -23,5 +23,5 @@ State uses S3 conditional-write locking.
 
 ## Teardown
 
-`oxide version teardown` destroys this root before sweeping stray tagged hosts. Signer material
+`oxide protocol teardown` destroys this root before sweeping stray tagged hosts. Signer material
 survives under the relayer version prefix for reuse.

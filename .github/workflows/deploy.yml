@@ -103,4 +103,4 @@ jobs:
         run: ./oxide build
 
       - name: Deploy
-        run: ./oxide version deploy --env "${{ inputs.env }}" --version "${{ inputs.version }}" --yes
+        run: ./oxide protocol deploy --env "${{ inputs.env }}" --version "${{ inputs.version }}" --yes

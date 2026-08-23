@@ -30,9 +30,9 @@ per-version tuple — the refund verifiers + `OxidePortal` on L1 (forge), then
 and writes every address to version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
 ```bash
-oxide version seed --env dev --version v4 \
+oxide protocol seed --env dev --version v4 \
   --fpc-beneficiary 0x<bytes32 L2 address the FPCFunder deposits fee juice to>
-oxide version deploy --env dev --version v4
+oxide protocol deploy --env dev --version v4
 ```
 
 That leaves v4 deployed but unreachable — the resolver still points at whatever was live before.

@@ -5,9 +5,9 @@ import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { isUnfunded } from '@oxide/deploy-lib/funding.js';
-import { type Ledger, type VersionLedgerTask, versionLedger } from '@oxide/deploy-lib/ledger.js';
+import { type Ledger, type ProtocolLedgerTask, protocolLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -67,7 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     process.argv,
     profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
   );
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   if (process.argv.includes('--verify')) {
     ensureBuilt();
@@ -75,7 +75,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const ledger = versionLedger(state);
+  const ledger = protocolLedger(state);
   ensureBuilt();
 
   const [
@@ -188,7 +188,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     if (!approved) {
       throw new Error(
-        `'${env}' requires an approval before broadcasting. Re-run through \`oxide version deploy\`, which asks, ` +
+        `'${env}' requires an approval before broadcasting. Re-run through \`oxide protocol deploy\`, which asks, ` +
           'or pass --yes to take the decision yourself.',
       );
     }
@@ -270,7 +270,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 async function hasWork(
-  ledger: Ledger<VersionLedgerTask>,
+  ledger: Ledger<ProtocolLedgerTask>,
   portalInputs: Record<string, string>,
   chainId: string,
   owner: string,
@@ -285,7 +285,7 @@ async function hasWork(
   return ledger.pending('deploy-withdrawal-subsidy-manager', subsidyInputs, { force });
 }
 
-async function recordedPortal(ledger: Ledger<VersionLedgerTask>, state: VersionState): Promise<string> {
+async function recordedPortal(ledger: Ledger<ProtocolLedgerTask>, state: ProtocolVersionState): Promise<string> {
   const fromLedger = ((await ledger.outputs('deploy-portal')) as { portal?: string } | undefined)?.portal;
   const portal = fromLedger ?? (await state.getPortal());
   if (!portal) {
@@ -334,7 +334,7 @@ interface DeployerSigner {
   cleanup: () => void;
 }
 
-async function resolveDeployerSigner(state: VersionState): Promise<DeployerSigner> {
+async function resolveDeployerSigner(state: ProtocolVersionState): Promise<DeployerSigner> {
   const keyArn = await state.signingKeyArn('deployer');
   if (keyArn) {
     const address = await state.signingKeyAddress('deployer');
@@ -415,7 +415,7 @@ function readWithdrawalSubsidyManager(): string {
   return manager;
 }
 
-async function verifyRecorded(state: VersionState, version: string): Promise<void> {
+async function verifyRecorded(state: ProtocolVersionState, version: string): Promise<void> {
   const [
     chainId,
     l1RpcUrl,
@@ -512,7 +512,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const state = VersionState.forEnv(opts.env, opts.version!);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'account-registry',

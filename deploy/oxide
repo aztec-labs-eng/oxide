@@ -4,10 +4,10 @@
 # `oxide bootstrap`, creates the state bucket on an empty AWS account, so it cannot depend on
 # compiled TypeScript.
 #
-# Two kinds of target sit behind it. `bootstrap`, `secrets` and `contracts` are bash scripts that run
-# before any build exists and drive a foreign toolchain; they take the env as ENV_NAME. Everything
-# else is one compiled TypeScript orchestrator, yarn-project/scripts/dest/deploy/oxide_cli.js, exec'd
-# here with `<group> <verb>` and taking the env as a flag. `oxide` takes `--env <e>` everywhere,
+# Two kinds of target sit behind it. `bootstrap`, `secrets` and `protocol contracts` are bash targets
+# that run before any build exists and drive a foreign toolchain; they take the env as ENV_NAME.
+# Everything else is one compiled TypeScript orchestrator, yarn-project/scripts/dest/deploy/oxide_cli.js,
+# exec'd here with `<group> <verb>` and taking the env as a flag. `oxide` takes `--env <e>` everywhere,
 # validates it, and re-emits whichever form the target wants, so no target can fall back to its own
 # `dev` default.
 #
@@ -35,26 +35,24 @@ oxide — the deploy dispatcher.
 Order, and what repeats:
 
   before anything:       build                    (artifacts are a function of the source, not of an env)
-  once per account:      bootstrap → secrets → contracts
+  once per account:      bootstrap → secrets → protocol contracts
   once per environment:  resolver seed → resolver contracts → resolver apply
-  per release:           version/relayer seed → env fund → version deploy → env uniswap-pool → relayer apply
+  per release:           protocol/relayer seed → env fund → protocol deploy → env uniswap-pool → relayer apply
                          → env fund-fpc
                          → resolver cutover
 
 `resolver apply` stands the environment up and runs once, before the first `resolver cutover`. Only
-`version` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
+`protocol deploy` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
 
 Commands:
 
   oxide build            [--check]                 (takes no --env)
-  oxide bootstrap        [apply|destroy] --env <e> [--state-only] [--yes]
-  oxide secrets          --env <e> [--tree oxide|resolver|relayer|all]
-  oxide contracts        --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
-                         [--verify-only] [--no-verify] [--yes]
+  oxide bootstrap        [apply|destroy] --env <e> [--tree protocol|resolver|relayer] [--state-only] [--yes]
+  oxide secrets          --env <e> [--tree protocol|resolver|relayer|all]
 
+  oxide protocol <verb>  contracts | deploy | seed | import | teardown (oxide protocol --help)
   oxide resolver <verb>  seed | contracts | apply | cutover | destroy (oxide resolver --help)
   oxide relayer <verb>   apply | seed                          (oxide relayer --help)
-  oxide version <verb>   deploy | seed | import | teardown     (oxide version --help)
   oxide env <verb>       plan | apply | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
@@ -125,20 +123,22 @@ its own signing key. Two versions' relayers run side by side through a migration
 There is no pipeline here: a Terraform root, an image tag and a systemd unit are all desired state, so
 `apply` converges them and is safe to repeat. `relayer seed` seeds the version's L1 signer, generating one
 unless --relayer-key imports a funded signer, and prints the address to fund; the protocol inputs are seeded
-by `oxide version seed`.
+by `oxide protocol seed`.
 EOF
 }
 
-usage_version() {
+usage_protocol() {
   cat <<'EOF'
-oxide version — one release of the oxide protocol. Nothing here is outward-facing: a version is
-invisible until `oxide resolver cutover` points something at it.
+oxide protocol — the protocol deployable. Shared contracts are environment-scoped; every other
+operation manages one version, which stays invisible until `oxide resolver cutover` selects it.
 
-  oxide version deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
-  oxide version seed     --env <e> --version <v> [--rollup-version N]
+  oxide protocol contracts --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
+                            [--verify-only] [--no-verify] [--yes]
+  oxide protocol deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
+  oxide protocol seed     --env <e> --version <v> [--rollup-version N]
                          [--fee-juice-amount <base-units>] [--plan] [--force]
-  oxide version import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
-  oxide version teardown --env <e> --version <v> [--complete] [--yes]
+  oxide protocol import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
+  oxide protocol teardown --env <e> --version <v> [--complete] [--yes]
 EOF
 }
 
@@ -218,7 +218,7 @@ usage_group() {
   case "$1" in
     resolver) usage_resolver ;;
     relayer) usage_relayer ;;
-    version) usage_version ;;
+    protocol) usage_protocol ;;
     env) usage_env ;;
   esac
 }
@@ -230,15 +230,14 @@ case "$GROUP" in
     exec_cli build "$@"
     ;;
 
-  bootstrap | secrets | contracts)
+  bootstrap | secrets)
     take_env "$@"
     [ "$HELP" = false ] || { usage; exit 0; }
     export ENV_NAME
     exec "$SCRIPT_DIR/${GROUP}.sh" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
-  # The verb is routed by oxide_cli, which owns each group's verb table and rejects an unknown one.
-  resolver | relayer | version | env)
+  protocol | resolver | relayer | env)
     VERB="${1:-}"
     case "$VERB" in
       '' | -h | --help)
@@ -249,10 +248,15 @@ case "$GROUP" in
     shift
     take_env "$@"
     [ "$HELP" = false ] || { usage_group "$GROUP"; exit 0; }
+    if [ "$GROUP" = protocol ] && [ "$VERB" = contracts ]; then
+      export ENV_NAME
+      exec "$SCRIPT_DIR/protocol-contracts.sh" ${ARGS[@]+"${ARGS[@]}"}
+    fi
+    # The remaining verbs are routed by oxide_cli, which owns each group's verb table.
     exec_cli "$GROUP" "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
   *)
-    die "unknown command '$GROUP' (one of: build, bootstrap, secrets, contracts, resolver, relayer, version, env). See oxide --help."
+    die "unknown command '$GROUP' (one of: build, bootstrap, secrets, protocol, resolver, relayer, env). See oxide --help."
     ;;
 esac

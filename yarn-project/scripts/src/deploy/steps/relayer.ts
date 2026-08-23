@@ -4,7 +4,7 @@ import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { isUnfunded } from '@oxide/deploy-lib/funding.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -31,7 +31,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const resolverState = ResolverState.forEnv(env);
-  const versionState = VersionState.forEnv(env, version);
+  const versionState = ProtocolVersionState.forEnv(env, version);
 
   const [
     depositSubsidyManager,
@@ -64,6 +64,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
+  // prettier-ignore
   const tfVars = { 'env_name': env, 'version_name': version };
 
   if (plan) {
@@ -151,7 +152,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const versionState = VersionState.forEnv(opts.env, opts.version!);
+  const versionState = ProtocolVersionState.forEnv(opts.env, opts.version!);
   const resolverState = ResolverState.forEnv(opts.env);
   return [
     {

@@ -5,7 +5,7 @@ import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { requireVersionLabel } from './cli_args.js';
-import { withVersionState } from './guards.js';
+import { withProtocolVersionState } from './guards.js';
 
 export function validateRelayerKey(key: string): { key: string; address: string } {
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
@@ -26,9 +26,9 @@ export async function seedRelayer(args: readonly string[]): Promise<void> {
   const suppliedKey = parseStringFlag(args, 'relayer-key');
   const supplied = suppliedKey ? validateRelayerKey(suppliedKey) : undefined;
 
-  const state = await withVersionState(args, {
+  const state = await withProtocolVersionState(args, {
     version,
-    banner: env => `oxide seed-relayer: env=${env} version=${version}`,
+    banner: env => `oxide relayer seed: env=${env} version=${version}`,
   });
 
   const profile = profileFor(state.env);

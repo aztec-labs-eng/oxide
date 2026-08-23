@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../../infra" && pwd)"
 
 ENV_NAME="${ENV_NAME:-dev}"
-OXIDE_TREE="${OXIDE_TREE:-oxide}"
+DEPLOYABLE="${DEPLOYABLE:-protocol}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 
 die() {
@@ -45,19 +45,19 @@ case "$ACTION" in
   *) die "action must be 'plan', 'apply', 'destroy-plan', or 'destroy' (got '${ACTION}')." ;;
 esac
 
-TREE_DIR="$INFRA_DIR/$OXIDE_TREE"
+TREE_DIR="$INFRA_DIR/$DEPLOYABLE"
 BOOTSTRAP_DIR="$TREE_DIR/bootstrap"
 CONFIG_FILE="$TREE_DIR/deploy.yaml"
 
 command -v jq >/dev/null 2>&1 || die "jq not found on PATH."
 # Go yq v4 is required for strenv().
 yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq v4, mikefarah) not found on PATH."
-[ -f "$CONFIG_FILE" ] || die "OXIDE_TREE must name a directory under infra/ with a deploy.yaml (got '${OXIDE_TREE}')."
+[ -f "$CONFIG_FILE" ] || die "DEPLOYABLE must name a directory under infra/ with a deploy.yaml (got '${DEPLOYABLE}')."
 BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")" \
   || die "invalid deploy config: $CONFIG_FILE"
 
 printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg s "$STACK" '[.apply[].stacks[]] | index($s)' >/dev/null \
-  || die "unknown ${OXIDE_TREE} stack '${STACK}'; ${CONFIG_FILE} declares $(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '[.apply[].stacks[]] | join(", ")')."
+  || die "unknown ${DEPLOYABLE} stack '${STACK}'; ${CONFIG_FILE} declares $(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '[.apply[].stacks[]] | join(", ")')."
 
 STATE_KEY_PREFIX="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.state_key_prefix')"
 
@@ -98,7 +98,7 @@ EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
 
 EC2_KEY_STACK="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.ec2_key_stack // ""')"
 EC2_KEY=""
-[ -z "$EC2_KEY_STACK" ] || EC2_KEY="oxide-${OXIDE_TREE}-${ENV_NAME}"
+[ -z "$EC2_KEY_STACK" ] || EC2_KEY="oxide-${DEPLOYABLE}-${ENV_NAME}"
 
 if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
   && [ "$EPHEMERAL" != "true" ]; then

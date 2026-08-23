@@ -4,7 +4,7 @@ import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { Precondition, StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,11 +111,11 @@ function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPrecondit
 async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
   const env = parseEnvFlag(args);
-  const state = VersionState.forEnv(env, a.version);
+  const state = ProtocolVersionState.forEnv(env, a.version);
   const profile = profileFor(env);
   const steps = selectSteps(a, profile);
 
-  log(`\noxide version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
+  log(`\noxide protocol deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
 
   requireTools(toolsFor(steps));
   const account = await accountGuard(state);

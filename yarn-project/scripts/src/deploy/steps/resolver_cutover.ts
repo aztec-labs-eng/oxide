@@ -4,7 +4,7 @@ import { signingAccount, signingAddress } from '@oxide/deploy-lib/deployer_accou
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import {
   readResolver,
   updateResolverDepositPool,
@@ -34,7 +34,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   const resolverState = ResolverState.forEnv(env);
-  const versionState = VersionState.forEnv(env, version);
+  const versionState = ProtocolVersionState.forEnv(env, version);
 
   const [registry, pool, l2SipaBroadcaster] = await Promise.all([
     resolverState.getAccountRegistry(),
@@ -145,7 +145,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
 export function preconditions(opts: StepOpts): Precondition[] {
   const resolverState = ResolverState.forEnv(opts.env);
-  const versionState = VersionState.forEnv(opts.env, opts.version!);
+  const versionState = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'account-registry-recorded',

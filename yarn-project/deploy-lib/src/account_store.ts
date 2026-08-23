@@ -103,7 +103,7 @@ export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress)
 /**
  * The alias's fee-juice claim slot, kept in its `.accounts/` file so a crash between the L1 bridge
  * and the L2 claim resumes on the next run. Ad-hoc aliases are a local, single-operator concern —
- * the deploy roles persist their claims to version SSM instead (`VersionState.claimStore`).
+ * the deploy roles persist their claims to version SSM instead (`ProtocolVersionState.claimStore`).
  */
 export function claimStore(alias: string): ClaimStore {
   return {

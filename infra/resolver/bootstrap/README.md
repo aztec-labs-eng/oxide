@@ -45,7 +45,7 @@ deploy/bootstrap.sh --tree resolver
 Operate one state directly:
 
 ```bash
-OXIDE_TREE=resolver deploy/util/terraform-stack.sh plan 20-edge
+DEPLOYABLE=resolver deploy/util/terraform-stack.sh plan 20-edge
 ```
 
 ## Signing keys

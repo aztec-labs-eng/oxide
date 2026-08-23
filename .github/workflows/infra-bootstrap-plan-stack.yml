@@ -19,7 +19,7 @@ on:
       config_file:
         description: Tree manifest. Defaults to the protocol's deploy.yaml.
         required: false
-        default: infra/oxide/deploy.yaml
+        default: infra/protocol/deploy.yaml
         type: string
     secrets:
       kms_modules_app_id:
@@ -38,7 +38,7 @@ env:
   TF_ENV_NAME: ${{ inputs.env }}
   TF_PARALLELISM: "8"
   GIT_TERMINAL_PROMPT: "0"
-  TF_ROOT_DIR: ${{ inputs.root_dir || format('infra/oxide/bootstrap/stacks/{0}', inputs.stack) }}
+  TF_ROOT_DIR: ${{ inputs.root_dir || format('infra/protocol/bootstrap/stacks/{0}', inputs.stack) }}
   TF_VARS_FILE: ${{ github.workspace }}/.bootstrap.tfvars.json
 
 jobs:

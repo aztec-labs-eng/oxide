@@ -31,7 +31,7 @@ jobs:
               'infra/',
               'deploy/bootstrap.sh',
               'deploy/secrets.sh',
-              'deploy/contracts.sh',
+              'deploy/protocol-contracts.sh',
               'deploy/util/terraform-stack.sh',
               'deploy/oxide',
               'deploy/install/service-host.sh',

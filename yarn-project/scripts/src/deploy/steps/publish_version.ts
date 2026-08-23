@@ -1,6 +1,6 @@
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,7 +33,7 @@ function gitHead(): string {
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? requireFlag('version');
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   const gitSha = parseStringFlag(process.argv, 'git-sha') ?? gitHead();
   const frozenNotesRefundVkSha256 =

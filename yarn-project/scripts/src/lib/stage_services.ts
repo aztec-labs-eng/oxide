@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { ResolverState, type StagedServices } from '@oxide/deploy-lib/resolver_state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { depositTokensFor } from '@oxide/l1-contracts';
 
 import { spawnSync } from 'node:child_process';
@@ -31,7 +31,7 @@ export async function liveResolverBlock(
   env: ResolverState['env'],
   version: string,
 ): Promise<ResolverSipaBroadcasterBlock> {
-  const versionState = VersionState.forEnv(env, version);
+  const versionState = ProtocolVersionState.forEnv(env, version);
   const resolverState = ResolverState.forEnv(env);
   const [aztecNodeUrl, sipaBroadcasterAddress, account] = await Promise.all([
     resolverState.aztecNodeUrl(),

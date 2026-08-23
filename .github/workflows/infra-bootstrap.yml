@@ -3,7 +3,7 @@ name: infra-bootstrap-plan
 on:
   pull_request:
     paths:
-      - "infra/oxide/**"
+      - "infra/protocol/**"
       - "infra/resolver/bootstrap/**"
       - "infra/resolver/deploy.yaml"
       - "infra/relayer/bootstrap/**"

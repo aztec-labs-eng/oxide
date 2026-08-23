@@ -1,6 +1,6 @@
-# version
+# Protocol version
 
-One Terraform root per `(env, version)`, applied by `oxide version deploy`.
+One Terraform root per `(env, version)`, applied by `oxide protocol deploy`.
 
 ## Resources
 
@@ -32,7 +32,7 @@ State uses S3 conditional-write locking. Each version has an independent state k
 
 ## Teardown
 
-`oxide version teardown` destroys this root, terminates stragglers, removes version SSM state, and
+`oxide protocol teardown` destroys this root, terminates stragglers, removes version SSM state, and
 resets the L2 operator. The ASG skips drain hooks during full-version retirement.
 
 Use the deploy wrapper. A manual `terraform init` must set bucket, region, and the exact version key

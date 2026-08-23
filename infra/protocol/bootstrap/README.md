@@ -25,25 +25,24 @@ prefixes. Roots consume SSM handles or AWS data sources, never another Terraform
 ## Apply
 
 Requirements: AdministratorAccess session, Terraform 1.15.x, `yq`, GitHub Actions OIDC provider,
-and a matching environment in `infra/oxide/deploy.yaml`.
+and a matching environment in `infra/protocol/deploy.yaml`.
 
 ```bash
 export AWS_PROFILE=oxide
-export ENV_NAME=dev
-deploy/bootstrap.sh
+./oxide bootstrap --env dev --tree protocol
 ```
 
 Tune concurrent Terraform work when needed:
 
 ```bash
-TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 deploy/bootstrap.sh
+TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 ./oxide bootstrap --env dev --tree protocol
 ```
 
 Operate one stack directly:
 
 ```bash
-deploy/util/terraform-stack.sh plan 20-platform
-deploy/util/terraform-stack.sh apply 20-platform
+DEPLOYABLE=protocol deploy/util/terraform-stack.sh plan 20-platform
+DEPLOYABLE=protocol deploy/util/terraform-stack.sh apply 20-platform
 ```
 
 ## Destroy
@@ -52,8 +51,7 @@ Destroy is allowed only when the manifest marks the environment `ephemeral: true
 
 ```bash
 export AWS_PROFILE=oxide
-export ENV_NAME=dev
-deploy/bootstrap.sh destroy
+./oxide bootstrap destroy --env dev --tree protocol
 ```
 
 The state bucket and signing keys remain. Ephemeral roots may delete data without recovery waits or

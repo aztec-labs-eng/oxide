@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const WRAPPER = path.join(REPO_ROOT, 'deploy', 'util', 'terraform.sh');
 
-export type TerraformRoot = 'version' | 'relayer' | 'resolver';
+export type TerraformRoot = 'protocol' | 'relayer' | 'resolver';
 export type TerraformAction = 'apply' | 'plan' | 'destroy';
 
 export interface TerraformRun {

@@ -4,7 +4,7 @@ import { publishFleetBalanceMetrics } from '@oxide/deploy-lib/fleet_balances.js'
 import { resolveInstancePrivateIp, waitForEnclave } from '@oxide/deploy-lib/host_probe.js';
 import { L1Lock, l1LockTable } from '@oxide/deploy-lib/l1_lock.js';
 import { registerTeeInstance } from '@oxide/deploy-lib/register_instance.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import {
   AutoScalingClient,
@@ -46,7 +46,7 @@ export async function handler(event: { detail: LifecycleDetail }): Promise<void>
   const version = requireEnvVar('OXIDE_VERSION');
   const cloudMapServiceId = requireEnvVar('OXIDE_CLOUDMAP_SERVICE_ID');
   const region = process.env.AWS_REGION ?? 'us-east-1';
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   // The registrar signs L1 txs with its own funded key; pin it before the hydrate so the
   const registrarKeyArn = await state.signingKeyArn('tee-registrar');

@@ -21,10 +21,10 @@ for t in jq terraform yq; do
 done
 
 case "$TF_ROOT" in
-  version) TREE_DIR="${REPO_ROOT}/infra/oxide"; ROOT_DIR="${TREE_DIR}/version" ;;
+  protocol) TREE_DIR="${REPO_ROOT}/infra/protocol"; ROOT_DIR="${TREE_DIR}/version" ;;
   relayer) TREE_DIR="${REPO_ROOT}/infra/relayer"; ROOT_DIR="$TREE_DIR" ;;
   resolver) TREE_DIR="${REPO_ROOT}/infra/resolver"; ROOT_DIR="${TREE_DIR}/services" ;;
-  *) oxide::die "terraform.sh: TF_ROOT must be 'version', 'relayer' or 'resolver' (got '${TF_ROOT}')." ;;
+  *) oxide::die "terraform.sh: TF_ROOT must be 'protocol', 'relayer' or 'resolver' (got '${TF_ROOT}')." ;;
 esac
 [ -d "$ROOT_DIR" ] || oxide::die "terraform.sh: no such root: ${ROOT_DIR}"
 
@@ -38,8 +38,8 @@ REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.regio
 export AWS_DEFAULT_REGION="$REGION"
 
 case "$TF_ROOT" in
-  version)
-    [ -n "${VERSION:-}" ] || oxide::die "terraform.sh: TF_ROOT=version requires VERSION."
+  protocol)
+    [ -n "${VERSION:-}" ] || oxide::die "terraform.sh: TF_ROOT=protocol requires VERSION."
     STATE_KEY="oxide-infra/${ENV_NAME}/versions/${VERSION}/terraform.tfstate"
     export TF_DATA_DIR=".terraform.${ENV_NAME}-${VERSION}"
     ;;

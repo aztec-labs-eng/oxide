@@ -1,7 +1,7 @@
 import { SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
-import { withVersionState } from './guards.js';
+import { withProtocolVersionState } from './guards.js';
 
 export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
   if (a.aztecNodeUrl) {
@@ -18,9 +18,9 @@ export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
 
 export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
-  const state = await withVersionState(args, {
+  const state = await withProtocolVersionState(args, {
     version: a.version,
-    banner: env => `oxide seed-version: env=${env} version=${a.version}`,
+    banner: env => `oxide protocol seed: env=${env} version=${a.version}`,
   });
 
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
@@ -56,5 +56,5 @@ export async function seed(args: readonly string[]): Promise<void> {
   if (a.rollupVersion) {
     console.log(`  ${rvParam} = ${a.rollupVersion} (pin)`);
   }
-  console.log(`\nNext: oxide version deploy --env ${state.env} --version ${a.version}`);
+  console.log(`\nNext: oxide protocol deploy --env ${state.env} --version ${a.version}`);
 }

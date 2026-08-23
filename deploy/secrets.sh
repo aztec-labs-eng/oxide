@@ -5,8 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 ENV_NAME="${ENV_NAME:-dev}"
-CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
-OXIDE_TREE="${OXIDE_TREE:-all}"
+CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
+DEPLOYABLE="${DEPLOYABLE:-all}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -14,20 +14,20 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --tree)
       shift
-      [ "$#" -gt 0 ] || die "--tree needs a value (oxide, resolver, relayer or all)."
-      OXIDE_TREE="$1"
+      [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver, relayer or all)."
+      DEPLOYABLE="$1"
       ;;
-    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree oxide|resolver|relayer|all])." ;;
+    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree protocol|resolver|relayer|all])." ;;
   esac
   shift
 done
 
-case "$OXIDE_TREE" in
-  oxide | resolver | relayer | all) ;;
-  *) die "--tree must be oxide, resolver, relayer or all (got '${OXIDE_TREE}')." ;;
+case "$DEPLOYABLE" in
+  protocol | resolver | relayer | all) ;;
+  *) die "--tree must be protocol, resolver, relayer or all (got '${DEPLOYABLE}')." ;;
 esac
 
-seeds() { [ "$OXIDE_TREE" = all ] || [ "$OXIDE_TREE" = "$1" ]; }
+seeds() { [ "$DEPLOYABLE" = all ] || [ "$DEPLOYABLE" = "$1" ]; }
 
 for tool in aws jq cast yq; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
@@ -108,9 +108,9 @@ generate() {
   echo "  wrote $1 — $2 $(jq -re '.[0].address' <<<"$wallet")"
 }
 
-echo "Seeding '${ENV_NAME}' tree '${OXIDE_TREE}' in ${ACCOUNT_ID} (${AWS_REGION})."
+echo "Seeding '${ENV_NAME}' tree '${DEPLOYABLE}' in ${ACCOUNT_ID} (${AWS_REGION})."
 
-if seeds oxide; then
+if seeds protocol; then
   prompt l1-rpc-url        "L1 RPC URL, single node, embeds the provider key" '^https?://'
   prompt etherscan-api-key "Etherscan V2 API key"                            '^[A-Za-z0-9]{20,}$'
 

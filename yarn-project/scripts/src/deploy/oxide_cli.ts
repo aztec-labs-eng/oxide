@@ -1,15 +1,15 @@
 import { runAsScript } from '../lib/entrypoint.js';
 import { run as build } from './build_cli.js';
 import { verbs as env } from './env_cli.js';
+import { verbs as protocol } from './protocol_cli.js';
 import { verbs as relayer } from './relayer_cli.js';
 import { verbs as resolver } from './resolver_cli.js';
 import { contracts as resolverContracts } from './resolver_contracts_cli.js';
-import { verbs as version } from './version_cli.js';
 
 type Handler = (argv: readonly string[]) => Promise<void>;
 
 const GROUPS: Record<string, Record<string, Handler>> = {
-  version,
+  protocol,
   relayer,
   env,
   resolver: { ...resolver, contracts: resolverContracts },

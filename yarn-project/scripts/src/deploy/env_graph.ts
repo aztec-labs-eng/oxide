@@ -21,12 +21,13 @@ const resolverApply: Preconditions = ({ env }) => [
   ...signupPreconditions({ env }),
 ];
 
-const PER_VERSION = /^(version |relayer |env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
+const PER_VERSION =
+  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer |env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
 
 export type Inverse = string | { none: string } | { missing: string };
 export type Interaction = 'automatic' | 'interactive' | 'manual';
 
-const TEARDOWN = 'version teardown --complete';
+const TEARDOWN = 'protocol teardown --complete';
 
 type Row = [
   id: string,
@@ -46,13 +47,13 @@ const ROWS: Row[] = [
     { none: 'the shared state bucket is retained across every environment teardown' },
     'yes',
   ],
-  ['bootstrap:protocol', ['bootstrap:state'], 'bootstrap --tree oxide', 'bootstrap destroy --tree oxide', 'yes'],
+  ['bootstrap:protocol', ['bootstrap:state'], 'bootstrap --tree protocol', 'bootstrap destroy --tree protocol', 'yes'],
   ['bootstrap:resolver', ['bootstrap:state'], 'bootstrap --tree resolver', 'bootstrap destroy --tree resolver', 'yes'],
   ['bootstrap:relayer', ['bootstrap:state'], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer', 'yes'],
   [
     'env:secrets',
     ['bootstrap:protocol'],
-    'secrets --tree oxide',
+    'secrets --tree protocol',
     { missing: 'nothing here deletes a secret' },
     'none',
     undefined,
@@ -86,15 +87,15 @@ const ROWS: Row[] = [
     'interactive',
   ],
   [
-    'version:seed',
+    'protocol:seed',
     ['env:secrets', 'resolver:seed'],
-    'version seed',
-    { none: 'version seed inputs survive teardown so a rebuild keeps the same rollup pin and bridge sizing' },
+    'protocol seed',
+    { none: 'protocol version inputs survive teardown so a rebuild keeps the same rollup pin and bridge sizing' },
     'none',
   ],
   [
     'env:fund',
-    ['version:seed', 'resolver:secrets', 'relayer:seed'],
+    ['protocol:seed', 'resolver:secrets', 'relayer:seed'],
     'env fund',
     { none: 'external transfers are irreversible; reruns only converge live shortfalls' },
     'yes',
@@ -104,7 +105,7 @@ const ROWS: Row[] = [
   [
     'protocol:root-contracts',
     ['env:fund'],
-    'contracts',
+    'protocol contracts',
     { none: 'the token, price feed, cert manager and nitro validator' },
     'yes',
   ],
@@ -120,8 +121,8 @@ const ROWS: Row[] = [
   ['resolver:apply', ['resolver:contracts'], 'resolver apply', 'resolver destroy', 'none', resolverApply],
   [
     'protocol:portal-contracts',
-    ['protocol:root-contracts', 'resolver:contracts', 'version:seed'],
-    'version deploy --only portal-contracts',
+    ['protocol:root-contracts', 'resolver:contracts', 'protocol:seed'],
+    'protocol deploy --only portal-contracts',
     TEARDOWN,
     'yes',
     l1Preconditions,
@@ -129,7 +130,7 @@ const ROWS: Row[] = [
   [
     'protocol:l2-contracts',
     ['protocol:portal-contracts'],
-    'version deploy --only l2-contracts',
+    'protocol deploy --only l2-contracts',
     TEARDOWN,
     'yes',
     l2Preconditions,
@@ -137,7 +138,7 @@ const ROWS: Row[] = [
   [
     'protocol:enclave-fleet',
     ['protocol:l2-contracts'],
-    'version deploy --only enclave-fleet',
+    'protocol deploy --only enclave-fleet',
     TEARDOWN,
     'yes',
     fleetPreconditions,
@@ -145,7 +146,7 @@ const ROWS: Row[] = [
   [
     'protocol:fleet-launch',
     ['protocol:enclave-fleet'],
-    'version deploy --only fleet-launch',
+    'protocol deploy --only fleet-launch',
     TEARDOWN,
     'yes',
     registerPreconditions,
@@ -153,7 +154,7 @@ const ROWS: Row[] = [
   [
     'protocol:fund-subsidies',
     ['protocol:l2-contracts'],
-    'version deploy --only fund-subsidies',
+    'protocol deploy --only fund-subsidies',
     { none: 'a mint cannot be unminted, and the managers it mints to are contracts portal-contracts deployed.' },
     'yes',
     fundSubsidiesPreconditions,
@@ -167,11 +168,11 @@ const ROWS: Row[] = [
     },
     'yes',
   ],
-  ['protocol:smoke', ['protocol:fleet-launch'], 'version deploy --only smoke', { none: 'it deploys nothing' }, 'yes'],
+  ['protocol:smoke', ['protocol:fleet-launch'], 'protocol deploy --only smoke', { none: 'it deploys nothing' }, 'yes'],
   [
     'protocol:publish-version',
     ['protocol:smoke'],
-    'version deploy --only publish-version',
+    'protocol deploy --only publish-version',
     {
       missing: 'teardown touches no manifest, so a torn-down version stays advertised',
     },
@@ -263,7 +264,7 @@ const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
   ['resolver destroy', 'the resolver services host and gateway'],
   ['bootstrap destroy --tree relayer', 'the relayer tree'],
   ['bootstrap destroy --tree resolver', 'the resolver tree'],
-  ['bootstrap destroy --tree oxide', 'the protocol tree'],
+  ['bootstrap destroy --tree protocol', 'the protocol tree'],
 ];
 
 export interface DestroyStep {
@@ -275,7 +276,7 @@ export interface DestroyStep {
 export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([command, what]) => ({
   what,
   command,
-  perVersion: command.startsWith('version '),
+  perVersion: command.startsWith('protocol '),
 }));
 
 export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { node: GraphNode; depth: number }[] {

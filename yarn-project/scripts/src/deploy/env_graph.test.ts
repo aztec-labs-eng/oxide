@@ -72,9 +72,11 @@ describe('the environment graph', () => {
 
   it('seeds a version before the first version deploy step', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
-    expect(byId.get('version:seed')!.commandFor('staging', 'v4')).toBe('oxide version seed --env staging --version v4');
-    expect(byId.get('protocol:portal-contracts')!.needs).toContain('version:seed');
-    expect(byId.get('env:fund')!.needs).toContain('version:seed');
+    expect(byId.get('protocol:seed')!.commandFor('staging', 'v4')).toBe(
+      'oxide protocol seed --env staging --version v4',
+    );
+    expect(byId.get('protocol:portal-contracts')!.needs).toContain('protocol:seed');
+    expect(byId.get('env:fund')!.needs).toContain('protocol:seed');
     expect(byId.get('protocol:root-contracts')!.needs).toContain('env:fund');
   });
 
@@ -92,20 +94,20 @@ describe('the environment graph', () => {
   it('renders a command with the environment and version in it, not placeholders', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
     expect(byId.get('protocol:portal-contracts')!.commandFor('dev', 'v1')).toBe(
-      'oxide version deploy --env dev --version v1 --only portal-contracts',
+      'oxide protocol deploy --env dev --version v1 --only portal-contracts',
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
     expect(byId.get('resolver:seed')!.commandFor('staging', 'v1')).toBe(
       'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
     );
     expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
-    expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide contracts --env dev');
+    expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide protocol contracts --env dev');
   });
 
   it('marks exactly the per-release nodes as needing a version', () => {
     const perVersion = ENV_GRAPH.filter(n => n.perVersion).map(n => n.id);
     expect(perVersion).toEqual([
-      'version:seed',
+      'protocol:seed',
       'env:fund',
       'protocol:portal-contracts',
       'protocol:l2-contracts',
@@ -180,15 +182,15 @@ describe('the destroy inverses', () => {
   it('runs each command once, however many nodes name it', () => {
     const commands = DESTROY_SEQUENCE.map(s => s.command);
     expect(new Set(commands).size).toBe(commands.length);
-    expect(declaredInverses().get('version teardown --complete')).toHaveLength(5);
+    expect(declaredInverses().get('protocol teardown --complete')).toHaveLength(5);
   });
 
   it('brings the protocol tree down last, since it holds what the others attach to', () => {
-    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree oxide');
+    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree protocol');
   });
 
   it('marks the version teardown as the only per-release inverse', () => {
-    expect(DESTROY_SEQUENCE.filter(s => s.perVersion).map(s => s.command)).toEqual(['version teardown --complete']);
+    expect(DESTROY_SEQUENCE.filter(s => s.perVersion).map(s => s.command)).toEqual(['protocol teardown --complete']);
   });
 
   it('makes a node with no inverse give a reason', () => {

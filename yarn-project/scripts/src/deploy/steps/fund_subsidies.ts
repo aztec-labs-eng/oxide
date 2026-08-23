@@ -4,7 +4,7 @@ import { deployerAccount } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import { type Address, createPublicClient, createWalletClient, formatUnits, http } from 'viem';
@@ -26,7 +26,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (profileFor(env).l1Token !== 'deploy-test') {
     throw new Error(`fund-subsidies: '${env}' binds a seeded ERC20 the deployer cannot mint — fund by hand.`);
   }
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   const [token, depositSubsidyManager, withdrawalSubsidyManager, chainId, l1RpcUrl] = await Promise.all([
     state.token(),
@@ -95,7 +95,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const state = VersionState.forEnv(opts.env, opts.version!);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'mintable-token',

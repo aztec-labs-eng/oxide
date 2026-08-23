@@ -1,6 +1,6 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
-import { type Env, VersionState } from '@oxide/deploy-lib/state.js';
+import { type Env, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
@@ -12,12 +12,12 @@ import { createPublicClient, http } from 'viem';
  * the same checks.
  */
 
-export async function withVersionState(
+export async function withProtocolVersionState(
   args: readonly string[],
   opts: { version: string; banner: (env: Env) => string },
-): Promise<VersionState> {
+): Promise<ProtocolVersionState> {
   const env = parseEnvFlag(args);
-  const state = VersionState.forEnv(env, opts.version);
+  const state = ProtocolVersionState.forEnv(env, opts.version);
   process.stderr.write(`\n${opts.banner(env)}\n`);
   await accountGuard(state);
   return state;
@@ -31,7 +31,7 @@ export function requireTools(tools: readonly string[]): void {
   }
 }
 
-export async function accountGuard(state: VersionState, region = 'us-east-1'): Promise<string> {
+export async function accountGuard(state: ProtocolVersionState, region = 'us-east-1'): Promise<string> {
   const sts = new STSClient({ region, credentials: cliCredentialProvider() });
   let caller: string | undefined;
   try {
@@ -55,7 +55,7 @@ export async function accountGuard(state: VersionState, region = 'us-east-1'): P
   return caller;
 }
 
-export async function chainGuard(state: VersionState, rpcUrl: string): Promise<string> {
+export async function chainGuard(state: ProtocolVersionState, rpcUrl: string): Promise<string> {
   const client = createPublicClient({ transport: http(rpcUrl) });
   const actual = String(await client.getChainId());
   const expected = await state.chainId();

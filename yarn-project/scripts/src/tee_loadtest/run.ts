@@ -1,6 +1,6 @@
 import { routableTeeAddresses } from '@oxide/deploy-lib/cloudmap.js';
 import { type Env, requireEnv } from '@oxide/deploy-lib/env.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
@@ -55,7 +55,7 @@ async function fetchSealTarget(url: string, teeAddress?: string): Promise<SealTa
 
 /** Enumerate the version's routable enclaves from Cloud Map and fetch each one's keys through the router. */
 async function fleetSealTargets(url: string, env: Env, version: string): Promise<SealTarget[]> {
-  const namespaceName = await VersionState.forEnv(env, version).fleetCloudMapNamespaceName();
+  const namespaceName = await ProtocolVersionState.forEnv(env, version).fleetCloudMapNamespaceName();
   const addresses = await routableTeeAddresses(
     fleetClients().cloudMap,
     namespaceName,

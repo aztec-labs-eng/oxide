@@ -10,9 +10,9 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 
 | Stage                    | What                                                                                                                                          | Where                                           | Cadence                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
-| Account bootstrap        | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host role, TEE fleet substrate (incl. the baked host AMI), shared SSM | `oxide/bootstrap/` (Terraform)                  | Once per account, hand-applied (SSO Admin) |
-| Core contracts           | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                             | `l1-contracts/` (forge), `deploy/contracts.sh` | Once per account, hand-run                 |
-| Per-version tuple deploy | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, manifest update                                                      | `oxide version deploy`, version branch             | Per version                                |
+| Account bootstrap        | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host role, TEE fleet substrate (incl. the baked host AMI), shared SSM | `protocol/bootstrap/` (Terraform)               | Once per account, hand-applied (SSO Admin) |
+| Core contracts           | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                                                             | `l1-contracts/` (forge), `oxide protocol contracts` | Once per account, hand-run              |
+| Per-version tuple deploy | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, manifest update                                                      | `oxide protocol deploy`, version branch             | Per version                                |
 
 The cross-boundary contract is **SSM + the env manifest**, one-way: a version
 reads the shared handles the account bootstrap wrote, and writes its own
@@ -27,14 +27,14 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 
 | Directory | Scope |
 | --- | --- |
-| `oxide/` | Protocol bootstrap and per-version fleet |
+| `protocol/` | Protocol bootstrap and per-version fleet |
 | `resolver/` | Resolver bootstrap and per-environment services |
 | `relayer/` | Relayer bootstrap and per-version instance |
 | `modules/` | Shared Terraform modules |
 
 Each deployable owns a `deploy.yaml`, bootstrap root, state prefix, and deploy role.
 
-Hand-run entrypoints live in `deploy/`: `bootstrap.sh`, `secrets.sh`, and `contracts.sh`.
+Pre-build shell targets live in `deploy/`; `./oxide` is the supported operator entrypoint.
 
 CI lives at the repo root: `.github/workflows/infra-bootstrap.yml` (plan-only,
 oxide-ci-readonly; apply is hand-run, local), `.github/workflows/infra-roots.yml`

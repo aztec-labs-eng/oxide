@@ -49,7 +49,7 @@ for tool in aws cast jq bc openssl yq; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
 
-CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
+CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
 ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
   || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
 AWS_REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" || die "no region for '${ENV_NAME}'."

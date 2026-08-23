@@ -9,7 +9,7 @@ import { deployerAddress, signingAddress } from '@oxide/deploy-lib/deployer_acco
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { type ClaimStore, DEFAULT_FEE_JUICE_MIN_BALANCE, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
-import { type Env, type L2AccountRole, type L2AccountStore, VersionState } from '@oxide/deploy-lib/state.js';
+import { type Env, type L2AccountRole, type L2AccountStore, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import {
@@ -139,7 +139,7 @@ function takeFunderKey(): Hex {
 }
 
 async function discoverFunding(opts: FundEnvironmentOpts): Promise<ResolvedFunding> {
-  const state = VersionState.forEnv(opts.env, opts.version);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version);
   const resolver = ResolverState.forEnv(opts.env);
   const profile = profileFor(opts.env);
   await assertAwsAccount(opts.env);
@@ -272,7 +272,7 @@ async function claim(store: ClaimStore): Promise<boolean> {
 
 async function poolFeeAssetRequirement(
   opts: FundEnvironmentOpts,
-  state: VersionState,
+  state: ProtocolVersionState,
   publicClient: ReturnType<typeof createPublicClient>,
   feeAsset: Address,
   feeDecimals: number,
@@ -381,9 +381,9 @@ async function verifyTargets(
 }
 
 async function assertAwsAccount(env: Env): Promise<void> {
-  const expected = deployConfigFor('oxide').environments[env]?.aws;
+  const expected = deployConfigFor('protocol').environments[env]?.aws;
   if (!expected?.account_id || !expected.region) {
-    throw new Error(`infra/oxide/deploy.yaml has no account/region for '${env}'.`);
+    throw new Error(`infra/protocol/deploy.yaml has no account/region for '${env}'.`);
   }
   const sts = new STSClient({ region: expected.region, credentials: cliCredentialProvider() });
   const actual = (await sts.send(new GetCallerIdentityCommand({}))).Account;

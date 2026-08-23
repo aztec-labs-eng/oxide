@@ -48,6 +48,7 @@ export async function applyResolverServicesStack(
   const outputs = runTerraform({
     root: 'resolver',
     env: state.env,
+    // prettier-ignore
     vars: {
       'env_name': state.env,
       'resolver_gateway_image': images.resolverImage,
@@ -71,6 +72,7 @@ export async function destroyResolverServicesStack(state: ResolverState): Promis
     root: 'resolver',
     env: state.env,
     action: 'destroy',
+    // prettier-ignore
     vars: {
       'env_name': state.env,
       'resolver_gateway_image': 'unused-on-destroy',

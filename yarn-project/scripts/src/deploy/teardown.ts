@@ -2,7 +2,7 @@ import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { versionLedger } from '@oxide/deploy-lib/ledger.js';
+import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -13,16 +13,16 @@ import {
 } from '@aws-sdk/client-ec2';
 
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
-import { withVersionState } from './guards.js';
+import { withProtocolVersionState } from './guards.js';
 import { runTerraform } from './terraform.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
-  const state = await withVersionState(args, {
+  const state = await withProtocolVersionState(args, {
     version: a.version,
-    banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
+    banner: env => `oxide protocol teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
   const fleet = await state.getFleet();
@@ -59,7 +59,7 @@ export async function teardown(args: readonly string[]): Promise<void> {
   }
 
   if (a.complete) {
-    for (const task of await versionLedger(state).clear()) {
+    for (const task of await protocolLedger(state).clear()) {
       console.log(`cleared ledger/${task}`);
     }
   }
@@ -77,10 +77,11 @@ export async function teardown(args: readonly string[]): Promise<void> {
 function destroyVersionStack(env: string, version: string, eifSha256: string): void {
   const profile = profileFor(env as Parameters<typeof profileFor>[0]);
   runTerraform({
-    root: 'version',
+    root: 'protocol',
     env,
     version,
     action: 'destroy',
+    // prettier-ignore
     vars: {
       'env_name': env,
       'version_name': version,
@@ -107,6 +108,7 @@ function destroyRelayerStack(env: string, version: string): void {
     env,
     version,
     action: 'destroy',
+    // prettier-ignore
     vars: { 'env_name': env, 'version_name': version },
   });
 }

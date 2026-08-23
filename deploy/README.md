@@ -10,15 +10,15 @@ environment for shell targets and configures the AWS region for TypeScript targe
 
 | Command | Purpose |
 | --- | --- |
-| `oxide bootstrap [apply\|destroy]` | Manage account bootstrap stacks |
+| `oxide bootstrap [apply\|destroy]` | Manage protocol, resolver, or relayer bootstrap stacks |
 | `oxide secrets` | Seed out-of-band secrets and the manifest object |
-| `oxide contracts` | Deploy environment-level L1 contracts |
+| `oxide protocol contracts` | Deploy environment-level protocol contracts |
 | `oxide build` | Build and record repository artifacts |
 | `oxide env plan\|apply\|destroy` | Coordinate an environment graph |
 | `oxide env fund` | Fund live signer shortfalls on testnets |
 | `oxide resolver contracts\|apply\|cutover` | Manage the resolver layer |
 | `oxide relayer seed\|apply` | Seed and deploy a version relayer |
-| `oxide version seed\|deploy\|teardown` | Manage one protocol version |
+| `oxide protocol seed\|deploy\|import\|teardown` | Manage one protocol version |
 
 Run `oxide --help` or a command group’s `--help` for flags and subcommands. CI invokes the same
 entrypoint.

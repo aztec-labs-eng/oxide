@@ -2,7 +2,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import type { Env } from '@oxide/deploy-lib/env.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
 /**
@@ -23,7 +23,7 @@ export const LOCAL_DEV_PORTAL_ENV = {
  * only SSM parameters — never the deployer secret. AWS credentials themselves stay ambient (profile / SSO).
  */
 export async function hydratePortalEnvFromAws(env: Env, version: string): Promise<void> {
-  const st = VersionState.forEnv(env, version);
+  const st = ProtocolVersionState.forEnv(env, version);
   const [chainId, rollupVersion, portal, l2Token, enclaveUrl] = await Promise.all([
     st.chainId(),
     st.rollupVersionPin(),

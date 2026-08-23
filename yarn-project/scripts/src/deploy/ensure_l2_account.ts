@@ -5,7 +5,7 @@ import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/depl
 import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import type { CachedL2Account, L2AccountRole, L2AccountStore, VersionL2AccountRole } from '@oxide/deploy-lib/state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
@@ -24,7 +24,7 @@ export async function run(opts?: StepOpts & { role?: VersionL2AccountRole }): Pr
   console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
   await hydrateProcessEnvFor(env, version);
 
-  return ensureL2AccountIn(VersionState.forEnv(env, version), role, `${role}-${version}`);
+  return ensureL2AccountIn(ProtocolVersionState.forEnv(env, version), role, `${role}-${version}`);
 }
 
 export async function ensureL2AccountIn<R extends L2AccountRole>(

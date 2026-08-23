@@ -3,13 +3,13 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type InfraTree, deployConfigFor } from './infra_config.js';
+import { type Deployable, deployConfigFor } from './infra_config.js';
 
-const TREES: InfraTree[] = ['oxide', 'resolver', 'relayer'];
+const DEPLOYABLES: Deployable[] = ['protocol', 'resolver', 'relayer'];
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-describe('infra/<tree>/deploy.yaml', () => {
-  const configs = TREES.map(deployConfigFor);
+describe('infra/<deployable>/deploy.yaml', () => {
+  const configs = DEPLOYABLES.map(deployConfigFor);
   const [protocol, ...rest] = configs.map(config => config.environments);
 
   it('declares the same environments in every tree', () => {
@@ -35,13 +35,13 @@ describe('infra/<tree>/deploy.yaml', () => {
   });
 
   it('addresses bootstrap roots that exist in the declared layout', () => {
-    for (const [index, tree] of TREES.entries()) {
+    for (const [index, deployable] of DEPLOYABLES.entries()) {
       const config = configs[index]!;
       for (const stack of config.bootstrap.apply.flatMap(wave => wave.stacks)) {
         const root =
           config.bootstrap.layout === 'flat'
-            ? path.join(REPO_ROOT, 'infra', tree, 'bootstrap')
-            : path.join(REPO_ROOT, 'infra', tree, 'bootstrap', 'stacks', stack);
+            ? path.join(REPO_ROOT, 'infra', deployable, 'bootstrap')
+            : path.join(REPO_ROOT, 'infra', deployable, 'bootstrap', 'stacks', stack);
         expect(existsSync(root)).toBe(true);
       }
     }

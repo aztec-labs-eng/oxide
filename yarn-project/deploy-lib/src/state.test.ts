@@ -8,7 +8,7 @@ import {
   HOST_OUTPUT_KEYS,
   L1_L2_OUTPUT_KEYS,
   L2_ACCOUNT_KEYS,
-  VersionState,
+  ProtocolVersionState,
   isParameterNotFound,
   isSecretNotFound,
 } from './state.js';
@@ -87,10 +87,15 @@ function named(name: string, message: string): Error {
   return err;
 }
 
-function newState(version = 'v9'): { st: VersionState; ssm: FakeSsm; secrets: FakeSecrets } {
+function newState(version = 'v9'): { st: ProtocolVersionState; ssm: FakeSsm; secrets: FakeSecrets } {
   const ssm = new FakeSsm();
   const secrets = new FakeSecrets();
-  const st = new VersionState(version, ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient, 'dev');
+  const st = new ProtocolVersionState(
+    version,
+    ssm as unknown as SSMClient,
+    secrets as unknown as SecretsManagerClient,
+    'dev',
+  );
   return { st, ssm, secrets };
 }
 
@@ -101,7 +106,7 @@ function newResolverState(config?: ResolverLayerConfig): { st: ResolverState; ss
   return { st, ssm, secrets };
 }
 
-describe('VersionState param naming', () => {
+describe('ProtocolVersionState param naming', () => {
   const { st } = newState('v9');
   it('builds version/l1/shared parameter paths', () => {
     expect(st.versionParam('portal')).toBe('/oxide/dev/versions/v9/portal');
@@ -114,7 +119,7 @@ describe('VersionState param naming', () => {
   });
 });
 
-describe('VersionState outputs round-trip', () => {
+describe('ProtocolVersionState outputs round-trip', () => {
   it('writes and reads back the portal', async () => {
     const { st } = newState();
     expect(await st.getPortal()).toBeUndefined();
@@ -158,7 +163,7 @@ describe('VersionState outputs round-trip', () => {
   });
 });
 
-describe('VersionState L2 accounts', () => {
+describe('ProtocolVersionState L2 accounts', () => {
   it('writes address (String) + secret (SecureString) with Overwrite=false and reads them back', async () => {
     const { st, ssm } = newState();
     await st.writeL2Account('operator', { address: '0xop', secret: '0xsec', salt: '0xsalt' });
@@ -196,7 +201,7 @@ describe('VersionState L2 accounts', () => {
   });
 });
 
-describe('VersionState shared L1 token + price feed', () => {
+describe('ProtocolVersionState shared L1 token + price feed', () => {
   it('reads the canonical token-address', async () => {
     const { st, ssm } = newState();
     ssm.seed(st.l1Param('token-address'), '0xdai');
@@ -218,18 +223,18 @@ describe('VersionState shared L1 token + price feed', () => {
 
   it('points at the shared L1 deploy when the token is missing', async () => {
     const { st } = newState();
-    await expect(st.token()).rejects.toThrow(/deploy\/contracts\.sh/);
+    await expect(st.token()).rejects.toThrow(/oxide protocol contracts/);
   });
 
   it('reads the price feed and points at the shared L1 deploy when missing', async () => {
     const { st, ssm } = newState();
-    await expect(st.priceFeed()).rejects.toThrow(/deploy\/contracts\.sh/);
+    await expect(st.priceFeed()).rejects.toThrow(/oxide protocol contracts/);
     ssm.seed(st.l1Param('price-feed'), '0xfeed');
     expect(await st.priceFeed()).toBe('0xfeed');
   });
 });
 
-describe('VersionState fee-juice claim store', () => {
+describe('ProtocolVersionState fee-juice claim store', () => {
   const claim = { claimAmount: '100', claimSecret: '0x' + '1'.repeat(64), messageHash: '0xmsg', messageLeafIndex: '7' };
 
   it('round-trips as a SecureString and clears', async () => {
@@ -258,7 +263,7 @@ describe('VersionState fee-juice claim store', () => {
   });
 });
 
-describe('VersionState required reads + deletes', () => {
+describe('ProtocolVersionState required reads + deletes', () => {
   it('throws a pointed error on a missing required value', async () => {
     const { st } = newState();
     await expect(st.relayerKey()).rejects.toThrow(/relayer seed/);
@@ -322,7 +327,7 @@ describe('VersionState required reads + deletes', () => {
   });
 });
 
-describe('VersionState secrets', () => {
+describe('ProtocolVersionState secrets', () => {
   it('reads and validates the L1 RPC URL', async () => {
     const { st, secrets } = newState();
     secrets.seed('oxide/dev/l1-rpc-url', '  https://node.example/key  ');
@@ -488,8 +493,8 @@ describe('ResolverState relayer secrets', () => {
   });
 });
 
-describe('VersionState.readDeployment', () => {
-  function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
+describe('ProtocolVersionState.readDeployment', () => {
+  function seedOutputs(st: ProtocolVersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
@@ -547,7 +552,7 @@ describe('VersionState.readDeployment', () => {
   });
 });
 
-describe('VersionState relayer key', () => {
+describe('ProtocolVersionState relayer key', () => {
   it('round-trips the key (SecureString) + derived address', async () => {
     const { st } = newState('v9');
     await st.writeRelayerKey('0x' + 'a'.repeat(64), '0xrelayer');
@@ -577,7 +582,7 @@ describe('VersionState relayer key', () => {
   });
 });
 
-describe('VersionState FPC beneficiary', () => {
+describe('ProtocolVersionState FPC beneficiary', () => {
   const value = `0x${'11'.repeat(32)}`;
 
   it('round-trips the beneficiary portal-contracts baked', async () => {

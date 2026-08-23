@@ -16,7 +16,7 @@ import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
 import { type ScriptContext, setupContext } from './setup.js';
-import type { VersionState } from './state.js';
+import type { ProtocolVersionState } from './state.js';
 
 interface SignerCoords {
   xHi: Fr;
@@ -27,7 +27,7 @@ interface SignerCoords {
 
 export interface RegisterInstanceOpts {
   version: string;
-  state: VersionState;
+  state: ProtocolVersionState;
   l1Lock: L1Lock;
 }
 
@@ -210,7 +210,11 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
 
 /** Rebuild the version's operator account from its SSM pin. Never touches `.accounts/` (the Lambda
  *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda. */
-async function getOperatorAccount(version: string, ctx: ScriptContext, state: VersionState): Promise<AccountManager> {
+async function getOperatorAccount(
+  version: string,
+  ctx: ScriptContext,
+  state: ProtocolVersionState,
+): Promise<AccountManager> {
   const [address, secretPair] = await Promise.all([
     readDevL2AccountAddress(state.env, version, 'operator'),
     readDevL2AccountSecret(state.env, version, 'operator'),

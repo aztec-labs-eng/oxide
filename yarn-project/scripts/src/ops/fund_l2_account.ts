@@ -10,7 +10,7 @@ import {
   feeJuiceBridgeAmount,
 } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
@@ -62,7 +62,7 @@ async function forRole(version: string): Promise<Target> {
   if (!secretPair) {
     throw new Error(`SSM has no L2 ${role} account for '${version}'. Run deploy:ensure-l2-account first.`);
   }
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
   const ctx = await setupContext({ l1: true });
   return {
     ...ctx,

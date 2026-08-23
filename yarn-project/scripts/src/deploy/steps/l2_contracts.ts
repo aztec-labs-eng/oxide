@@ -7,10 +7,10 @@ import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/depl
 import { feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { erc20Balance } from '@oxide/deploy-lib/funding.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import { versionLedger } from '@oxide/deploy-lib/ledger.js';
+import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 
@@ -28,7 +28,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   if (!plan && !(await state.hasPortal())) {
     throw new Error(`no portal for '${version}' — run the portal-contracts step first.`);
@@ -43,7 +43,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const ledger = versionLedger(state);
+  const ledger = protocolLedger(state);
   const tokenInputs = {
     portal: (await state.getPortal()) ?? '',
     rollupVersion: (await state.getAztecDeployment())?.rollupVersion ?? '',
@@ -112,7 +112,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const state = VersionState.forEnv(opts.env, opts.version!);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'portal-deployed',

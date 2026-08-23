@@ -1,8 +1,8 @@
 import { parseEnvFlag, requireEnv } from '@oxide/deploy-lib/env.js';
-import { SEED_INPUT_KEYS, VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState, SEED_INPUT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import { parseImportArgs } from './cli_args.js';
-import { withVersionState } from './guards.js';
+import { withProtocolVersionState } from './guards.js';
 
 export const L1_IMPORT_KEYS = [
   'cert-manager',
@@ -40,7 +40,7 @@ function toItem(scope: 'l1' | 'version', key: string, value: string, current?: s
   return { scope, key, value, current, action };
 }
 
-export async function planImport(source: VersionState, target: VersionState): Promise<ImportItem[]> {
+export async function planImport(source: ProtocolVersionState, target: ProtocolVersionState): Promise<ImportItem[]> {
   const [sourceChain, targetChain] = await Promise.all([source.chainId(), target.chainId()]);
   if (sourceChain !== targetChain) {
     throw new Error(
@@ -86,11 +86,15 @@ export async function planImport(source: VersionState, target: VersionState): Pr
   return items;
 }
 
-function targetParam(target: VersionState, item: ImportItem): string {
+function targetParam(target: ProtocolVersionState, item: ImportItem): string {
   return item.scope === 'l1' ? target.l1Param(item.key) : target.versionParam(item.key);
 }
 
-export async function applyImport(target: VersionState, items: readonly ImportItem[], force: boolean): Promise<void> {
+export async function applyImport(
+  target: ProtocolVersionState,
+  items: readonly ImportItem[],
+  force: boolean,
+): Promise<void> {
   const conflicts = items.filter(i => i.action === 'conflict');
   if (conflicts.length > 0 && !force) {
     const lines = conflicts.map(i => `  ${targetParam(target, i)}: '${i.current}' != source '${i.value}'`);
@@ -116,12 +120,12 @@ export async function importEnv(args: readonly string[]): Promise<void> {
     throw new Error('--from-env equals --env with no --from-profile — there is nothing to import.');
   }
 
-  const target = await withVersionState(args, {
+  const target = await withProtocolVersionState(args, {
     version: a.version,
     banner: e =>
-      `oxide import: ${fromEnv}${a.fromProfile ? ` (profile ${a.fromProfile})` : ''} → ${e}, version=${a.version}`,
+      `oxide protocol import: ${fromEnv}${a.fromProfile ? ` (profile ${a.fromProfile})` : ''} → ${e}, version=${a.version}`,
   });
-  const source = VersionState.forEnv(fromEnv, a.version, a.fromProfile);
+  const source = ProtocolVersionState.forEnv(fromEnv, a.version, a.fromProfile);
 
   const items = await planImport(source, target);
   for (const item of items) {
@@ -138,5 +142,5 @@ export async function importEnv(args: readonly string[]): Promise<void> {
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
   console.log(`\nImported ${written} parameter(s) into '${env}' (${items.length - written} already equal).`);
-  console.log(`Next: oxide version deploy --env ${env} --version ${a.version} --from enclave-fleet`);
+  console.log(`Next: oxide protocol deploy --env ${env} --version ${a.version} --from enclave-fleet`);
 }

@@ -1,4 +1,4 @@
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
@@ -34,8 +34,8 @@ function named(name: string, message: string): Error {
 
 const noSecrets = { send: () => Promise.reject(new Error('secrets not used by import')) } as unknown;
 
-function makeState(env: 'dev' | 'staging', ssm: FakeSsm): VersionState {
-  return new VersionState('v4', ssm as unknown as SSMClient, noSecrets as SecretsManagerClient, env);
+function makeState(env: 'dev' | 'staging', ssm: FakeSsm): ProtocolVersionState {
+  return new ProtocolVersionState('v4', ssm as unknown as SSMClient, noSecrets as SecretsManagerClient, env);
 }
 
 function seededSource(): FakeSsm {

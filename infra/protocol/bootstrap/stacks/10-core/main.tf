@@ -81,7 +81,7 @@ data "aws_iam_openid_connect_provider" "github" {
 module "deploy_boundary" {
   source     = "../../../../modules/deploy-boundary"
   name       = "oxide-deploy-boundary"
-  deployable = "oxide"
+  deployable = "oxide protocol"
 
   ceiling_actions = [
     "s3:*",

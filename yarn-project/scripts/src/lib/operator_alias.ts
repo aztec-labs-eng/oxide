@@ -4,7 +4,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import type { Env } from '@oxide/deploy-lib/env.js';
 import type { L2AccountRole, L2AccountStore } from '@oxide/deploy-lib/state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 /**
  * Mirror a version's SSM-pinned L2 operator into `.accounts/operator-<version>.json` and return the
@@ -18,7 +18,7 @@ import { VersionState } from '@oxide/deploy-lib/state.js';
 export async function mirrorOperatorFromSsm(env: Env, version: string): Promise<string> {
   const alias = `operator-${version}`;
   try {
-    await mirrorL2AccountFromStore(VersionState.forEnv(env, version), 'operator', alias);
+    await mirrorL2AccountFromStore(ProtocolVersionState.forEnv(env, version), 'operator', alias);
   } catch {
     throw new Error(
       `SSM has no cached L2 operator for ${version}. Run the fleet-launch step ` +

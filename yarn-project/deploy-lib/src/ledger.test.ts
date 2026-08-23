@@ -2,11 +2,11 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   type LedgerStore,
+  PROTOCOL_LEDGER_TASKS,
   RESOLVER_LEDGER_TASKS,
-  VERSION_LEDGER_TASKS,
   hashInputs,
+  protocolLedger,
   resolverLedger,
-  versionLedger,
 } from './ledger.js';
 
 abstract class FakeParams {
@@ -41,9 +41,9 @@ class FakeResolverStore extends FakeParams implements LedgerStore<'resolver'> {
 
 const INPUTS = { chainId: '11155111', token: '0xtoken' };
 
-function newLedger(): { ledger: ReturnType<typeof versionLedger>; store: FakeStore } {
+function newLedger(): { ledger: ReturnType<typeof protocolLedger>; store: FakeStore } {
   const store = new FakeStore();
-  return { ledger: versionLedger(store), store };
+  return { ledger: protocolLedger(store), store };
 }
 
 describe('Ledger paths', () => {
@@ -160,7 +160,7 @@ describe('hashInputs', () => {
 
 describe('Ledger scopes', () => {
   it('keeps the two task sets disjoint, so no record has two homes', () => {
-    const both = VERSION_LEDGER_TASKS.filter(t => (RESOLVER_LEDGER_TASKS as readonly string[]).includes(t));
+    const both = PROTOCOL_LEDGER_TASKS.filter(t => (RESOLVER_LEDGER_TASKS as readonly string[]).includes(t));
     expect(both).toEqual([]);
   });
 

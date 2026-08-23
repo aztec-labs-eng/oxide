@@ -3,7 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { approve } from '@oxide/deploy-lib/approval.js';
 import { deployerAccount, deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { type Env, VersionState } from '@oxide/deploy-lib/state.js';
+import { type Env, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { IFPCFunderAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
 import {
@@ -65,7 +65,7 @@ export async function ensureUniswapPool(opts: UniswapPoolOpts): Promise<void> {
     return;
   }
 
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
   const [token, funder, chainId, l1RpcUrl, deployer] = await Promise.all([
     state.token(),
     state.getFpcFunder(),

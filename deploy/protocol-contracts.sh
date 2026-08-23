@@ -53,7 +53,7 @@ if [ "$MODE" != "verify-only" ]; then
   fi
 fi
 
-CONFIG_FILE="$INFRA_DIR/oxide/deploy.yaml"
+CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
 
 
 for t in aws forge cast jq yarn openssl yq; do

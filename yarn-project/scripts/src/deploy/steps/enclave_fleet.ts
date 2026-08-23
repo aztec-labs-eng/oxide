@@ -2,10 +2,10 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { versionLedger } from '@oxide/deploy-lib/ledger.js';
+import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { type FleetOutputs, VersionState } from '@oxide/deploy-lib/state.js';
+import { type FleetOutputs, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import { spawnSync } from 'node:child_process';
@@ -38,7 +38,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   if (!force && (await state.getFleet())) {
     console.log(`Fleet for '${version}' already staged: ${await state.getEnclaveUrl()}`);
@@ -92,9 +92,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   // ── AWS half: converge the per-version resource graph ───────────────────────
   const profile = profileFor(env);
   const outputs = runTerraform({
-    root: 'version',
+    root: 'protocol',
     env,
     version,
+    // prettier-ignore
     vars: {
       'env_name': env,
       'version_name': version,
@@ -114,8 +115,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     },
   });
 
-  const enclaveUrl = requireOutput<string>(outputs, 'enclave_url', 'version');
-  const fleet = requireOutput<Omit<FleetOutputs, 'tag'>>(outputs, 'fleet', 'version');
+  const enclaveUrl = requireOutput<string>(outputs, 'enclave_url', 'protocol');
+  const fleet = requireOutput<Omit<FleetOutputs, 'tag'>>(outputs, 'fleet', 'protocol');
   console.log(`Fleet converged: asg=${fleet.asgName} (capacity 0 until fleet-launch approves the PCR0)`);
 
   await state.setPcr0(staged.pcr0);
@@ -127,7 +128,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 async function assertPcr0Registrable(
   env: Parameters<typeof hydrateProcessEnvFor>[0],
   version: string,
-  state: VersionState,
+  state: ProtocolVersionState,
   pcr0: string,
 ): Promise<void> {
   if ((await state.getPcr0()) === pcr0) {
@@ -145,7 +146,7 @@ async function assertPcr0Registrable(
   throw new Error(
     `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
       `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
-      `  oxide version seed --env ${env} --version <next> …  &&  oxide version deploy --env ${env} --version <next>\n` +
+      `  oxide protocol seed --env ${env} --version <next> …  &&  oxide protocol deploy --env ${env} --version <next>\n` +
       `Nothing was changed; '${version}' still runs its registered image.`,
   );
 }
@@ -180,7 +181,7 @@ function parseStageOutput(stdout: string): StageResult {
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
-  const state = VersionState.forEnv(opts.env, opts.version!);
+  const state = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
     {
       name: 'l1-l2-tuple-recorded',
@@ -205,7 +206,10 @@ export function preconditions(opts: StepOpts): Precondition[] {
       name: 'l2-token-binds-this-portal',
       producedBy: 'l2-contracts',
       check: async () => {
-        const [portal, bound] = await Promise.all([state.getPortal(), versionLedger(state).outputs('deploy-l2-token')]);
+        const [portal, bound] = await Promise.all([
+          state.getPortal(),
+          protocolLedger(state).outputs('deploy-l2-token'),
+        ]);
         if (!portal || !bound) {
           return undefined;
         }

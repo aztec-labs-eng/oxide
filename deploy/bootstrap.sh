@@ -7,7 +7,7 @@ INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 STACK_TOOL="$SCRIPT_DIR/util/terraform-stack.sh"
 
 ENV_NAME="${ENV_NAME:-dev}"
-OXIDE_TREE="${OXIDE_TREE:-oxide}"
+DEPLOYABLE="${DEPLOYABLE:-protocol}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
@@ -28,8 +28,8 @@ while [ "$#" -gt 0 ]; do
     apply|destroy) BOOTSTRAP_ACTION="$1" ;;
     --tree)
       shift
-      [ "$#" -gt 0 ] || die "--tree needs a value (oxide, resolver or relayer)."
-      OXIDE_TREE="$1"
+      [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver or relayer)."
+      DEPLOYABLE="$1"
       ;;
     --yes) AUTO_YES=true ;;
     --state-only) STATE_ONLY=true ;;
@@ -54,7 +54,7 @@ is_positive_integer "$TF_PARALLELISM" \
 is_positive_integer "$TF_STATE_CONCURRENCY" \
   || die "TF_STATE_CONCURRENCY must be a positive integer (got '${TF_STATE_CONCURRENCY}')."
 
-TREE_DIR="$INFRA_DIR/$OXIDE_TREE"
+TREE_DIR="$INFRA_DIR/$DEPLOYABLE"
 CONFIG_FILE="$TREE_DIR/deploy.yaml"
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
@@ -63,7 +63,7 @@ command -v jq >/dev/null 2>&1 || die "jq not found on PATH."
 # Go yq v4 is required for strenv().
 yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq v4, mikefarah) not found on PATH."
 [ -x "$STACK_TOOL" ] || die "stack helper is not executable: $STACK_TOOL"
-[ -f "$CONFIG_FILE" ] || die "--tree must name a directory under infra/ with a deploy.yaml (got '${OXIDE_TREE}')."
+[ -f "$CONFIG_FILE" ] || die "--tree must name a directory under infra/ with a deploy.yaml (got '${DEPLOYABLE}')."
 
 ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
   || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
@@ -78,7 +78,7 @@ fi
   || die "--state-only supports apply only; the shared state bucket is retained on destroy."
 
 export AWS_REGION="$REGION"
-export OXIDE_TREE
+export DEPLOYABLE
 export TF_PARALLELISM
 export TF_STATE_CONCURRENCY
 
@@ -152,7 +152,7 @@ fi
 cat <<EOF
 
 oxide split bootstrap
-  tree                  : ${OXIDE_TREE}
+  tree                  : ${DEPLOYABLE}
   action                : ${BOOTSTRAP_ACTION}
   env                   : ${ENV_NAME}
   account               : ${ACTUAL_ACCOUNT}
@@ -305,7 +305,7 @@ AFTER="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "after_${BOOTSTRAP_ACTI
 
 cat <<EOF
 
-${OXIDE_TREE} bootstrap ${BOOTSTRAP_ACTION} complete for '${ENV_NAME}'.
+${DEPLOYABLE} bootstrap ${BOOTSTRAP_ACTION} complete for '${ENV_NAME}'.
 
 Each root has its own backend key under:
   s3://${STATE_BUCKET}/${STATE_PREFIX}/${ENV_NAME}/

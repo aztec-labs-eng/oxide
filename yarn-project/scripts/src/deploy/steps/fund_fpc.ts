@@ -6,7 +6,7 @@ import { hydrateProcessEnvFor } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
 import { type Address, createPublicClient, createWalletClient, encodeFunctionData, formatUnits, http } from 'viem';
@@ -36,7 +36,7 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
   if (!profile.requiresRelayer) {
     throw new Error(`fund-fpc: '${env}' runs no first-party relayer, so nothing would perform the swap.`);
   }
-  const state = VersionState.forEnv(env, version);
+  const state = ProtocolVersionState.forEnv(env, version);
 
   const [token, fpcFunder, executor, chainId, l1RpcUrl] = await Promise.all([
     state.token(),

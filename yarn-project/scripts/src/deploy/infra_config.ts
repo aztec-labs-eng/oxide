@@ -52,10 +52,10 @@ const DeployConfigSchema = z
     }
   });
 
-export type InfraTree = 'oxide' | 'resolver' | 'relayer';
+export type Deployable = 'protocol' | 'resolver' | 'relayer';
 export type DeployConfig = z.infer<typeof DeployConfigSchema>;
 
-export function deployConfigFor(tree: InfraTree): DeployConfig {
-  const configPath = path.join(REPO_ROOT, 'infra', tree, 'deploy.yaml');
+export function deployConfigFor(deployable: Deployable): DeployConfig {
+  const configPath = path.join(REPO_ROOT, 'infra', deployable, 'deploy.yaml');
   return DeployConfigSchema.parse(parse(readFileSync(configPath, 'utf8')));
 }

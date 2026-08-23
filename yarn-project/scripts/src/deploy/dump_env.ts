@@ -1,6 +1,6 @@
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,7 +15,7 @@ export async function run(): Promise<void> {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v5).`);
   }
 
-  const st = VersionState.forEnv(env, version);
+  const st = ProtocolVersionState.forEnv(env, version);
   const resolverState = ResolverState.forEnv(env);
   const [kmsKeyId, kmsAddress] = await Promise.all([st.signingKeyArn('deployer'), st.signingKeyAddress('deployer')]);
 
