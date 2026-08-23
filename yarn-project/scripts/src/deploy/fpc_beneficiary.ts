@@ -58,11 +58,12 @@ function sameAddress(a: string | undefined, b: string | undefined): boolean {
 }
 
 /** Refuse a beneficiary whose ClaimFPC is bound to eligibility constants that have since moved.
- *  Reuse under unchanged constants passes silently — a portal-only redeploy does not strand it. */
+ *  Reuse under unchanged constants passes silently — a portal-only redeploy does not strand it.
+ *  There is no override: a false refusal costs one re-seed, a wrong override costs a portal redeploy. */
 export function assertFpcBeneficiaryFresh(
   beneficiary: string,
   burns: readonly FpcBeneficiaryBurn[],
-  ctx: { deploymentEnv: string; eligibility: ClaimFpcEligibility; acknowledged: boolean },
+  ctx: { deploymentEnv: string; eligibility: ClaimFpcEligibility },
 ): void {
   const prior = burns.filter(b => sameAddress(b.beneficiary, beneficiary));
   if (prior.length === 0) {
@@ -85,16 +86,12 @@ export function assertFpcBeneficiaryFresh(
       ? undefined
       : `domainOwner ${last.domainOwner ?? '(unrecorded)'} -> ${ctx.eligibility.domainOwner}`,
   ].filter(Boolean);
-  if (ctx.acknowledged) {
-    console.error(`WARNING: reusing FPC beneficiary ${beneficiary} across ${moved.join(', ')} — override given.`);
-    return;
-  }
   throw new Error(
     `FPC beneficiary ${beneficiary} was baked into portal ${last.portal} (version ${last.version}) on ` +
       `'${ctx.deploymentEnv}', and the constants its ClaimFPC binds have since moved: ${moved.join(', ')}. ` +
       `That ClaimFPC's configure is one-shot, so it cannot be rebound, and both OxidePortal.FPC_FUNDER and ` +
       `FPCFunder.L2_BENEFICIARY are immutable, so this pairing cannot be fixed after the broadcast. Seed a new ` +
       `salt (seed --claim-fpc-salt 0x… --force, with the class id and password hash) so 01-l1 derives a fresh ` +
-      `counterfactual. Pass --reuse-fpc-beneficiary only to override.`,
+      `counterfactual.`,
   );
 }
