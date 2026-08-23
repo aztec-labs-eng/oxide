@@ -7,7 +7,7 @@ INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 L1_DIR="$REPO_ROOT/l1-contracts"
 
-ENV_NAME="${ENV_NAME:-dev}"
+[ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through ./oxide, which requires --env." >&2; exit 1; }
 MODE=deploy            # deploy | plan | verify-only
 FORCE=false
 AUTO_YES=false
@@ -230,6 +230,10 @@ if [ -n "$KEY_ARN" ]; then
   SIGNER_ARGS=(--aws)
   SIGNER_DESC="KMS (${KEY_ARN})"
 else
+  # The keystore fallback passes the raw key on cast's argv (visible in the process list), so it is
+  # for throwaway local-anvil keys only; a real environment signs through its 30-keys KMS deployer.
+  [ -n "$RPC_OVERRIDE" ] \
+    || die "no KMS deployer at ${DEPLOYER_KEY_ARN_PARAM} — apply the 30-keys stack; the keystore fallback is L1_RPC (local anvil) only."
   DEPLOYER_KEY="$(sm_get "$KEY_SECRET")"
   [ -n "$DEPLOYER_KEY" ] || die "empty ${KEY_SECRET} — seed it with deploy/secrets.sh."
 

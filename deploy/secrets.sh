@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
-ENV_NAME="${ENV_NAME:-dev}"
+[ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through ./oxide, which requires --env." >&2; exit 1; }
 CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
 DEPLOYABLE="${DEPLOYABLE:-all}"
 
