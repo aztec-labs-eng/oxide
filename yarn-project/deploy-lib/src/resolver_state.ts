@@ -50,6 +50,32 @@ export interface ResolverContracts {
   zkTranscriptLib?: string;
 }
 
+/**
+ * The env's ClaimFPC block: the counterfactual FPC beneficiary and everything it was derived from. Env
+ * level, not per-version — every constant ClaimFPC binds is env-level, which is why a version roll
+ * reuses the beneficiary and a full resolver redeploy cannot.
+ *
+ * `passwordHash` is held so the address stays rederivable and is deliberately never published: it buys
+ * a reader nothing and hands anyone an offline target against a 31-byte ASCII input. `saltSource`
+ * records whether the salt was zkmoney's or ours, because that decides who can rotate.
+ */
+export interface ClaimFpcRecord {
+  classId: string;
+  passwordHash: string;
+  salt: string;
+  saltSource: 'seeded' | 'derived';
+  beneficiary: string;
+  epoch: number;
+  bindingFingerprint: string;
+  binding: {
+    chainId: string;
+    accountRegistry: string;
+    accountFactory: string;
+    accountFactoryImplementation: string;
+    domainOwner: string;
+  };
+}
+
 /** The host and the images the deploy last put on it — everything a restage needs without Terraform. */
 export interface StagedServices {
   serviceHostInstanceId: string;
@@ -414,6 +440,18 @@ export class ResolverState {
     return Boolean(await this.getContracts());
   }
 
+  // ── the ClaimFPC beneficiary block ────────────────────────────────────────────
+
+  /** One JSON blob, so the record can never be half-written across a rotation. */
+  async getClaimFpc(): Promise<ClaimFpcRecord | undefined> {
+    const raw = await this.getOptional(this.resolverParam('claim-fpc'));
+    return raw ? (JSON.parse(raw) as ClaimFpcRecord) : undefined;
+  }
+
+  writeClaimFpc(record: ClaimFpcRecord): Promise<unknown> {
+    return this.put(this.resolverParam('claim-fpc'), JSON.stringify(record));
+  }
+
   // ── secrets (Secrets Manager) ──────────────────────────────────────────────────
 
   /** The `AccountRegistry.domainOwner` address an external owner handed us — the input half, a seeded slot
@@ -424,6 +462,38 @@ export class ResolverState {
     const value = (await this.getSecret(id))?.trim();
     if (value && !/^0x[0-9a-fA-F]{40}$/.test(value)) {
       throw new Error(`Secret ${id} is not a 20-byte 0x address. Re-seed it.`);
+    }
+    return value || undefined;
+  }
+
+  /** The OxideAccountFactory an external owner deployed, on profiles where oxide deploys no account
+   *  abstraction. Seeded rather than derived because ClaimFPC binds the factory either way, so the
+   *  beneficiary cannot exist without it. */
+  async suppliedAccountFactory(): Promise<string | undefined> {
+    const id = this.resolverSecretId('account-factory');
+    const value = (await this.getSecret(id))?.trim();
+    if (value && !/^0x[0-9a-fA-F]{40}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 20-byte 0x address. Re-seed it.`);
+    }
+    return value || undefined;
+  }
+
+  /** zkmoney's half of the ClaimFPC preimage, plus the salt while the constant is still theirs. An
+   *  absent salt is what selects oxide's derived one, so it is read as optional rather than defaulted. */
+  async claimFpcInputs(): Promise<{ classId?: string; passwordHash?: string; salt?: string }> {
+    const [classId, passwordHash, salt] = await Promise.all([
+      this.hexFieldSecret('claim-fpc-class-id'),
+      this.hexFieldSecret('claim-fpc-password-hash'),
+      this.hexFieldSecret('claim-fpc-salt'),
+    ]);
+    return { classId, passwordHash, salt };
+  }
+
+  private async hexFieldSecret(key: string): Promise<string | undefined> {
+    const id = this.resolverSecretId(key);
+    const value = (await this.getSecret(id))?.trim();
+    if (value && !/^0x[0-9a-fA-F]{1,64}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 0x hex field element of at most 32 bytes. Re-seed it.`);
     }
     return value || undefined;
   }

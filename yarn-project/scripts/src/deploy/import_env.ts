@@ -39,19 +39,18 @@ export const L1_IMPORT_KEYS = [
 ] as const;
 
 /** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
- * rollup-version and fpc-beneficiary may be absent on the source. */
+ * rollup-version may be absent on the source. The FPC beneficiary is deliberately not here: it is
+ * env-level and each env derives its own, so copying one across envs would name a foreign ClaimFPC. */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
   'verifiers',
   'aztec-deployment',
   SEED_INPUT_KEYS.rollupVersion,
-  SEED_INPUT_KEYS.fpcBeneficiary,
 ] as const;
 
 const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
   SEED_INPUT_KEYS.rollupVersion,
-  SEED_INPUT_KEYS.fpcBeneficiary,
   'test-token-address',
   'token-address',
   'price-feed',

@@ -5,6 +5,7 @@ import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.
 import { runAsScript } from '../../lib/entrypoint.js';
 import { type DeploymentEntry, type SharedConfig, ZERO_ADDRESS, publishEnvManifest } from '../../lib/env_manifest.js';
 import type { StepOpts } from '../cli_args.js';
+import { mintOrCheckClaimFpc, sharedClaimFpc } from '../claim_fpc_env.js';
 
 /**
  * The publishers of `<env>.json`.
@@ -48,7 +49,7 @@ export async function buildSharedConfig(state: ResolverState): Promise<SharedCon
   if (!contracts) {
     throw new Error('no env contracts recorded — run the env contracts step first.');
   }
-  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, endpoints] = await Promise.all([
+  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, endpoints, claimFpc] = await Promise.all([
     state.chainId(),
     state.token(),
     state.certManager(),
@@ -56,6 +57,7 @@ export async function buildSharedConfig(state: ResolverState): Promise<SharedCon
     state.getEnsDomain(),
     state.getEnsNode(),
     readResolverEndpoints(state),
+    state.getClaimFpc(),
   ]);
   return {
     chainId,
@@ -73,6 +75,9 @@ export async function buildSharedConfig(state: ResolverState): Promise<SharedCon
     ensDomain: ensDomain ?? '',
     ensNode: ensNode ?? '',
     ...endpoints,
+    // Every version publish re-renders the whole block, so reading the record here is what stops the
+    // first version deploy dropping `claimFpc` from the manifest.
+    ...(claimFpc ? { claimFpc: sharedClaimFpc(claimFpc) } : {}),
   };
 }
 
@@ -154,9 +159,15 @@ export async function publishResolverEndpoints(
   console.log(`  sipaBroadcaster    = ${endpoints.sipaBroadcaster || '(unprovisioned)'}`);
 }
 
-/** The contracts unit's publish step: refresh `shared`, leave every version entry as it stands. */
+/**
+ * The contracts unit's publish step: settle the ClaimFPC block, then refresh `shared` and leave every
+ * version entry as it stands. The mint lives here because every constant it fingerprints is settled
+ * exactly when this runs, and because refusing before the publish is what keeps a stranded beneficiary
+ * out of the manifest.
+ */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
+  await mintOrCheckClaimFpc(ResolverState.forEnv(env), process.argv.includes('--rotate-claim-fpc'));
   await publishManifest({ env, key: parseStringFlag(process.argv, 'key') });
 }
 

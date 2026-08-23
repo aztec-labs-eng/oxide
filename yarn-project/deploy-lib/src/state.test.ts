@@ -584,22 +584,27 @@ describe('VersionState relayer key', () => {
 describe('VersionState FPC beneficiary', () => {
   const value = `0x${'11'.repeat(32)}`;
 
-  it('round-trips the value', async () => {
+  it('round-trips the beneficiary portal-contracts baked', async () => {
     const { st } = newState('v9');
     await st.writeFpcBeneficiary(value);
-    expect(await st.fpcBeneficiary()).toBe(value);
+    expect(await st.getFpcBeneficiary()).toBe(value);
   });
 
-  it('points at the seed command when the value is missing', async () => {
+  it('is absent until portal-contracts records it', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiary()).toBeUndefined();
-    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --env dev --version v9 --fpc-beneficiary/);
   });
 
   it('rejects a malformed stored value', async () => {
     const { st, ssm } = newState('v9');
     ssm.seed(st.versionParam('fpc-beneficiary'), '0xdead');
     await expect(st.getFpcBeneficiary()).rejects.toThrow(/bytes32/);
+  });
+
+  it('reads the env ClaimFPC block from the resolver scope', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed('/oxide/dev/resolver/claim-fpc', '{"beneficiary":"0x1"}');
+    expect(await st.claimFpc()).toBe('{"beneficiary":"0x1"}');
   });
 });
 

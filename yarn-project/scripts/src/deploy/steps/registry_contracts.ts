@@ -140,7 +140,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
     accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
-    console.error(`Account abstraction not provisioned (env profile: ${env}) — recording zero-address sentinels.`);
+    // ClaimFPC binds the factory and its clone implementation immutably, so the beneficiary cannot be
+    // derived without them — keep an externally-deployed factory rather than clobbering it to zero.
+    accountFactory = (await state.suppliedAccountFactory()) ?? ZERO_ADDRESS;
+    console.error(
+      accountFactory === ZERO_ADDRESS
+        ? `Account abstraction not provisioned (env profile: ${env}) and no resolver/account-factory seeded ` +
+            '— recording zero-address sentinels. The FPC beneficiary cannot be derived until it is seeded.'
+        : `Account abstraction not provisioned (env profile: ${env}) — keeping seeded factory ${accountFactory}.`,
+    );
   }
 
   await state.writeDomainOwner(domainOwner);

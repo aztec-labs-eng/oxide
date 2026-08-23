@@ -106,6 +106,7 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  'fpc-beneficiary',
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
@@ -122,17 +123,19 @@ export const L1_L2_OUTPUT_KEYS = [
  * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
  * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
  * signer, seeded by the resolver unit rather than the protocol seed (funded by hand; its
- * derived `relayerAddress` is published in the env manifest).
- * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to. Keyed by role
- * so callers name an input rather than re-typing its SSM suffix.
+ * derived `relayerAddress` is published in the env manifest). Keyed by role so callers name an input
+ * rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
-  fpcBeneficiary: 'fpc-beneficiary',
 } as const;
+
+/** Version-scoped record of the env-level FPC beneficiary this version's FPCFunder baked. An output of
+ *  `portal-contracts`, not an input: the value is derived once per env and every version reads it. */
+export const FPC_BENEFICIARY_KEY = 'fpc-beneficiary';
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
@@ -256,8 +259,8 @@ export class VersionState {
   sharedParam(key: string): string {
     return `${this.prefix}/shared/${key}`;
   }
-  /** A handle the resolver owns. The per-version deploy reads exactly one — the AccountRegistry the
-   * Pool binds to — so the prefix comes from the resolver's own configuration, not from this class. */
+  /** A handle the resolver owns — the AccountRegistry the Pool binds to, and the ClaimFPC block the
+   * FPCFunder bakes. The prefix comes from the resolver's own configuration, not from this class. */
   private resolverParam(key: string): string {
     return `${resolverLayerConfigFor(this.env).resolver.paramPrefix}/${key}`;
   }
@@ -540,27 +543,22 @@ export class VersionState {
     const rollupVersion = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion));
     return { rollupVersion };
   }
-  /** The version's FPC beneficiary (bytes32 L2 address), or undefined until seeded. */
+  /** The beneficiary this version's FPCFunder actually baked, recorded by `portal-contracts`. Exists to
+   *  publish per-version provenance and to expose a stranded funder as a diff against the env record. */
   async getFpcBeneficiary(): Promise<string | undefined> {
-    const value = (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary)))?.trim();
+    const value = (await this.getOptional(this.versionParam(FPC_BENEFICIARY_KEY)))?.trim();
     if (value && !/^0x[0-9a-fA-F]{64}$/.test(value)) {
-      throw new Error(`SSM ${this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary)} is not a bytes32 0x hex value.`);
+      throw new Error(`SSM ${this.versionParam(FPC_BENEFICIARY_KEY)} is not a bytes32 0x hex value.`);
     }
     return value || undefined;
   }
-  /** The version's FPC beneficiary; pointed error until seeded. */
-  async fpcBeneficiary(): Promise<string> {
-    const value = await this.getFpcBeneficiary();
-    if (!value) {
-      throw new Error(
-        `no FPC beneficiary for '${this.version}' — seed one: oxide version seed --env ` +
-          `${this.env} --version ${this.version} --fpc-beneficiary 0x…`,
-      );
-    }
-    return value;
-  }
   writeFpcBeneficiary(value: string): Promise<void> {
-    return this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), value);
+    return this.put(this.versionParam(FPC_BENEFICIARY_KEY), value);
+  }
+  /** The env's ClaimFPC block, as JSON. Read here rather than parsed so a version's publish step can
+   *  forward the publishable half without this class owning the record's shape. */
+  claimFpc(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('claim-fpc'));
   }
   async writeSeedInputs(input: { rollupVersion?: string; feeJuiceBridgeAmount?: string }): Promise<void> {
     if (input.rollupVersion) {

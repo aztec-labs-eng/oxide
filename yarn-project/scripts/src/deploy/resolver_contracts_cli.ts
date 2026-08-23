@@ -17,7 +17,13 @@ import { preconditions as contractsPreconditions, run as envL1Step } from './ste
  * It takes nothing from the protocol. Its inputs are the chain, a funded deployer, and — on an env whose
  * profile says `supplied` — the domain owner, which is an address we are handed rather than a key we hold.
  *
+ * `publish-contracts` also owns the env's FPC beneficiary: it derives zkmoney's counterfactual ClaimFPC
+ * from the seeded `resolver/claim-fpc-*` inputs and refuses if the constants that ClaimFPC's one-shot
+ * `configure` binds have moved since. `--rotate-claim-fpc` is the deliberate override, and it strands the
+ * live instance.
+ *
  *   oxide resolver contracts --env <name> [--domain-owner 0x…] [--only <step>] [--force] [--verify]
+ *                            [--rotate-claim-fpc]
  *
  * Steps: registry-contracts, publish-contracts. Needs admin creds (not the deploy role). Prerequisites: the infra
  * bootstrap, `deploy/secrets.sh`, then `deploy/contracts.sh`.

@@ -112,8 +112,6 @@ export interface SeedArgs {
   rollupVersion?: string;
   /** Fee-juice bridge amount (base units). */
   feeJuiceAmount?: string;
-  /** bytes32 L2 address the version's FPCFunder deposits fee juice to. */
-  fpcBeneficiary?: string;
   plan: boolean;
   force: boolean;
 }
@@ -124,7 +122,6 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
-    fpcBeneficiary: parseStringFlag(args, 'fpc-beneficiary'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };

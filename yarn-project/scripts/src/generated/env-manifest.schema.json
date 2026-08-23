@@ -47,7 +47,7 @@
   },
   "definitions": {
     "shared": {
-      "description": "Env-level, version-independent deployment. Addresses are the zero address and strings are empty until the env deploy populates them (a freshly-seeded or migrated doc carries zeros).",
+      "description": "Env-level, version-independent deployment. Addresses are the zero address and strings are empty until the env deploy populates them (a freshly-seeded or migrated doc carries zeros). Every listed key is required except `claimFpc`, which is absent on envs published before the beneficiary was derived rather than seeded.",
       "type": "object",
       "additionalProperties": true,
       "required": [
@@ -149,6 +149,57 @@
         "sipaBroadcaster": {
           "description": "L2 SIPABroadcaster the resolver publishes funded SIPAs through and the relayer pages for deposits and L1 operations. Env-level because it is one per rollup, not one per release. Not required, so documents that predate the move stay valid; every new publish carries it.",
           "type": "string"
+        },
+        "claimFpc": {
+          "description": "The env's counterfactual ClaimFPC and enough of its preimage to re-derive the beneficiary. The configure-password hash is deliberately not published. Absent on envs that predate it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "classId",
+            "salt",
+            "beneficiary",
+            "epoch",
+            "bindingFingerprint",
+            "domainOwner",
+            "accountFactoryImplementation"
+          ],
+          "properties": {
+            "classId": {
+              "description": "zkmoney's claim_fpc contract class id.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,64}$"
+            },
+            "salt": {
+              "description": "Deploy salt the beneficiary was derived with.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,64}$"
+            },
+            "beneficiary": {
+              "description": "L2 ClaimFPC address the version's FPCFunder deposits fee juice to.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,64}$"
+            },
+            "epoch": {
+              "description": "Rotation counter in the derived salt recipe.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "bindingFingerprint": {
+              "description": "Fingerprint over the env constants ClaimFPC's one-shot configure binds; a change here strands the live instance.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            },
+            "domainOwner": {
+              "description": "AccountRegistry domainOwner the ClaimFPC config binds.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "accountFactoryImplementation": {
+              "description": "OxideAccountFactory's ERC-1167 clone target.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          }
         }
       }
     },

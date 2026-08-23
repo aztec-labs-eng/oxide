@@ -20,6 +20,7 @@ import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
+import { requireFpcBeneficiary } from '../claim_fpc_env.js';
 import { readPricingConfigEnv } from './config.js';
 
 /**
@@ -40,9 +41,10 @@ import { readPricingConfigEnv } from './config.js';
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
  *
- * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is a per-version
- * seed input (`seed --fpc-beneficiary`, SSM `fpc-beneficiary`); the portal's funding cut comes from the
- * env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
+ * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the env's
+ * counterfactual ClaimFPC, derived once by `resolver contracts --only publish-contracts` and re-checked
+ * here against the live constants — `FPCFunder.L2_BENEFICIARY` is immutable, so a stale value strands the
+ * funder for the life of the version. The portal's funding cut comes from the env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
  */
@@ -135,7 +137,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
-    state.fpcBeneficiary(),
+    requireFpcBeneficiary(env),
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
@@ -257,6 +259,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       await state.setOperationExecutor(manifest.operationExecutor);
       await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
       await state.setFpcFunder(manifest.fpcFunder);
+      // Version provenance, not an input: a diff against the env record is how a stranded funder surfaces.
+      await state.writeFpcBeneficiary(fpcBeneficiary);
       await state.setVerifiers({
         frozenNotes: manifest.frozenNotes,
         frozenDeposit: manifest.frozenDeposit,
@@ -600,6 +604,14 @@ export function preconditions(opts: StepOpts): Precondition[] {
         (await state.accountRegistry().catch(() => undefined))
           ? undefined
           : `no AccountRegistry for '${opts.env}' — the Pool binds it immutably.`,
+    },
+    {
+      name: 'claim-fpc',
+      producedBy: 'resolver:contracts',
+      check: async () => {
+        await requireFpcBeneficiary(opts.env);
+        return undefined;
+      },
     },
     {
       name: 'chain-id',

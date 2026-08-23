@@ -103,13 +103,6 @@ describe('planImport', () => {
     const items = await planImport(makeState('dev', source), makeState('staging', emptyTarget()));
     expect(items.find(i => i.key === 'rollup-version')).toBeUndefined();
   });
-
-  it('tolerates a missing fpc-beneficiary (pre-feature source)', async () => {
-    const source = seededSource();
-    source.store.delete('/oxide/dev/versions/v4/fpc-beneficiary');
-    const items = await planImport(makeState('dev', source), makeState('staging', emptyTarget()));
-    expect(items.find(i => i.key === 'fpc-beneficiary')).toBeUndefined();
-  });
 });
 
 describe('applyImport', () => {

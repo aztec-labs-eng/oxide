@@ -170,6 +170,22 @@ if seeds resolver; then
   fi
   generate resolver/circuit-key "derivation material, nothing to fund:"
 
+  # ClaimFPC's counterfactual address, which the version's FPCFunder bakes immutably. The class id and
+  # the password hash are zkmoney's handover; the salt is theirs too until their deployer reads ours off
+  # the manifest, at which point clearing this slot switches oxide to deriving it.
+  prompt resolver/claim-fpc-class-id "zkmoney claim_fpc class id, from a build on the pinned aztec toolchain" \
+    '^0x[0-9a-fA-F]{1,64}$' required visible
+  prompt resolver/claim-fpc-password-hash "poseidon2 hash of zkmoney's ClaimFPC configure password" \
+    '^0x[0-9a-fA-F]{1,64}$'
+  prompt resolver/claim-fpc-salt "zkmoney's own CLAIM_FPC_SALT, not one you invent (blank derives ours)" \
+    '^0x[0-9a-fA-F]{1,64}$' optional visible
+
+  # prod's factory is zkmoney's, and ClaimFPC binds it, so it comes back to us as a seeded mirror.
+  if [ "$ENV_NAME" = "prod" ]; then
+    prompt resolver/account-factory "OxideAccountFactory address zkmoney deployed on mainnet" \
+      '^0x[0-9a-fA-F]{40}$' required visible
+  fi
+
   # prod deploys no ERC-4337 stack, so nothing there reads these four. Both AA keys are read at deploy time
   # even in Pimlico mode — the paymaster bakes their addresses in.
   if [ "$ENV_NAME" != "prod" ]; then

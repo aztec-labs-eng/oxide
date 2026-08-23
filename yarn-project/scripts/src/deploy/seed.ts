@@ -9,18 +9,16 @@ import { withVersionState } from './guards.js';
  *
  *   /oxide/<env>/versions/<version>/fee-juice-bridge-amount optional L1→L2 fee-juice bridge sizing
  *   /oxide/<env>/versions/<version>/rollup-version          optional drift pin
- *   /oxide/<env>/versions/<version>/fpc-beneficiary         bytes32 L2 address the version's FPCFunder
- *                                                           deposits fee juice to; portal-contracts requires it
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
  * portal-init bake in). Leave it unset on dev to track live; pin it on prod.
  *
  * The relayer key is NOT here — the relayer is a deployable of its own, so `oxide relayer seed` owns it.
+ * Nor is the FPC beneficiary: it is env-level and derived by `resolver contracts`, so a version reads it
+ * rather than carrying one.
  *
- * Idempotent on the required inputs: re-running once they exist is a no-op unless `--force`. The FPC
- * beneficiary can be added to an already-seeded version by re-running with just `--fpc-beneficiary`;
- * replacing an existing one requires `--force`.
+ * Idempotent: re-running once the inputs exist is a no-op unless `--force`.
  */
 export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
   // The Aztec node is env-scoped now (`oxide resolver contracts --aztec-node-url`), so a version seeds only
@@ -37,16 +35,6 @@ export function validateSeedInputs(a: SeedArgs): { feeJuiceAmount?: string } {
   return { feeJuiceAmount: a.feeJuiceAmount };
 }
 
-export function validateFpcBeneficiary(a: SeedArgs): string | undefined {
-  if (!a.fpcBeneficiary) {
-    return undefined;
-  }
-  if (!/^0x[0-9a-fA-F]{64}$/.test(a.fpcBeneficiary)) {
-    throw new Error('--fpc-beneficiary must be a bytes32 0x-prefixed hex L2 address.');
-  }
-  return a.fpcBeneficiary;
-}
-
 export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
   const state = await withVersionState(args, {
@@ -56,35 +44,11 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
   const fjParam = state.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount);
-  const fpcParam = state.versionParam(SEED_INPUT_KEYS.fpcBeneficiary);
 
-  let fpcBeneficiary = validateFpcBeneficiary(a);
-  const [existing, existingFpcBeneficiary] = await Promise.all([state.seedInputs(), state.getFpcBeneficiary()]);
-
-  // Re-seeding the same beneficiary is a no-op; replacing one must be explicit.
-  if (fpcBeneficiary && existingFpcBeneficiary) {
-    if (fpcBeneficiary.toLowerCase() === existingFpcBeneficiary.toLowerCase()) {
-      fpcBeneficiary = undefined;
-    } else if (!a.force) {
-      throw new Error(`FPC beneficiary already seeded (${existingFpcBeneficiary}) — replace with --force.`);
-    }
-  }
-
-  // Base inputs already seeded: leave them untouched, but still allow adding the FPC beneficiary.
+  const existing = await state.seedInputs();
   if (existing.rollupVersion && !a.force) {
-    console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
+    console.log(`Version '${a.version}' inputs are already seeded — left untouched (--force to re-seed).`);
     console.log(`  ${rvParam} = ${existing.rollupVersion}`);
-    if (!fpcBeneficiary) {
-      reportFpcBeneficiaryStatus(fpcParam, existingFpcBeneficiary);
-      return;
-    }
-    if (a.plan) {
-      console.log('\n--plan: would write');
-      console.log(`  ${fpcParam} = ${fpcBeneficiary}`);
-      return;
-    }
-    await state.writeFpcBeneficiary(fpcBeneficiary);
-    console.log(`  ${fpcParam} = ${fpcBeneficiary}`);
     return;
   }
 
@@ -98,17 +62,11 @@ export async function seed(args: readonly string[]): Promise<void> {
     if (a.rollupVersion) {
       console.log(`  ${rvParam} = ${a.rollupVersion}`);
     }
-    if (fpcBeneficiary) {
-      console.log(`  ${fpcParam} = ${fpcBeneficiary}`);
-    }
     console.log('No SSM writes.');
     return;
   }
 
   await state.writeSeedInputs({ rollupVersion: a.rollupVersion, feeJuiceBridgeAmount: valid.feeJuiceAmount });
-  if (fpcBeneficiary) {
-    await state.writeFpcBeneficiary(fpcBeneficiary);
-  }
 
   console.log(`\nSeeded version '${a.version}' for '${state.env}'.`);
   if (valid.feeJuiceAmount) {
@@ -117,18 +75,5 @@ export async function seed(args: readonly string[]): Promise<void> {
   if (a.rollupVersion) {
     console.log(`  ${rvParam} = ${a.rollupVersion} (pin)`);
   }
-  if (fpcBeneficiary) {
-    console.log(`  ${fpcParam} = ${fpcBeneficiary}`);
-  } else {
-    reportFpcBeneficiaryStatus(fpcParam, existingFpcBeneficiary);
-  }
   console.log(`\nNext: oxide version deploy --env ${state.env} --version ${a.version}`);
-}
-
-function reportFpcBeneficiaryStatus(fpcParam: string, existing: string | undefined): void {
-  if (existing) {
-    console.log(`  ${fpcParam} = ${existing}`);
-  } else {
-    console.log('No FPC beneficiary seeded — portal-contracts requires one (re-run with --fpc-beneficiary).');
-  }
 }

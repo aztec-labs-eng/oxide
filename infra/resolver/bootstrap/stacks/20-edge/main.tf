@@ -26,6 +26,10 @@ locals {
     bundler-key                   = "Account-service bundler key."
     record-owner-key              = "Resolver record owner key."
     circuit-key                   = "Resolver circuit private key. Populated out of band."
+    account-factory               = "OxideAccountFactory address, on envs whose factory is external. NOT secret — ClaimFPC binds the factory, so the FPC beneficiary cannot be derived without it."
+    claim-fpc-class-id            = "zkmoney's claim_fpc contract class id. NOT secret — half the FPC beneficiary's address preimage."
+    claim-fpc-password-hash       = "Poseidon2 hash of zkmoney's ClaimFPC configure password. Secret: an offline target against a 31-byte ASCII input."
+    claim-fpc-salt                = "zkmoney's CLAIM_FPC_SALT. NOT secret — clearing it hands the salt to oxide's own derivation."
   }
 }
 

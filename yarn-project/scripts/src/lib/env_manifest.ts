@@ -33,6 +33,22 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
+/**
+ * The env's ClaimFPC: the counterfactual FPC beneficiary, and enough of its preimage for the other side
+ * to re-derive rather than trust. The configure-password hash is deliberately absent — a reader gains
+ * nothing from it and it is an offline target against a 31-byte ASCII input.
+ */
+export interface SharedClaimFpc {
+  classId: string;
+  salt: string;
+  beneficiary: string;
+  epoch: number;
+  /** The constants ClaimFPC's one-shot `configure` binds, and the fingerprint that gates a rotation. */
+  bindingFingerprint: string;
+  domainOwner: string;
+  accountFactoryImplementation: string;
+}
+
 /** App-layer, version-independent deployment. Zeros/empties until the resolver deploy
  * populates them. */
 export interface SharedConfig {
@@ -56,6 +72,9 @@ export interface SharedConfig {
   accountServiceUrl: string;
   /** L2 SIPABroadcaster. Env-level because it is one per rollup, not one per release. */
   sipaBroadcaster: string;
+  /** The one optional key in the block: envs published before ClaimFPC was derived carry none, and a
+   *  zeroed record would advertise an address nothing will ever be deployed at. */
+  claimFpc?: SharedClaimFpc;
 }
 
 /** The published per-version entry: on-chain tuple + the provenance the deploy can't read from chain. */
