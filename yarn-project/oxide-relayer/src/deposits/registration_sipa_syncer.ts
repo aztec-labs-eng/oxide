@@ -40,8 +40,10 @@ export interface RegistrationSIPASyncerDeps {
  * Reads `RegistrationSIPA` public logs into the `KnownSIPA` table. Like the L1 operation syncer, the log is only a
  * signal: the sweep payload lives in the broadcast tx's public call arguments, which the node holds until the tx
  * finalizes, so the syncer scans through the *pending* L2 head and commits the cursor only to the proven tip. The
- * unproven window is re-scanned every poll, which is idempotent because `KnownSIPA` is keyed by the SIPA address. A
- * fresh store bootstraps at the proven tip: older payloads are pruned, so a historical scan could only warn.
+ * unproven window is re-scanned every poll; a broadcast already recovered is skipped before its tx is re-fetched
+ * (mirroring the L1 operation syncer's known-tx guard), so the discovered count cannot inflate and the re-scan stays
+ * idempotent on the SIPA address. A fresh store bootstraps at the proven tip: older payloads are pruned, so a
+ * historical scan could only warn.
  */
 export class RegistrationSIPASyncer {
   private readonly log: Logger;
@@ -103,6 +105,9 @@ export class RegistrationSIPASyncer {
     pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
   ): Promise<number> {
     const l2TxHash = txHash.toString();
+    if (await this.deps.store.hasKnownSIPAsForL2Tx(this.deps.sipaBroadcaster, l2BlockNumber, l2TxHash)) {
+      return 0;
+    }
     const tx = await this.deps.node.getTxByHash(txHash);
     if (!tx) {
       this.log.warn('Broadcast tx no longer held by the node; registration payload is unrecoverable', {

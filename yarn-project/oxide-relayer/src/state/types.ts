@@ -217,6 +217,12 @@ export interface StateStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  /**
+   * True if any known SIPA was already recovered from the given L2 broadcast tx. Mirrors `hasL1OperationsForL2Tx`:
+   * the registration syncer calls it to skip re-fetching (and re-counting) a broadcast it has already processed.
+   * Takes the block as well as the tx because a SIPA's `l2LogId` embeds `${block}:${tx}:${index}`.
+   */
+  hasKnownSIPAsForL2Tx(sipaBroadcaster: AztecAddress, l2BlockNumber: bigint, l2TxHash: string): Promise<boolean>;
   /** Filters `recipients` down to known SIPAs that are neither blocked nor retired. */
   findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
   listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;

@@ -14,6 +14,7 @@ import { LogCursorSources } from './types.js';
 
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
 const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
+const OTHER_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'11'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
@@ -184,6 +185,29 @@ describe('SqliteStateStore', () => {
       const known = await store.getKnownSIPA(KNOWN_SIPA.sipa);
       expect(known?.registration).toBeUndefined();
       expect(known?.registrationPayload).toBeUndefined();
+    });
+  });
+
+  it('recognises a known broadcast by block and tx, ignoring the log index', async () => {
+    await withStore(async store => {
+      // Index 0 may be skipped (e.g. out of scope), so only a higher index persists; the guard keys on the
+      // `${block}:${tx}:` prefix, not an exact log id.
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '12:3:2' });
+      await expect(store.hasKnownSIPAsForL2Tx(SIPA_BROADCASTER, 12n, '3')).resolves.toBe(true);
+      // A different broadcaster, block, or tx is a different broadcast.
+      await expect(store.hasKnownSIPAsForL2Tx(OTHER_BROADCASTER, 12n, '3')).resolves.toBe(false);
+      await expect(store.hasKnownSIPAsForL2Tx(SIPA_BROADCASTER, 13n, '3')).resolves.toBe(false);
+      await expect(store.hasKnownSIPAsForL2Tx(SIPA_BROADCASTER, 12n, '4')).resolves.toBe(false);
+    });
+  });
+
+  it('does not match a broadcast whose tx id merely extends the queried one', async () => {
+    await withStore(async store => {
+      // Stored id is block 12 / tx `34`; a naive prefix match would answer a query for tx `3`. The half-open
+      // range stops at the trailing-':' successor, so it does not.
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '12:34:0' });
+      await expect(store.hasKnownSIPAsForL2Tx(SIPA_BROADCASTER, 12n, '3')).resolves.toBe(false);
+      await expect(store.hasKnownSIPAsForL2Tx(SIPA_BROADCASTER, 12n, '34')).resolves.toBe(true);
     });
   });
 

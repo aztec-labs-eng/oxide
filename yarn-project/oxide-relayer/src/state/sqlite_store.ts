@@ -260,6 +260,22 @@ export class SqliteStateStore implements StateStore {
     return rows.map(knownSIPAFromRow);
   }
 
+  /**
+   * Every SIPA recovered from one broadcast shares the `${block}:${tx}:` `l2_log_id` prefix, so a half-open range over
+   * the `(sipa_broadcaster, l2_log_id)` index recognises a known broadcast off the existing index, no dedicated tx
+   * column needed. The prefix ends at the ':' field separator and the upper bound advances it to ';' (its successor),
+   * so the match spans every log index of this tx but excludes any id whose block or tx only shares a leading part.
+   */
+  async hasKnownSIPAsForL2Tx(sipaBroadcaster: AztecAddress, l2BlockNumber: bigint, l2TxHash: string): Promise<boolean> {
+    const row = await this.db.get<Row>(
+      'SELECT 1 AS present FROM known_sipas WHERE sipa_broadcaster = ? AND l2_log_id >= ? AND l2_log_id < ? LIMIT 1',
+      normalizeL2Address(sipaBroadcaster),
+      `${l2BlockNumber}:${l2TxHash}:`,
+      `${l2BlockNumber}:${l2TxHash};`,
+    );
+    return row !== undefined;
+  }
+
   async findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]> {
     if (recipients.length === 0) {
       return [];

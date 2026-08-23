@@ -147,12 +147,15 @@ describe('RegistrationSIPASyncer', () => {
     });
   });
 
-  it('re-scans the unproven window without re-fetching known broadcast txs is idempotent on the SIPA', async () => {
+  it('re-scans the unproven window without re-fetching known broadcast txs', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4);
       const syncer = buildSyncer(store, node);
       await expect(syncer.runOnce()).resolves.toBe(1);
-      await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(1);
+      // The second poll re-scans the same unproven window. The guard recognises the already-recovered broadcast, so
+      // its tx is neither re-fetched from the node nor re-counted as discovered.
+      await expect(syncer.runOnce()).resolves.toBe(0);
+      expect((node.getTxByHash as jest.Mock).mock.calls).toHaveLength(1);
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
     });
   });
