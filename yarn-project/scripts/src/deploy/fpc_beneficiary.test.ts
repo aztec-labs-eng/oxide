@@ -6,7 +6,7 @@ import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress } from './fpc_benefici
 
 const inputs = { classId: '0x1111', passwordHash: '0x2222', salt: '0x05' };
 const live = { accountRegistry: '0xaaaa', domainOwner: '0xbbbb' };
-const ctx = { deploymentEnv: 'dev', eligibility: live, acknowledged: false };
+const ctx = { deploymentEnv: 'dev', eligibility: live };
 const burn = (beneficiary: string, eligibility = live): FpcBeneficiaryBurn => ({
   beneficiary,
   portal: '0xp',
@@ -35,6 +35,5 @@ describe('assertFpcBeneficiaryFresh on a derived address', () => {
     const a = await deriveClaimFpcAddress(inputs);
     const old = { accountRegistry: '0x0ld', domainOwner: live.domainOwner };
     expect(() => assertFpcBeneficiaryFresh(a, [burn(a, old)], ctx)).toThrow(/--claim-fpc-salt/);
-    expect(() => assertFpcBeneficiaryFresh(a, [burn(a, old)], { ...ctx, acknowledged: true })).not.toThrow();
   });
 });

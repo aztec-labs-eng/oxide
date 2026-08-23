@@ -84,7 +84,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
-  const reuseFpcBeneficiary = process.argv.includes('--reuse-fpc-beneficiary');
 
   if (!version) {
     throw new Error(
@@ -157,11 +156,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const fpcSalt = claimFpc.salt;
   const eligibility = await readClaimFpcEligibility(l1RpcUrl, accountRegistry);
-  assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, {
-    deploymentEnv,
-    eligibility,
-    acknowledged: reuseFpcBeneficiary,
-  });
+  assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, eligibility });
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
