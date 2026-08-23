@@ -44,6 +44,13 @@ regexes = [
   # flags it whenever it is assigned to a token-named constant.
   '''(?i)0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2''',
 
+  # ClaimFPC configure-password hashes, poseidon2 over the packed password. Published by the wallet
+  # team in `CLAIM_FPC_ADDRESS_PINS` because the ClaimFPC address is derived from them, and pinned in
+  # fpc_beneficiary.test.ts so our derivation stays in step with theirs. Hashes, not passwords — but
+  # generic-api-key flags any high-entropy value beside a `passwordHash` key.
+  '''0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701''', # sandbox
+  '''0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c''', # staging, reused by mainnet
+
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 
