@@ -108,6 +108,10 @@ export class ResolverState {
   private resolverSecretId(key: string): string {
     return `${this.config.resolver.secretPrefix}/${key}`;
   }
+  /** A seeded input the relayer owns, declared by its own bootstrap and read by no other tree. */
+  private relayerSecretId(key: string): string {
+    return `${this.config.relayer.secretPrefix}/${key}`;
+  }
   private inputSecretId(key: string): string {
     return `${this.config.input.secretPrefix}/${key}`;
   }
@@ -495,9 +499,11 @@ export class ResolverState {
     return value;
   }
 
-  /** Optional ProverNode RPC endpoint the relayer uses to request early withdrawal proofs. */
+  /** Optional ProverNode RPC endpoint the relayer uses to request early withdrawal proofs. The relayer's
+   *  own slot: `steps/relayer.ts` is the only reader, so it sits in the relayer's prefix and neither the
+   *  protocol's nor the resolver's deploy role is granted on it. */
   async proverNodeUrl(): Promise<string | undefined> {
-    const id = this.inputSecretId('prover-node-url');
+    const id = this.relayerSecretId('prover-node-url');
     const value = (await this.getSecret(id))?.trim();
     if (!value) {
       return undefined;

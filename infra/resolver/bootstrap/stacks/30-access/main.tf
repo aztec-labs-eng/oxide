@@ -42,8 +42,8 @@ locals {
     "resolver-fee-juice-pending-claim",
   ]
 
-  # Protocol secrets the resolver reads. `prover-node-url` is absent on purpose: only the relayer
-  # reads it, and the relayer tree grants it there.
+  # Protocol secrets the resolver reads. `prover-node-url` is absent because it is not one: only the
+  # relayer reads it, so it is declared and granted in the relayer's own tree.
   protocol_secret_reads = [
     "l1-rpc-url",
     "portal-deployer-key",

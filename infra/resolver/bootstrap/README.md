@@ -49,7 +49,7 @@ oxide-resolver/<env>/services/terraform.tfstate
 
 The **secret slots** are here — the domain owner, the paymaster and bundler keys, the resolver record
 owner, the Pimlico pair, the resolver circuit key, and the two store URLs. The protocol keeps
-`portal-deployer-key`, `l1-rpc-url`, `etherscan-api-key` and `prover-node-url`.
+`portal-deployer-key`, `l1-rpc-url` and `etherscan-api-key`; `prover-node-url` is the relayer's.
 
 The **service host** is here: the launch template, its security group, its instance profile and its
 stable EIP are `20-edge`'s, and it runs in the resolver VPC's first public subnet. The instance itself is

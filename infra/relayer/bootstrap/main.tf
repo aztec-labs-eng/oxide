@@ -12,7 +12,8 @@ locals {
   # The relayer's own space. `relayer/versions/<v>/relayer-key` is the version's L1 signer: the
   # relayer is version-scoped (two versions run side by side through a migration) but it is its own
   # deployable, so its per-version inputs sit here and not in the protocol's version space.
-  ssm_prefix = "/oxide/${var.env_name}/relayer"
+  ssm_prefix     = "/oxide/${var.env_name}/relayer"
+  secrets_prefix = "oxide/${var.env_name}/relayer"
 
   # What the relayer reads out of the protocol. Named one by one rather than as a version-space
   # wildcard: `/oxide/<env>/versions/*` also holds the L2 account secrets and the fee-juice claim
@@ -47,6 +48,17 @@ module "ecr" {
   }
   kms_key_arn  = module.kms.arn
   force_delete = var.ephemeral
+}
+
+# The relayer's one seeded input. It lived at the protocol's prefix, where nothing read it — this step is
+# its only reader — so the protocol granted two roles on a secret neither of them wants.
+module "prover_node_url" {
+  source                  = "../../modules/secrets"
+  name                    = "${local.secrets_prefix}/prover-node-url"
+  description             = "Optional ProverNode RPC endpoint, for the relayer's early withdrawal proofs. Populated out of band."
+  kms_key_arn             = module.kms.arn
+  allowed_reader_arns     = [module.deploy_oidc.role_arns["relayer-deploy"]]
+  recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
 # The host substrate: launch template, security group, host role and instance profile, in the
@@ -283,14 +295,22 @@ data "aws_iam_policy_document" "state" {
     )
   }
 
+  # The L1 RPC is genuinely shared — every tree reads it — so it stays a protocol input. The ProverNode URL
+  # is this tree's own secret, declared above.
   statement {
     sid     = "ProtocolInputSecrets"
     effect  = "Allow"
     actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
     resources = [
       "arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:oxide/${var.env_name}/l1-rpc-url-*",
-      "arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:oxide/${var.env_name}/prover-node-url-*",
     ]
+  }
+
+  statement {
+    sid       = "OwnSecrets"
+    effect    = "Allow"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = ["arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${local.secrets_prefix}/*"]
   }
 
   # The version signer is a SecureString with no KeyId, so it decrypts under the account's

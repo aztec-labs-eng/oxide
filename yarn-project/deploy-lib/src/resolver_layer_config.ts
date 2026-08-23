@@ -24,7 +24,7 @@ export interface InputScope {
   l1Prefix: string;
   /** Infra handles oxide publishes for the resolver — today the env-manifest bucket, distribution and URL. */
   sharedPrefix: string;
-  /** Protocol secrets: the L1 RPC URL, the deployer key, the etherscan key, the prover node URL. */
+  /** Protocol secrets: the L1 RPC URL, the deployer key, the etherscan key. */
   secretPrefix: string;
 }
 
@@ -42,6 +42,9 @@ export interface ResolverScope {
  *  parameter in the relayer's space makes that handover a move rather than a second rename. */
 export interface RelayerScope {
   paramPrefix: string;
+  /** The relayer's own seeded inputs — today only the ProverNode URL. Its per-version L1 signer is not
+   *  here: that is an SSM SecureString, because a per-version slot cannot be declared by Terraform. */
+  secretPrefix: string;
 }
 
 /** The env manifest the resolver's public URLs are published into. The bucket and its distribution
@@ -79,6 +82,7 @@ export function resolverLayerConfigFor(env: Env, overrides: ResolverLayerConfigO
     },
     relayer: {
       paramPrefix: overrides.relayer?.paramPrefix ?? `/oxide/${env}/relayer`,
+      secretPrefix: overrides.relayer?.secretPrefix ?? `oxide/${env}/relayer`,
     },
     manifest: {
       key: overrides.manifest?.key ?? `${env}.json`,

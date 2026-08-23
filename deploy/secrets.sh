@@ -16,8 +16,8 @@
 # per-version and `oxide relayer seed` generates it.
 #
 # Slot names are given relative to `oxide/<env>/`, so they carry the owning layer: the protocol's
-# slots sit at the root of that scope and the resolver's under `resolver/`. `prover-node-url` is the
-# exception and is flagged where it is seeded.
+# slots sit at the root of that scope, the resolver's under `resolver/` and the relayer's under
+# `relayer/`. A slot's prefix and its `--tree` agree, so the name says who reads it.
 
 set -euo pipefail
 
@@ -182,9 +182,7 @@ fi
 
 # ── the relayer's ──────────────────────────────────────────────────────────────
 #
-# Its L1 signer is not here: that is per-version, and `oxide relayer seed` generates it. The slot below sits at
-# the protocol's prefix rather than the relayer's — only `steps/relayer.ts` reads it, so the prefix is wrong
-# and moving it is a Terraform + IAM change, not this one.
+# Its L1 signer is not here: that is per-version, and `oxide relayer seed` generates it.
 if seeds relayer && [ "$ENV_NAME" != "prod" ]; then
-  prompt prover-node-url "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
+  prompt relayer/prover-node-url "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
 fi

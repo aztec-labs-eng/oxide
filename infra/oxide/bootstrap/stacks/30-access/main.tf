@@ -17,7 +17,6 @@ locals {
     "oxide/${var.env_name}/portal-deployer-key",
     "oxide/${var.env_name}/l1-rpc-url",
     "oxide/${var.env_name}/etherscan-api-key",
-    "oxide/${var.env_name}/prover-node-url",
     "oxide/${var.env_name}/tee-registrar-key",
   ]
 

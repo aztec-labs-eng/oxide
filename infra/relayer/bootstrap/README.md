@@ -33,7 +33,9 @@ There is **no key pair and no port 22**. The host role carries `AmazonSSMManaged
 
 `oxide-relayer-deploy` is granted on what the relayer owns: its image repository and CMK, its own Terraform state prefix, `ec2:RunInstances` from its launch template with `iam:PassRole` scoped to its host role, SSM Run Command against instances tagged `oxide:tier = relayer-host`, and everything under `/oxide/<env>/relayer/*`.
 
-Its protocol inputs are granted as reads and named one at a time — the version's subsidy managers, operation executor, Aztec node URL, portal and start checkpoint, plus the L1 chain id, the env-manifest URL, and the `l1-rpc-url` and `prover-node-url` secrets. Deliberately not a `/oxide/<env>/versions/*` wildcard: that space also holds the L2 account secrets and the fee-juice claim secrets, and the relayer has no business with either.
+Its protocol inputs are granted as reads and named one at a time — the version's subsidy managers, operation executor, Aztec node URL, portal and start checkpoint, plus the L1 chain id, the env-manifest URL, and the `l1-rpc-url` secret. Deliberately not a `/oxide/<env>/versions/*` wildcard: that space also holds the L2 account secrets and the fee-juice claim secrets, and the relayer has no business with either.
+
+`prover-node-url` is this tree's own slot, not a protocol input. It sat at `oxide/<env>/prover-node-url` while its only reader was here, which had the protocol declaring it and granting two roles that never read it; the slot, its CMK and its one grant are now all in this tree. `oxide secrets --tree relayer` seeds it.
 
 ## Published handles
 

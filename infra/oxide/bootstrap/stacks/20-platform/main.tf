@@ -44,7 +44,6 @@ module "secrets" {
     portal-deployer-key = "L1 deployer EOA private key. Populated out of band."
     l1-rpc-url          = "Single-node L1 JSON-RPC endpoint. Populated out of band."
     etherscan-api-key   = "Etherscan V2 API key. Populated out of band."
-    prover-node-url     = "Optional ProverNode RPC endpoint."
   }
   source                  = "../../../../modules/secrets"
   name                    = "${local.secrets_prefix}/${each.key}"

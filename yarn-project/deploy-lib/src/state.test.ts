@@ -476,7 +476,7 @@ describe('ResolverState configured paths', () => {
 describe('ResolverState relayer secrets', () => {
   it('reads and validates the optional prover node URL', async () => {
     const { st, secrets } = newResolverState();
-    secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');
+    secrets.seed('oxide/dev/relayer/prover-node-url', '  https://prover.example/rpc  ');
     expect(await st.proverNodeUrl()).toBe('https://prover.example/rpc');
   });
 
@@ -487,7 +487,7 @@ describe('ResolverState relayer secrets', () => {
 
   it('rejects a non-http prover node URL', async () => {
     const { st, secrets } = newResolverState();
-    secrets.seed('oxide/dev/prover-node-url', 'ftp://nope');
+    secrets.seed('oxide/dev/relayer/prover-node-url', 'ftp://nope');
     await expect(st.proverNodeUrl()).rejects.toThrow(/http/);
   });
 });
