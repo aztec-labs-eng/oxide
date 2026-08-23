@@ -467,13 +467,16 @@ describe('VersionState FPC beneficiary', () => {
     await expect(st.fpcBeneficiary()).rejects.toThrow(/01-l1 derives it/);
   });
 
-  it('round-trips the ClaimFPC inputs on the shared scope', async () => {
-    const { st } = newState('v9');
+  it('round-trips the ClaimFPC inputs on the shared scope, hash as a SecureString', async () => {
+    const { st, ssm } = newState('v9');
     expect(await st.getClaimFpcInputs()).toBeUndefined();
     await expect(st.claimFpcInputs()).rejects.toThrow(/--claim-fpc-class-id/);
     const inputs = { classId: '0x01', passwordHash: '0x02', salt: '0x03' };
     await st.writeClaimFpcInputs(inputs);
     expect(await st.claimFpcInputs()).toEqual(inputs);
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/password-hash'))).toMatchObject({ type: 'SecureString' });
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/class-id'))).toMatchObject({ type: 'String' });
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/salt'))).toMatchObject({ type: 'String' });
   });
 
   it('rejects a malformed stored value', async () => {

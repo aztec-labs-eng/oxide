@@ -19,6 +19,7 @@ import { withVersionState } from './guards.js';
  *   /oxide/<deployment-env>/shared/claim-fpc/{class-id,password-hash,salt}
  *                                                           deployment-env ClaimFPC inputs 01-l1 derives the
  *                                                           FPC beneficiary from; shared, so seed them once
+ *                                                           (password-hash is a SecureString and is never printed)
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
@@ -228,7 +229,7 @@ function reportRelayerStatus(
 function printClaimFpc(params: readonly string[], inputs: ClaimFpcInputs): void {
   const [classId, passwordHash, salt] = params;
   console.log(`  ${classId} = ${inputs.classId}`);
-  console.log(`  ${passwordHash} = ${inputs.passwordHash}`);
+  console.log(`  ${passwordHash} = (SecureString)`);
   console.log(`  ${salt} = ${inputs.salt}`);
 }
 
