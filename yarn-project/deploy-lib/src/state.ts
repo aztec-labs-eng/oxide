@@ -147,8 +147,8 @@ export const SEED_INPUT_KEYS = {
 } as const;
 
 /** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
- *  class id, the poseidon hash of the claim password, and the starting salt. 01-l1 bumps the salt past any
- *  address already baked against retired eligibility constants, so the seeded salt is a floor, not the value. */
+ *  class id, the poseidon hash of the claim password, and the salt. 01-l1 refuses a salt whose address was
+ *  already baked against retired eligibility constants; re-seed a new one to move on. */
 export const CLAIM_FPC_KEYS = {
   classId: 'claim-fpc/class-id',
   passwordHash: 'claim-fpc/password-hash',
@@ -583,10 +583,6 @@ export class VersionState {
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.classId), inputs.classId);
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.passwordHash), inputs.passwordHash);
     await this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), inputs.salt);
-  }
-  /** Advance the shared salt floor after 01-l1 bumped past it, so the next bringup starts where this one landed. */
-  writeClaimFpcSalt(salt: string): Promise<void> {
-    return this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), salt);
   }
 
   /** Every beneficiary this deployment env has already baked into a portal; empty before the first 01-l1. */

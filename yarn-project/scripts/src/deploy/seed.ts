@@ -28,7 +28,8 @@ import { withVersionState } from './guards.js';
  * added to an already-seeded version by re-running with just --relayer-key; rotating an existing
  * (funded) key requires --force. The ClaimFPC inputs follow the same rules: add them later with just the
  * three --claim-fpc-* flags, replace existing ones with --force. They are deployment-env-scoped and survive
- * version teardown; 01-l1 advances the salt itself when it has to.
+ * version teardown; when 01-l1 refuses the salt (its address was baked against a since-replaced registry),
+ * seed a new one with --force.
  *
  * Idempotent on the required inputs: re-running once they exist is a no-op unless `--force`.
  */
