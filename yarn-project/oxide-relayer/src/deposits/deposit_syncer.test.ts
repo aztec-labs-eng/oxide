@@ -1,12 +1,15 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
+import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
+
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Hex } from 'viem';
 
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { type KnownSIPA, LogCursorSources, type StateStore } from '../state/types.js';
@@ -36,10 +39,20 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
 
 const KNOWN_SIPA = knownSipaFixture(SIPA, '5:0xtx:0');
 
+const LISTED = EthAddress.random();
+const sdnList: SanctionsList = { isListed: address => address.equals(LISTED) };
+
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
-function transfer(token: EthAddress, to: string, txHash: Hex, logIndex: number, blockNumber: bigint) {
-  return { token, transactionHash: txHash, blockNumber, logIndex, args: { from: OTHER.toString(), to, value: 1n } };
+function transfer(
+  token: EthAddress,
+  to: string,
+  txHash: Hex,
+  logIndex: number,
+  blockNumber: bigint,
+  from: EthAddress = OTHER,
+) {
+  return { token, transactionHash: txHash, blockNumber, logIndex, args: { from: from.toString(), to, value: 1n } };
 }
 
 /** Balances are keyed by token as well as SIPA, so a token-blind implementation cannot pass these tests. */
@@ -87,7 +100,14 @@ function fakeClient(opts: {
 type SyncerOverrides = Partial<DepositSyncerDeps> & Pick<DepositSyncerDeps, 'publicClient' | 'store'>;
 
 function buildSyncer(deps: SyncerOverrides): DepositSyncer {
-  return new DepositSyncer({ tokens: [TOKEN], chainId: 1n, networkName: 'anvil', logWindow: 1_000n, ...deps });
+  return new DepositSyncer({
+    tokens: [TOKEN],
+    chainId: 1n,
+    networkName: 'anvil',
+    logWindow: 1_000n,
+    sanctionsList: sdnList,
+    ...deps,
+  });
 }
 
 /** The discovery cursor spans every watched token, keyed by the zero address. */
@@ -248,6 +268,49 @@ describe('DepositSyncer', () => {
       ]);
       expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
       await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 12n });
+    });
+  });
+
+  // The funder screen at sweep time reads a window that ends at discovery, so a deposit arriving later is only
+  // ever seen here.
+  it('blocks a known SIPA that a listed address deposits into, instead of queueing the sweep', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const sweepOutcome = jest.fn();
+      const client = fakeClient({
+        head: 12n,
+        logs: [transfer(TOKEN, SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n, LISTED)],
+      });
+
+      await buildSyncer({
+        publicClient: client as any,
+        store,
+        telemetry: { sweepOutcome } as unknown as RelayerTelemetry,
+      }).runOnce();
+
+      await expect(store.listBlockedSIPAs()).resolves.toEqual([SIPA]);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect(sweepOutcome).toHaveBeenCalledWith('blocked');
+    });
+  });
+
+  it('drops a pending sweep when a later deposit into the same SIPA comes from a listed address', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const client = fakeClient({
+        head: 12n,
+        logs: [
+          transfer(TOKEN, SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n),
+          transfer(TOKEN, SIPA.toString(), `0x${'cd'.repeat(32)}`, 0, 12n, LISTED),
+        ],
+      });
+
+      await buildSyncer({ publicClient: client as any, store }).runOnce();
+
+      await expect(store.listBlockedSIPAs()).resolves.toEqual([SIPA]);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
     });
   });
 
