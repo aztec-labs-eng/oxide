@@ -6,9 +6,10 @@
 #
 # Two kinds of target sit behind it. `bootstrap`, `secrets` and `contracts` are bash scripts that run
 # before any build exists and drive a foreign toolchain; they take the env as ENV_NAME. Everything
-# else is a compiled TypeScript orchestrator under yarn-project/scripts/dest/deploy/, exec'd here
-# directly and taking the env as a flag. `oxide` takes `--env <e>` everywhere, validates it, and
-# re-emits whichever form the target wants, so no target can fall back to its own `dev` default.
+# else is one compiled TypeScript orchestrator, yarn-project/scripts/dest/deploy/oxide_cli.js, exec'd
+# here with `<group> <verb>` and taking the env as a flag. `oxide` takes `--env <e>` everywhere,
+# validates it, and re-emits whichever form the target wants, so no target can fall back to its own
+# `dev` default.
 #
 # Usage: oxide --help
 
@@ -180,27 +181,25 @@ rest() { echo "${ARGS[@]+"${ARGS[@]}"}"; }
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# Exec a typed orchestrator. Cold start: the CLI itself must be compiled before it can run, and on an
+# Exec the typed orchestrator. Cold start: the CLI itself must be compiled before it can run, and on an
 # unbuilt checkout that has to happen before the first deploy decision — so build once, here, rather
 # than failing with a missing file. A deploy no longer builds, so this is the only implicit build left.
 exec_cli() {
-  local name="$1"
-  shift
-  local cli="$REPO_ROOT/yarn-project/scripts/dest/deploy/${name}.js"
+  local cli="$REPO_ROOT/yarn-project/scripts/dest/deploy/oxide_cli.js"
 
-  # The orchestrators reach AWS through the SDK, which takes the region from the environment.
+  # The orchestrator reaches AWS through the SDK, which takes the region from the environment.
   export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
   export AWS_REGION="$AWS_DEFAULT_REGION"
   export AWS_PAGER=""
 
   if [ ! -f "$cli" ]; then
-    echo "== ${name}.js not built — running deploy/build/repo.sh first ==" >&2
+    echo "== oxide_cli.js not built — running deploy/build/repo.sh first ==" >&2
     "$SCRIPT_DIR/build/repo.sh"
     # Record what that produced. The cold start has to build from bash, before any TypeScript exists
     # to record it — without this the deploy that triggered the build fails its own artifacts check.
-    node "$REPO_ROOT/yarn-project/scripts/dest/deploy/build_cli.js" --record
+    node "$cli" build --record
     # `oxide build` on a cold checkout is already done: the build above is the one it would run.
-    [ "$name" != "build_cli" ] || exit 0
+    [ "${1:-}" != "build" ] || exit 0
   fi
   exec node "$cli" "$@"
 }
@@ -214,109 +213,43 @@ esac
 GROUP="$1"
 shift
 
+# The group's help text, shown for `oxide <group>` bare, --help, or -h.
+usage_group() {
+  case "$1" in
+    resolver) usage_resolver ;;
+    relayer) usage_relayer ;;
+    version) usage_version ;;
+    env) usage_env ;;
+  esac
+}
+
 case "$GROUP" in
   # The only command with no environment: the build is a prerequisite, and its artifacts serve every env.
   build)
     case "${1:-}" in -h | --help) usage; exit 0 ;; esac
-    exec_cli build_cli "$@"
+    exec_cli build "$@"
     ;;
 
-  bootstrap)
+  bootstrap | secrets | contracts)
     take_env "$@"
     [ "$HELP" = false ] || { usage; exit 0; }
     export ENV_NAME
-    exec "$SCRIPT_DIR/bootstrap.sh" ${ARGS[@]+"${ARGS[@]}"}
+    exec "$SCRIPT_DIR/${GROUP}.sh" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
-  secrets)
-    take_env "$@"
-    [ "$HELP" = false ] || { usage; exit 0; }
-    export ENV_NAME
-    exec "$SCRIPT_DIR/secrets.sh" ${ARGS[@]+"${ARGS[@]}"}
-    ;;
-
-  contracts)
-    take_env "$@"
-    [ "$HELP" = false ] || { usage; exit 0; }
-    export ENV_NAME
-    exec "$SCRIPT_DIR/contracts.sh" ${ARGS[@]+"${ARGS[@]}"}
-    ;;
-
-  resolver)
+  # The verb is routed by oxide_cli, which owns each group's verb table and rejects an unknown one.
+  resolver | relayer | version | env)
     VERB="${1:-}"
     case "$VERB" in
       '' | -h | --help)
-        usage_resolver
+        usage_group "$GROUP"
         exit 0
         ;;
     esac
     shift
     take_env "$@"
-    [ "$HELP" = false ] || { usage_resolver; exit 0; }
-    case "$VERB" in
-      # `contracts` is its own orchestrator; the other two are subcommands of resolver_cli.
-      contracts) exec_cli resolver_contracts_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      seed | apply | cutover | destroy) exec_cli resolver_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'resolver $VERB' (one of: seed, contracts, apply, cutover, destroy)" ;;
-    esac
-    ;;
-
-  relayer)
-    VERB="${1:-}"
-    case "$VERB" in
-      '' | -h | --help)
-        usage_relayer
-        exit 0
-        ;;
-    esac
-    shift
-    take_env "$@"
-    [ "$HELP" = false ] || { usage_relayer; exit 0; }
-    case "$VERB" in
-      apply | seed) exec_cli relayer_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      *) die "unknown command 'relayer $VERB' (one of: apply, seed)" ;;
-    esac
-    ;;
-
-  version)
-    VERB="${1:-}"
-    case "$VERB" in
-      '' | -h | --help)
-        usage_version
-        exit 0
-        ;;
-    esac
-    shift
-    take_env "$@"
-    [ "$HELP" = false ] || { usage_version; exit 0; }
-    case "$VERB" in
-      # A deploy is version_cli's default branch: it takes no subcommand word, and a stray one would
-      # be read as a flagless argument and silently ignored.
-      deploy) exec_cli version_cli --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"} ;;
-      seed | import | teardown)
-        exec_cli version_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
-        ;;
-      *) die "unknown command 'version $VERB' (one of: deploy, seed, import, teardown)" ;;
-    esac
-    ;;
-
-  env)
-    VERB="${1:-}"
-    case "$VERB" in
-      '' | -h | --help)
-        usage_env
-        exit 0
-        ;;
-    esac
-    shift
-    take_env "$@"
-    [ "$HELP" = false ] || { usage_env; exit 0; }
-    case "$VERB" in
-      plan | apply | destroy | fund | uniswap-pool | fund-fpc)
-        exec_cli env_cli "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
-        ;;
-      *) die "unknown command 'env $VERB' (one of: plan, apply, destroy, fund, uniswap-pool, fund-fpc)" ;;
-    esac
+    [ "$HELP" = false ] || { usage_group "$GROUP"; exit 0; }
+    exec_cli "$GROUP" "$VERB" --env "$ENV_NAME" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
   *)

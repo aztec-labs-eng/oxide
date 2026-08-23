@@ -19,22 +19,16 @@ build exists and drive a foreign toolchain; TypeScript everywhere a deploy decis
 | `oxide bootstrap [apply\|destroy]` | `bootstrap.sh` | bash — Terraform, before any build |
 | `oxide secrets` | `secrets.sh` | bash — `aws secretsmanager`, before any build |
 | `oxide contracts` | `contracts.sh` | bash — `forge`, before any build |
-| `oxide resolver seed` | `resolver_cli.js seed` | TS |
-| `oxide resolver contracts` | `resolver_contracts_cli.js` | TS |
-| `oxide resolver apply` | `resolver_cli.js apply` | TS |
-| `oxide resolver cutover` | `resolver_cli.js cutover` | TS |
-| `oxide relayer apply \| seed` | `relayer_cli.js apply \| seed` | TS |
-| `oxide version deploy` | `version_cli.js` | TS |
-| `oxide version seed \| import \| teardown` | `version_cli.js seed \| import \| teardown` | TS |
-| `oxide env fund` | `env_cli.js fund` | TS |
+| `oxide build \| resolver \| relayer \| version \| env …` | `oxide_cli.js <group> <verb>` | TS |
 
 Every command takes `--env <dev|staging|prod>`, and the dispatcher re-emits it as whichever form the
-target wants: the three bash scripts read it from `ENV_NAME`, the orchestrators take the flag.
+target wants: the three bash scripts read it from `ENV_NAME`, the orchestrator takes the flag.
 Passing it is mandatory, so nothing can silently target `dev` through its own default.
 
-The TypeScript orchestrators are `exec`'d directly from `oxide`, which also sets the AWS region the
-SDK reads and runs `build/repo.sh` once if the CLI is not compiled yet. There are no per-command
-shims: four of them existed, were byte-identical apart from a filename, and folded into `exec_cli`.
+Everything TypeScript is one compiled orchestrator, `oxide_cli.js`, `exec`'d directly from `oxide`
+with `<group> <verb>`. Each group's verbs live in that group's module (`env_cli.ts`,
+`version_cli.ts`, …) and `oxide_cli.ts` only routes; the dispatcher also sets the AWS region the SDK
+reads and runs `build/repo.sh` once if the CLI is not compiled yet.
 
 **CI runs `oxide` too** — `deploy.yml`'s deploy step is `./oxide version deploy`, deliberately the
 same string a laptop types.

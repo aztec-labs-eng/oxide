@@ -5,7 +5,6 @@ import { type EnvProfile, profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { StepPreconditions } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import { applyResolverServicesStack, destroyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
@@ -184,25 +183,5 @@ async function destroy(argv: readonly string[]): Promise<void> {
   log(`\nResolver services destroyed on '${env}'. The record, the name and the contracts remain.`);
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const command = argv[0];
-  switch (command) {
-    case 'seed':
-      await seedResolver(argv.slice(1));
-      break;
-    case 'apply':
-      await apply(argv.slice(1));
-      break;
-    case 'cutover':
-      await cutover(argv.slice(1));
-      break;
-    case 'destroy':
-      await destroy(argv.slice(1));
-      break;
-    default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: seed, apply, cutover, destroy).`);
-  }
-}
-
-runAsScript(import.meta.url, main);
+/** This group's verbs, routed by oxide_cli; `contracts` is its own orchestrator and joins the table there. */
+export const verbs = { seed: seedResolver, apply, cutover, destroy };

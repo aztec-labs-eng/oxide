@@ -6,7 +6,6 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import { childArgs } from './child_command.js';
 import { requireVersionLabel } from './cli_args.js';
 import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
@@ -347,33 +346,12 @@ async function destroy(argv: readonly string[]): Promise<void> {
   log(`\nDestroyed ${steps.length} things on '${env}'. Signing keys and on-chain contracts remain, on purpose.`);
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const command = argv[0];
-  switch (command) {
-    case 'plan':
-      await plan(argv.slice(1));
-      break;
-    case 'apply':
-      await apply(argv.slice(1));
-      break;
-    case 'destroy':
-      await destroy(argv.slice(1));
-      break;
-    case 'fund-fpc':
-      await fundFpcCommand(argv.slice(1));
-      break;
-    case 'fund':
-      await fundEnvironmentCommand(argv.slice(1));
-      break;
-    case 'uniswap-pool':
-      await uniswapPoolCommand(argv.slice(1));
-      break;
-    default:
-      throw new Error(
-        `unknown subcommand '${command ?? ''}' (one of: plan, apply, destroy, fund, uniswap-pool, fund-fpc).`,
-      );
-  }
-}
-
-runAsScript(import.meta.url, main);
+/** This group's verbs, routed by oxide_cli. */
+export const verbs = {
+  plan,
+  apply,
+  destroy,
+  fund: fundEnvironmentCommand,
+  'uniswap-pool': uniswapPoolCommand,
+  'fund-fpc': fundFpcCommand,
+};

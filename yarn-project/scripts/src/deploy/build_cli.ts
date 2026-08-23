@@ -10,8 +10,6 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runAsScript } from '../lib/entrypoint.js';
-
 /**
  * The build, as a prerequisite rather than a deploy step. It takes no environment: artifacts are a function
  * of the source, so the same build serves every env, and a deploy consumes the digest instead of triggering
@@ -72,8 +70,7 @@ function record(): void {
   log(`Build recorded: ${current.digest}${current.dirty ? ' (dirty tree)' : ''}`);
 }
 
-function main(): Promise<void> {
-  const argv = process.argv.slice(2);
+export function run(argv: readonly string[]): Promise<void> {
   if (argv.includes('--check')) {
     check();
   } else if (argv.includes('--record')) {
@@ -83,5 +80,3 @@ function main(): Promise<void> {
   }
   return Promise.resolve();
 }
-
-runAsScript(import.meta.url, main);

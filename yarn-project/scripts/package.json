@@ -22,7 +22,7 @@
     "ops:deposit-only": "yarn build && node ./dest/ops/deposit_only.js",
     "ops:transfer": "yarn build && node ./dest/ops/transfer.js",
     "ops:register-name": "yarn build && node ./dest/ops/register_name.js",
-    "deploy:uniswap-pool": "yarn build && node ./dest/deploy/env_cli.js uniswap-pool",
+    "deploy:uniswap-pool": "yarn build && node ./dest/deploy/oxide_cli.js env uniswap-pool",
     "ops:throwaway-init-fpc-pool": "yarn build && node ./dest/ops/throwaway_init_fpc_pool.js",
     "ops:upgrade-account": "yarn build && node ./dest/ops/upgrade_account.js",
     "ops:balance-of": "yarn build && node ./dest/ops/balance_of.js",

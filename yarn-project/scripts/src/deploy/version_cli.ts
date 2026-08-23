@@ -9,7 +9,6 @@ import { VersionState } from '@oxide/deploy-lib/state.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import { run as smoke } from '../post_deploy/smoke.js';
 import { type DeployArgs, type Step, type StepOpts, parseDeployArgs, selectSteps } from './cli_args.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
@@ -184,19 +183,5 @@ function region(): string {
   return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const command = argv[0];
-  if (command === 'seed') {
-    await seed(argv.slice(1));
-  } else if (command === 'import') {
-    await importEnv(argv.slice(1));
-  } else if (command === 'teardown') {
-    await teardown(argv.slice(1));
-  } else {
-    // Default: a deploy. All args are flags.
-    await deploy(argv);
-  }
-}
-
-runAsScript(import.meta.url, main);
+/** This group's verbs, routed by oxide_cli. `deploy` is an explicit verb now, not a flagless default. */
+export const verbs = { deploy, seed, import: importEnv, teardown };

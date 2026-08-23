@@ -6,7 +6,7 @@ name: deploy
 # account's scoped `oxide-deploy` role (each Environment carries its own
 # AWS_DEPLOY_ROLE_ARN variable). CI adds only authentication + a clean toolchain;
 # every deploy decision lives in the typed orchestrator
-# (yarn-project/scripts/dest/deploy/version_cli.js), which `oxide` execs directly.
+# (yarn-project/scripts/dest/deploy/oxide_cli.js), which `oxide` execs directly.
 #
 # This run is not a go-live. It stands the version up, smoke-tests it and publishes its
 # manifest entry; nothing points at it until `oxide resolver cutover` runs, which is

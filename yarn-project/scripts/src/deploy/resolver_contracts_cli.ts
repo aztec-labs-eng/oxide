@@ -2,7 +2,6 @@ import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import { preflight } from './preflight.js';
 import { run as publishStep } from './steps/publish_manifest.js';
 import { preconditions as contractsPreconditions, run as envL1Step } from './steps/registry_contracts.js';
@@ -55,8 +54,8 @@ async function runStep(step: EnvContractsStep, env: Env, force: boolean): Promis
   }
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
+/** The `resolver contracts` verb, routed by oxide_cli. */
+export async function contracts(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const force = argv.includes('--force');
   const steps = selectSteps(argv);
@@ -75,5 +74,3 @@ async function main(): Promise<void> {
   log(`\nEcosystem contracts complete for '${env}': ${JSON.stringify(await state.getContracts())}`);
   log(`\nNext: oxide resolver apply --env ${env}`);
 }
-
-runAsScript(import.meta.url, main);

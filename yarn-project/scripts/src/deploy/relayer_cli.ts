@@ -1,7 +1,6 @@
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 
-import { runAsScript } from '../lib/entrypoint.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
 import { seedRelayer } from './seed_relayer.js';
@@ -43,19 +42,5 @@ async function apply(argv: readonly string[]): Promise<void> {
   await relayerApply(opts);
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const command = argv[0];
-  switch (command) {
-    case 'apply':
-      await apply(argv.slice(1));
-      break;
-    case 'seed':
-      await seedRelayer(argv.slice(1));
-      break;
-    default:
-      throw new Error(`unknown subcommand '${command ?? ''}' (one of: apply, seed).`);
-  }
-}
-
-runAsScript(import.meta.url, main);
+/** This group's verbs, routed by oxide_cli. */
+export const verbs = { apply, seed: seedRelayer };
