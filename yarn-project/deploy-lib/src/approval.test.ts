@@ -13,10 +13,10 @@ async function withTty<T>(isTTY: boolean, fn: () => Promise<T>): Promise<T> {
 }
 
 describe('approvalFor', () => {
-  it('has prod ask a human and the disposable envs approve themselves', () => {
+  it('has the long-lived envs ask a human and only disposable dev approve itself', () => {
     expect(approvalFor('prod')).toBe('human');
+    expect(approvalFor('staging')).toBe('human');
     expect(approvalFor('dev')).toBe('auto');
-    expect(approvalFor('staging')).toBe('auto');
   });
 });
 

@@ -4,8 +4,10 @@ import type { Env } from './state.js';
 
 export type Approval = 'auto' | 'human';
 
+// Staging asks too: it is long-lived and its portals, burn logs and records outlive a mistake; only
+// dev is disposable enough to approve itself.
 export function approvalFor(env: Env): Approval {
-  return env === 'prod' ? 'human' : 'auto';
+  return env === 'dev' ? 'auto' : 'human';
 }
 
 export async function confirmPhrase(question: string, phrase: string): Promise<void> {
