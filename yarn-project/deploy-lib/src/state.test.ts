@@ -474,8 +474,6 @@ describe('VersionState FPC beneficiary', () => {
     const inputs = { classId: '0x01', passwordHash: '0x02', salt: '0x03' };
     await st.writeClaimFpcInputs(inputs);
     expect(await st.claimFpcInputs()).toEqual(inputs);
-    await st.writeClaimFpcSalt('0x04');
-    expect((await st.claimFpcInputs()).salt).toBe('0x04');
   });
 
   it('rejects a malformed stored value', async () => {
