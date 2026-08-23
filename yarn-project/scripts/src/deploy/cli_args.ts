@@ -147,8 +147,10 @@ export interface SeedArgs {
   relayerKey?: string;
   /** Fee-juice bridge amount (base units). */
   feeJuiceAmount?: string;
-  /** bytes32 L2 address the version's FPCFunder deposits fee juice to. */
-  fpcBeneficiary?: string;
+  /** Deployment-env ClaimFPC inputs the FPC beneficiary is derived from (all three together). */
+  claimFpcClassId?: string;
+  claimFpcPasswordHash?: string;
+  claimFpcSalt?: string;
   plan: boolean;
   force: boolean;
 }
@@ -160,7 +162,9 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     relayerKey: parseStringFlag(args, 'relayer-key'),
     feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
-    fpcBeneficiary: parseStringFlag(args, 'fpc-beneficiary'),
+    claimFpcClassId: parseStringFlag(args, 'claim-fpc-class-id'),
+    claimFpcPasswordHash: parseStringFlag(args, 'claim-fpc-password-hash'),
+    claimFpcSalt: parseStringFlag(args, 'claim-fpc-salt'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };

@@ -1,4 +1,10 @@
-import type { FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
+import { Fr } from '@aztec/aztec.js/fields';
+import type { FunctionAbi } from '@aztec/stdlib/abi';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
+import { PublicKeys } from '@aztec/stdlib/keys';
+
+import type { ClaimFpcInputs, FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
 
 import { createPublicClient, http, parseAbi } from 'viem';
 
@@ -23,48 +29,55 @@ export async function readClaimFpcEligibility(l1RpcUrl: string, accountRegistry:
   return { accountRegistry, domainOwner };
 }
 
+/** Only `name` and `parameters` feed `computeInitializationHash`; the ABI is not loaded from an artifact. */
+const CLAIM_FPC_CONSTRUCTOR = {
+  name: 'constructor',
+  parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
+} as unknown as FunctionAbi;
+
+/** The universal-deploy (zero deployer, default keys) ClaimFPC address for `(classId, passwordHash, salt)`. */
+export async function deriveClaimFpcAddress(inputs: ClaimFpcInputs): Promise<string> {
+  const classId = Fr.fromHexString(inputs.classId);
+  const initializationHash = await computeInitializationHash(CLAIM_FPC_CONSTRUCTOR, [
+    Fr.fromHexString(inputs.passwordHash),
+  ]);
+  const address = await computeContractAddressFromInstance({
+    version: 2,
+    salt: Fr.fromHexString(inputs.salt),
+    deployer: AztecAddress.ZERO,
+    originalContractClassId: classId,
+    initializationHash,
+    immutablesHash: Fr.ZERO,
+    publicKeys: PublicKeys.default(),
+  });
+  return address.toString();
+}
+
 function sameAddress(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
-/** Refuse a beneficiary whose ClaimFPC is bound to eligibility constants that have since moved.
- *  Reuse under unchanged constants passes silently — a portal-only redeploy does not strand it. */
-export function assertFpcBeneficiaryFresh(
-  beneficiary: string,
+/** Pick the beneficiary for this bringup. The seeded salt's address is reused while every prior bake of it
+ *  saw the same eligibility constants; once the registry or its domain owner moved, that ClaimFPC's one-shot
+ *  configure is dead, so the salt is bumped until the address is one no retired constants were baked against.
+ *  Returns the salt actually used so the caller can persist it. */
+export async function resolveFpcBeneficiary(
+  inputs: ClaimFpcInputs,
   burns: readonly FpcBeneficiaryBurn[],
-  ctx: { deploymentEnv: string; eligibility: ClaimFpcEligibility; acknowledged: boolean },
-): void {
-  const prior = burns.filter(b => sameAddress(b.beneficiary, beneficiary));
-  if (prior.length === 0) {
-    return;
+  eligibility: ClaimFpcEligibility,
+): Promise<{ beneficiary: string; salt: string; bumped: boolean }> {
+  let salt = Fr.fromHexString(inputs.salt);
+  for (let bumped = false; ; bumped = true) {
+    const beneficiary = await deriveClaimFpcAddress({ ...inputs, salt: salt.toString() });
+    const prior = burns.filter(b => sameAddress(b.beneficiary, beneficiary));
+    const retired = prior.some(
+      b =>
+        !sameAddress(b.accountRegistry, eligibility.accountRegistry) ||
+        !sameAddress(b.domainOwner, eligibility.domainOwner),
+    );
+    if (!retired) {
+      return { beneficiary, salt: salt.toString(), bumped };
+    }
+    salt = salt.add(Fr.ONE);
   }
-  const live = prior.some(
-    b =>
-      sameAddress(b.accountRegistry, ctx.eligibility.accountRegistry) &&
-      sameAddress(b.domainOwner, ctx.eligibility.domainOwner),
-  );
-  if (live) {
-    return;
-  }
-  const last = prior[prior.length - 1];
-  const moved = [
-    sameAddress(last.accountRegistry, ctx.eligibility.accountRegistry)
-      ? undefined
-      : `accountRegistry ${last.accountRegistry ?? '(unrecorded)'} -> ${ctx.eligibility.accountRegistry}`,
-    sameAddress(last.domainOwner, ctx.eligibility.domainOwner)
-      ? undefined
-      : `domainOwner ${last.domainOwner ?? '(unrecorded)'} -> ${ctx.eligibility.domainOwner}`,
-  ].filter(Boolean);
-  if (ctx.acknowledged) {
-    console.error(`WARNING: reusing FPC beneficiary ${beneficiary} across ${moved.join(', ')} — override given.`);
-    return;
-  }
-  throw new Error(
-    `FPC beneficiary ${beneficiary} was baked into portal ${last.portal} (version ${last.version}) on ` +
-      `'${ctx.deploymentEnv}', and the constants its ClaimFPC binds have since moved: ${moved.join(', ')}. ` +
-      `That ClaimFPC's configure is one-shot, so it cannot be rebound, and both OxidePortal.FPC_FUNDER and ` +
-      `FPCFunder.L2_BENEFICIARY are immutable, so this pairing cannot be fixed after the broadcast. Bump ` +
-      `CLAIM_FPC_SALT on the zkmoney side, take the new counterfactual, and re-seed it ` +
-      `(seed --fpc-beneficiary 0x… --force). Pass --reuse-fpc-beneficiary only to override.`,
-  );
 }

@@ -33,8 +33,9 @@ import { run as updateDeploymentEnvManifest } from './update_deployment_env_mani
  *   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
  *     [--force] [--yes]
  *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
- *     [--fee-juice-amount <base-units>] [--relayer-key 0x…] [--fpc-beneficiary 0x…]
- *     (no relayer key on deployment envs that run none; 01-l1 requires the FPC beneficiary)
+ *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
+ *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…]
+ *     (no relayer key on deployment envs that run none; 01-l1 derives the FPC beneficiary from the ClaimFPC inputs)
  *   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>]
  *     [--plan] [--force]
  *   deploy/deploy teardown --deployment-env <name> --version v4 [--complete] [--yes]
