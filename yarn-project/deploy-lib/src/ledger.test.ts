@@ -1,57 +1,45 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
+  Ledger,
   type LedgerStore,
   PROTOCOL_LEDGER_TASKS,
+  type ProtocolLedgerTask,
   RESOLVER_LEDGER_TASKS,
+  type ResolverLedgerTask,
   hashInputs,
-  protocolLedger,
-  resolverLedger,
 } from './ledger.js';
 
-abstract class FakeParams {
+class FakeStore implements LedgerStore {
   readonly params = new Map<string, string>();
 
-  getParam(key: string): Promise<string | undefined> {
-    return Promise.resolve(this.params.get(key));
+  getParam(task: string): Promise<string | undefined> {
+    return Promise.resolve(this.params.get(task));
   }
-  putParam(key: string, value: string): Promise<void> {
-    this.params.set(key, value);
+  putParam(task: string, value: string): Promise<void> {
+    this.params.set(task, value);
     return Promise.resolve();
   }
-  putParamIfAbsent(key: string, value: string): Promise<boolean> {
-    if (this.params.has(key)) {
-      return Promise.resolve(false);
+  putParamIf(task: string, value: string, expectedPriorRunId: string | undefined): Promise<boolean> {
+    const current = this.params.get(task);
+    const currentRunId = current ? (JSON.parse(current) as { runId?: string }).runId : undefined;
+    const matches = expectedPriorRunId === undefined ? current === undefined : currentRunId === expectedPriorRunId;
+    if (matches) {
+      this.params.set(task, value);
     }
-    this.params.set(key, value);
-    return Promise.resolve(true);
+    return Promise.resolve(matches);
   }
-  deleteParam(key: string): Promise<boolean> {
-    return Promise.resolve(this.params.delete(key));
+  deleteParam(task: string): Promise<boolean> {
+    return Promise.resolve(this.params.delete(task));
   }
-}
-
-class FakeStore extends FakeParams implements LedgerStore<'version'> {
-  readonly ledgerScope = 'version' as const;
-}
-
-class FakeResolverStore extends FakeParams implements LedgerStore<'resolver'> {
-  readonly ledgerScope = 'resolver' as const;
 }
 
 const INPUTS = { chainId: '11155111', token: '0xtoken' };
 
-function newLedger(): { ledger: ReturnType<typeof protocolLedger>; store: FakeStore } {
+function newLedger(): { ledger: Ledger<ProtocolLedgerTask>; store: FakeStore } {
   const store = new FakeStore();
-  return { ledger: protocolLedger(store), store };
+  return { ledger: new Ledger(store, PROTOCOL_LEDGER_TASKS), store };
 }
-
-describe('Ledger paths', () => {
-  it('scopes each task under the version ledger prefix', () => {
-    const { ledger } = newLedger();
-    expect(ledger.key('deploy-portal')).toBe('ledger/deploy-portal');
-  });
-});
 
 describe('Ledger claim', () => {
   it('claims an unrecorded task and marks it running before any work', async () => {
@@ -59,7 +47,7 @@ describe('Ledger claim', () => {
     const claim = await ledger.claim('deploy-portal', INPUTS);
 
     expect(claim).toBeDefined();
-    const entry = JSON.parse(store.params.get('ledger/deploy-portal')!);
+    const entry = JSON.parse(store.params.get('deploy-portal')!);
     expect(entry.status).toBe('running');
     expect(entry.outputs).toBeUndefined();
     expect(entry.runId).toBe(claim!.runId);
@@ -70,7 +58,7 @@ describe('Ledger claim', () => {
     const claim = await ledger.claim('deploy-portal', INPUTS);
     await claim!.complete({ portal: '0xportal' });
 
-    const entry = JSON.parse(store.params.get('ledger/deploy-portal')!);
+    const entry = JSON.parse(store.params.get('deploy-portal')!);
     expect(entry.status).toBe('complete');
     expect(entry.outputs).toEqual({ portal: '0xportal' });
     expect(entry.completedAt).toBeDefined();
@@ -112,9 +100,48 @@ describe('Ledger claim', () => {
 
   it('fails a claim lost to a concurrent run rather than racing it', async () => {
     const { ledger, store } = newLedger();
-    store.putParamIfAbsent = () => Promise.resolve(false);
+    store.putParamIf = () => Promise.resolve(false);
 
     await expect(ledger.claim('deploy-portal', INPUTS)).rejects.toThrow(/claimed by another run/);
+  });
+});
+
+describe('Ledger claim races', () => {
+  it('lets exactly one of two concurrent first claims through', async () => {
+    const { ledger } = newLedger();
+
+    const results = await Promise.allSettled([
+      ledger.claim('deploy-portal', INPUTS),
+      ledger.claim('deploy-portal', INPUTS),
+    ]);
+
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const losses = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(losses).toHaveLength(1);
+    expect((losses[0].reason as Error).message).toMatch(/claimed by another run/);
+  });
+
+  it('lets exactly one of two concurrent forced re-claims take a dead run', async () => {
+    const { ledger } = newLedger();
+    await ledger.claim('deploy-portal', INPUTS);
+
+    const results = await Promise.allSettled([
+      ledger.claim('deploy-portal', INPUTS, { force: true }),
+      ledger.claim('deploy-portal', INPUTS, { force: true }),
+    ]);
+
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const losses = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(losses).toHaveLength(1);
+    expect((losses[0].reason as Error).message).toMatch(/claimed by another run/);
+  });
+
+  it('refuses to record outputs for a claim that was force-taken mid-run', async () => {
+    const { ledger } = newLedger();
+    const dead = await ledger.claim('deploy-portal', INPUTS);
+    await ledger.claim('deploy-portal', INPUTS, { force: true });
+
+    await expect(dead!.complete({ portal: '0xportal' })).rejects.toThrow(/taken over/);
   });
 });
 
@@ -167,14 +194,14 @@ describe('Ledger scopes', () => {
   it('clears only the tasks its own store holds', async () => {
     const { ledger, store } = newLedger();
     await ledger.claim('deploy-portal', INPUTS);
-    store.params.set('ledger/deploy-sipa-broadcaster', "not this store's to clear");
+    store.params.set('deploy-sipa-broadcaster', "not this ledger's to clear");
 
     expect(await ledger.clear()).toEqual(['deploy-portal']);
-    expect(store.params.has('ledger/deploy-sipa-broadcaster')).toBe(true);
+    expect(store.params.has('deploy-sipa-broadcaster')).toBe(true);
   });
 
-  it('gives the resolver store its own single task', async () => {
-    const ledger = resolverLedger(new FakeResolverStore());
+  it('gives the resolver ledger its own single task', async () => {
+    const ledger = new Ledger<ResolverLedgerTask>(new FakeStore(), RESOLVER_LEDGER_TASKS);
     await (await ledger.claim('deploy-sipa-broadcaster', { rollupVersion: '4' }))!.complete({ address: '0xb' });
 
     expect(await ledger.outputs('deploy-sipa-broadcaster')).toEqual({ address: '0xb' });

@@ -60,6 +60,23 @@ module "github_oidc" {
   }
 }
 
+# Claim records for the irreversible on-chain deploy tasks. DynamoDB rather than SSM because a claim
+# needs a conditional put; here rather than the tee-fleet tree because the contracts it records
+# outlive every per-version stack.
+resource "aws_dynamodb_table" "deploy_ledger" {
+  name         = "oxide-deploy-ledger-${var.env_name}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "TaskKey"
+
+  attribute {
+    name = "TaskKey"
+    type = "S"
+  }
+
+  # lifecycle.prevent_destroy cannot be conditional, and ephemeral envs do destroy this stack.
+  deletion_protection_enabled = !var.ephemeral
+}
+
 variable "env_name" {
   type = string
   validation {

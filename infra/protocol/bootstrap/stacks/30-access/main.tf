@@ -57,6 +57,7 @@ module "deploy_access" {
   router_execution_role_arn = data.aws_ssm_parameter.router_execution_role.value
   registrar_role_arn        = data.aws_ssm_parameter.registrar_role.value
   kms_key_arn               = data.aws_kms_alias.oxide.target_key_arn
+  deploy_ledger_table_arn   = "arn:aws:dynamodb:${local.region}:${local.account_id}:table/oxide-deploy-ledger-${var.env_name}"
 
   state_bucket_arn = "arn:aws:s3:::oxide-infra-tfstate-${local.account_id}"
   state_key_prefix = "oxide-infra/${var.env_name}/versions"

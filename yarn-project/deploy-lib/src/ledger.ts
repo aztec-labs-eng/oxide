@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-const LEDGER_PREFIX = 'ledger';
-
-const MAX_PARAM_CHARS = 4096;
+import { DynamoLedgerStore } from './dynamo_ledger_store.js';
+import type { Env } from './state.js';
 
 export type LedgerScope = 'version' | 'resolver';
 
@@ -23,12 +22,13 @@ export interface LedgerEntry {
   runId: string;
 }
 
-export interface LedgerStore<S extends LedgerScope = LedgerScope> {
-  readonly ledgerScope: S;
-  getParam(key: string): Promise<string | undefined>;
-  putParam(key: string, value: string): Promise<void>;
-  putParamIfAbsent(key: string, value: string): Promise<boolean>;
-  deleteParam(key: string): Promise<boolean>;
+export interface LedgerStore {
+  getParam(task: string): Promise<string | undefined>;
+  putParam(task: string, value: string): Promise<void>;
+  /** Atomic claim write: succeeds only when the record still carries the expected prior runId
+   *  (undefined = must be absent). This compare-and-swap is what makes the claim a real gate. */
+  putParamIf(task: string, value: string, expectedPriorRunId: string | undefined): Promise<boolean>;
+  deleteParam(task: string): Promise<boolean>;
 }
 
 export interface Claim {
@@ -42,12 +42,8 @@ export class Ledger<T extends LedgerTask> {
     private readonly tasks: readonly T[],
   ) {}
 
-  key(task: T): string {
-    return `${LEDGER_PREFIX}/${task}`;
-  }
-
   async read(task: T): Promise<LedgerEntry | undefined> {
-    const raw = await this.store.getParam(this.key(task));
+    const raw = await this.store.getParam(task);
     return raw ? (JSON.parse(raw) as LedgerEntry) : undefined;
   }
 
@@ -87,14 +83,9 @@ export class Ledger<T extends LedgerTask> {
       runId: randomUUID(),
     };
 
-    // SSM has no compare-and-swap, so a re-claim deletes and re-creates with Overwrite=false; the
-    // losing racer fails on the create. Two runs deleting in lockstep can still both create in turn —
-    // that residual window is milliseconds and accepted, the broadcasts themselves serialize on the
-    // per-sender L1 lock.
-    if (existing) {
-      await this.store.deleteParam(this.key(task));
-    }
-    if (!(await this.store.putParamIfAbsent(this.key(task), JSON.stringify(entry)))) {
+    // The conditional put is the whole gate: a re-claim swaps against the exact entry read above, so a
+    // concurrent run that claimed in between fails here instead of double-deploying.
+    if (!(await this.store.putParamIf(task, JSON.stringify(entry), existing?.runId))) {
       throw new Error(`${task} was claimed by another run while this one was starting.`);
     }
 
@@ -102,15 +93,12 @@ export class Ledger<T extends LedgerTask> {
       runId: entry.runId,
       complete: async (outputs?: Record<string, unknown>) => {
         const done: LedgerEntry = { ...entry, status: 'complete', completedAt: new Date().toISOString(), outputs };
-        let body = JSON.stringify(done);
-        if (body.length > MAX_PARAM_CHARS) {
-          process.stderr.write(
-            `WARNING: ${task}'s outputs are ${body.length} chars, over SSM's ${MAX_PARAM_CHARS} limit. The gate is ` +
-              `recorded and the outputs are dropped — recover addresses from the chain, not from state.\n`,
+        if (!(await this.store.putParamIf(task, JSON.stringify(done), entry.runId))) {
+          throw new Error(
+            `${task}'s claim was taken over by another run before this one completed; not recording its outputs. ` +
+              'Check the chain for what both runs landed.',
           );
-          body = JSON.stringify({ ...done, outputs: { truncated: true, chars: body.length } });
         }
-        await this.store.putParam(this.key(task), body);
       },
     };
   }
@@ -118,7 +106,7 @@ export class Ledger<T extends LedgerTask> {
   async clear(tasks: readonly T[] = this.tasks): Promise<T[]> {
     const cleared: T[] = [];
     for (const task of tasks) {
-      if (await this.store.deleteParam(this.key(task))) {
+      if (await this.store.deleteParam(task)) {
         cleared.push(task);
       }
     }
@@ -126,12 +114,12 @@ export class Ledger<T extends LedgerTask> {
   }
 }
 
-export function protocolLedger(store: LedgerStore<'version'>): Ledger<ProtocolLedgerTask> {
-  return new Ledger(store, PROTOCOL_LEDGER_TASKS);
+export function protocolLedger(state: { env: Env; version: string }): Ledger<ProtocolLedgerTask> {
+  return new Ledger(DynamoLedgerStore.forScope('version', state.env, state.version), PROTOCOL_LEDGER_TASKS);
 }
 
-export function resolverLedger(store: LedgerStore<'resolver'>): Ledger<ResolverLedgerTask> {
-  return new Ledger(store, RESOLVER_LEDGER_TASKS);
+export function resolverLedger(state: { env: Env }): Ledger<ResolverLedgerTask> {
+  return new Ledger(DynamoLedgerStore.forScope('resolver', state.env, state.env), RESOLVER_LEDGER_TASKS);
 }
 
 export function hashInputs(inputs: Record<string, string>): string {

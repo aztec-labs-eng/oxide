@@ -132,6 +132,13 @@ data "aws_iam_policy_document" "artifacts" {
   }
 
   statement {
+    sid       = "DeployLedger"
+    effect    = "Allow"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [var.deploy_ledger_table_arn]
+  }
+
+  statement {
     sid    = "KmsUse"
     effect = "Allow"
     actions = [

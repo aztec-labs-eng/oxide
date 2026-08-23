@@ -8,7 +8,6 @@ import {
   type CachedL2Account,
   type Env,
   type ResolverL2AccountRole,
-  isParameterAlreadyExists,
   isParameterNotFound,
   isSecretNotFound,
 } from './state.js';
@@ -499,25 +498,6 @@ export class ResolverState {
     return this.putRaw(this.resolverParam('l2-sipa-broadcaster'), address);
   }
 
-  readonly ledgerScope = 'resolver' as const;
-
-  getParam(key: string): Promise<string | undefined> {
-    return this.getOptional(this.resolverParam(key));
-  }
-  putParam(key: string, value: string): Promise<void> {
-    return this.putRaw(this.resolverParam(key), value);
-  }
-  async putParamIfAbsent(key: string, value: string): Promise<boolean> {
-    try {
-      await this.putRaw(this.resolverParam(key), value, false, false);
-      return true;
-    } catch (err: unknown) {
-      if (isParameterAlreadyExists(err)) {
-        return false;
-      }
-      throw err;
-    }
-  }
   async deleteParam(key: string): Promise<boolean> {
     try {
       await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam(key) }));

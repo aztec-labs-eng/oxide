@@ -87,6 +87,15 @@ variable "registrar_role_arn" {
   default     = ""
 }
 
+variable "deploy_ledger_table_arn" {
+  description = "DynamoDB deploy-ledger table the deploy CLI claims irreversible tasks in."
+  type        = string
+  validation {
+    condition     = can(regex("^arn:aws:dynamodb:[a-z0-9-]+:[0-9]{12}:table/oxide-deploy-ledger-[a-z][a-z0-9-]{1,30}$", var.deploy_ledger_table_arn))
+    error_message = "deploy_ledger_table_arn must be the ARN of an oxide-deploy-ledger-<env> table."
+  }
+}
+
 variable "kms_key_arn" {
   description = "CMK for S3, Secrets Manager, and ECR access."
   type        = string

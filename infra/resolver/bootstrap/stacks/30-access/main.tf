@@ -103,6 +103,13 @@ data "aws_iam_policy_document" "artifacts" {
   }
 
   statement {
+    sid       = "DeployLedger"
+    effect    = "Allow"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = ["arn:aws:dynamodb:${local.region}:${local.account_id}:table/oxide-deploy-ledger-${var.env_name}"]
+  }
+
+  statement {
     sid       = "TerraformStateObjects"
     effect    = "Allow"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
