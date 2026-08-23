@@ -136,19 +136,26 @@ export const SEED_INPUT_KEYS = {
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
-export type L2AccountRole = 'operator' | 'resolver' | 'broadcaster';
+export type VersionL2AccountRole = 'operator' | 'resolver';
+
+/** The environment's own L2 account: the broadcaster deploys with no version to pay from. It lives in the
+ *  resolver's store, so a version store must not be able to name it. */
+export type ResolverL2AccountRole = 'broadcaster';
+
+export type L2AccountRole = VersionL2AccountRole | ResolverL2AccountRole;
 
 /**
- * What `ensure_l2_account` needs of a state scope. `VersionState` and `ResolverState` both satisfy it, so the
- * same provisioning path serves a version's operator account and the resolver's env-scoped one.
+ * What `ensure_l2_account` needs of a state scope. `VersionState` and `ResolverState` both satisfy it at their
+ * own role type, so the same provisioning path serves a version's operator account and the resolver's
+ * env-scoped one without either being able to name the other's.
  */
-export interface L2AccountStore {
-  l2AccountParam(role: L2AccountRole): string;
-  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined>;
-  getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined>;
-  writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void>;
-  repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void>;
-  claimStore(role: L2AccountRole): ClaimStore;
+export interface L2AccountStore<R extends L2AccountRole = L2AccountRole> {
+  l2AccountParam(role: R): string;
+  getL2AccountAddress(role: R): Promise<string | undefined>;
+  getL2AccountSecret(role: R): Promise<{ secret: string; salt: string } | undefined>;
+  writeL2Account(role: R, account: CachedL2Account): Promise<void>;
+  repinL2AccountAddress(role: R, address: string): Promise<void>;
+  claimStore(role: R): ClaimStore;
   getFeeJuiceBridgeAmount(): Promise<string | undefined>;
 }
 
@@ -312,6 +319,9 @@ export class VersionState {
       }),
     );
   }
+
+  /** Which ledger this store owns. A release's, so `resolverLedger` cannot be built over it. */
+  readonly ledgerScope = 'version' as const;
 
   /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
   getParam(key: string): Promise<string | undefined> {
@@ -565,13 +575,13 @@ export class VersionState {
 
   /** Role-scoped: a claim's L1→L2 message names its recipient, so one role's crashed bridge must
    *  never be resumed as another's. */
-  private feeJuicePendingClaimKey(role: L2AccountRole): string {
+  private feeJuicePendingClaimKey(role: VersionL2AccountRole): string {
     return role === 'operator' ? 'fee-juice-pending-claim' : `${role}-fee-juice-pending-claim`;
   }
 
   /** The role's fee-juice claim slot, held as a SecureString: the claim secret is spend authority
    *  over the bridged funds until claimed. */
-  claimStore(role: L2AccountRole): ClaimStore {
+  claimStore(role: VersionL2AccountRole): ClaimStore {
     const key = this.feeJuicePendingClaimKey(role);
     const param = this.versionParam(key);
     return {
@@ -836,18 +846,18 @@ export class VersionState {
 
   // ── L2 accounts (address + secret pair per role) ─────────────────────────────
 
-  l2AccountParam(role: L2AccountRole): string {
+  l2AccountParam(role: VersionL2AccountRole): string {
     return this.versionParam(`l2-${role}-account`);
   }
-  l2AccountSecretParam(role: L2AccountRole): string {
+  l2AccountSecretParam(role: VersionL2AccountRole): string {
     return this.versionParam(`l2-${role}-account-secret`);
   }
 
-  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined> {
+  getL2AccountAddress(role: VersionL2AccountRole): Promise<string | undefined> {
     return this.getOptional(this.l2AccountParam(role));
   }
 
-  async getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
+  async getL2AccountSecret(role: VersionL2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
     const value = await this.getOptional(this.l2AccountSecretParam(role));
     if (!value) {
       return undefined;
@@ -864,7 +874,7 @@ export class VersionState {
    * (SecureString). Both with Overwrite=false so a concurrent-init race fails loudly on the second
    * writer rather than silently blessing whichever runner got there last.
    */
-  async writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void> {
+  async writeL2Account(role: VersionL2AccountRole, account: CachedL2Account): Promise<void> {
     await this.put(this.l2AccountParam(role), account.address, false, false);
     await this.put(
       this.l2AccountSecretParam(role),
@@ -875,7 +885,7 @@ export class VersionState {
   }
 
   /** Re-point the address pin at what the secret derives today; the secret is untouched. */
-  async repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void> {
+  async repinL2AccountAddress(role: VersionL2AccountRole, address: string): Promise<void> {
     await this.put(this.l2AccountParam(role), address);
   }
 

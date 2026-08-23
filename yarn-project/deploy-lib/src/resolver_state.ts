@@ -7,7 +7,7 @@ import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_lay
 import {
   type CachedL2Account,
   type Env,
-  type L2AccountRole,
+  type ResolverL2AccountRole,
   isParameterAlreadyExists,
   isParameterNotFound,
   isSecretNotFound,
@@ -526,6 +526,9 @@ export class ResolverState {
 
   // ── Ledger store (env-scoped sibling of VersionState's) ──────────────────────
 
+  /** Which ledger this store owns. The environment's, so `versionLedger` cannot be built over it. */
+  readonly ledgerScope = 'resolver' as const;
+
   getParam(key: string): Promise<string | undefined> {
     return this.getOptional(this.resolverParam(key));
   }
@@ -557,16 +560,16 @@ export class ResolverState {
 
   // ── L2 account (satisfies L2AccountStore, so ensure_l2_account drives it unchanged) ──
 
-  l2AccountParam(role: L2AccountRole): string {
+  l2AccountParam(role: ResolverL2AccountRole): string {
     return this.resolverParam(`l2-${role}-account`);
   }
-  l2AccountSecretParam(role: L2AccountRole): string {
+  l2AccountSecretParam(role: ResolverL2AccountRole): string {
     return this.resolverParam(`l2-${role}-account-secret`);
   }
-  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined> {
+  getL2AccountAddress(role: ResolverL2AccountRole): Promise<string | undefined> {
     return this.getOptional(this.l2AccountParam(role));
   }
-  async getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
+  async getL2AccountSecret(role: ResolverL2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
     const value = await this.getOptional(this.l2AccountSecretParam(role));
     if (!value) {
       return undefined;
@@ -578,7 +581,7 @@ export class ResolverState {
     return { secret: parsed.secret, salt: parsed.salt };
   }
   /** Overwrite=false on both writes, so a concurrent runner loses the race loudly instead of silently. */
-  async writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void> {
+  async writeL2Account(role: ResolverL2AccountRole, account: CachedL2Account): Promise<void> {
     await this.putRaw(this.l2AccountParam(role), account.address, false, false);
     await this.putRaw(
       this.l2AccountSecretParam(role),
@@ -587,12 +590,12 @@ export class ResolverState {
       false,
     );
   }
-  repinL2AccountAddress(role: L2AccountRole, address: string): Promise<void> {
+  repinL2AccountAddress(role: ResolverL2AccountRole, address: string): Promise<void> {
     return this.putRaw(this.l2AccountParam(role), address);
   }
 
   /** The claim secret is spend authority over bridged funds until claimed, so the slot is a SecureString. */
-  claimStore(role: L2AccountRole): ClaimStore {
+  claimStore(role: ResolverL2AccountRole): ClaimStore {
     const key = `${role}-fee-juice-pending-claim`;
     const param = this.resolverParam(key);
     return {

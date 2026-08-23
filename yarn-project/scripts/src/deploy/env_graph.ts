@@ -88,11 +88,9 @@ const ROWS: Row[] = [
     'resolver:sipa-broadcaster',
     ['resolver:contracts'],
     'resolver apply --only sipa-broadcaster',
-    {
-      missing:
-        'the contract is on chain, but its ledger record and l2-sipa-broadcaster parameter are env-scoped and ' +
-        'teardown clears the ledger through VersionState, which cannot reach the resolver prefix.',
-    },
+    // Nothing removes it and nothing should: the record, the parameter and the contract stay true together,
+    // and one broadcaster serves every release on the rollup. A rollup swap re-runs it on its inputs hash.
+    { none: "the environment's own root contract, one per rollup" },
     sipaBroadcaster,
   ],
   // The Pool binds the AccountRegistry immutably, so the resolver's contracts precede the protocol's.

@@ -1,4 +1,10 @@
-import { type CachedL2Account, type Env, type L2AccountRole, type VersionDeployment, VersionState } from './state.js';
+import {
+  type CachedL2Account,
+  type Env,
+  type VersionDeployment,
+  type VersionL2AccountRole,
+  VersionState,
+} from './state.js';
 
 /**
  * The env axis — `dev` / `staging` / `prod`, one AWS account each — plus the `process.env` hydration that lets
@@ -10,7 +16,7 @@ import { type CachedL2Account, type Env, type L2AccountRole, type VersionDeploym
  * envs live in the `env_profile.ts` capability table, not in env literals here.
  */
 
-export type { CachedL2Account, Env, L2AccountRole, VersionDeployment };
+export type { CachedL2Account, Env, VersionDeployment, VersionL2AccountRole };
 
 const SUPPORTED_ENVS: readonly Env[] = ['dev', 'staging', 'prod'];
 
@@ -200,21 +206,25 @@ function exportOutput(name: string, value: string): void {
 // Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function devL2AccountParam(env: Env, version: string, role: L2AccountRole): string {
+export function devL2AccountParam(env: Env, version: string, role: VersionL2AccountRole): string {
   return VersionState.forEnv(env, version).l2AccountParam(role);
 }
-export function devL2AccountSecretParam(env: Env, version: string, role: L2AccountRole): string {
+export function devL2AccountSecretParam(env: Env, version: string, role: VersionL2AccountRole): string {
   return VersionState.forEnv(env, version).l2AccountSecretParam(role);
 }
 
-export function readDevL2AccountAddress(env: Env, version: string, role: L2AccountRole): Promise<string | undefined> {
+export function readDevL2AccountAddress(
+  env: Env,
+  version: string,
+  role: VersionL2AccountRole,
+): Promise<string | undefined> {
   return VersionState.forEnv(env, version).getL2AccountAddress(role);
 }
 
 export function readDevL2AccountSecret(
   env: Env,
   version: string,
-  role: L2AccountRole,
+  role: VersionL2AccountRole,
 ): Promise<{ secret: string; salt: string } | undefined> {
   return VersionState.forEnv(env, version).getL2AccountSecret(role);
 }
@@ -222,7 +232,7 @@ export function readDevL2AccountSecret(
 export function writeDevL2Account(
   env: Env,
   version: string,
-  role: L2AccountRole,
+  role: VersionL2AccountRole,
   account: CachedL2Account,
 ): Promise<void> {
   return VersionState.forEnv(env, version).writeL2Account(role, account);
@@ -231,7 +241,7 @@ export function writeDevL2Account(
 export function repinDevL2AccountAddress(
   env: Env,
   version: string,
-  role: L2AccountRole,
+  role: VersionL2AccountRole,
   address: string,
 ): Promise<void> {
   return VersionState.forEnv(env, version).repinL2AccountAddress(role, address);

@@ -5,7 +5,7 @@ import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { isUnfunded } from '@oxide/deploy-lib/funding.js';
-import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import { type Ledger, type VersionLedgerTask, versionLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
@@ -108,7 +108,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const ledger = new Ledger(state);
+  const ledger = versionLedger(state);
   ensureBuilt();
 
   // Resolve every input from version + shared SSM and Secrets Manager.
@@ -321,7 +321,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
 /** True while either L1 task still has work, so an operator is only prompted when something will broadcast. */
 async function hasWork(
-  ledger: Ledger,
+  ledger: Ledger<VersionLedgerTask>,
   portalInputs: Record<string, string>,
   chainId: string,
   owner: string,
@@ -337,7 +337,7 @@ async function hasWork(
 }
 
 /** The portal this version deployed, from the ledger and falling back to the published parameter. */
-async function recordedPortal(ledger: Ledger, state: VersionState): Promise<string> {
+async function recordedPortal(ledger: Ledger<VersionLedgerTask>, state: VersionState): Promise<string> {
   const fromLedger = ((await ledger.outputs('deploy-portal')) as { portal?: string } | undefined)?.portal;
   const portal = fromLedger ?? (await state.getPortal());
   if (!portal) {

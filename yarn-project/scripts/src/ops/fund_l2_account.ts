@@ -1,13 +1,8 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import {
-  hydrateProcessEnvFor,
-  parseEnvFlag,
-  parseStringFlag,
-  readDevL2AccountSecret,
-} from '@oxide/deploy-lib/env.js';
-import type { L2AccountRole } from '@oxide/deploy-lib/env.js';
+import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag, readDevL2AccountSecret } from '@oxide/deploy-lib/env.js';
+import type { VersionL2AccountRole } from '@oxide/deploy-lib/env.js';
 import {
   ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
   type ClaimStore,
@@ -73,7 +68,7 @@ async function forAlias(alias: string): Promise<Target> {
 
 async function forRole(version: string): Promise<Target> {
   const env = parseEnvFlag(process.argv);
-  const role = (parseStringFlag(process.argv, 'role') as L2AccountRole | undefined) ?? 'operator';
+  const role = (parseStringFlag(process.argv, 'role') as VersionL2AccountRole | undefined) ?? 'operator';
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }

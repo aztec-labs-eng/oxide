@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import { versionLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { type FleetOutputs, VersionState } from '@oxide/deploy-lib/state.js';
@@ -239,7 +239,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
       name: 'l2-token-binds-this-portal',
       producedBy: 'l2-contracts',
       check: async () => {
-        const [portal, bound] = await Promise.all([state.getPortal(), new Ledger(state).outputs('deploy-l2-token')]);
+        const [portal, bound] = await Promise.all([state.getPortal(), versionLedger(state).outputs('deploy-l2-token')]);
         if (!portal || !bound) {
           return undefined; // l1-l2-tuple-recorded already reports a missing tuple.
         }

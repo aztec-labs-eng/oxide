@@ -4,7 +4,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { ensureAccountFunded, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import type { CachedL2Account, L2AccountRole, L2AccountStore } from '@oxide/deploy-lib/state.js';
+import type { CachedL2Account, L2AccountRole, L2AccountStore, VersionL2AccountRole } from '@oxide/deploy-lib/state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
@@ -29,13 +29,13 @@ import type { StepOpts } from './cli_args.js';
  * matches the secret's derivation (account-artifact drift) is re-pinned to the derived address.
  */
 
-export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<CachedL2Account> {
+export async function run(opts?: StepOpts & { role?: VersionL2AccountRole }): Promise<CachedL2Account> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const role = opts?.role ?? (parseStringFlag(process.argv, 'role') as L2AccountRole | undefined) ?? 'operator';
+  const role = opts?.role ?? (parseStringFlag(process.argv, 'role') as VersionL2AccountRole | undefined) ?? 'operator';
   if (role !== 'operator' && role !== 'resolver') {
     throw new Error(`--role must be 'operator' or 'resolver', got '${role as string}'.`);
   }
@@ -50,9 +50,9 @@ export async function run(opts?: StepOpts & { role?: L2AccountRole }): Promise<C
  * `VersionState`, the resolver its `ResolverState` — the provisioning, the drift re-pin and the fee-juice
  * bridge are identical, and duplicating them would be two copies of a path that moves real funds.
  */
-export async function ensureL2AccountIn(
-  store: L2AccountStore,
-  role: L2AccountRole,
+export async function ensureL2AccountIn<R extends L2AccountRole>(
+  store: L2AccountStore<R>,
+  role: R,
   alias: string,
 ): Promise<CachedL2Account> {
   const accountParam = store.l2AccountParam(role);

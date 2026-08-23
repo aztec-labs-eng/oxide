@@ -25,7 +25,6 @@ locals {
   # protocol's own outputs, and the resolver has no business with either.
   protocol_version_reads = [
     "pool",
-    "l2-sipa-broadcaster",
     "aztec-node-url",
     "rollup-version",
     "fee-juice-bridge-amount",

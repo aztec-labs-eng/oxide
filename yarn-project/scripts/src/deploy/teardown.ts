@@ -2,7 +2,7 @@ import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
-import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import { versionLedger } from '@oxide/deploy-lib/ledger.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -84,7 +84,7 @@ export async function teardown(args: readonly string[]): Promise<void> {
   // The ledger gates the L1 tasks that wrote those outputs, so it has to go with them. Left behind, the next
   // deploy would skip a task whose addresses this teardown just cleared.
   if (a.complete) {
-    for (const task of await new Ledger(state).clear()) {
+    for (const task of await versionLedger(state).clear()) {
       console.log(`cleared ledger/${task}`);
     }
   }

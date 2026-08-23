@@ -146,10 +146,10 @@ describe('the destroy inverses', () => {
     }
   });
 
-  // Three nodes leave something no command removes. Pinned so a fourth is a failing test rather than a
+  // Two nodes leave something no command removes. Pinned so a third is a failing test rather than a
   // discovery at the next teardown; shortening this list is the work, lengthening it is a decision.
-  it('holds the known-uncovered nodes to three', () => {
+  it('holds the known-uncovered nodes to two', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
-    expect(missing).toEqual(['env:secrets', 'resolver:sipa-broadcaster', 'protocol:publish-version']);
+    expect(missing).toEqual(['env:secrets', 'protocol:publish-version']);
   });
 });

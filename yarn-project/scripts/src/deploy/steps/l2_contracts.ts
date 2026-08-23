@@ -7,7 +7,7 @@ import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/depl
 import { feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { erc20Balance } from '@oxide/deploy-lib/funding.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import { versionLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
@@ -61,7 +61,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Both inputs come from SSM rather than the live node: the ledger re-runs a task whenever its inputs move,
   // so a live-discovered value here would re-deploy the token on every rollup-version wobble.
   // `aztec-deployment` is what portal-contracts recorded the portal as bound to.
-  const ledger = new Ledger(state);
+  const ledger = versionLedger(state);
   const tokenInputs = {
     portal: (await state.getPortal()) ?? '',
     rollupVersion: (await state.getAztecDeployment())?.rollupVersion ?? '',

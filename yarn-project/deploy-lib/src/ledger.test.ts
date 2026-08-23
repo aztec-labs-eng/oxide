@@ -1,9 +1,17 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { Ledger, type LedgerStore, hashInputs } from './ledger.js';
+import {
+  type LedgerStore,
+  RESOLVER_LEDGER_TASKS,
+  VERSION_LEDGER_TASKS,
+  hashInputs,
+  resolverLedger,
+  versionLedger,
+} from './ledger.js';
 
-/** In-memory stand-in for the version-scoped parameter store, with the same absent-key compare-and-set. */
-class FakeStore implements LedgerStore {
+/** In-memory stand-in for a parameter store, with the same absent-key compare-and-set. Each scope gets a
+ *  subclass, because the scope is what decides which ledger may be built over it. */
+abstract class FakeParams {
   readonly params = new Map<string, string>();
 
   getParam(key: string): Promise<string | undefined> {
@@ -25,11 +33,19 @@ class FakeStore implements LedgerStore {
   }
 }
 
+class FakeStore extends FakeParams implements LedgerStore<'version'> {
+  readonly ledgerScope = 'version' as const;
+}
+
+class FakeResolverStore extends FakeParams implements LedgerStore<'resolver'> {
+  readonly ledgerScope = 'resolver' as const;
+}
+
 const INPUTS = { chainId: '11155111', token: '0xtoken' };
 
-function newLedger(): { ledger: Ledger; store: FakeStore } {
+function newLedger(): { ledger: ReturnType<typeof versionLedger>; store: FakeStore } {
   const store = new FakeStore();
-  return { ledger: new Ledger(store), store };
+  return { ledger: versionLedger(store), store };
 }
 
 describe('Ledger paths', () => {
@@ -151,5 +167,31 @@ describe('hashInputs', () => {
 
   it('does not collide on concatenation-ambiguous inputs', () => {
     expect(hashInputs({ ab: 'c' })).not.toBe(hashInputs({ a: 'bc' }));
+  });
+});
+
+describe('Ledger scopes', () => {
+  it('keeps the two task sets disjoint, so no record has two homes', () => {
+    const both = VERSION_LEDGER_TASKS.filter(t => (RESOLVER_LEDGER_TASKS as readonly string[]).includes(t));
+    expect(both).toEqual([]);
+  });
+
+  // A version teardown used to iterate the resolver's task too, deleting a path under the version prefix where
+  // no such parameter has ever existed. Its own set is now the default, so it cannot reach past it.
+  it('clears only the tasks its own store holds', async () => {
+    const { ledger, store } = newLedger();
+    await ledger.claim('deploy-portal', INPUTS);
+    store.params.set('ledger/deploy-sipa-broadcaster', "not this store's to clear");
+
+    expect(await ledger.clear()).toEqual(['deploy-portal']);
+    expect(store.params.has('ledger/deploy-sipa-broadcaster')).toBe(true);
+  });
+
+  it('gives the resolver store its own single task', async () => {
+    const ledger = resolverLedger(new FakeResolverStore());
+    await (await ledger.claim('deploy-sipa-broadcaster', { rollupVersion: '4' }))!.complete({ address: '0xb' });
+
+    expect(await ledger.outputs('deploy-sipa-broadcaster')).toEqual({ address: '0xb' });
+    expect(await ledger.clear()).toEqual(['deploy-sipa-broadcaster']);
   });
 });

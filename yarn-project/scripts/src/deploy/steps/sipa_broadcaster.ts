@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
 import { hydrateProcessEnvForResolver, parseEnvFlag } from '@oxide/deploy-lib/env.js';
-import { Ledger } from '@oxide/deploy-lib/ledger.js';
+import { resolverLedger } from '@oxide/deploy-lib/ledger.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
@@ -29,7 +29,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const state = ResolverState.forEnv(env);
-  const ledger = new Ledger(state);
+  const ledger = resolverLedger(state);
 
   const [nodeUrl, recorded] = await Promise.all([state.aztecNodeUrl(), state.getSipaBroadcaster()]);
   // Read the rollup from the node, not from SSM: this step's whole correctness is the rollup identity, and no
