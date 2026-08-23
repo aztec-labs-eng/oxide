@@ -1,6 +1,7 @@
 import { approve, confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { evaluatePreconditions, formatPreconditionResults } from '@oxide/deploy-lib/preconditions.js';
+import { listStagedVersions } from '@oxide/deploy-lib/state.js';
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -263,6 +264,19 @@ async function destroy(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   assertEnvironmentDestroyAllowed(env);
   const version = parseStringFlag(argv, 'version');
+
+  // A tree destroy under a standing version orphans its fleet and relayer host, so versions this
+  // destroy will not tear down must not exist.
+  const staged = await listStagedVersions(env);
+  const leftover = staged.filter(v => v !== version);
+  if (leftover.length > 0) {
+    throw new Error(
+      `'${env}' still has staged version${leftover.length === 1 ? '' : 's'} ${leftover.join(', ')} — destroying ` +
+        `the trees underneath would orphan their fleets. Run \`oxide protocol teardown --env ${env} ` +
+        `--version <v> --complete\` for each first${version ? '' : ', or pass --version to include one here'}.`,
+    );
+  }
+
   const steps = DESTROY_SEQUENCE.filter(s => !s.perVersion || version);
   const skipped = DESTROY_SEQUENCE.filter(s => s.perVersion && !version);
 

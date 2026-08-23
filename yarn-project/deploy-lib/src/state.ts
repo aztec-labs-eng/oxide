@@ -1,5 +1,11 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  GetParametersByPathCommand,
+  PutParameterCommand,
+  SSMClient,
+} from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
@@ -854,6 +860,30 @@ export class ProtocolVersionState {
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
     };
   }
+}
+
+/**
+ * Versions whose fleet handle is set — i.e. versions with (or believed to have) standing AWS
+ * resources. Seed inputs survive teardown on purpose, so mere presence under `versions/` is not the
+ * signal; the fleet handle is.
+ */
+export async function listStagedVersions(env: Env, profile?: string): Promise<string[]> {
+  const ssm = new SSMClient({ region: DEFAULT_REGION, credentials: cliCredentialProvider(profile) });
+  const staged = new Set<string>();
+  let nextToken: string | undefined;
+  do {
+    const page = await ssm.send(
+      new GetParametersByPathCommand({ Path: `/oxide/${env}/versions`, Recursive: true, NextToken: nextToken }),
+    );
+    for (const param of page.Parameters ?? []) {
+      const match = param.Name?.match(/\/versions\/([^/]+)\/fleet$/);
+      if (match) {
+        staged.add(match[1]);
+      }
+    }
+    nextToken = page.NextToken;
+  } while (nextToken);
+  return [...staged].sort();
 }
 
 export function isParameterNotFound(err: unknown): boolean {
