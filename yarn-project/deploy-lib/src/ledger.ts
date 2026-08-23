@@ -87,9 +87,14 @@ export class Ledger<T extends LedgerTask> {
       runId: randomUUID(),
     };
 
+    // SSM has no compare-and-swap, so a re-claim deletes and re-creates with Overwrite=false; the
+    // losing racer fails on the create. Two runs deleting in lockstep can still both create in turn —
+    // that residual window is milliseconds and accepted, the broadcasts themselves serialize on the
+    // per-sender L1 lock.
     if (existing) {
-      await this.store.putParam(this.key(task), JSON.stringify(entry));
-    } else if (!(await this.store.putParamIfAbsent(this.key(task), JSON.stringify(entry)))) {
+      await this.store.deleteParam(this.key(task));
+    }
+    if (!(await this.store.putParamIfAbsent(this.key(task), JSON.stringify(entry)))) {
       throw new Error(`${task} was claimed by another run while this one was starting.`);
     }
 
