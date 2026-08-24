@@ -38,8 +38,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 211_000;
-  uint256 internal constant SWEEP_GAS_USDT = 210_000;
+  uint256 internal constant SWEEP_GAS_USDC = 224_000;
+  uint256 internal constant SWEEP_GAS_USDT = 223_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;

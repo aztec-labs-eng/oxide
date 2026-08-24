@@ -115,7 +115,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 211_000 * 1e12;
+    uint256 subsidy = 224_000 * 1e12;
     deal(address(DAI), address(sm), subsidy);
 
     _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));

@@ -49,7 +49,7 @@ pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
 // a 6% band above this value. Update this value accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 161_000;
+pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 174_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
