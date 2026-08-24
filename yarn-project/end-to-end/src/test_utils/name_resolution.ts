@@ -88,13 +88,9 @@ export async function deployResolverStack(params: {
     publicClient,
     verifierAddress,
     domainOwner.address,
-    // Resolution-only e2e: registration wiring (factory, fee beneficiary, fee token, floor, fee) is placeholder-only —
-    // the deployer address as a non-zero stand-in and zero amounts.
+    // Resolution-only e2e: the 4337 factory is a placeholder (deployer address); registration-by-deposit is not
+    // exercised, so no RegistrationTerms is deployed or blessed.
     domainOwner.address,
-    domainOwner.address,
-    domainOwner.address,
-    0n,
-    0n,
   );
   return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }

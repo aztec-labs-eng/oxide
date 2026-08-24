@@ -2,28 +2,29 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
-import {IAccountRegistry, DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
+import {IAccountRegistry} from "./interfaces/IAccountRegistry.sol";
+import {IRegistrationTerms} from "./interfaces/IRegistrationTerms.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-/// @notice The registration intent: register the name committed in `intentData` (the `registrationData` record), then
-///         route the fee to the beneficiary and the remainder to the owner's L2 recipient.
+/// @notice The registration intent: settle the name committed in `intentData` (the `registrationData` record) against
+///         the registry's payment terms, then route the fee to the beneficiary and the remainder to the owner's L2
+///         recipient.
 ///
 ///         `intentData` is the full registration record and MUST hash to this SIPA's `intentHash` (checked in the
 ///         base), so the routing keys the payer funded cannot be swapped. `proofs` carries the authorizations the
-///         registry verifies but that are not committed: `(consentSig, domainAuth, feeWaiver)`. The registry is read
-///         from the SIPA's own deposit pool, so `register` only ever reaches the registry that pool trusts. The base
-///         moves every token; `register` writes the record and deploys the account but never transfers.
+///         terms and registry verify but that are not committed: `(consentSig, DomainAuth, FeeWaiver)`, forwarded
+///         opaquely. The terms address is read from the SIPA's own deposit pool's registry, so `register` only ever
+///         reaches the terms that registry blesses. The base moves every token; the terms contract writes the record
+///         and returns the routing but never transfers.
 contract RegistrationSIPA is SIPABase {
   function _execute(address token, bytes calldata intentData, bytes calldata proofs)
     internal
     override
-    returns (Routing memory routing)
+    returns (Routing memory)
   {
-    (bytes memory consentSig, DomainAuth memory domainAuth, FeeWaiver memory feeWaiver) =
-      abi.decode(proofs, (bytes, DomainAuth, FeeWaiver));
-
-    IAccountRegistry registry = IAccountRegistry(IPoolRegistry(address(_args().depositPool)).ACCOUNT_REGISTRY());
-    (routing.feeRecipient, routing.fee, routing.remainderRecipient) =
-      registry.register(token, intentData, consentSig, domainAuth, feeWaiver);
+    address registry = IPoolRegistry(address(_args().depositPool)).ACCOUNT_REGISTRY();
+    IRegistrationTerms terms = IRegistrationTerms(IAccountRegistry(registry).registrationTerms());
+    return terms.register(token, IERC20(token).balanceOf(address(this)), intentData, proofs);
   }
 }

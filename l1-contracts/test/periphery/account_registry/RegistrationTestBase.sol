@@ -3,7 +3,8 @@ pragma solidity >=0.8.27;
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
+import {FeeWaiver} from "@periphery/interfaces/IRegistrationTerms.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -118,6 +119,20 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
+  /// @dev The fee waiver is verified by `RegistrationTerms` against its own EIP-712 domain, distinct from the
+  ///      registry's NameClaim domain above.
+  function _termsDomainSeparator() internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(
+        EIP712_DOMAIN_TYPEHASH,
+        keccak256(bytes("Oxide RegistrationTerms")),
+        keccak256(bytes("1")),
+        block.chainid,
+        address(registrationTerms)
+      )
+    );
+  }
+
   function _domainAuth(bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
     internal
     view
@@ -151,7 +166,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     returns (FeeWaiver memory)
   {
     bytes32 structHash = keccak256(abi.encode(FEE_WAIVER_TYPEHASH, nameHash, owner, nonce, deadline));
-    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _termsDomainSeparator(), structHash));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, digest);
     return FeeWaiver({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
   }

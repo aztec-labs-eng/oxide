@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {IExtendedResolver} from "@periphery/interfaces/IExtendedResolver.sol";
 import {ISupportsInterface} from "@periphery/interfaces/ISupportsInterface.sol";
 import {Errors} from "@periphery/Errors.sol";

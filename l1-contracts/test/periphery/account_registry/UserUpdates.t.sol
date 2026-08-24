@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 

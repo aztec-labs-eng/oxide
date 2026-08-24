@@ -9,31 +9,24 @@ struct DomainAuth {
   bytes signature;
 }
 
-/// @dev An operator fee waiver. `signature` is a secp256k1 EIP-712 signature by `domainOwner` over a `FeeWaiver`; an
-///      empty `signature` means "no waiver" and the registration pays the fee. Single-use per `nonce`, live until
-///      `deadline`. Separate from `DomainAuth` because a waiver flag cannot ride the NameClaim — that struct is
-///      verified in ClaimFPC's circuit.
-struct FeeWaiver {
-  uint256 nonce;
-  uint256 deadline;
-  bytes signature;
-}
-
-/// @notice The slice of `AccountRegistry` a registration SIPA calls during its sweep. Declared as a standalone
-///         interface so `RegistrationSIPA` reaches the registry without importing the registry contract, which would
-///         form a library-linking cycle (AccountRegistry -> SIPAFactory library -> SIPABase).
+/// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract
+///         (which would form a library-linking cycle: AccountRegistry -> SIPAFactory library -> SIPABase). A
+///         registration SIPA reads `registrationTerms` from the registry its deposit pool trusts; `RegistrationTerms`
+///         reads `domainOwner`/`registrationSIPAImplementation` and drives the gated `writeRegistration`.
 interface IAccountRegistry {
-  /// @notice Verify and write the registration, deploy the owner account, and return the fund routing the SIPA base
-  ///         applies: `feeRecipient`/`fee` is the registration fee to the selected beneficiary (zero when waived), and
-  ///         `remainderRecipient` is the owner's L2 recipient commitment the deposit remainder bridges to. This moves
-  ///         no tokens itself.
-  function register(
-    address token,
-    bytes calldata registrationData,
-    bytes calldata consentSig,
-    DomainAuth calldata domainAuth,
-    FeeWaiver calldata feeWaiver
-  ) external returns (address feeRecipient, uint256 fee, bytes32 remainderRecipient);
+  /// @notice The blessed `RegistrationTerms` — the only caller `writeRegistration` accepts.
+  function registrationTerms() external view returns (address);
 
-  function REGISTRATION_FEE() external view returns (uint256);
+  /// @notice The registration-intent logic contract; `RegistrationTerms` re-derives a caller SIPA's clone address
+  ///         against it to authenticate a genuine registration SIPA.
+  function registrationSIPAImplementation() external view returns (address);
+
+  /// @notice The secp256k1 key that signs NameClaims (and, off this contract, fee waivers).
+  function domainOwner() external view returns (address);
+
+  /// @notice Persist a registration: verify consent, consume the NameClaim, write the record, and deploy the owner's
+  ///         4337 account. Payment policy (fee token, floor, beneficiary, waiver) lives in `RegistrationTerms`, which
+  ///         is the only permitted caller. Moves no tokens.
+  function writeRegistration(bytes calldata registrationData, bytes calldata consentSig, DomainAuth calldata domainAuth)
+    external;
 }

@@ -6,7 +6,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
-import {DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
+import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
+import {FeeWaiver} from "./interfaces/IRegistrationTerms.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,

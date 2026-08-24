@@ -62,7 +62,8 @@ const REGISTRATION_RECORD_ABI = [
   },
 ] as const;
 
-/** The registration intent's `intentData`: `abi.encode(RegistrationRecord)`, the record `register` decodes and writes. */
+/** The registration intent's `intentData`: `abi.encode(RegistrationRecord)`; the registry writes the record and
+ *  RegistrationTerms reads its routing fields (beneficiary, remainder recipient). */
 export function encodeRegistrationRecord(record: RegistrationRecord): Hex {
   return encodeAbiParameters(REGISTRATION_RECORD_ABI, [record]);
 }

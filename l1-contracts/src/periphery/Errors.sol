@@ -84,17 +84,23 @@ library Errors {
   error AccountRegistry__ZeroFactory();
   error AccountRegistry__ZeroSIPAImplementation();
   error AccountRegistry__NotSIPAImplementation(address implementation);
-  error AccountRegistry__ZeroBeneficiary();
-  error AccountRegistry__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
-  error AccountRegistry__ZeroFeeToken();
-  error AccountRegistry__CallerNotSIPA(address caller);
-  error AccountRegistry__RegistrationDataMismatch();
-  error AccountRegistry__FeeTokenMismatch(address token, address feeToken);
   error AccountRegistry__InvalidConsent(address recovered, address owner);
-  error AccountRegistry__BalanceBelowFloor(uint256 balance, uint256 required);
-  error AccountRegistry__WaiverExpired();
-  error AccountRegistry__WaiverNonceAlreadyUsed();
-  error AccountRegistry__InvalidWaiverSignature();
+  error AccountRegistry__CallerNotRegistrationTerms(address caller);
+  error AccountRegistry__ZeroRegistrationTerms();
+
+  // ── RegistrationTerms ──
+  error RegistrationTerms__ZeroRegistry();
+  error RegistrationTerms__ZeroFeeToken();
+  error RegistrationTerms__ZeroBeneficiary();
+  error RegistrationTerms__NotDomainOwner();
+  error RegistrationTerms__CallerNotSIPA(address caller);
+  error RegistrationTerms__RegistrationDataMismatch();
+  error RegistrationTerms__FeeTokenMismatch(address token, address feeToken);
+  error RegistrationTerms__BalanceBelowFloor(uint256 balance, uint256 required);
+  error RegistrationTerms__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
+  error RegistrationTerms__WaiverExpired();
+  error RegistrationTerms__WaiverNonceAlreadyUsed();
+  error RegistrationTerms__InvalidWaiverSignature();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

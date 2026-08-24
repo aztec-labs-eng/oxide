@@ -4,14 +4,12 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// Shared fixture for AccountRegistry tests.
 ///
@@ -63,14 +61,6 @@ abstract contract AccountRegistryTestBase is Test {
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
   OxideAccountFactory internal accountFactory;
-  TestERC20 internal feeToken;
-
-  // Registration constants for the test registry: the fee token is a local TestERC20, the floor and fee are round
-  // numbers well above the pool's deposit fee. `feeBeneficiary` is the registry's initial allowlisted funder
-  // (beneficiary id 0).
-  address internal feeBeneficiary = makeAddr("fpcFunder");
-  uint256 internal constant REGISTRATION_MIN = 10 ether;
-  uint256 internal constant REGISTRATION_FEE = 1 ether;
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
@@ -97,16 +87,7 @@ abstract contract AccountRegistryTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
-    feeToken = new TestERC20("Fee", "FEE", address(this));
-    registry = new AccountRegistry(
-      verifier,
-      domainOwner,
-      accountFactory,
-      feeBeneficiary,
-      IERC20(address(feeToken)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE
-    );
+    registry = new AccountRegistry(verifier, domainOwner, accountFactory);
   }
 
   // ---------------------------------------------------------------------------
