@@ -82,6 +82,11 @@ export DEPLOYABLE
 export TF_PARALLELISM
 export TF_STATE_CONCURRENCY
 
+# Terraform's provider plugin cache is not concurrency-safe, and a wave runs its stacks' inits in
+# parallel. Children inherit the unset. A plugin_cache_dir in a CLI config file would still apply —
+# don't add one.
+unset TF_PLUGIN_CACHE_DIR
+
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
