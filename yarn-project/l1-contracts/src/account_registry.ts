@@ -124,19 +124,17 @@ export async function getUser(
   } as any)) as UserArg;
 }
 
-/** The zero `registration` — a plain deposit SIPA, committing to no name registration. */
-const PLAIN_DEPOSIT_REGISTRATION = `0x${'0'.repeat(64)}` as Hex;
-
-/** Creation args that fix a SIPA's deterministic create2 address. */
+/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
+ *  plus the pool/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
 export interface SipaDeployArgs {
-  recipientCommitment: Hex;
+  implementation: Address;
+  /** `keccak256(intentData)` — the single word the clone commits to. */
+  intentHash: Hex;
   recoveryAddress: Address;
   rollupVersion: bigint;
   depositPool: Address;
   depositFeeStore: Address;
   resweepable: boolean;
-  /** `keccak256(registrationData)` for a registration SIPA; omitted (zero) for a plain deposit. */
-  registration?: Hex;
 }
 
 export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
@@ -144,13 +142,13 @@ export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
     abi: AccountRegistryAbi,
     functionName: 'deploySIPAContract',
     args: [
-      args.recipientCommitment,
+      args.implementation,
+      args.intentHash,
       args.recoveryAddress,
       args.rollupVersion,
       args.depositPool,
       args.depositFeeStore,
       args.resweepable,
-      args.registration ?? PLAIN_DEPOSIT_REGISTRATION,
     ],
   });
 }
@@ -202,26 +200,26 @@ export async function resolveWithProof(
 export async function predictSIPA(
   publicClient: PublicClient,
   accountRegistry: Address,
-  recipientCommitment: Hex,
+  implementation: Address,
+  intentHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
   depositPool: Address,
   depositFeeStore: Address,
   resweepable: boolean,
-  registration: Hex = PLAIN_DEPOSIT_REGISTRATION,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
     args: [
-      recipientCommitment,
+      implementation,
+      intentHash,
       recoveryAddress,
       rollupVersion,
       depositPool,
       depositFeeStore,
       resweepable,
-      registration,
     ],
   } as any)) as Address;
 }

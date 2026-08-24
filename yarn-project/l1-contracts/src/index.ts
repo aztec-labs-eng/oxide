@@ -192,6 +192,17 @@ export {
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
+  EMPTY_FEE_WAIVER,
+  encodeIntentPayload,
+  decodeIntentPayload,
+  encodeDepositIntentData,
+  encodeRegistrationRecord,
+  decodeRegistrationRecord,
+  encodeRegistrationProofs,
+  decodeRegistrationProofs,
+} from './intent.js';
+export type { RegistrationRecord, RegistrationProofs } from './intent.js';
+export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,
   MAINNET_DEPOSIT_TOKENS,

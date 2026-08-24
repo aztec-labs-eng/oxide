@@ -65,8 +65,6 @@ pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_by
 pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
     sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
-pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
-
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
@@ -87,3 +85,12 @@ pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
+
+// SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
+// [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
+// payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
+// intent_payload_bytes_len]. The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with,
+// packed into 31-byte field chunks. The largest current intent is registration (~1.1KB: a 288-byte record plus
+// three signed proofs), so 40 fields (1240 bytes) leaves headroom.
+pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
+pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 40;
