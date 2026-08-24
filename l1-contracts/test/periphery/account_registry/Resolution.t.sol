@@ -74,10 +74,17 @@ contract ResolutionTest is AccountRegistryTestBase {
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
 
-  /// @dev SIPA for the canonical fixture's derived preimage under an explicit derivation state.
+  /// @dev The deposit-intent SIPA for the canonical fixture's derived preimage under an explicit derivation state. A
+  ///      CCIP resolution produces a `DepositSIPA` whose intentHash commits to the recipient commitment.
   function _sipaWith(uint256 rollupVersion, address pool, address feeStore) internal view returns (address) {
     return registry.predictSIPA(
-      FIXTURE_RECIPIENT_COMMITMENT, FIXTURE_RECOVERY_ADDRESS, rollupVersion, pool, feeStore, true, bytes32(0)
+      registry.depositSIPAImplementation(),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      FIXTURE_RECOVERY_ADDRESS,
+      rollupVersion,
+      pool,
+      feeStore,
+      true
     );
   }
 
@@ -174,29 +181,18 @@ contract ResolutionTest is AccountRegistryTestBase {
     bytes memory result = registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
     address sipa = abi.decode(result, (address));
 
-    assertEq(
-      sipa,
-      registry.predictSIPA(
-        FIXTURE_RECIPIENT_COMMITMENT,
-        FIXTURE_RECOVERY_ADDRESS,
-        ROLLUP_VERSION,
-        address(depositPool),
-        address(depositFeeStore),
-        true,
-        bytes32(0)
-      )
-    );
+    assertEq(sipa, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
 
     // The returned address is where the deposit actually lands.
     assertEq(
       registry.deploySIPAContract(
-        FIXTURE_RECIPIENT_COMMITMENT,
+        registry.depositSIPAImplementation(),
+        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
         FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
         address(depositPool),
         address(depositFeeStore),
-        true,
-        bytes32(0)
+        true
       ),
       sipa
     );
@@ -332,13 +328,13 @@ contract ResolutionTest is AccountRegistryTestBase {
 
     address twoG = 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF;
     address expected = registry.predictSIPA(
-      resolution.recipientCommitment,
+      registry.depositSIPAImplementation(),
+      keccak256(abi.encode(resolution.recipientCommitment)),
       twoG,
       ROLLUP_VERSION,
       address(depositPool),
       address(depositFeeStore),
-      true,
-      bytes32(0)
+      true
     );
     bytes memory result =
       registry.resolveWithProof(abi.encode(PROOF, _serialize(resolution), expected), abi.encode(NAME_HASH_2));

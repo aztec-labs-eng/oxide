@@ -82,6 +82,8 @@ library Errors {
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
   error AccountRegistry__ZeroFactory();
+  error AccountRegistry__ZeroSIPAImplementation();
+  error AccountRegistry__NotSIPAImplementation(address implementation);
   error AccountRegistry__ZeroBeneficiary();
   error AccountRegistry__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
   error AccountRegistry__ZeroFeeToken();
@@ -102,9 +104,7 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
-  error SIPA__RegistrationSweepRequired();
-  error SIPA__NotRegistrationSIPA();
-  error SIPA__RegistrationDataMismatch();
+  error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();

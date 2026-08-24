@@ -20,16 +20,20 @@ struct FeeWaiver {
 }
 
 /// @notice The slice of `AccountRegistry` a registration SIPA calls during its sweep. Declared as a standalone
-///         interface so `SIPA` reaches the registry without importing the registry contract, which would form a
-///         library-linking cycle (AccountRegistry -> SIPAFactory library -> SIPA).
+///         interface so `RegistrationSIPA` reaches the registry without importing the registry contract, which would
+///         form a library-linking cycle (AccountRegistry -> SIPAFactory library -> SIPABase).
 interface IAccountRegistry {
+  /// @notice Verify and write the registration, deploy the owner account, and return the fund routing the SIPA base
+  ///         applies: `feeRecipient`/`fee` is the registration fee to the selected beneficiary (zero when waived), and
+  ///         `remainderRecipient` is the owner's L2 recipient commitment the deposit remainder bridges to. This moves
+  ///         no tokens itself.
   function register(
     address token,
     bytes calldata registrationData,
     bytes calldata consentSig,
     DomainAuth calldata domainAuth,
     FeeWaiver calldata feeWaiver
-  ) external;
+  ) external returns (address feeRecipient, uint256 fee, bytes32 remainderRecipient);
 
   function REGISTRATION_FEE() external view returns (uint256);
 }

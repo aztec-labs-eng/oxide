@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
-import {SIPA} from "./SIPA.sol";
+import {SIPABase} from "./SIPABase.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -16,16 +16,16 @@ import {Errors} from "@periphery/Errors.sol";
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @dev The seven SIPA creation values (`SIPA.Args`), the funding token and amount, and the registration payload
-  ///      the sweep forwards to `register`.
+  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
+  ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
+  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`feeWaiver` are the sweep's
+  ///      revealed proofs.
   struct RegisterParams {
-    bytes32 recipientCommitment;
     address recoveryAddress;
     uint256 rollupVersion;
     address depositPool;
     address depositFeeStore;
     bool resweepable;
-    bytes32 registration;
     address token;
     uint256 amount;
     address subsidyManager;
@@ -37,22 +37,25 @@ contract RegistrationRouter {
 
   /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
   ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the registry the deposit
-  ///         pool trusts, so `register` authenticates it as its own clone.
+  ///         pool trusts, so `register` authenticates it as its own registration clone.
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
     AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
     sipa = registry.deploySIPAContract(
-      p.recipientCommitment,
+      registry.registrationSIPAImplementation(),
+      keccak256(p.registrationData),
       p.recoveryAddress,
       p.rollupVersion,
       p.depositPool,
       p.depositFeeStore,
-      p.resweepable,
-      p.registration
+      p.resweepable
     );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPA(sipa).sweep(p.token, msg.sender, p.subsidyManager, p.registrationData, p.consentSig, p.domainAuth, p.feeWaiver);
+    SIPABase(sipa)
+      .sweep(
+        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.feeWaiver)
+      );
   }
 }

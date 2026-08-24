@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth, FeeWaiver} from "@periphery/interfaces/IAccountRegistry.sol";
-import {SIPA} from "@periphery/SIPA.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
@@ -28,6 +28,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
+  // The owner's L2 recipient the deposit remainder bridges to; committed to the record, distinct from the persistent
+  // account `L2_ADDRESS`.
+  bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("recipientCommitment");
   // The registry's initial allowlisted funder (seeded as `FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
@@ -77,7 +80,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       L2_ADDRESS,
       nameResolver,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID
+      DEFAULT_BENEFICIARY_ID,
+      RECIPIENT_COMMITMENT
     );
   }
 
@@ -90,7 +94,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     uint256 rollupVersion,
     uint256 beneficiaryId
   ) internal pure returns (bytes memory) {
-    return abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId);
+    return abi.encode(
+      nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId, RECIPIENT_COMMITMENT
+    );
   }
 
   /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(registrationData, chainId, registry).
@@ -156,36 +162,49 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   // ── SIPA deployment + funding ──
 
-  function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPA) {
-    return SIPA(
+  function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
+    return SIPABase(
       accountRegistry.deploySIPAContract(
-        keccak256("recipientCommitment"),
+        accountRegistry.registrationSIPAImplementation(),
+        keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
         address(pool),
         address(feeStore),
-        true,
-        keccak256(registrationData)
+        true
       )
     );
   }
 
-  function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPA sipa) {
+  function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPABase sipa) {
     sipa = _deployRegistrationSIPA(registrationData);
     underlying.mint(address(sipa), amount);
+  }
+
+  /// @dev The registration sweep proofs: the authorizations `RegistrationSIPA` decodes and hands to `register`.
+  function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth, FeeWaiver memory feeWaiver)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encode(consentSig, domainAuth, feeWaiver);
   }
 
   /// @dev A single-external-call registration sweep, so tests keep a shallow stack and `vm.expectRevert` targets the
   ///      sweep directly.
   function _sweepRegistration(
-    SIPA sipa,
+    SIPABase sipa,
     bytes memory registrationData,
     bytes memory consentSig,
     DomainAuth memory domainAuth,
     FeeWaiver memory feeWaiver
   ) internal {
     sipa.sweep(
-      address(underlying), relayer, address(depositSubsidyManager), registrationData, consentSig, domainAuth, feeWaiver
+      address(underlying),
+      relayer,
+      address(depositSubsidyManager),
+      registrationData,
+      _regProofs(consentSig, domainAuth, feeWaiver)
     );
   }
 }

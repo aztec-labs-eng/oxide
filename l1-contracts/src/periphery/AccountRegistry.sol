@@ -5,7 +5,9 @@ import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {SIPA} from "./SIPA.sol";
+import {SIPABase} from "./SIPABase.sol";
+import {DepositSIPA} from "./DepositSIPA.sol";
+import {RegistrationSIPA} from "./RegistrationSIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {DomainAuth, FeeWaiver} from "./interfaces/IAccountRegistry.sol";
@@ -140,8 +142,15 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change) and every fee
   ///         waiver.
   address public domainOwner;
-  /// @notice Logic contract every SIPA clone delegates to.
-  address public immutable sipaImplementation;
+  /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
+  address public immutable depositSIPAImplementation;
+  /// @notice The registration-intent logic contract; a registration SIPA clones this and calls back into `register`.
+  address public immutable registrationSIPAImplementation;
+  /// @notice Intent implementations this registry blesses. Only a clone of a blessed implementation may be deployed
+  ///         here or pass `isRegistrySIPA` — the gate the deposit-subsidy farm protection relies on, since an
+  ///         unaudited implementation could sweep more cheaply than the modeled gas floor. Add-only via governance.
+  mapping(address implementation => bool) public isSIPAImplementation;
+  address[] private sipaImplementations;
 
   /// @notice The 4337 account factory whose `predictAccountAddress` maps a bootstrap key to its owner account. This
   ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
@@ -167,6 +176,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   event FeeWaived(address indexed owner, bytes32 indexed nameHash, uint256 nonce, uint256 deadline);
   event BeneficiaryAdded(uint256 indexed beneficiaryId, address indexed beneficiary);
+  event SIPAImplementationAdded(address indexed implementation);
 
   constructor(
     IVerifier _verifier,
@@ -181,7 +191,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     require(address(_feeToken) != address(0), Errors.AccountRegistry__ZeroFeeToken());
     verifier = _verifier;
     domainOwner = _domainOwner;
-    sipaImplementation = address(new SIPA());
+    depositSIPAImplementation = address(new DepositSIPA());
+    registrationSIPAImplementation = address(new RegistrationSIPA());
+    _addSIPAImplementation(depositSIPAImplementation);
+    _addSIPAImplementation(registrationSIPAImplementation);
     FACTORY = _factory;
     FEE_TOKEN = _feeToken;
     REGISTRATION_MIN = _registrationMin;
@@ -213,6 +226,48 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     beneficiaryId = nextBeneficiaryId++;
     beneficiaries[beneficiaryId] = beneficiary;
     emit BeneficiaryAdded(beneficiaryId, beneficiary);
+  }
+
+  // ---------------------------------------------------------------------------
+  // SIPA implementation allowlist
+  // ---------------------------------------------------------------------------
+
+  /// @notice Bless an intent implementation so its clones may be deployed and authenticated here. Domain-owner gated
+  ///         and add-only: a SIPA address commits to its implementation and the farm protection trusts the blessed
+  ///         set, so an entry is never removed. A new intent ships its `XxxSIPA` and is added here.
+  function addSIPAImplementation(address implementation) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    _addSIPAImplementation(implementation);
+  }
+
+  function _addSIPAImplementation(address implementation) internal {
+    require(implementation != address(0), Errors.AccountRegistry__ZeroSIPAImplementation());
+    if (isSIPAImplementation[implementation]) return;
+    isSIPAImplementation[implementation] = true;
+    sipaImplementations.push(implementation);
+    emit SIPAImplementationAdded(implementation);
+  }
+
+  /// @notice True when `caller` is a SIPA clone this registry deployed of a blessed implementation. The Pool gates
+  ///         `relayedDeposit` on this so only a genuine registry SIPA can trigger a deposit subsidy. The check
+  ///         re-derives the caller's address from its own code and args: a byte-identical clone from another deployer
+  ///         lands elsewhere, so the caller cannot fake it.
+  function isRegistrySIPA(address caller) public view returns (bool) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < 45 || codeLength > 24_576) return false;
+    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
+    uint256 count = sipaImplementations.length;
+    for (uint256 i = 0; i < count; i++) {
+      if (
+        caller
+          == Clones.predictDeterministicAddressWithImmutableArgs(
+            sipaImplementations[i], cloneArgs, bytes32(0), address(this)
+          )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -294,17 +349,16 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     address sipa = SIPAFactory.computeSIPA(
-      sipaImplementation,
-      resolution.recipientCommitment,
+      depositSIPAImplementation,
+      // A deposit intent commits to its recipient: intentHash = keccak256(abi.encode(recipientCommitment)).
+      keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
       address(resolver.depositFeeStore),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
-      true,
-      // CCIP resolutions are plain deposits, never registrations.
-      bytes32(0)
+      true
     );
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
@@ -378,44 +432,33 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
 
   function predictSIPA(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore,
-    bool resweepable,
-    bytes32 registration
+    bool resweepable
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation,
-      recipientCommitment,
-      recoveryAddress,
-      rollupVersion,
-      depositPool,
-      depositFeeStore,
-      resweepable,
-      registration
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
+  /// @notice Deploy a SIPA clone of a blessed `implementation`. Gated to the blessed set so an unaudited
+  ///         implementation cannot be cloned here and used to farm the deposit subsidy.
   function deploySIPAContract(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore,
-    bool resweepable,
-    bytes32 registration
+    bool resweepable
   ) external returns (address) {
+    require(isSIPAImplementation[implementation], Errors.AccountRegistry__NotSIPAImplementation(implementation));
     return SIPAFactory.deploy(
-      sipaImplementation,
-      recipientCommitment,
-      recoveryAddress,
-      rollupVersion,
-      depositPool,
-      depositFeeStore,
-      resweepable,
-      registration
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
@@ -444,11 +487,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // Registration by deposit
   // ---------------------------------------------------------------------------
 
-  /// @dev The full record a registration SIPA commits to, ABI-encoded as `registrationData` in this exact field
-  ///      order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name resolve for inbound
-  ///      payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` selects the allowlisted
-  ///      funder the fee flows to; committing it to the record binds it to the SIPA address and the consent signature,
-  ///      so a relayer cannot redirect the fee.
+  /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
+  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name
+  ///      resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` selects
+  ///      the allowlisted funder the fee flows to; committing it binds it to the SIPA address and the consent
+  ///      signature, so a relayer cannot redirect the fee. `recipientCommitment` is the owner's L2 recipient the
+  ///      deposit remainder bridges to; `register` returns it so the SIPA base routes the remainder there.
   struct RegistrationRecord {
     bytes32 nameHash;
     address owner;
@@ -457,19 +501,21 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     address resolver;
     uint256 rollupVersion;
     uint256 beneficiaryId;
+    bytes32 recipientCommitment;
   }
 
-  /// @notice Register a name from a funded registration SIPA. Only a registry-deployed SIPA clone whose
-  ///         `registration` commits to `registrationData` may call this, so the routing keys the payer funded cannot
-  ///         be swapped for a different address. Writes the whole record, so the name resolves immediately.
+  /// @notice Register a name from a funded registration SIPA and return the fund routing the SIPA base applies. Only a
+  ///         registration SIPA clone whose `intentHash` commits to `registrationData` may call this, so the routing
+  ///         keys the payer funded cannot be swapped for a different address. Writes the whole record, so the name
+  ///         resolves immediately. Moves no tokens: the base transfers the returned fee and bridges the remainder.
   function register(
     address token,
     bytes calldata registrationData,
     bytes calldata consentSig,
     DomainAuth calldata domainAuth,
     FeeWaiver calldata feeWaiver
-  ) external {
-    // 1. The caller is a registry-deployed SIPA clone whose `registration` == keccak256(registrationData).
+  ) external returns (address feeRecipient, uint256 fee, bytes32 remainderRecipient) {
+    // 1. The caller is a registration SIPA clone whose `intentHash` == keccak256(registrationData).
     _requireRegistrationSIPA(msg.sender, registrationData);
 
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
@@ -490,16 +536,16 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     require(users[r.owner].nameHash == bytes32(0), Errors.AccountRegistry__UserAlreadyExists());
     _isValidPublicKey(r.publicKey);
 
-    // 5 + 6. A valid waiver drops the fee from both the floor and the transfer; the bridge minimum still applies. The
-    //    fee flows to the allowlisted beneficiary the signed record selects, so a relayer cannot redirect it.
-    uint256 fee = _consumeFeeWaiverIfPresent(r.nameHash, r.owner, feeWaiver) ? 0 : REGISTRATION_FEE;
+    // 5 + 6. A valid waiver drops the fee from both the floor and the routing; the bridge minimum still applies. The
+    //    fee is routed to the allowlisted beneficiary the signed record selects, so a relayer cannot redirect it. The
+    //    base performs the transfer from the returned routing; this only checks the floor and resolves the recipient.
+    fee = _consumeFeeWaiverIfPresent(r.nameHash, r.owner, feeWaiver) ? 0 : REGISTRATION_FEE;
     uint256 balance = FEE_TOKEN.balanceOf(msg.sender);
     uint256 floor = REGISTRATION_MIN + fee;
     require(balance >= floor, Errors.AccountRegistry__BalanceBelowFloor(balance, floor));
     if (fee > 0) {
-      address beneficiary = beneficiaries[r.beneficiaryId];
-      require(beneficiary != address(0), Errors.AccountRegistry__BeneficiaryNotAllowlisted(r.beneficiaryId));
-      FEE_TOKEN.safeTransferFrom(msg.sender, beneficiary, fee);
+      feeRecipient = beneficiaries[r.beneficiaryId];
+      require(feeRecipient != address(0), Errors.AccountRegistry__BeneficiaryNotAllowlisted(r.beneficiaryId));
     }
 
     // 8. Consume the claim: deadline, nonce burn, domain-owner signature, and the NameClaimed event, on-chain forever.
@@ -513,6 +559,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     if (r.owner.code.length == 0) {
       FACTORY.deploy(bootstrapKey);
     }
+
+    // The base bridges the remainder to the owner's L2 recipient the payer committed to in the record.
+    remainderRecipient = r.recipientCommitment;
   }
 
   /// @dev The consent digest: `keccak256(registrationData, chainId, registryAddress)`. Binding the chain and this
@@ -521,10 +570,11 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return keccak256(abi.encode(registrationData, block.chainid, address(this)));
   }
 
-  /// @dev Rejects any caller that is not a SIPA clone this registry deployed, then binds `registrationData` to that
-  ///      clone by re-deriving its address from its own code and matching `registration`. The address re-derivation
-  ///      is the same trust anchor `Pool._requireSIPACaller` uses: a byte-identical clone from another deployer lands
-  ///      at a different address, so the caller cannot fake it.
+  /// @dev Rejects any caller that is not a registration SIPA clone this registry deployed, then binds
+  ///      `registrationData` to that clone by re-deriving its address from its own code and matching `intentHash`.
+  ///      Re-deriving specifically against `registrationSIPAImplementation` rejects a clone of any other intent: only
+  ///      a registration SIPA registers. A byte-identical clone from another deployer lands at a different address, so
+  ///      the caller cannot fake it.
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
     uint256 codeLength = caller.code.length;
     require(codeLength >= 45 && codeLength <= 24_576, Errors.AccountRegistry__CallerNotSIPA(caller));
@@ -532,12 +582,12 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     require(
       caller
         == Clones.predictDeterministicAddressWithImmutableArgs(
-          sipaImplementation, cloneArgs, bytes32(0), address(this)
+          registrationSIPAImplementation, cloneArgs, bytes32(0), address(this)
         ),
       Errors.AccountRegistry__CallerNotSIPA(caller)
     );
-    SIPA.Args memory args = abi.decode(cloneArgs, (SIPA.Args));
-    require(args.registration == keccak256(registrationData), Errors.AccountRegistry__RegistrationDataMismatch());
+    SIPABase.Args memory args = abi.decode(cloneArgs, (SIPABase.Args));
+    require(args.intentHash == keccak256(registrationData), Errors.AccountRegistry__RegistrationDataMismatch());
   }
 
   /// @dev Verifies and consumes an operator fee waiver over `(nameHash, owner)` if one is present; an empty

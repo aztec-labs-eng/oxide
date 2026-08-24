@@ -8,7 +8,8 @@ import {Clones} from "@oz/proxy/Clones.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
-import {SIPA} from "@periphery/SIPA.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -43,12 +44,18 @@ contract MockDepositPortal is IOxidePortalDeposit {
   }
 }
 
-/// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and
-///      forwards it to the portal, mirroring `Pool.relayedDeposit`. `rollupVersion` is fixed at
-///      construction so the SIPA's version check can be exercised without standing up a real rollup.
+/// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and forwards it to the
+///      portal, mirroring `Pool.relayedDeposit`. It records every `relayedDeposit` argument so the equivalence gate can
+///      assert the deposit intent routes exactly as a plain sweep would. `rollupVersion` is fixed at construction so
+///      the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositPool is IDepositPool {
   IOxidePortalDeposit internal immutable PORTAL;
   uint256 internal immutable VERSION;
+
+  address public lastRelayer;
+  address public lastSubsidyManager;
+  address public lastFeeStore;
+  address public lastToken;
 
   constructor(IOxidePortalDeposit _portal, uint256 _version) {
     PORTAL = _portal;
@@ -61,24 +68,26 @@ contract MockDepositPool is IDepositPool {
 
   function relayedDeposit(
     address token,
-    address,
-    /* relayer */
+    address relayer,
     uint256 amount,
     bytes32 recipientCommitment,
-    address,
-    address
-  )
-    external
-    override
-    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
-  {
+    address subsidyManager,
+    address feeStore
+  ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
+    lastRelayer = relayer;
+    lastSubsidyManager = subsidyManager;
+    lastFeeStore = feeStore;
+    lastToken = token;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
     (key, index, forwardedAmount) = PORTAL.deposit(recipientCommitment, amount);
   }
 }
 
-contract SIPATest is Test {
+/// @notice The deposit intent (`DepositSIPA`) and the shared `SIPABase` custody/recovery. The equivalence gate proves a
+///         deposit sweep is behaviorally the old plain sweep: the whole balance bridges to the recipient with zero fee,
+///         same routing, same event, same balances.
+contract DepositSIPATest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
@@ -86,7 +95,8 @@ contract SIPATest is Test {
   TestERC20 internal token;
   MockDepositPool internal pool;
   MockDepositPortal internal portal;
-  SIPA internal implementation;
+  DepositSIPA internal implementation;
+  address internal feeStore = makeAddr("feeStore");
 
   address internal relayer = makeAddr("relayer");
   address internal subsidyManager = makeAddr("subsidyManager");
@@ -95,77 +105,112 @@ contract SIPATest is Test {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
     pool = new MockDepositPool(portal, ROLLUP_VERSION);
-    implementation = new SIPA();
+    implementation = new DepositSIPA();
   }
 
-  function _deploy(address recoveryAddress) internal returns (SIPA) {
+  /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
+  function _intentData(bytes32 recipientCommitment) internal pure returns (bytes memory) {
+    return abi.encode(recipientCommitment);
+  }
+
+  function _deploy(address recoveryAddress) internal returns (DepositSIPA) {
     return _deployWithPool(recoveryAddress, pool);
   }
 
-  function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (SIPA) {
+  function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (DepositSIPA) {
     return _deployWithArgs(recoveryAddress, pool_, true);
   }
 
-  function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable) internal returns (SIPA) {
+  function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable)
+    internal
+    returns (DepositSIPA)
+  {
     bytes memory args = abi.encode(
-      RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"), resweepable, bytes32(0)
+      SIPABase.Args({
+        intentHash: keccak256(_intentData(RECIPIENT_HASH)),
+        recoveryAddress: recoveryAddress,
+        rollupVersion: ROLLUP_VERSION,
+        depositPool: IDepositPool(address(pool_)),
+        depositFeeStore: feeStore,
+        resweepable: resweepable
+      })
     );
-    return SIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
+    return DepositSIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }
 
-  function test_sweepForwardsFullBalanceToPortal() public {
-    SIPA deposit = _deploy(makeAddr("recovery"));
+  function _sweep(DepositSIPA deposit) internal {
+    deposit.sweep(address(token), relayer, subsidyManager, _intentData(RECIPIENT_HASH), "");
+  }
+
+  // ── equivalence gate: a deposit intent sweeps identically to the plain forward ──
+
+  function test_depositSweepIsEquivalentToPlainForward() public {
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectEmit(true, true, true, true, address(deposit));
-    emit SIPA.Sweep(0, DEPOSIT_AMOUNT);
+    emit SIPABase.Sweep(0, DEPOSIT_AMOUNT);
 
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
 
-    // The whole balance reached the portal addressed by the recipient commitment; nothing lingers in the
-    // deposit or the pool (bare forwarder keeps no fee).
+    // Same recipient routing: the whole balance reached the portal addressed by the recipient commitment, zero fee.
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
+    // Same passthrough of relayer / subsidy manager / fee store / token as a plain sweep.
+    assertEq(pool.lastRelayer(), relayer);
+    assertEq(pool.lastSubsidyManager(), subsidyManager);
+    assertEq(pool.lastFeeStore(), feeStore);
+    assertEq(pool.lastToken(), address(token));
+    // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
     assertEq(token.balanceOf(address(pool)), 0);
   }
 
+  function test_sweepRevertsOnIntentDataMismatch() public {
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    // intentData that does not hash to the committed intentHash is rejected before any funds move.
+    vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
+    deposit.sweep(address(token), relayer, subsidyManager, _intentData(keccak256("other")), "");
+  }
+
   function test_sweepRevertsOnEmptyBalance() public {
-    SIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
   }
 
   function test_resweepableSweepsTwice() public {
-    SIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
 
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
 
     assertEq(portal.escrowed(), 2 * DEPOSIT_AMOUNT);
     assertFalse(deposit.swept());
   }
 
   function test_nonResweepableSecondSweepReverts() public {
-    SIPA deposit = _deployWithArgs(makeAddr("recovery"), pool, false);
+    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), pool, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
     assertTrue(deposit.swept());
 
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     vm.expectRevert(Errors.SIPA__AlreadySwept.selector);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
   }
 
   // The sweep gate does not block recovery: funds stranded after a non-resweepable sweep stay recoverable.
   function test_nonResweepableRecoverAfterSweep() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deployWithArgs(recovery, pool, false);
+    DepositSIPA deposit = _deployWithArgs(recovery, pool, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
 
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     address target = makeAddr("target");
@@ -179,25 +224,25 @@ contract SIPATest is Test {
   function test_sweepRevertsOnRollupVersionMismatch() public {
     MockDepositPool otherPool = new MockDepositPool(portal, ROLLUP_VERSION + 1);
 
-    SIPA deposit = _deployWithPool(makeAddr("recovery"), otherPool);
+    DepositSIPA deposit = _deployWithPool(makeAddr("recovery"), otherPool);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
-    deposit.sweep(address(token), relayer, subsidyManager);
+    _sweep(deposit);
   }
 
   // The bare implementation has no immutable args and must stay inert.
   function test_implementationRevertsAsNotClone() public {
     vm.expectRevert(Errors.SIPA__NotClone.selector);
-    implementation.sweep(address(token), relayer, subsidyManager);
+    implementation.sweep(address(token), relayer, subsidyManager, _intentData(RECIPIENT_HASH), "");
 
     vm.expectRevert(Errors.SIPA__NotClone.selector);
-    implementation.recipientCommitment();
+    implementation.intentHash();
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deploy(recovery);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -213,7 +258,7 @@ contract SIPATest is Test {
 
   function test_recoverERC20RevertsOnReusedNonce() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deploy(recovery);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -228,7 +273,7 @@ contract SIPATest is Test {
   }
 
   function test_recoverERC20RevertsOnWrongSigner() public {
-    SIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");
@@ -242,7 +287,7 @@ contract SIPATest is Test {
 
   function test_recoverETHTransfersBalanceToTarget() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deploy(recovery);
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -258,7 +303,7 @@ contract SIPATest is Test {
 
   function test_recoverETHRevertsOnEmptyBalance() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deploy(recovery);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
@@ -270,7 +315,7 @@ contract SIPATest is Test {
 
   function test_recoverETHRevertsOnReusedNonce() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    SIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deploy(recovery);
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -285,7 +330,7 @@ contract SIPATest is Test {
   }
 
   function test_recoverETHRevertsOnWrongSigner() public {
-    SIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(makeAddr("recovery"));
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");

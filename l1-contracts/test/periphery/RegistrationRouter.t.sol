@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "@test/periphery/account_registry/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The permissionless one-transaction registration helper: it pulls the caller's tokens, deploys the
@@ -28,13 +29,11 @@ contract RegistrationRouterTest is RegistrationTestBase {
     internal
     returns (RegistrationRouter.RegisterParams memory p)
   {
-    p.recipientCommitment = keccak256("recipientCommitment");
     p.recoveryAddress = makeAddr("recovery");
     p.rollupVersion = ROLLUP_VERSION;
     p.depositPool = address(pool);
     p.depositFeeStore = address(feeStore);
     p.resweepable = true;
-    p.registration = keccak256(registrationData);
     p.token = address(underlying);
     p.amount = amount;
     p.subsidyManager = address(depositSubsidyManager);
@@ -95,14 +94,15 @@ contract RegistrationRouterTest is RegistrationTestBase {
     router.register(p);
   }
 
-  function test_routerDoesNotBypassRegistrationCommitment() external {
-    // If the committed `registration` does not match the registrationData, the SIPA sweep rejects it.
+  function test_routerCommitsSIPAToRegistrationData() external {
+    // The router derives the intent commitment from the registrationData itself, so the deployed SIPA is bound to the
+    // exact record it sweeps — the registry authenticates it on that basis.
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
-    p.registration = keccak256("unrelated");
 
     vm.prank(caller);
-    vm.expectRevert(Errors.SIPA__RegistrationDataMismatch.selector);
-    router.register(p);
+    address sipa = router.register(p);
+
+    assertEq(SIPABase(sipa).intentHash(), keccak256(registrationData));
   }
 }
