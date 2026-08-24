@@ -145,7 +145,9 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:fleet-launch',
-    ['protocol:enclave-fleet'],
+    // env:uniswap-pool is not a data dependency: both nodes broadcast from the protocol deployer,
+    // and a shared wave would race its nonce (fee-juice bridge + PCR0 approval vs the pool txs).
+    ['protocol:enclave-fleet', 'env:uniswap-pool'],
     'protocol deploy --only fleet-launch',
     TEARDOWN,
     'yes',

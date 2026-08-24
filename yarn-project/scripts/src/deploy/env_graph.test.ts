@@ -91,6 +91,28 @@ describe('the environment graph', () => {
     expect(fundSubsidies.needs).toContain('protocol:l2-contracts');
   });
 
+  it('never puts two protocol-deployer broadcasters in one wave — they would race the nonce', () => {
+    // Every node whose command sends an L1 transaction from the protocol deployer key. fleet-launch
+    // is on the list for its fee-juice bridge and PCR0 approval, smoke for its mint + deposit.
+    const broadcasters = new Set([
+      'protocol:root-contracts',
+      'protocol:portal-contracts',
+      'protocol:l2-contracts',
+      'protocol:fund-subsidies',
+      'protocol:fleet-launch',
+      'protocol:smoke',
+      'env:uniswap-pool',
+      'env:fund-fpc',
+    ]);
+    for (const id of broadcasters) {
+      expect(ENV_GRAPH.some(n => n.id === id)).toBe(true);
+    }
+    for (const wave of wavesOf(ENV_GRAPH)) {
+      const signing = wave.filter(n => broadcasters.has(n.id)).map(n => n.id);
+      expect(signing.length).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('renders a command with the environment and version in it, not placeholders', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
     expect(byId.get('protocol:portal-contracts')!.commandFor('dev', 'v1')).toBe(
