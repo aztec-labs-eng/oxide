@@ -25,6 +25,20 @@ export async function teardown(args: readonly string[]): Promise<void> {
     banner: env => `oxide protocol teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
+  // A pending fee-juice claim is bridged funds whose only spend path is the stored claim secret, and
+  // its L1→L2 message names an L2 account this teardown clears — the next deploy would resume the
+  // claim for a fresh account and wedge on the recipient mismatch.
+  for (const role of ['operator', 'resolver'] as const) {
+    const claims = state.claimStore(role);
+    if (await claims.get()) {
+      throw new Error(
+        `'${a.version}' has a pending fee-juice claim at ${claims.location}. Claim it first ` +
+          `(deploy:ensure-l2-account --env ${state.env} --version ${a.version} --role ${role}), or delete the ` +
+          'parameter to abandon the bridged funds, then re-run teardown. Nothing was destroyed.',
+      );
+    }
+  }
+
   const fleet = await state.getFleet();
   const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
