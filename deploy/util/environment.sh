@@ -41,7 +41,6 @@ oxide::environment_json() {
     | if (.lifecycle.ephemeral | type) != "boolean" or (.lifecycle.allow_automated_destroy | type) != "boolean" then fail("lifecycle fields must be boolean") else . end
     | if (.lifecycle.allow_automated_destroy and (.lifecycle.ephemeral | not)) then fail("automated destroy requires ephemeral lifecycle") else . end
     | if (.chain.l1_chain_id | type) != "string" or (.chain.l1_chain_id | test("^[0-9]+$") | not) then fail("chain.l1_chain_id is invalid") else . end
-    | if (.network_access.allowed_ssh_cidr | cidr | not) then fail("network_access.allowed_ssh_cidr is invalid") else . end
     | if (.network_access.account_public_cidr | cidr | not) then fail("network_access.account_public_cidr is invalid") else . end
     | if (.public_edge.enabled | type) != "boolean" then fail("public_edge.enabled must be boolean") else . end
     | if ((.public_edge.enabled == false and (.public_edge.incomplete_reason // "") != "") | not) and .aws.organization_id == null then fail("aws.organization_id is required") else . end
@@ -112,7 +111,6 @@ oxide::terraform_environment_json() {
           organization_id: $e.aws.organization_id,
           key_step_up_mechanism: $e.key_policy.step_up_mechanism,
           ephemeral: $e.lifecycle.ephemeral,
-          allowed_ssh_cidr: $e.network_access.allowed_ssh_cidr,
           account_public_cidr: $e.network_access.account_public_cidr,
           geo_blocked_countries: []
         }

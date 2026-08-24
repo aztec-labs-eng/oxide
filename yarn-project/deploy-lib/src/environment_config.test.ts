@@ -21,7 +21,7 @@ describe('canonical environment contract', () => {
   it('parses the checked-in contract and exposes its data-defined allow-list', () => {
     expect(supportedEnvironments()).toEqual(['dev', 'prod', 'staging']);
     expect(environmentFor('staging').tier).toBe('testnet');
-    expect(environmentFor('staging').aws.account_id).toBe('469938015483');
+    expect(environmentFor('staging').aws.account_id).toBe('936303389581');
     expect(() => environmentFor('preview')).toThrow(/not supported/);
   });
 
@@ -68,7 +68,7 @@ describe('canonical environment contract', () => {
     expect(() => parseEnvironmentContract(stringify(duplicate))).toThrow(/operators must be unique/);
 
     const crossAccount = structuredClone(document);
-    crossAccount.environments.staging!.aws.operator_principal_arns = [operator.replace('469938015483', '936303389581')];
+    crossAccount.environments.staging!.aws.operator_principal_arns = [operator.replace('936303389581', '000000000000')];
     expect(() => parseEnvironmentContract(stringify(crossAccount))).toThrow(/operator account mismatch/);
   });
 
@@ -80,7 +80,7 @@ describe('canonical environment contract', () => {
 
   it('rejects malformed CIDRs and undeclared contract fields', () => {
     const malformedCidr = structuredClone(environmentContract());
-    malformedCidr.environments.staging!.network_access.allowed_ssh_cidr = '999.0.0.1/32';
+    malformedCidr.environments.staging!.network_access.account_public_cidr = '999.0.0.1/32';
     expect(() => parseEnvironmentContract(stringify(malformedCidr))).toThrow(/IPv4 CIDR/);
 
     const withUnknownField = JSON.parse(JSON.stringify(environmentContract())) as Record<string, unknown>;

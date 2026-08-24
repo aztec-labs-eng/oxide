@@ -14,7 +14,7 @@ terraform {
 #   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command
 #     + ECR read for the image pull),
 #   - the security group (account-service port public via the host's stable EIP,
-#     resolver-service port from CloudFront origin ranges only, plus SSH + egress),
+#     resolver-service port from CloudFront origin ranges only, plus egress),
 #   - a launch template (Docker + Node, IMDSv2, encrypted root volume).
 #
 # so the deploy role needs only `RunInstances` + a scoped `iam:PassRole` on the
@@ -128,8 +128,8 @@ resource "aws_iam_role_policy" "host_stage_env" {
 # account-service is reached directly on its port via the host's stable EIP — a
 # testnet-only posture: it verifies nothing and its signatures cost nothing on
 # Sepolia. resolver-service sits behind CloudFront (which is pointed at the host's
-# public DNS), so its port admits only CloudFront's origin-facing ranges. SSH is
-# key-only.
+# public DNS), so its port admits only CloudFront's origin-facing ranges. Host
+# administration and deployment use SSM; the host has no inbound SSH path.
 
 # AWS publishes the CloudFront origin-facing source ranges as a managed prefix
 # list; the resolver-port ingress is scoped to it so there is no bypass of the
@@ -140,21 +140,11 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
 
 resource "aws_security_group" "this" {
   name        = "oxide-${var.name}-host"
-  description = "oxide-${var.name}: account-service public, resolver-service from CloudFront, SSH."
+  description = "oxide-${var.name}: account-service public, resolver-service from CloudFront, SSM-managed."
   vpc_id      = var.vpc_id
   tags = merge(var.tags, {
     Name = "oxide-${var.name}-host"
   })
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  # checkov:skip=CKV_AWS_24:SSH is key-only; production-like environments override this default.
-  security_group_id = aws_security_group.this.id
-  description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
-  ip_protocol       = "tcp"
-  from_port         = 22
-  to_port           = 22
-  cidr_ipv4         = var.allowed_ssh_cidr
 }
 
 resource "aws_vpc_security_group_ingress_rule" "account_public" {
@@ -216,7 +206,6 @@ resource "aws_launch_template" "this" {
 
   image_id      = local.ami_id
   instance_type = var.instance_type
-  key_name      = var.key_name
 
   iam_instance_profile {
     arn = aws_iam_instance_profile.this.arn

@@ -10,7 +10,6 @@ schema_version: 1
 bootstrap:
   state_key_prefix: oxide-world
   layout: roots
-  ec2_key_stack: null
 
   apply:
     - name: wave pre (env substrate)

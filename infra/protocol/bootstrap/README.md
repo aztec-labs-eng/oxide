@@ -54,8 +54,7 @@ export AWS_PROFILE=oxide
 ```
 
 The state bucket and signing keys remain. Ephemeral roots may delete data without recovery waits or
-final snapshots. KMS deletion retains AWS’s waiting period. Owned local EC2 keys are renamed with a
-`.destroyed.<timestamp>` suffix.
+final snapshots. KMS deletion retains AWS’s waiting period.
 
 Terraform creates secret slots, not operator material. Seed secrets and the initial manifest after a
 fresh bootstrap. Runtime deploys own version-scoped SSM values.

@@ -98,10 +98,6 @@ oxide::terraform_environment_json "$ENV_NAME" "$DEPLOYABLE" > "$TFVARS" \
   || die "no resolved ${DEPLOYABLE} bootstrap inputs for '${ENV_NAME}' in infra/environments.yaml."
 EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
 
-EC2_KEY_STACK="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.ec2_key_stack // ""')"
-EC2_KEY=""
-[ -z "$EC2_KEY_STACK" ] || EC2_KEY="oxide-${DEPLOYABLE}-${ENV_NAME}"
-
 if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
   && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to environments with lifecycle.ephemeral: true in infra/environments.yaml."
@@ -155,61 +151,6 @@ confirm_direct_action() {
   fi
 }
 
-ensure_ec2_key_pair() {
-  if [ -z "$EC2_KEY_STACK" ] || [ "$STACK" != "$EC2_KEY_STACK" ]; then
-    return 0
-  fi
-
-  if aws ec2 describe-key-pairs --key-names "$EC2_KEY" >/dev/null 2>&1; then
-    echo "[$STACK] key pair ${EC2_KEY}: exists"
-    return
-  fi
-
-  local pem="$HOME/.ssh/${EC2_KEY}.pem"
-  [ ! -e "$pem" ] \
-    || die "key pair ${EC2_KEY} is missing in AWS but ${pem} already exists locally; resolve by hand to avoid clobbering it."
-
-  mkdir -p "$HOME/.ssh"
-  aws ec2 create-key-pair \
-    --key-name "$EC2_KEY" \
-    --tag-specifications "ResourceType=key-pair,Tags=[{Key=oxide:bootstrap-owned,Value=true},{Key=oxide:env,Value=${ENV_NAME}}]" \
-    --query KeyMaterial \
-    --output text > "$pem"
-  chmod 600 "$pem"
-  echo "[$STACK] key pair ${EC2_KEY}: created, private key at ${pem}"
-}
-
-remove_owned_ec2_key_pair() {
-  if [ -z "$EC2_KEY_STACK" ] || [ "$STACK" != "$EC2_KEY_STACK" ]; then
-    return 0
-  fi
-
-  local owned_count
-  owned_count="$(aws ec2 describe-key-pairs \
-    --key-names "$EC2_KEY" \
-    --filters \
-      "Name=tag:oxide:bootstrap-owned,Values=true" \
-      "Name=tag:oxide:env,Values=${ENV_NAME}" \
-    --query 'length(KeyPairs)' \
-    --output text 2>/dev/null || true)"
-
-  if [ "$owned_count" != "1" ]; then
-    echo "[$STACK] key pair ${EC2_KEY}: absent or not bootstrap-owned; preserving"
-    return 0
-  fi
-
-  aws ec2 delete-key-pair --key-name "$EC2_KEY"
-  echo "[$STACK] key pair ${EC2_KEY}: deleted"
-
-  local pem="$HOME/.ssh/${EC2_KEY}.pem"
-  if [ -f "$pem" ]; then
-    local backup
-    backup="${pem}.destroyed.$(date -u +%Y%m%dT%H%M%SZ)"
-    mv "$pem" "$backup"
-    echo "[$STACK] local private key retained at ${backup}"
-  fi
-}
-
 case "$ACTION" in
   plan)
     rm -f "$PLAN_FILE"
@@ -234,8 +175,6 @@ case "$ACTION" in
     [ -f "$PLAN_FILE" ] || die "saved plan not found for $STACK; run plan first."
 
     confirm_direct_action apply
-    ensure_ec2_key_pair
-
     echo "[$STACK] apply (parallelism ${TF_PARALLELISM})"
     if ! (
       cd "$STACK_DIR"
@@ -289,7 +228,6 @@ case "$ACTION" in
       die "destroy failed for $STACK; state may have changed, so a fresh destroy plan is required."
     fi
 
-    remove_owned_ec2_key_pair
     rm -f "$DESTROY_PLAN_FILE"
     ;;
 esac

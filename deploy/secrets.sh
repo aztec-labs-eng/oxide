@@ -122,6 +122,14 @@ if seeds world; then
 fi
 
 if seeds protocol; then
+  # The registrar pays gas for permissionless fleet registration and holds no authority. Keep its
+  # EOA in the dedicated Secrets Manager slot when the environment does not provision a native key.
+  if aws ssm get-parameter --name "/oxide/${ENV_NAME}/keys/tee-registrar/arn" >/dev/null 2>&1; then
+    echo "  keep  tee-registrar KMS signer"
+  else
+    generate tee-registrar-key "fund"
+  fi
+
   MANIFEST_BUCKET="oxide-env-manifest-${ENV_NAME}-${ACCOUNT_ID}"
   if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "${ENV_NAME}.json" >/dev/null 2>&1; then
     echo "  keep  s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"

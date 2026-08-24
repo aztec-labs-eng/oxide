@@ -3,7 +3,6 @@ schema_version: 1
 bootstrap:
   state_key_prefix: oxide-relayer
   layout: flat
-  ec2_key_stack: null
 
   apply:
     - name: relayer bootstrap

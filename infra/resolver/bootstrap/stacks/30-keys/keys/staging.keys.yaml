@@ -2,9 +2,11 @@
 version: 1
 project: oxide
 
+# This registry provisions native KMS signing keys only. Runtime scalar material is generated or
+# seeded through the resolver's Secrets Manager slots and per-version encrypted SSM paths.
 signers:
   - id: ops
-    sso_role_arns: ["arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178"]
+    sso_role_arns: ["arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2"]
     users: ["randy@aztec-labs.com"]
 
 keys:
@@ -21,7 +23,7 @@ keys:
       name: oxide-staging-resolver-deployer
       description: Oxide staging resolver deployer — forge --aws signer for resolver contracts
       byok: false
-      workload_role_arns: ["arn:aws:iam::469938015483:role/oxide-resolver-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
       two_person_rule: >-
         accepted-risk: testnet. It deploys contracts holding no mainnet value and owns a staging
         testnet name; mainnet's one-shot deployer must not copy this workload grant.
@@ -40,73 +42,7 @@ keys:
       description: Oxide staging resolver record owner — signs resolverSignup and cutover repoints
       byok: false
       human_signers: [ops]
-      workload_role_arns: ["arn:aws:iam::469938015483:role/oxide-resolver-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
       two_person_rule: >-
         accepted-risk: testnet, and not enforced here. The workload grant keeps staging rebuilds
         unattended; the ops signer remains a rehearsal path and must not be copied to mainnet.
-
-  - id: domain-owner
-    owner: zkmoney
-    use_case: A3
-    tier: kms
-    blast_radius_tier: governance
-    signs: NameClaims against the staging AccountRegistry
-    rotatable: true
-    blast_radius: A leak mints arbitrary names against the staging AccountRegistry.
-
-  - id: paymaster-signer
-    owner: oxide
-    use_case: A3
-    tier: kms
-    blast_radius_tier: routine
-    signs: ERC-4337 paymaster sponsorship approvals
-    rotatable: false
-    blast_radius: A leak sponsors arbitrary userOps until the paymaster deposit is drained.
-
-  - id: bundler
-    owner: oxide
-    use_case: A4
-    tier: kms
-    blast_radius_tier: routine
-    signs: EntryPoint handleOps bundles
-    rotatable: true
-    blast_radius: Gas only.
-
-  - id: resolver-circuit
-    owner: oxide
-    tier: kms-wrapped
-    blast_radius_tier: routine
-    scheme: secp256k1
-    wrap_reason: unsupported-operation
-    justification: >-
-      The resolver multiplies this key by a public tweak before ECDH, so its raw scalar has to be
-      available to the resolver process; KMS exposes no scalar arithmetic.
-    expiry: "2027-02-01"
-    signs: nothing — it is derivation material, not a signer
-    rotatable: false
-    blast_radius: A leak breaks deposit privacy for the staging name.
-
-  - id: l2-resolver-account
-    owner: oxide
-    tier: kms-wrapped
-    blast_radius_tier: routine
-    scheme: grumpkin
-    wrap_reason: unsupported-curve
-    justification: Same Schnorr-over-Grumpkin constraint as the protocol's operator account.
-    expiry: "2027-02-01"
-    signs: SIPA discovery notes broadcast on L2
-    rotatable: true
-    blast_radius: Loss stalls deposit discovery.
-
-secrets:
-  - id: pimlico-api-key
-    owner: oxide
-    what: Pimlico bundler and verifying paymaster; its presence disables the local signer keys
-    leak_cost: spends-money
-    rotation: provider
-
-  - id: pimlico-sponsorship-policy-id
-    owner: oxide
-    what: Pimlico sponsorship policy the paymaster charges against
-    leak_cost: spends-money
-    rotation: provider

@@ -7,11 +7,6 @@ variable "name" {
   }
 }
 
-variable "key_name" {
-  description = "EC2 key pair name in this region. Created out-of-band."
-  type        = string
-}
-
 variable "instance_type" {
   description = "Instance type for the service host."
   type        = string
@@ -38,16 +33,6 @@ variable "associate_public_ip" {
   description = "Give the host a public IP so SSM + ECR are reachable without a NAT gateway and the EIP can attach. Set false for a fully-private posture (private subnets + NAT). The service ports are gated by the SG regardless (account public, resolver from CloudFront ranges)."
   type        = bool
   default     = true
-}
-
-variable "allowed_ssh_cidr" {
-  description = "CIDR allowed to SSH (port 22). Default open since SSH is key-only on AL2023; override to `<your-ip>/32` for prod-like envs."
-  type        = string
-  default     = "0.0.0.0/0"
-  validation {
-    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.allowed_ssh_cidr))
-    error_message = "allowed_ssh_cidr must be a CIDR like 0.0.0.0/0 or 10.0.0.0/16."
-  }
 }
 
 variable "account_service_port" {

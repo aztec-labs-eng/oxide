@@ -72,7 +72,7 @@ environments:
       github_oidc: {}
     lifecycle: {ephemeral: false, allow_automated_destroy: false}
     chain: {l1_chain_id: "11155111"}
-    network_access: {allowed_ssh_cidr: 0.0.0.0/0, account_public_cidr: 0.0.0.0/0}
+    network_access: {account_public_cidr: 0.0.0.0/0}
     key_policy: {step_up_mechanism: none}
     public_edge: {enabled: false}
 `,

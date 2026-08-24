@@ -27,7 +27,6 @@ environments:
     chain:
       l1_chain_id: "11155111"
     network_access:
-      allowed_ssh_cidr: 89.37.175.125/32
       account_public_cidr: 89.37.175.125/32
     key_policy:
       step_up_mechanism: none
@@ -37,12 +36,12 @@ environments:
   staging:
     tier: testnet
     aws:
-      account_id: "469938015483"
+      account_id: "936303389581"
       region: us-east-1
-      organization_id: o-ccp18nu0g2
+      organization_id: o-52h87hybly
       require_default_vpc: true
       operator_principal_arns:
-        - arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178
+        - arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
       github_oidc: {}
     lifecycle:
       ephemeral: false
@@ -50,19 +49,18 @@ environments:
     chain:
       l1_chain_id: "11155111"
     network_access:
-      allowed_ssh_cidr: 0.0.0.0/0
       account_public_cidr: 0.0.0.0/0
     key_policy:
       step_up_mechanism: none
     public_edge:
       enabled: true
-      zone_name: staging.oxide.zk.money
+      zone_name: staging.flocker.aztec-labs.com
       delegation:
         mode: external
-        parent_zone_name: oxide.zk.money
+        parent_zone_name: flocker.aztec-labs.com
       certificate:
         region: us-east-1
-        primary_domain: "*.staging.oxide.zk.money"
+        primary_domain: "*.staging.flocker.aztec-labs.com"
         subject_alternative_names: []
 
   prod:
@@ -82,7 +80,6 @@ environments:
     chain:
       l1_chain_id: "1"
     network_access:
-      allowed_ssh_cidr: 0.0.0.0/0
       account_public_cidr: 0.0.0.0/0
     key_policy:
       step_up_mechanism: principal-tag

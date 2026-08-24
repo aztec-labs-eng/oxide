@@ -3,7 +3,6 @@ schema_version: 1
 bootstrap:
   state_key_prefix: oxide-resolver
   layout: stacks
-  ec2_key_stack: 20-edge
 
   apply:
     - name: wave 00 (resolver core)

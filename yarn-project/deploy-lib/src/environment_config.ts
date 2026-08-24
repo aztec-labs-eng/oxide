@@ -60,7 +60,7 @@ const EnvironmentSchema = z
       .strict(),
     lifecycle: z.object({ ephemeral: z.boolean(), allow_automated_destroy: z.boolean() }).strict(),
     chain: z.object({ l1_chain_id: z.string().regex(/^\d+$/) }).strict(),
-    network_access: z.object({ allowed_ssh_cidr: CidrSchema, account_public_cidr: CidrSchema }).strict(),
+    network_access: z.object({ account_public_cidr: CidrSchema }).strict(),
     key_policy: z.object({ step_up_mechanism: z.enum(['iam-mfa', 'principal-tag', 'none']) }).strict(),
     public_edge: PublicEdgeSchema,
   })

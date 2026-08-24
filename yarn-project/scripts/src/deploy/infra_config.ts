@@ -18,7 +18,6 @@ const DeployConfigSchema = z
     bootstrap: z.object({
       state_key_prefix: z.string().min(1),
       layout: z.enum(['flat', 'stacks', 'roots']),
-      ec2_key_stack: z.string().nullable(),
       apply: z.array(WaveSchema).min(1),
       destroy: z.array(WaveSchema).min(1),
       after_apply: z.string().nullable().optional(),
@@ -35,10 +34,6 @@ const DeployConfigSchema = z
       if (!applied.includes(stack)) {
         context.addIssue({ code: 'custom', message: `bootstrap.destroy contains unknown stack '${stack}'` });
       }
-    }
-    const keyStack = config.bootstrap.ec2_key_stack;
-    if (keyStack && !applied.includes(keyStack)) {
-      context.addIssue({ code: 'custom', message: `ec2_key_stack '${keyStack}' is absent from bootstrap.apply` });
     }
   });
 

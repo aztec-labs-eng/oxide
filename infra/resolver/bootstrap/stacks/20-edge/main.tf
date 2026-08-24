@@ -7,8 +7,6 @@ locals {
   account_service_port  = 8082
   resolver_service_port = 8081
 
-  ec2_key_name = "oxide-resolver-${var.env_name}"
-
   deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-resolver-deploy"
 
   secrets = {
@@ -107,7 +105,6 @@ module "service_host" {
   source                 = "../../../../modules/service-host"
   name                   = local.svc_host_name
   deployment_env_name    = var.env_name
-  key_name               = local.ec2_key_name
   instance_type          = var.svc_host_instance_type
   vpc_id                 = data.aws_ssm_parameter.vpc_id.value
   subnet_id              = split(",", data.aws_ssm_parameter.public_subnet_ids.value)[0]

@@ -3,7 +3,6 @@ schema_version: 1
 bootstrap:
   state_key_prefix: oxide-infra
   layout: stacks
-  ec2_key_stack: null
 
   apply:
     - name: wave 10 (shared core)
