@@ -77,7 +77,7 @@ const ROWS: Row[] = [
     'yes',
   ],
   [
-    'env:secrets',
+    'protocol:secrets',
     ['bootstrap:protocol'],
     'secrets --tree protocol',
     { missing: 'nothing here deletes a secret' },
@@ -114,7 +114,7 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:seed',
-    ['env:secrets', 'resolver:seed'],
+    ['protocol:secrets', 'resolver:seed'],
     'protocol seed',
     { none: 'protocol version inputs survive teardown so a rebuild keeps the same rollup pin and bridge sizing' },
     'none',

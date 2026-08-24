@@ -51,7 +51,7 @@ describe('the environment graph', () => {
 
   it('declares interactive and manual nodes explicitly', () => {
     expect(ENV_GRAPH.filter(n => n.interaction === 'interactive').map(n => n.id)).toEqual([
-      'env:secrets',
+      'protocol:secrets',
       'resolver:secrets',
       'relayer:secrets',
     ]);
@@ -250,6 +250,6 @@ describe('the destroy inverses', () => {
 
   it('holds the known-uncovered nodes to the seeded slots and the manifest', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
-    expect(missing).toEqual(['env:secrets', 'resolver:secrets', 'relayer:secrets', 'protocol:publish-version']);
+    expect(missing).toEqual(['protocol:secrets', 'resolver:secrets', 'relayer:secrets', 'protocol:publish-version']);
   });
 });
