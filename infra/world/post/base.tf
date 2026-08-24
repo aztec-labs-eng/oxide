@@ -11,13 +11,13 @@ provider "aws" {
   default_tags { tags = module.account.default_tags }
 }
 locals {
-  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
+  env_config = yamldecode(file("${path.module}/../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
 
 module "account" {
-  source     = "../../../../modules/oxide-account"
+  source     = "../../modules/oxide-account"
   account_id = local.account_id
   env_name   = var.env_name
 }

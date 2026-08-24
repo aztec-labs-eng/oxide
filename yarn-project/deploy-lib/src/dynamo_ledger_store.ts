@@ -5,7 +5,7 @@ import type { LedgerScope, LedgerStore } from './ledger.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
-/** The per-env deploy-ledger table, created by the protocol bootstrap 00-backend stack. */
+/** The per-env deploy-ledger table, created by the world pre root. */
 export function deployLedgerTable(env: string): string {
   return `oxide-deploy-ledger-${env}`;
 }

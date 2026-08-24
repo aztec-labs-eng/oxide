@@ -1,23 +1,28 @@
 schema_version: 1
 
-# The world tree holds what spans deployables within one environment: cross-VPC plumbing and the
-# telemetry/alerting fan-in that every deployable produces into. Apply it AFTER the protocol, relayer
-# and resolver bootstraps — its stacks read their SSM outputs and fail with a pointed error when one
-# is missing. Destroy it BEFORE the resolver bootstrap: the peering connection blocks the resolver
-# VPC's deletion.
+# The world tree holds what spans deployables within one environment. `pre` is the substrate no
+# deployable owns (deploy ledger, CI plan identity) and applies before the protocol, relayer and
+# resolver bootstraps. `post` joins the deployables (resolver-VPC peering, OTel collector, env alarms
+# topic) and applies after them — it reads their SSM outputs and fails with a pointed error when one
+# is missing. Run one root at a time with `--only pre` / `--only post`. Destroy inverts the order:
+# post before the resolver bootstrap (the peering blocks the resolver VPC's deletion), pre last.
 
 bootstrap:
   state_key_prefix: oxide-world
-  layout: stacks
+  layout: roots
   ec2_key_stack: null
 
   apply:
-    - name: wave 10 (observability)
-      stacks: [10-observability]
+    - name: wave pre (env substrate)
+      stacks: [pre]
+    - name: wave post (cross-deployable joins)
+      stacks: [post]
 
   destroy:
-    - name: wave 10 (observability)
-      stacks: [10-observability]
+    - name: wave post (cross-deployable joins)
+      stacks: [post]
+    - name: wave pre (env substrate)
+      stacks: [pre]
 
   after_apply: Alarm delivery is operator-owned — subscribe endpoints to the alarms topic out of band.
   after_destroy: The state bucket and the empty per-stack state records are retained on purpose.

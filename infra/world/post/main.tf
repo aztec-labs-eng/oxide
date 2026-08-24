@@ -58,7 +58,7 @@ resource "aws_sns_topic" "alarms" {
 # ---------- Collector ----------
 
 module "otel_collector" {
-  source     = "../../../../modules/otel-collector"
+  source     = "../../modules/otel-collector"
   env_name   = var.env_name
   account_id = local.account_id
   region     = local.region
@@ -102,7 +102,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
 }
 
 module "shared_config" {
-  source   = "../../../../modules/ssm-params"
+  source   = "../../modules/ssm-params"
   env_name = var.env_name
   parameters = {
     "shared/otel/collector-endpoint" = {

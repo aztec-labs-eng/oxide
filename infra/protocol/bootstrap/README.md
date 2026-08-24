@@ -7,7 +7,6 @@ administrator; CI only plans.
 
 | Stack | Owns |
 | --- | --- |
-| `00-backend` | CI planning identity and backend access |
 | `10-core` | Account CMK, deploy role, permissions boundary, core SSM |
 | `20-platform` | ECR, manifest site, secret slots, budget |
 | `20-tee-fleet` | Fleet networking, IAM, ECS, WAF, storage |

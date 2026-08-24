@@ -12,6 +12,7 @@ TF_PARALLELISM="${TF_PARALLELISM:-8}"
 TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
 STATE_ONLY=false
+ONLY_STACK=""
 BOOTSTRAP_ACTION=apply
 
 usage() {
@@ -33,6 +34,11 @@ while [ "$#" -gt 0 ]; do
       ;;
     --yes) AUTO_YES=true ;;
     --state-only) STATE_ONLY=true ;;
+    --only)
+      shift
+      [ "$#" -gt 0 ] || die "--only needs a stack name."
+      ONLY_STACK="$1"
+      ;;
     -h|--help)
       usage
       exit 0
@@ -294,10 +300,21 @@ BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")"
 WAVE_COUNT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" '.[$a] | length')"
 [ "$WAVE_COUNT" -gt 0 ] || die "no ${BOOTSTRAP_ACTION} waves declared in ${CONFIG_FILE}."
 
+if [ -n "$ONLY_STACK" ]; then
+  printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg a "$BOOTSTRAP_ACTION" --arg s "$ONLY_STACK" \
+    '[.[$a][].stacks[]] | index($s)' >/dev/null \
+    || die "--only ${ONLY_STACK}: no such stack in the ${BOOTSTRAP_ACTION} waves of ${CONFIG_FILE}."
+fi
+
 for i in $(seq 0 $((WAVE_COUNT - 1))); do
   WAVE_NAME="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" --argjson i "$i" '.[$a][$i].name')"
   # shellcheck disable=SC2207  # stack ids are [a-z0-9-]; word splitting is what we want here.
   WAVE_STACKS=($(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" --argjson i "$i" '.[$a][$i].stacks[]'))
+  if [ -n "$ONLY_STACK" ]; then
+    # shellcheck disable=SC2207
+    WAVE_STACKS=($(printf '%s\n' "${WAVE_STACKS[@]}" | grep -Fx "$ONLY_STACK" || true))
+    [ "${#WAVE_STACKS[@]}" -gt 0 ] || continue
+  fi
   if [ "$BOOTSTRAP_ACTION" = "apply" ]; then
     run_apply_wave "$WAVE_NAME" "${WAVE_STACKS[@]}"
   else

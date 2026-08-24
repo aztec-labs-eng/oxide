@@ -8,6 +8,7 @@ on:
       - "infra/resolver/deploy.yaml"
       - "infra/relayer/bootstrap/**"
       - "infra/relayer/deploy.yaml"
+      - "infra/world/**"
       - "infra/modules/**"
       - "deploy/bootstrap.sh"
       - "deploy/util/terraform-stack.sh"
@@ -30,21 +31,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  plan-wave-00:
-    name: wave 00 / ${{ matrix.stack }}
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        stack: [00-backend]
+  plan-world-pre:
+    name: world / pre
     uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
     with:
       env: ${{ github.event.inputs.env || 'dev' }}
-      stack: ${{ matrix.stack }}
+      stack: pre
+      root_dir: infra/world/pre
+      config_file: infra/world/deploy.yaml
 
   plan-wave-10:
     name: wave 10 / ${{ matrix.stack }}
-    needs: plan-wave-00
+    needs: plan-world-pre
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -75,7 +73,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        stack: [30-observability, 30-access]
+        stack: [30-access]
     uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
     with:
       env: ${{ github.event.inputs.env || 'dev' }}
@@ -169,3 +167,13 @@ jobs:
       stack: bootstrap
       root_dir: infra/relayer/bootstrap
       config_file: infra/relayer/deploy.yaml
+
+  plan-world-post:
+    name: world / post
+    needs: [plan-wave-20, plan-resolver-10, plan-relayer]
+    uses: ./.github/workflows/infra-bootstrap-plan-stack.yml
+    with:
+      env: ${{ github.event.inputs.env || 'dev' }}
+      stack: post
+      root_dir: infra/world/post
+      config_file: infra/world/deploy.yaml

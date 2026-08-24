@@ -72,11 +72,13 @@ case "$TF_PARALLELISM" in
        || die "TF_PARALLELISM must be a positive integer (got '${TF_PARALLELISM}')." ;;
 esac
 
-if [ "$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')" = "flat" ]; then
-  STACK_DIR="$BOOTSTRAP_DIR"
-else
-  STACK_DIR="$BOOTSTRAP_DIR/stacks/$STACK"
-fi
+# stacks: roots under bootstrap/stacks/. flat: one root at bootstrap/, waves name logical stacks.
+# roots: each stack is a flat sibling root directly under the tree (e.g. infra/world/pre).
+case "$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')" in
+  flat) STACK_DIR="$BOOTSTRAP_DIR" ;;
+  roots) STACK_DIR="$TREE_DIR/$STACK" ;;
+  *) STACK_DIR="$BOOTSTRAP_DIR/stacks/$STACK" ;;
+esac
 # Env + stack in the name: concurrent envs on one checkout (and flat layouts, where stacks share a
 # dir) must not clobber each other's saved plans.
 PLAN_FILE="$STACK_DIR/tfplan.${ENV_NAME}.${STACK}"

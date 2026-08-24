@@ -33,15 +33,15 @@ describe('the environment graph', () => {
     }
   });
 
-  it('creates shared state first, then puts the three bootstrap trees in one wave', () => {
-    const wave0 = topologicalOrder()
-      .filter(o => o.depth === 0)
-      .map(o => o.node.id);
-    const wave1 = topologicalOrder()
-      .filter(o => o.depth === 1)
-      .map(o => o.node.id);
-    expect(wave0).toEqual(['bootstrap:state']);
-    expect(wave1).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+  it('creates shared state, then the world pre root, then the three bootstrap trees in one wave', () => {
+    const waves = (depth: number) =>
+      topologicalOrder()
+        .filter(o => o.depth === depth)
+        .map(o => o.node.id);
+    expect(waves(0)).toEqual(['bootstrap:state']);
+    expect(waves(1)).toEqual(['bootstrap:world-pre']);
+    expect(waves(2)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+    expect(waves(3)).toContain('bootstrap:world-post');
   });
 
   it('keeps the cutover last — it is the only user-visible change in the estate', () => {
@@ -149,9 +149,11 @@ describe('the environment graph', () => {
   it('forwards approval only to child commands that explicitly accept --yes', () => {
     expect(ENV_GRAPH.filter(n => n.childApproval === 'yes').map(n => n.id)).toEqual([
       'bootstrap:state',
+      'bootstrap:world-pre',
       'bootstrap:protocol',
       'bootstrap:resolver',
       'bootstrap:relayer',
+      'bootstrap:world-post',
       'env:fund',
       'protocol:root-contracts',
       'protocol:portal-contracts',
@@ -221,8 +223,15 @@ describe('the destroy inverses', () => {
     expect(declaredInverses().get('protocol teardown --complete')).toHaveLength(5);
   });
 
-  it('brings the protocol tree down last, since it holds what the others attach to', () => {
-    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree protocol');
+  it('brings the world pre root down last, since it is the substrate every tree stands on', () => {
+    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree world --only pre');
+  });
+
+  it('brings the world post root down before the resolver tree, whose VPC the peering blocks', () => {
+    const commands = DESTROY_SEQUENCE.map(s => s.command);
+    expect(commands.indexOf('bootstrap destroy --tree world --only post')).toBeLessThan(
+      commands.indexOf('bootstrap destroy --tree resolver'),
+    );
   });
 
   it('marks the version teardown as the only per-release inverse', () => {

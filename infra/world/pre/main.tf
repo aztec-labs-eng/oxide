@@ -21,13 +21,13 @@ provider "aws" {
 }
 
 module "account" {
-  source     = "../../../../modules/oxide-account"
+  source     = "../../modules/oxide-account"
   account_id = local.account_id
   env_name   = var.env_name
 }
 
 locals {
-  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
+  env_config = yamldecode(file("${path.module}/../deploy.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 
@@ -43,7 +43,7 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 module "github_oidc" {
-  source       = "../../../../modules/github-oidc"
+  source       = "../../modules/github-oidc"
   account_id   = local.account_id
   github_owner = var.github_owner
   github_repo  = var.oxide_repo
@@ -88,16 +88,6 @@ variable "env_name" {
 variable "ephemeral" {
   type    = bool
   default = false
-}
-
-variable "l1_chain_id" { type = string }
-variable "tee_fleet_container_insights" {
-  type    = bool
-  default = false
-}
-variable "geo_blocked_countries" {
-  type    = list(string)
-  default = []
 }
 
 variable "github_owner" {

@@ -47,9 +47,35 @@ const ROWS: Row[] = [
     { none: 'the shared state bucket is retained across every environment teardown' },
     'yes',
   ],
-  ['bootstrap:protocol', ['bootstrap:state'], 'bootstrap --tree protocol', 'bootstrap destroy --tree protocol', 'yes'],
-  ['bootstrap:resolver', ['bootstrap:state'], 'bootstrap --tree resolver', 'bootstrap destroy --tree resolver', 'yes'],
-  ['bootstrap:relayer', ['bootstrap:state'], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer', 'yes'],
+  [
+    'bootstrap:world-pre',
+    ['bootstrap:state'],
+    'bootstrap --tree world --only pre',
+    'bootstrap destroy --tree world --only pre',
+    'yes',
+  ],
+  [
+    'bootstrap:protocol',
+    ['bootstrap:world-pre'],
+    'bootstrap --tree protocol',
+    'bootstrap destroy --tree protocol',
+    'yes',
+  ],
+  [
+    'bootstrap:resolver',
+    ['bootstrap:world-pre'],
+    'bootstrap --tree resolver',
+    'bootstrap destroy --tree resolver',
+    'yes',
+  ],
+  ['bootstrap:relayer', ['bootstrap:world-pre'], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer', 'yes'],
+  [
+    'bootstrap:world-post',
+    ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'],
+    'bootstrap --tree world --only post',
+    'bootstrap destroy --tree world --only post',
+    'yes',
+  ],
   [
     'env:secrets',
     ['bootstrap:protocol'],
@@ -118,7 +144,16 @@ const ROWS: Row[] = [
     },
     'none',
   ],
-  ['resolver:apply', ['resolver:contracts'], 'resolver apply', 'resolver destroy', 'none', resolverApply],
+  [
+    'resolver:apply',
+    // bootstrap:world-post is a data dependency: the gateway Terraform and the watcher stage read the
+    // collector endpoint it publishes.
+    ['resolver:contracts', 'bootstrap:world-post'],
+    'resolver apply',
+    'resolver destroy',
+    'none',
+    resolverApply,
+  ],
   [
     'protocol:portal-contracts',
     ['protocol:root-contracts', 'resolver:contracts', 'protocol:seed'],
@@ -137,7 +172,9 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:enclave-fleet',
-    ['protocol:l2-contracts'],
+    // bootstrap:world-post is a data dependency: the version Terraform reads the collector endpoint
+    // and alarms-topic handles it publishes.
+    ['protocol:l2-contracts', 'bootstrap:world-post'],
     'protocol deploy --only enclave-fleet',
     TEARDOWN,
     'yes',
@@ -264,9 +301,12 @@ export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<s
 const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
   [TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
   ['resolver destroy', 'the resolver services host and gateway'],
+  // Before the resolver tree: the peering connection blocks the resolver VPC's deletion.
+  ['bootstrap destroy --tree world --only post', 'the world post root: collector, peering, alarms topic'],
   ['bootstrap destroy --tree relayer', 'the relayer tree'],
   ['bootstrap destroy --tree resolver', 'the resolver tree'],
   ['bootstrap destroy --tree protocol', 'the protocol tree'],
+  ['bootstrap destroy --tree world --only pre', 'the world pre root: deploy ledger and CI plan identity'],
 ];
 
 export interface DestroyStep {

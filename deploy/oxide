@@ -35,7 +35,8 @@ oxide — the deploy dispatcher.
 Order, and what repeats:
 
   before anything:       build                    (artifacts are a function of the source, not of an env)
-  once per account:      bootstrap (protocol, relayer, resolver, then world) → secrets → protocol contracts
+  once per account:      bootstrap (world --only pre, then protocol/relayer/resolver, then world --only post)
+                         → secrets → protocol contracts
   once per environment:  resolver seed → resolver contracts → resolver apply
   per release:           protocol/relayer seed → env fund → protocol deploy → env uniswap-pool → relayer apply
                          → env fund-fpc
@@ -47,7 +48,8 @@ Order, and what repeats:
 Commands:
 
   oxide build            [--check]                 (takes no --env)
-  oxide bootstrap        [apply|destroy] --env <e> [--tree protocol|resolver|relayer|world] [--state-only] [--yes]
+  oxide bootstrap        [apply|destroy] --env <e> [--tree protocol|resolver|relayer|world] [--only <stack>]
+                         [--state-only] [--yes]
   oxide secrets          --env <e> [--tree protocol|resolver|relayer|all]
 
   oxide protocol <verb>  contracts | deploy | seed | import | teardown (oxide protocol --help)
