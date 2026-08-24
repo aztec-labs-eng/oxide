@@ -212,15 +212,19 @@ export async function predictSIPA(
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
-    args: [
-      implementation,
-      intentHash,
-      recoveryAddress,
-      rollupVersion,
-      depositPool,
-      depositFeeStore,
-      resweepable,
-    ],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+  } as any)) as Address;
+}
+
+/** The deposit-intent SIPA implementation the AccountRegistry clones. Deployment-constant. */
+export async function readDepositSIPAImplementation(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'depositSIPAImplementation',
   } as any)) as Address;
 }
 

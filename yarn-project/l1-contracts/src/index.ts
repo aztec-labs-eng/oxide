@@ -119,6 +119,7 @@ export {
   encodeUserSignup,
   getUser,
   predictSIPA,
+  readDepositSIPAImplementation,
   readDomainOwner,
   readResolver,
   readUserAddress,

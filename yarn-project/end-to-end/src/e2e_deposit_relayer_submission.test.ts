@@ -21,8 +21,11 @@ import {
   deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
+  encodeDepositIntentData,
+  encodeIntentPayload,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
@@ -31,7 +34,16 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, getContract, http, parseAbiItem } from 'viem';
+import {
+  type Address,
+  type Hex,
+  bytesToHex,
+  createPublicClient,
+  getContract,
+  http,
+  keccak256,
+  parseAbiItem,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -168,15 +180,36 @@ describe('e2e_deposit_relayer_submission', () => {
         const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
+        const implementation = EthAddress.fromString(
+          await getContract({
+            address: l1.registry,
+            abi: AccountRegistryAbi,
+            client: l1Client,
+          }).read.depositSIPAImplementation(),
+        );
+
+        // A received deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to
+        // its keccak carried as two big-endian u128 limbs, and the opaque payload rides the broadcast for the sweep.
+        const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
+        const intentHash = keccak256(intentData);
+        const intentHashBig = BigInt(intentHash);
+        const { bytesLen, fields } = packIntentPayload(
+          Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
+        );
 
         await broadcaster.methods
           .broadcast_sipa(
             recipient,
             sharedSecretSalt,
+            intentHashBig >> 128n,
+            intentHashBig & ((1n << 128n) - 1n),
+            implementation,
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
             EthAddress.fromString(l1.depositFeeStore),
             true, // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
+            bytesLen,
+            fields,
           )
           .send({ from: recipient });
 
@@ -191,7 +224,8 @@ describe('e2e_deposit_relayer_submission', () => {
           1,
         );
 
-        expect(known.recipientCommitment.toString()).toBe(expectedRecipientCommitment.toString());
+        expect(known.implementation.equals(implementation)).toBe(true);
+        expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
