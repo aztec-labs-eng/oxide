@@ -7,7 +7,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=../util/lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
 
-ENV_NAME="${ENV_NAME:-dev}"
+[ -n "${ENV_NAME:-}" ] || oxide::die "service-images: ENV_NAME is not set — the deploy orchestrator exports it."
 FORCE="${FORCE:-false}"
 STAGE_ACCOUNT="${STAGE_ACCOUNT:-true}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"

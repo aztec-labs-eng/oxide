@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../../infra" && pwd)"
 
-ENV_NAME="${ENV_NAME:-dev}"
+[ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through deploy/bootstrap.sh, which exports it." >&2; exit 1; }
 DEPLOYABLE="${DEPLOYABLE:-protocol}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 
