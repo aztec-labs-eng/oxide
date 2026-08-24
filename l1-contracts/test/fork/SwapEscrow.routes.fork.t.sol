@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+
+import {DAI, USDC, USDT} from "@periphery/Pool.sol";
+import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
+import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
+
+import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
+
+/// @notice The three `SwapEscrow` routes through the real UniversalRouter and v3 pools at the pinned block: a
+///         withdrawal-sized DAI balance lands at the predicted escrow, a relayer-shaped `deploy` runs the swap, and
+///         the output reaches the recipient at near-spot execution with the tip paid in DAI.
+contract SwapEscrowRoutesForkTest is MainnetForkFixture {
+  // Canonical addresses as pinned in `FPCFunderDAI.sol` (DAI/USDC/USDT come from `Pool.sol`).
+  address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
+  address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+
+  uint256 internal constant AMOUNT = 2500e18;
+  uint256 internal constant TIP = 5e18;
+  uint256 internal constant SWAPPED = AMOUNT - TIP;
+
+  /// @dev ETH/USDC spot at `FORK_BLOCK` is ~1878.7 (see `FPCFunderDAI.fork.t.sol`), so 2495 DAI is ~1.328 ETH; the
+  ///      band allows ~1.5% for fees and impact across the two hops.
+  uint256 internal constant ETH_OUT_BAND_LOW = 1.308e18;
+  uint256 internal constant ETH_OUT_BAND_HIGH = 1.348e18;
+
+  SwapEscrowFactory internal factory;
+  address internal relayer = makeAddr("relayer");
+  address internal recipient = makeAddr("recipient");
+
+  function setUp() public override {
+    _selectMainnetFork();
+    // No `super.setUp()`: the escrow swaps against the real Uniswap deployment, not the base's mock stack.
+    factory = new SwapEscrowFactory(
+      OzIERC20(address(DAI)), address(USDC), address(USDT), WETH, IUniversalRouter(UNIVERSAL_ROUTER)
+    );
+  }
+
+  function test_GivenUsdcRoute_WhenDeployed_ThenNearParityUsdcToRecipient() external {
+    address escrow = _fundAndDeploy(0);
+
+    // Single 0.01% hop: within 0.5% of parity (USDC is 6 decimals).
+    uint256 usdcOut = USDC.balanceOf(recipient);
+    assertGt(usdcOut, 2482e6);
+    assertLt(usdcOut, 2508e6);
+    _assertTipPaidAndNothingSticks(escrow);
+  }
+
+  function test_GivenUsdtRoute_WhenDeployed_ThenNearParityUsdtToRecipient() external {
+    address escrow = _fundAndDeploy(1);
+
+    // Two 0.01% hops: within 1% of parity (USDT is 6 decimals).
+    uint256 usdtOut = USDT.balanceOf(recipient);
+    assertGt(usdtOut, 2470e6);
+    assertLt(usdtOut, 2520e6);
+    _assertTipPaidAndNothingSticks(escrow);
+  }
+
+  function test_GivenEthRoute_WhenDeployed_ThenSpotConsistentEthToRecipient() external {
+    address escrow = _fundAndDeploy(2);
+
+    assertGt(recipient.balance, ETH_OUT_BAND_LOW);
+    assertLt(recipient.balance, ETH_OUT_BAND_HIGH);
+    _assertTipPaidAndNothingSticks(escrow);
+  }
+
+  function _fundAndDeploy(uint8 _route) internal returns (address escrow) {
+    SwapEscrow.Args memory args =
+      SwapEscrow.Args({route: _route, recipient: recipient, relayerTip: TIP, nonce: keccak256("fork-nonce")});
+    escrow = factory.predictEscrowAddress(args);
+    deal(address(DAI), escrow, AMOUNT);
+
+    vm.prank(relayer);
+    factory.deploy(args);
+  }
+
+  function _assertTipPaidAndNothingSticks(address _escrow) internal view {
+    assertEq(DAI.balanceOf(relayer), TIP);
+    assertEq(DAI.balanceOf(_escrow), 0);
+    assertEq(DAI.balanceOf(UNIVERSAL_ROUTER), 0);
+    assertEq(OzIERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
+    assertEq(UNIVERSAL_ROUTER.balance, 0);
+  }
+}
