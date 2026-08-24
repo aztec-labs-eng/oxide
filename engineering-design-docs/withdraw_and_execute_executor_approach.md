@@ -1,18 +1,9 @@
 # Withdraw-and-Execute: Executor Approach
 
-An alternative shape for [withdraw-and-execute](./withdraw_and_execute.md) in which the L2→L1 message commits to an arbitrary L1 call instead of a CREATE2 deployment. The committed call runs through a stateless **executor** contract the message names; anything the CREATE2 model expresses — including deploying a contract, via any factory — is expressible as calldata, so deployment stops being protocol surface.
+
+The committed call runs through an **executor** contract the message names.
 
 The protocol has no gas field: gas policy (such as `minGas`) lives in the user payload, which the message commits to only through `userPayloadHash`. A relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer tip lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
-
-## Design philosophy
-
-The purpose of this system is to make it possible for Aztec to be the privacy layer of Ethereum.
-This means that we need to achieve:
-
-- arbitrary intent can be executed using this system,
-- just like on Ethereum there are no whitelists and other related operational hassle, any standard ERC20 (i.e. non-rebasing token) can work with the system out of the box,
-- the relayers will want to use Flashbots Protect so let's just go all the way and make it core part of the spec and not worry about the "intent execution" reverts,
-- the portal is the contract that holds all the funds and since danger always lies in complexity whatever can be pushed out of it will be pushed out of it if practical (e.g. portal will not be processor/relayer subsidy aware). Moving complexity to the periphery not only gives us security but it also gives us the ability to safely explore the design space in between releases. With this in mind broadcasting and executor are not enshrined and not considered in the core spec.
 
 ---
 
@@ -32,13 +23,12 @@ Related notes:
 
 The L2→L1 message hash folds in the standard withdrawal fields — `amount`, `proverTip`, `randomness` — alongside:
 
-- `asset` — the withdrawn asset,
 - `executor` — the executor contract the Portal hands the funds to and calls,
 - `userPayloadHash` — hash of the user payload, using the protocol's truncated-sha256 convention (`sha256_to_field` in aztec-nr, `Hash.sha256ToField` on L1) so it fits a single BN254 field on L2.
 
 The payload itself is broadcasted on L2 to the relayer network; the Portal recomputes `userPayloadHash` against the supplied bytes and rejects any mismatch.
 
-> The message carries no call target, fallback recipient, deadline, or gas budget — all of those live in the user payload and are enforced by the executor (see [Why `minGas` is needed](#why-mingas-is-needed)). Every message field is one the Portal itself acts on; anything the Portal would merely forward belongs in the payload.
+> The message carries no asset field — the Portal serves exactly one asset, fixed at deployment, and the message's recipient is the Portal. It also carries no call target, fallback recipient, deadline, or gas budget — all of those live in the user payload and are enforced by the executor (see [Why `minGas` is needed](#why-mingas-is-needed)). Every message field is one the Portal itself acts on; anything the Portal would merely forward belongs in the payload.
 
 ---
 
@@ -46,19 +36,19 @@ The payload itself is broadcasted on L2 to the relayer network; the Portal recom
 
 At finalisation the Portal runs the usual withdrawal processing and then:
 
-1. transfers `amount − proverTip` to the message-committed `executor`,
+1. transfers `amount − proverTip` of the portal asset to the message-committed `executor`,
 2. calls it, forwarding all remaining gas:
 
 ```solidity
 interface IExecutor {
-  function execute(IERC20 _asset, bytes calldata _userPayload, bytes calldata _relayerPayload) external;
+  function execute(bytes calldata _userPayload, bytes calldata _relayerPayload) external;
 }
 
 // in the Portal:
-IExecutor(executor).execute(asset, userPayload, relayerPayload);
+IExecutor(executor).execute(userPayload, relayerPayload);
 ```
 
-`_asset` tells the executor what it received and must sweep; `_userPayload` is the message-committed payload. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for its purpose).
+`_userPayload` is the message-committed payload. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for its purpose).
 
 If the executor call reverts, the Portal reverts the whole transaction and the message stays pending.
 Fallback mechanism is up to the executor to handle.
@@ -84,8 +74,7 @@ Limits of this infrastructure, accepted for the MVP:
 
 ## L2 token contract
 
-In this model the L2 token would support multiple assets and a note would carry the `ETHAddress` of the L1 asset it corresponds to.
-The deposit-side changes this requires (how an arbitrary ERC20 enters the Portal and is attributed on L2) are out of scope here beyond the [token-compatibility notes](#token-compatibility).
+The L2 token is per-asset, like its Portal: the pair `(portal, asset)` is fixed at deployment and the two contracts point at each other one-to-one, so `withdraw_and_execute` names no asset.
 This is what the signature of the `withdraw_and_execute` function would look like:
 
 ```noir
@@ -93,7 +82,6 @@ This is what the signature of the `withdraw_and_execute` function would look lik
 #[external("private")]
 fn withdraw_and_execute(
     from: AztecAddress,
-    asset: EthAddress,
     executor: EthAddress,
     user_payload_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
     amount: u128,
@@ -118,58 +106,13 @@ This costs an extra kernel iteration, paid for by not baking a payload cap into 
 
 The exact broadcasting mechanism is TBD.
 
-### Alternative: one contract per asset
-
-One L2 token per ERC20 with `(portal, asset)` committed as contract immutables.
-Notes carry no `EthAddress` — one field less DA per note — and each token presents the standard single-asset interface.
-
-No asset needs a deployment or an initialization: a class with no public functions needs no registration, and an instance with no initializer needs no constructor call.
-The address preimage's `immutables_hash` binds `(portal, asset)`; private functions load the values from a capsule and constrain them against it.
-Committing only `(portal, asset)` keeps the address a canonical function of the asset — name, symbol and decimals stay on L1 where they are the source of truth, and reach wallets through utility functions.
-Such an instance is permanently unupgradeable, since scheduling a class update requires a published instance calling itself from a public function.
-
-What this costs:
-
-- **Signer registration moves out.** It is the token's only public function. A canonical registrar shared by the deployment takes it: one L1→L2 registration message per signer rather than one per asset, and note validation reads the registrar's approved-signer state.
-- **The L1 Portal names a single L2 address** — The L1 portal would not have a mapping from erc20 address to l2 token address. This means that on L1 upon when refunding or withdrawing we would need to constrain that the erc20 l1 address is in the l2 address preimage. This is not a problem for refund flows since there we already have custom noir circuits that could do this but it's a problem for withdrawals (see [Binding an erc20 address to its L2 token](#binding-an-erc20-address-to-its-l2-token)). This also means that deposits would be done to this one signer registrar portal contruct but the deposit message itself would be then consumed by a different l2 portal. This is not a problem implementatin-wise but it breaks the mental model of 1 l1 portal per l2 portal.
-- **The enclave binds one token address per signature.** Serving N assets means N addresses to check against the pinned class id, and a transaction spanning k assets needs k signatures rather than one.
-- **Note discovery scales with the number of registered instances**, each of which needs its capsules seeded client-side. Adding the instance to PXE should not be problem as we can put the erc20 address into the SIPANote.
-
-#### Binding an erc20 address to its L2 token
-
-With one token per asset the Portal must know that the L2 contract on the other end of a withdrawal is the canonical token for the asset the message names. The protocol gives it no way to tell.
-
-An L2→L1 message is `{sender: {actor, version}, recipient: {actor, chainId}, content}`, and the rollup proof attests only `sender.actor` — the address. `content` is whatever the emitting contract passed to `message_portal`, so putting the class id there proves nothing: a contract of any class can name the accepted class id and any asset, and Outbox membership still passes. The address does commit to the class id and the immutables, but through a derivation ending in a Grumpkin scalar multiplication. No Ethereum precompile covers Grumpkin, so recomputing an L2 address on L1 is infeasible without a noir circuit.
-
-Solving this efficiently for withdrawals need a protocol change: **the private kernel should inject the calling contract's class id into the L2→L1 message preimage** alongside `sender.actor`. The kernel already derives that class id and constrains it against the address so doing this change should be trivial.
-
-Absent that, the check has to be bought elsewhere:
-
-- **A canonical hub.** One L2 contract owns both message legs. It reads the caller's class id from `get_contract_instance(msg_sender)` — constrained, since the returned preimage is asserted to hash to the caller's address — checks it against the pinned class id and the immutables against `(portal, asset)`, then emits the message itself. The Portal keeps a single hardcoded L2 address. Costs one extra kernel iteration per operation.
-- **A registration proof.** A permissionless one-shot `registerAsset(asset, l2Token, proof)`, verified by a bb-generated verifier whose circuit derives the address natively, caching `asset => l2Token` on L1. Costs a circuit and one L1 transaction per asset.
-
 ## Implementation notes
-
-### Pool-Portal merge
-
-The Portal supports multiple assets in one contract — a per-asset portal cannot generalize to arbitrary ERC20s (nobody deploys a new portal for a random token).
-The Pool-Portal separation existed to ease operations when each asset had its own portal; with one multi-asset Portal that motivation is gone, and the Pool's total control over Portal assets via `release` made the separation thin to begin with.
-Hence the two are merged: the Portal holds the funds and exposes the processing entry points directly.
 
 ### Plain withdrawals
 
 Plain withdrawals are just `withdraw_and_execute` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
 The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw_and_execute` directly.
-
-### Token compatibility
-
-"Any ERC20 out of the box" means the Portal must handle some strange tokens:
-
-- Fee-on-transfer tokens. Some tokens like USDT or PAXG can have fee on transfer enabled, so deposits measure the Portal's real balance delta.
-- The standard USDT quirks: missing return values, non-zero → non-zero `approve` reverts.
-
-Rebasing tokens are unsupported; a user who deposits one bears the loss.
 
 ### Reentrancy
 
@@ -270,7 +213,7 @@ The gaps behind the non-✓ rows and goals:
 
 - **Fund-less calls.** An action that moves no principal — registering a vote, triggering a migration — rides a withdrawal whose `amount` is only `proverTip` plus the relayer tip: the executor pays the tip out and forwards the committed calldata with nothing left over.
 - **Repeat interaction with an L1 position.** The target sees the executor as `msg.sender`, shared by every user, so a user-owned position contract cannot authenticate callers by address; signature therefore has to live in the `userPayload` which is not a problem.
-- **Multi-asset input.** One message carries one `(asset, amount)`. Multi-asset _output_ is an executor redepositing several ERC20s; combining several _input_ assets into one action would need multiple messages finalised in one transaction feeding an accumulating executor, which nothing here specifies.
+- **Multi-asset input.** This is a TBD.
 - **Latency.** Fast flows depend on partial epoch proofs, a rollup-side concern outside this spec. Non-interactivity rests on the payload broadcast, which is TBD.
 - **Return leg.** Most flows end with assets back on L2; the deposit side they need is out of scope here but is easily achievable by just querying a resolver for SIPA (as is convenient during swaps) or by having the executor redeposit to a `recipientCommitment`.
 
@@ -318,7 +261,7 @@ This is the order placement flow:
 
 1. The app offchain places the order into the cow.swap orderbook (all the info is known ahead of time due to CREATE2 in step 3),
 2. Our CoW executor decodes both payloads. If `validTo` has already passed, it pays `lateRelayTip` to the relayer-named recipient and refunds the remainder (either by redepositing to `refundRecipientCommitment` or by sending the funds to `postFreezeRefundRecipient`),
-3. otherwise pays `relayerTip` to the relayer-named recipient, deploys the order escrow contract at a CREATE2 address salted by the payload hash, and moves the entire remaining `_asset` balance into it — the executor itself holds nothing between calls, so the sweep carries exactly this withdrawal's funds and nothing else,
+3. otherwise pays `relayerTip` to the relayer-named recipient, deploys the order escrow contract at a CREATE2 address salted by the payload hash, and moves its entire balance of the calling Portal's asset into it — the executor itself holds nothing between calls, so the sweep carries exactly this withdrawal's funds and nothing else,
 4. the order escrow contract approves the vault relayer and pre-signs the order it owns: sell its whole balance for at least `minBuyAmount` of `buyToken`, fill-or-kill, expiring at `validTo`, `feeAmount = 0` (the orderbook accepts only zero-fee orders; solvers take their fee from surplus),
 5. at this point cow.swap notices the order as no longer pending and we are waiting for the solvers to do their thing and settle the order.
 
