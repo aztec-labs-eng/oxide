@@ -9,7 +9,7 @@ import { deployContract } from './deploy_contract.js';
  * gated). The terms contract reads the domain owner from the registry, so it takes no owner arg; `initialBeneficiary`
  * is seeded as beneficiary id 0.
  */
-export async function deployRegistrationTerms(
+export function deployRegistrationTerms(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,

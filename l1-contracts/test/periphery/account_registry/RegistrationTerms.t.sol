@@ -42,9 +42,7 @@ contract RegistrationTermsTest is RegistrationTestBase {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationTerms.selector, address(this))
-    );
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationTerms.selector, address(this)));
     accountRegistry.writeRegistration(registrationData, consent, auth);
   }
 

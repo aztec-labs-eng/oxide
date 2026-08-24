@@ -27,6 +27,9 @@ interface IAccountRegistry {
   /// @notice Persist a registration: verify consent, consume the NameClaim, write the record, and deploy the owner's
   ///         4337 account. Payment policy (fee token, floor, beneficiary, waiver) lives in `RegistrationTerms`, which
   ///         is the only permitted caller. Moves no tokens.
-  function writeRegistration(bytes calldata registrationData, bytes calldata consentSig, DomainAuth calldata domainAuth)
-    external;
+  function writeRegistration(
+    bytes calldata registrationData,
+    bytes calldata consentSig,
+    DomainAuth calldata domainAuth
+  ) external;
 }

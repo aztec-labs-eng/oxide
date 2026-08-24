@@ -9,7 +9,8 @@ import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The permissionless one-transaction registration helper: it pulls the caller's tokens, deploys the
 ///         registration SIPA through the registry, and sweeps it with the caller as relayer. It holds no authority —
-///         the terms contract re-verifies the SIPA and payment policy and the registry re-verifies consent and claim —
+///         the terms contract re-verifies the SIPA and payment policy and the registry re-verifies consent and claim
+/// —
 ///         so these tests confirm the one-tx flow and the caller-as-relayer fee return, and that it adds no bypass.
 contract RegistrationRouterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;

@@ -209,9 +209,16 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
   // AccountRegistry ctor: (verifier, domainOwner, factory) — payment terms moved to RegistrationTerms.
-  const registryCtorArgs = (verifier: Address, owner: Address, factory: Address): Hex => threeAddr(verifier, owner, factory);
+  const registryCtorArgs = (verifier: Address, owner: Address, factory: Address): Hex =>
+    threeAddr(verifier, owner, factory);
   // RegistrationTerms ctor: (registry, feeToken, registrationMin, registrationFee, initialBeneficiary).
-  const registrationTermsCtorArgs = (registry: Address, token: Address, min: bigint, fee: bigint, beneficiary: Address): Hex =>
+  const registrationTermsCtorArgs = (
+    registry: Address,
+    token: Address,
+    min: bigint,
+    fee: bigint,
+    beneficiary: Address,
+  ): Hex =>
     encodeAbiParameters(
       [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }],
       [registry, token, min, fee, beneficiary],

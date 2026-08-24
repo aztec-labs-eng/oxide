@@ -469,10 +469,11 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   ///         it authenticates the funded SIPA — so the only caller check here is `msg.sender == registrationTerms`.
   ///         Moves no tokens: the SIPA base transfers the fee and bridges the remainder from the routing the terms
   ///         contract returns.
-  function writeRegistration(bytes calldata registrationData, bytes calldata consentSig, DomainAuth calldata domainAuth)
-    external
-    override
-  {
+  function writeRegistration(
+    bytes calldata registrationData,
+    bytes calldata consentSig,
+    DomainAuth calldata domainAuth
+  ) external override {
     // 1. Only the blessed terms contract may write a registration; it has already authenticated the funded SIPA and
     //    enforced the payment policy.
     require(msg.sender == registrationTerms, Errors.AccountRegistry__CallerNotRegistrationTerms(msg.sender));

@@ -108,7 +108,8 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     returns (SIPABase.Routing memory routing)
   {
     // 1. The caller is a registration SIPA clone whose committed `intentHash` == keccak256(registrationData). Only a
-    //    genuine funded SIPA registers, so a name is never claimed (and the NameClaim never consumed) without a deposit.
+    //    genuine funded SIPA registers, so a name is never claimed (and the NameClaim never consumed) without a
+    // deposit.
     _requireRegistrationSIPA(msg.sender, registrationData);
 
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
@@ -126,9 +127,7 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     require(balance >= floor, Errors.RegistrationTerms__BalanceBelowFloor(balance, floor));
     if (routing.fee > 0) {
       routing.feeRecipient = beneficiaries[r.beneficiaryId];
-      require(
-        routing.feeRecipient != address(0), Errors.RegistrationTerms__BeneficiaryNotAllowlisted(r.beneficiaryId)
-      );
+      require(routing.feeRecipient != address(0), Errors.RegistrationTerms__BeneficiaryNotAllowlisted(r.beneficiaryId));
     }
 
     // 4. Persist the name. The registry verifies consent, consumes the NameClaim, writes the record, and deploys the

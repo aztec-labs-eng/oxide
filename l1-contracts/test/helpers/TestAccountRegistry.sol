@@ -7,7 +7,8 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 /// @dev Builds an `AccountRegistry` with a placeholder factory, for tests that only need its SIPA implementations and
 ///      `isRegistrySIPA` (e.g. to stand up a `Pool`) and never register. The factory is nonzero so the constructor's
-///      zero-address guard passes, and is a bare placeholder address — a real `OxideAccountFactory` would pull WebAuthn
+///      zero-address guard passes, and is a bare placeholder address — a real `OxideAccountFactory` would pull
+/// WebAuthn
 ///      into the coverage compile. Payment terms (fee token, beneficiary) live in `RegistrationTerms`, not here.
 function deployTestAccountRegistry(IVerifier verifier, address owner) returns (AccountRegistry) {
   return new AccountRegistry(verifier, owner, IOxideAccountFactory(address(0xFAC7)));
