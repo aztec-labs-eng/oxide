@@ -163,6 +163,20 @@ describe('the environment graph', () => {
     ]);
   });
 
+  it('tags every precondition with a producer the apply selection can resolve', () => {
+    // `oxide env apply` skips a check only when its producedBy matches a selected node id or the id's
+    // `:`-suffix; a tag outside that set is evaluated live and false-blocks a fresh apply. 'build' is
+    // the one deliberate out-of-graph producer (`oxide build` is a prerequisite, not a node).
+    const outOfGraph = new Set(['build']);
+    const selection = new Set(ENV_GRAPH.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]));
+    const unresolved = ENV_GRAPH.flatMap(n =>
+      (n.preconditions?.({ env: 'dev', version: 'v1' }) ?? [])
+        .filter(p => p.producedBy && !outOfGraph.has(p.producedBy) && !selection.has(p.producedBy))
+        .map(p => `${n.id}: ${p.name} <- ${p.producedBy}`),
+    );
+    expect(unresolved).toEqual([]);
+  });
+
   it('rejects an edge naming a node that does not exist', () => {
     expect(() => topologicalOrder([node('a', ['ghost'])])).toThrow(/needs 'ghost'/);
   });

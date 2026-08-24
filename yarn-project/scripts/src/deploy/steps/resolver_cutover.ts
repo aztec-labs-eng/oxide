@@ -165,7 +165,9 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'sipa-broadcaster-recorded',
-      producedBy: 'sipa-broadcaster',
+      // The graph node that runs the sipa-broadcaster step; the step name itself resolves to nothing in
+      // `env apply`'s selection, which would false-block a fresh full apply.
+      producedBy: 'resolver:apply',
       check: async () =>
         (await resolverState.getSipaBroadcaster())
           ? undefined
