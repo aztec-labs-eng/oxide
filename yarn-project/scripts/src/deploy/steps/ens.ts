@@ -117,7 +117,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
   return [
     {
       name: 'resolver-deployer-funded',
-      producedBy: 'bootstrap:resolver',
+      producedBy: 'env:fund',
       check: async () => {
         const address = await state.signingKeyAddress('deployer');
         if (!address) {

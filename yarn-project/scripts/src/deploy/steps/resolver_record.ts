@@ -117,7 +117,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
     },
     {
       name: 'record-owner-funded',
-      producedBy: 'bootstrap:resolver',
+      producedBy: 'env:fund',
       check: async () => {
         const address = await state.signingKeyAddress('resolver-record-owner');
         if (!address) {

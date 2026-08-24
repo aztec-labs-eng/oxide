@@ -142,5 +142,5 @@ export async function importEnv(args: readonly string[]): Promise<void> {
   await applyImport(target, items, a.force);
   const written = items.filter(i => i.action !== 'skip-equal').length;
   console.log(`\nImported ${written} parameter(s) into '${env}' (${items.length - written} already equal).`);
-  console.log(`Next: oxide protocol deploy --env ${env} --version ${a.version} --from enclave-fleet`);
+  console.log(`Next: oxide env apply --env ${env} --version ${a.version} --from protocol:enclave-fleet`);
 }
