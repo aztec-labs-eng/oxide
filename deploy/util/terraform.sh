@@ -75,9 +75,13 @@ if [ "$TF_ACTION" = "destroy" ]; then
   exit 0
 fi
 
+# Env (+ version) in the name: concurrent envs share this root dir and must not clobber each
+# other's saved plans. The data dirs are already scoped the same way.
+PLAN_FILE="tfplan.${ENV_NAME}${VERSION:+-${VERSION}}"
+
 PLAN_RC=0
-terraform plan -input=false -detailed-exitcode -out=tfplan "${VAR_FILES[@]}" >&2 || PLAN_RC=$?
-trap 'rm -f "${ROOT_DIR}/tfplan"' EXIT
+terraform plan -input=false -detailed-exitcode -out="$PLAN_FILE" "${VAR_FILES[@]}" >&2 || PLAN_RC=$?
+trap 'rm -f "${ROOT_DIR}/${PLAN_FILE}"' EXIT
 
 case "$PLAN_RC" in
   0) oxide::log "   plan   : no changes." ;;
@@ -91,7 +95,7 @@ if [ "$TF_ACTION" = "plan" ]; then
 fi
 
 if [ "$PLAN_RC" = 2 ]; then
-  terraform apply -input=false tfplan >&2
+  terraform apply -input=false "$PLAN_FILE" >&2
 fi
 
 terraform output -json

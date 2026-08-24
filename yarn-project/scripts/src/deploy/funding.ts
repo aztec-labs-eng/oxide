@@ -71,7 +71,6 @@ export async function fundEnvironment(opts: FundEnvironmentOpts): Promise<void> 
     throw new Error(`oxide env fund refuses '${opts.env}': production funding remains external.`);
   }
 
-  const privateKey = opts.plan ? undefined : takeFunderKey();
   const resolved = await discoverFunding(opts);
   printPlan(opts, resolved);
 
@@ -80,7 +79,8 @@ export async function fundEnvironment(opts: FundEnvironmentOpts): Promise<void> 
     return;
   }
 
-  const account = privateKeyToAccount(privateKey!);
+  // Read the key only once there is something to send, so a converged re-run stays key-free.
+  const account = privateKeyToAccount(takeFunderKey());
   const expectedFunder = process.env.FUNDER_ADDRESS;
   if (expectedFunder && getAddress(expectedFunder) !== account.address) {
     throw new Error(

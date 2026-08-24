@@ -77,8 +77,10 @@ if [ "$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')" = "flat" ]; then
 else
   STACK_DIR="$BOOTSTRAP_DIR/stacks/$STACK"
 fi
-PLAN_FILE="$STACK_DIR/tfplan"
-DESTROY_PLAN_FILE="$STACK_DIR/tfplan.destroy"
+# Env + stack in the name: concurrent envs on one checkout (and flat layouts, where stacks share a
+# dir) must not clobber each other's saved plans.
+PLAN_FILE="$STACK_DIR/tfplan.${ENV_NAME}.${STACK}"
+DESTROY_PLAN_FILE="$STACK_DIR/tfplan.destroy.${ENV_NAME}.${STACK}"
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
 command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."

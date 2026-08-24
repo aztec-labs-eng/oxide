@@ -124,14 +124,18 @@ async function terminateHosts(ec2: EC2Client, ids: readonly string[]): Promise<v
     console.log('No stray hosts to terminate.');
     return;
   }
-  // The ASG delete may have terminated some of these already; re-filter to still-alive ids.
+  // The ASG delete may have terminated some of these already; NotFound means every id is gone.
   await ec2.send(new TerminateInstancesCommand({ InstanceIds: [...ids] })).catch(err => {
     if ((err as { name?: string }).name !== 'InvalidInstanceID.NotFound') {
       throw err;
     }
   });
-  await waitUntilInstanceTerminated({ client: ec2, maxWaitTime: 300 }, { InstanceIds: [...ids] }).catch(() => {});
-  console.log('Terminated.');
+  try {
+    await waitUntilInstanceTerminated({ client: ec2, maxWaitTime: 300 }, { InstanceIds: [...ids] });
+    console.log('Terminated.');
+  } catch {
+    console.log(`WARNING: ${ids.join(' ')} did not reach 'terminated' within 5m — check them before redeploying.`);
+  }
 }
 
 /** Instance ids tagged `Name=<nameTag>` in any non-terminated state. */
