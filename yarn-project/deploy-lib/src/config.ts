@@ -1,9 +1,12 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 
-import { createKmsAccount } from '@aztec-labs-eng/kms-signer';
+import { KMSClient } from '@aws-sdk/client-kms';
+import { createKmsAccount, resolveRegion } from '@aztec-labs-eng/kms-signer';
 import 'dotenv/config';
 import type { Hex, LocalAccount } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+
+import { cliCredentialProvider } from './credentials.js';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 
@@ -32,9 +35,13 @@ export async function l1Account(): Promise<LocalAccount> {
   if (!keyId) {
     return privateKeyToAccount(l1PrivateKey());
   }
+  // Always inject the KMS client: the package's fallback resolves credentials through the SDK default
+  // chain, which diverges from the CLI's on SSO — every other deploy-lib client resolves through the CLI.
+  const region = resolveRegion(keyId, process.env.AWS_REGION ?? 'us-east-1');
   return await createKmsAccount({
     keyId,
-    region: process.env.AWS_REGION ?? 'us-east-1',
+    region,
+    client: new KMSClient({ region, credentials: cliCredentialProvider() }),
     expectedAddress: process.env.OXIDE_L1_KMS_ADDRESS as `0x${string}` | undefined,
   });
 }
