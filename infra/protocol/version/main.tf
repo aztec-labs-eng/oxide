@@ -15,6 +15,7 @@ locals {
   fleet_domain_name     = data.aws_ssm_parameter.fleet_domain_name.insecure_value
   fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
   fleet_https           = local.fleet_domain_name != "" && local.fleet_certificate_arn != ""
+  fleet_https_required  = contains(["staging", "prod"], var.env_name)
   fleet_hostname        = local.fleet_https ? "${var.version_name}.${local.fleet_domain_name}" : ""
   enclave_origin        = local.fleet_https ? "https://${local.fleet_hostname}" : "http://${aws_lb.fleet.dns_name}"
 }
@@ -154,6 +155,13 @@ resource "aws_lb_listener" "fleet" {
   load_balancer_arn = aws_lb.fleet.arn
   port              = 80
   protocol          = "HTTP"
+
+  lifecycle {
+    precondition {
+      condition     = !local.fleet_https_required || local.fleet_https
+      error_message = "${var.env_name} requires HTTPS: seed shared/fleet/domain-name and shared/fleet/certificate-arn (set both in infra/protocol/deploy.yaml and re-apply the 20-tee-fleet bootstrap stack) before deploying a version."
+    }
+  }
 
   dynamic "default_action" {
     for_each = local.fleet_https ? [] : [1]
