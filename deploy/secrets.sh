@@ -80,11 +80,16 @@ prompt() {
   fi
 
   if [ -z "$value" ]; then
+    # A seeded slot is already satisfied — a non-interactive re-run must be a no-op, not a failure.
+    if has_value "$slot"; then
+      echo "  keep  $slot"
+      return
+    fi
     if [ "$requirement" = optional ] || [ -t 0 ]; then
       echo "  skip  $slot"
       return
     fi
-    die "$slot: no terminal to prompt at, and \$$var is unset."
+    die "$slot: empty, no terminal to prompt at, and \$$var is unset."
   fi
 
   [[ "$value" =~ $pattern ]] || die "$slot must match $pattern."

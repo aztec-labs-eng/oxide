@@ -158,6 +158,14 @@ interface NodeFailure {
   code: string;
 }
 
+/** An interactive node prompts on stdin, which a multi-node wave detaches — give each its own
+ *  single-node wave (which runs with the terminal inherited) and keep the rest together. */
+function splitOutInteractive(wave: GraphNode[]): GraphNode[][] {
+  const interactive = wave.filter(n => n.interaction === 'interactive');
+  const rest = wave.filter(n => n.interaction !== 'interactive');
+  return [...interactive.map(n => [n]), ...(rest.length > 0 ? [rest] : [])];
+}
+
 async function runWave(
   wave: readonly GraphNode[],
   env: Env,
@@ -238,7 +246,7 @@ async function apply(argv: readonly string[]): Promise<void> {
 
   const serial = argv.includes('--serial');
   await walkWaves(
-    serial ? nodes.map(n => [n]) : wavesOf(nodes),
+    serial ? nodes.map(n => [n]) : wavesOf(nodes).flatMap(splitOutInteractive),
     async wave => {
       await preflight(preconditionsOf(wave, env, version), [], { log });
     },
