@@ -6,7 +6,7 @@ exec 1>&2
 : "${SVC:?SVC is required}"
 : "${IMAGE_URI:?IMAGE_URI is required}"
 : "${UNIT_DIR:?UNIT_DIR is required}"
-: "${ENV_B64:?ENV_B64 is required}"
+: "${ENV_PARAM:?ENV_PARAM is required}"
 : "${AWS_DEFAULT_REGION:?AWS_DEFAULT_REGION is required}"
 export AWS_DEFAULT_REGION
 
@@ -20,6 +20,12 @@ case "$SVC" in
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
 
+# The env body travels as a short-lived SecureString the deploy deletes right after this command, so
+# read it exactly once, up front — a re-run of this script alone cannot re-fetch it.
+ENV_CONTENT="$(aws ssm get-parameter --name "$ENV_PARAM" --with-decryption \
+  --query Parameter.Value --output text)"
+[ -n "$ENV_CONTENT" ] || { echo "empty env body at ${ENV_PARAM}" >&2; exit 1; }
+
 aws ecr get-login-password \
   | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
 sudo docker pull "$IMAGE_URI"
@@ -27,7 +33,7 @@ sudo docker pull "$IMAGE_URI"
 sudo systemctl stop "$SVC" 2>/dev/null || true
 sudo docker rm -f "$SVC" 2>/dev/null || true
 
-printf '%s' "$ENV_B64" | base64 -d | sudo tee "/etc/default/${SVC}" >/dev/null
+printf '%s' "$ENV_CONTENT" | sudo tee "/etc/default/${SVC}" >/dev/null
 sudo chmod 0600 "/etc/default/${SVC}"
 
 RUN_ENV="/etc/default/${SVC}.run"
@@ -37,15 +43,15 @@ RUN_ENV="/etc/default/${SVC}.run"
 } | sudo tee "$RUN_ENV" >/dev/null
 
 if [ "$SVC" = oxide-resolver-watcher ]; then
-  DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
+  DATA_DIR="$(sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' <<<"$ENV_CONTENT" | head -1)"
   DATA_DIR="${DATA_DIR:-/var/lib/${SVC}}"
   sudo mkdir -p "$DATA_DIR"
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 if [ "$SVC" = oxide-relayer ]; then
-  STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_STATE_PATH=//p' | head -1)"
+  STATE_PATH="$(sed -n 's/^OXIDE_RELAYER_STATE_PATH=//p' <<<"$ENV_CONTENT" | head -1)"
   if [ -z "$STATE_PATH" ]; then
-    STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_SQLITE_PATH=//p' | head -1)"
+    STATE_PATH="$(sed -n 's/^OXIDE_RELAYER_SQLITE_PATH=//p' <<<"$ENV_CONTENT" | head -1)"
   fi
   STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
   DATA_DIR="$(dirname "$STATE_PATH")"
@@ -53,8 +59,8 @@ if [ "$SVC" = oxide-relayer ]; then
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 
-LOG_GROUP="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_HOST_LOG_GROUP=//p' | head -1)"
-LOG_STREAM="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_HOST_LOG_STREAM=//p' | head -1)"
+LOG_GROUP="$(sed -n 's/^OXIDE_HOST_LOG_GROUP=//p' <<<"$ENV_CONTENT" | head -1)"
+LOG_STREAM="$(sed -n 's/^OXIDE_HOST_LOG_STREAM=//p' <<<"$ENV_CONTENT" | head -1)"
 if [ -n "$LOG_GROUP" ]; then
   echo "LOG_OPTS=--log-driver=awslogs --log-opt awslogs-group=${LOG_GROUP} --log-opt awslogs-stream=${LOG_STREAM:-${SVC}} --log-opt awslogs-region=${AWS_DEFAULT_REGION} --log-opt awslogs-create-group=true --log-opt mode=non-blocking --log-opt max-buffer-size=25m" \
     | sudo tee -a "$RUN_ENV" >/dev/null

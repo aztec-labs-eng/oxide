@@ -10,6 +10,9 @@ source "${REPO_ROOT}/deploy/util/lib.sh"
 ENV_NAME="${ENV_NAME:-dev}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
+# The env-body handoff slot, version-scoped so two versions' relayers can stage concurrently; the
+# relayer host role reads exactly this path (modules/relayer-host).
+export OXIDE_STAGE_PARAM_PREFIX="/oxide/${ENV_NAME}/relayer/host-stage/${VERSION:-unversioned}"
 
 for var in VERSION RELAYER_IMAGE INSTANCE_ID \
   OXIDE_ENV_MANIFEST_URL L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY \

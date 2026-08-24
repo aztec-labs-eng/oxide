@@ -12,6 +12,8 @@ RESOLVER_START="${RESOLVER_START:-false}"
 STAGE_ACCOUNT="${STAGE_ACCOUNT:-true}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
+# The env-body handoff slot; the svc-host role reads exactly this path (modules/service-host).
+export OXIDE_STAGE_PARAM_PREFIX="/oxide/${ENV_NAME}/resolver/host-stage"
 
 log() { oxide::log "$@"; }
 die() { oxide::die "$@"; }

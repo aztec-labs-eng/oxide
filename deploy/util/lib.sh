@@ -90,10 +90,22 @@ oxide::svc_ssm_run_host_stage() {
   local units="${_OXIDE_REMOTE_DIR}"
   local stage="${_OXIDE_REMOTE_DIR}/host-setup.sh"
 
-  local stage_b64 unit_b64 env_b64
+  # The env body carries signing keys and store URLs, and SSM retains command content for anyone with
+  # ssm:GetCommandInvocation — so it travels through a short-lived SecureString the host reads with its
+  # own role, deleted again as soon as the stage finishes.
+  [ -n "${OXIDE_STAGE_PARAM_PREFIX:-}" ] \
+    || oxide::die "svc_ssm_run_host_stage: OXIDE_STAGE_PARAM_PREFIX is unset (the install script sets it)."
+  local env_param="${OXIDE_STAGE_PARAM_PREFIX}/${svc}"
+  local env_file
+  env_file="$(mktemp)"
+  printf '%s' "$env_body" >"$env_file"
+  aws ssm put-parameter --name "$env_param" --type SecureString --overwrite \
+    --value "file://${env_file}" >/dev/null
+  rm -f "$env_file"
+
+  local stage_b64 unit_b64
   stage_b64="$(oxide::b64_oneline <"$stage")"
   unit_b64="$(oxide::b64_oneline <"${units}/${svc}.service")"
-  env_b64="$(printf '%s' "$env_body" | oxide::b64_oneline)"
 
   local wrapper
   wrapper="$(cat <<WRAP
@@ -105,9 +117,18 @@ printf '%s' '${stage_b64}' | base64 -d > "\$WORK/host_stage.sh"
 printf '%s' '${unit_b64}'  | base64 -d > "\$WORK/systemd/${svc}.service"
 chmod +x "\$WORK/host_stage.sh"
 AWS_DEFAULT_REGION='${region}' SVC='${svc}' IMAGE_URI='${image_uri}' UNIT_DIR="\$WORK/systemd" \
-  ENV_B64='${env_b64}' START='${start}' HEALTH_PORT='${health_port}' bash "\$WORK/host_stage.sh"
+  ENV_PARAM='${env_param}' START='${start}' HEALTH_PORT='${health_port}' bash "\$WORK/host_stage.sh"
 WRAP
 )"
+
+  local rc=0
+  oxide::ssm_run_shell "$instance_id" "$wrapper" "$comment" || rc=1
+  aws ssm delete-parameter --name "$env_param" >/dev/null 2>&1 || true
+  return "$rc"
+}
+
+oxide::ssm_run_shell() {
+  local instance_id="$1" wrapper="$2" comment="$3"
 
   local params cmd_id
   params="$(jq -n --arg c "$wrapper" '{commands:[$c]}')"
@@ -127,7 +148,7 @@ WRAP
       --command-id "$cmd_id" --instance-id "$instance_id" \
       --query Status --output text 2>/dev/null || echo Pending)"
     case "$status" in
-      Success) break ;;
+      Success) return 0 ;;
       Failed | Cancelled | TimedOut)
         echo "SSM command $cmd_id status=$status" >&2
         aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$instance_id" \
@@ -137,8 +158,6 @@ WRAP
     esac
     sleep 10
   done
-  if [ "$status" != "Success" ]; then
-    echo "SSM command $cmd_id did not reach Success (last=$status)" >&2
-    return 1
-  fi
+  echo "SSM command $cmd_id did not reach Success (last=$status)" >&2
+  return 1
 }

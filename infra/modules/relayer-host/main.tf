@@ -94,6 +94,30 @@ resource "aws_iam_role_policy_attachment" "host" {
   policy_arn = each.value
 }
 
+# ---------- Host-stage env handoff ----------
+#
+# The deploy hands the relayer its env file (the L1 signing key among it) through a short-lived
+# SecureString here instead of inside the SSM command document, which anyone with
+# ssm:GetCommandInvocation could read. Default aws/ssm key, so GetParameter alone decrypts.
+
+data "aws_caller_identity" "current" {}
+
+data "aws_iam_policy_document" "host_stage_env" {
+  statement {
+    sid     = "ReadHostStageEnv"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/oxide/${var.deployment_env_name}/relayer/host-stage/*"
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "host_stage_env" {
+  name   = "host-stage-env"
+  role   = aws_iam_role.host.id
+  policy = data.aws_iam_policy_document.host_stage_env.json
+}
+
 resource "aws_iam_instance_profile" "this" {
   name = "oxide-${var.name}-host"
   role = aws_iam_role.host.name
