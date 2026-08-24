@@ -7,6 +7,8 @@ import {Fp6} from "./Fp6.sol";
 
 /// @title Fp12 = Fp6[w] / (w^2 - v).
 /// @dev An element c0 + c1*w is a pair of Fp6 buffers, carried as one twelve-word buffer, c0 then c1.
+/// Fully copied from noble-curves _Field12
+/// https://github.com/paulmillr/noble-curves/blob/d5b95e489a418b1deb7862755dda5ef0db342acb/src/abstract/tower.ts#L822
 library Fp12 {
   /// @dev `xi^((P^k-1)/6)`, the Fp12 Frobenius coefficient of `w`, for k = 1, 2 and 3.
   uint256 private constant FROB12_1_0 = 0x1284b71c2865a7dfe8b99fdd76e68b605c521e08292f2176d60b35dadcc9e470;

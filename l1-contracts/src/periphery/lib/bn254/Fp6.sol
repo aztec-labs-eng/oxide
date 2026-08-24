@@ -6,6 +6,8 @@ import {Fp2} from "./Fp2.sol";
 
 /// @title Fp6 = Fp2[v] / (v^3 - xi), for the nonresidue xi = 9 + u.
 /// @dev An element c0 + c1*v + c2*v^2 is the six-word buffer [c0.c0, c0.c1, c1.c0, c1.c1, c2.c0, c2.c1].
+/// Fully copied from noble-curves _Field6
+/// https://github.com/paulmillr/noble-curves/blob/d5b95e489a418b1deb7862755dda5ef0db342acb/src/abstract/tower.ts#L563
 library Fp6 {
   /// @dev `xi^((P^k-1)/3)`, the Fp6 Frobenius coefficient of `v`, for k = 1, 2 and 3.
   uint256 private constant FROB6A_1_0 = 0x2fb347984f7911f74c0bec3cf559b143b78cc310c2c3330c99e39557176f553d;
