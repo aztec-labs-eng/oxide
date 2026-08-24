@@ -1,6 +1,6 @@
 
 variable "env_name" {
-  description = "Logical env name (dev | staging | prod). Names the SSM tree the handles land in."
+  description = "Logical environment name declared in infra/environments.yaml. Names the SSM tree the handles land in."
   type        = string
 }
 
@@ -44,36 +44,26 @@ variable "key_deletion_window_days" {
   }
 }
 
-variable "key_provisioning_role_arn" {
+variable "operator_principal_arns" {
   description = <<-EOT
-    The role Terraform assumes in this account, and the only principal permitted to issue a grant
-    carrying kms:Sign. Must retain kms:PutKeyPolicy — AWS's lockout safety check requires the
-    principal calling it to be able to call it again.
-  EOT
-  type        = string
-  default     = null
-}
-
-variable "key_admin_role_arns" {
-  description = <<-EOT
-    Roles permitted to administer signing keys; every other principal in the account is denied
-    those actions by the key policy. An administrator can grant itself use of the key, so keep
-    this list short.
+    Ordered stable IAM roles forming the human/operator KMS contract. Entry zero is the singular
+    provisioning principal required by the upstream module; every entry is a key administrator and
+    raw human signer root. Workload and service roles remain manifest-owned.
   EOT
   type        = list(string)
-  default     = []
+  nullable    = false
+  validation {
+    condition = length(var.operator_principal_arns) > 0 && length(distinct(var.operator_principal_arns)) == length(var.operator_principal_arns) && alltrue([
+      for arn in var.operator_principal_arns : can(regex("^arn:aws:iam::${var.account_id}:role/[A-Za-z0-9+=,.@_/-]+$", arn))
+    ])
+    error_message = "operator_principal_arns must be a non-empty unique list of stable IAM role ARNs in account_id; list position zero is the provisioning principal."
+  }
 }
 
 variable "organization_id" {
   description = "Organization id for the key policy's PrincipalOrgID condition. Null omits it."
   type        = string
   default     = null
-}
-
-variable "human_signer_role_arns" {
-  description = "Human signer role ARNs for non-A2 keys."
-  type        = list(string)
-  default     = []
 }
 
 variable "key_step_up_mechanism" {

@@ -1,5 +1,24 @@
 locals {
   deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy"
+  effective_tee_fleet_container_insights = coalesce(
+    var.tee_fleet_container_insights,
+    var.environment_tier == "production",
+  )
+  effective_geo_blocked_countries = coalesce(
+    var.geo_blocked_countries,
+    var.environment_tier == "production" ? ["IR", "KP", "CU", "MM", "MT", "GB"] : [],
+  )
+}
+
+data "external" "fleet_certificate" {
+  count = var.certificate_primary_domain == "" ? 0 : 1
+  program = [
+    "bash",
+    "${path.module}/../../../../../deploy/util/certificate-resolve.sh",
+    var.env_name,
+    var.certificate_primary_domain,
+    jsonencode(var.certificate_subject_alternative_names),
+  ]
 }
 
 data "aws_kms_alias" "oxide" { name = "alias/oxide-${var.env_name}" }
@@ -19,8 +38,8 @@ module "tee_fleet" {
   vpc_id                = data.aws_vpc.default.id
   host_role_name        = module.tee_host.host_role_name
   deploy_role_arn       = local.deploy_role_arn
-  container_insights    = var.tee_fleet_container_insights
-  geo_blocked_countries = var.geo_blocked_countries
+  container_insights    = local.effective_tee_fleet_container_insights
+  geo_blocked_countries = local.effective_geo_blocked_countries
   force_destroy_bucket  = var.ephemeral
 }
 
@@ -36,7 +55,7 @@ module "shared_config" {
     "shared/fleet/cloudmap-namespace-name"     = { description = "Fleet Cloud Map namespace name.", value = module.tee_fleet.cloudmap_namespace_name }
     "shared/fleet/alb-security-group-id"       = { description = "Fleet ALB security group.", value = module.tee_fleet.alb_security_group_id }
     "shared/fleet/domain-name"                 = { description = "Fleet DNS apex; empty enables HTTP only.", value = var.fleet_domain_name }
-    "shared/fleet/certificate-arn"             = { description = "Pinned ACM certificate for the HTTPS listener.", value = var.fleet_certificate_arn }
+    "shared/fleet/certificate-arn"             = { description = "Exactly matched issued ACM certificate for the HTTPS listener.", value = var.certificate_primary_domain == "" ? "" : data.external.fleet_certificate[0].result.arn }
     "shared/fleet/router-security-group-id"    = { description = "Fleet router security group.", value = module.tee_fleet.router_security_group_id }
     "shared/fleet/router-task-role-arn"        = { description = "Router task role.", value = module.tee_fleet.router_task_role_arn }
     "shared/fleet/router-execution-role-arn"   = { description = "Router execution role.", value = module.tee_fleet.router_execution_role_arn }

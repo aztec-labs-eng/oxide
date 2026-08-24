@@ -24,16 +24,6 @@ const DeployConfigSchema = z
       after_apply: z.string().nullable().optional(),
       after_destroy: z.string().nullable().optional(),
     }),
-    environments: z.record(
-      z.string().regex(/^[a-z][a-z0-9-]*$/),
-      z.object({
-        aws: z.object({
-          account_id: z.string().regex(/^\d{12}$/),
-          region: z.string().regex(/^[a-z]{2}-[a-z]+-\d$/),
-        }),
-        bootstrap: z.record(z.string(), z.unknown()),
-      }),
-    ),
   })
   .superRefine((config, context) => {
     const applied = config.bootstrap.apply.flatMap(wave => wave.stacks);

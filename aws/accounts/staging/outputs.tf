@@ -10,6 +10,6 @@ output "name_servers" {
 }
 
 output "oxide_zkmoney_staging_certificate_arn" {
-  description = "Validated wildcard cert ARN; pin this in infra/protocol/deploy.yaml under environments.staging.bootstrap."
+  description = "Validated wildcard cert ARN; the environment prerequisite checker and fleet stack resolve it by declared names."
   value       = var.enable_certificate ? aws_acm_certificate_validation.oxide_zkmoney_staging[0].certificate_arn : null
 }

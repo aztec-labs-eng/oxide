@@ -7,6 +7,13 @@ Protocol and resolver `30-keys` roots share it with different manifest paths, SS
 signer-name prefixes. A missing manifest provisions nothing. Plans reject a non-empty registry
 without administrators or a provisioning role.
 
+The ordered canonical `operator_principal_arns` list supplies both: entry zero provisions, while
+the full list administers keys and forms the raw human trust root. A manifest may select an
+Identity Center role from that list as the trust root for an intermediate signer such as resolver
+`ops`; ordinary IAM roles remain valid provisioners and administrators. The upstream signer module
+requires the selected signer roots to be reserved `AWSReservedSSO_*` roles and never grants
+`sts:TagSession`.
+
 The pinned `kms` modules are fetched over SSH and require repository credentials during init.
 
 ## Key retirement
@@ -28,7 +35,7 @@ terraform output -json
 aws kms list-aliases --query "Aliases[?starts_with(AliasName,'alias/oxide-')]"
 terraform state rm 'module.keys.module.signing_key'
 terraform state rm 'module.keys.module.wrapped_key'
-ENV_NAME=<env> yq -o=json '.environments[strenv(ENV_NAME)].bootstrap' ../../../deploy.yaml >/tmp/bootstrap.tfvars.json
+(cd ../../../../.. && ./oxide config terraform --env <env> --tree <tree> --json) >/tmp/bootstrap.tfvars.json
 terraform destroy -var="env_name=<env>" -var-file=/tmp/bootstrap.tfvars.json
 aws kms delete-alias --alias-name alias/<key-name>
 aws kms schedule-key-deletion --key-id <key-arn> --pending-window-in-days 7

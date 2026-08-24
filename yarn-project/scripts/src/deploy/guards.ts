@@ -1,5 +1,6 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { type Env, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -31,7 +32,7 @@ export function requireTools(tools: readonly string[]): void {
   }
 }
 
-export async function accountGuard(state: ProtocolVersionState, region = 'us-east-1'): Promise<string> {
+export async function accountGuard(state: ProtocolVersionState, region = environmentFor(state.env).aws.region): Promise<string> {
   const sts = new STSClient({ region, credentials: cliCredentialProvider() });
   let caller: string | undefined;
   try {

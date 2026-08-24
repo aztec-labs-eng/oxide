@@ -1,10 +1,10 @@
 
 variable "env_name" {
-  description = "Logical env name (dev | staging | prod). Selects the /oxide/<env>/shared/* handles this root reads."
+  description = "Logical environment name declared in infra/environments.yaml. Selects the /oxide/<env>/shared/* handles this root reads."
   type        = string
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.env_name)
-    error_message = "env_name must be one of dev, staging, prod."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env_name))
+    error_message = "env_name must be 2-31 lowercase letters, digits, or hyphens."
   }
 }
 

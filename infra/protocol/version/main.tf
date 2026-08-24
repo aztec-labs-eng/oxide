@@ -15,7 +15,7 @@ locals {
   fleet_domain_name     = data.aws_ssm_parameter.fleet_domain_name.insecure_value
   fleet_certificate_arn = data.aws_ssm_parameter.fleet_certificate_arn.insecure_value
   fleet_https           = local.fleet_domain_name != "" && local.fleet_certificate_arn != ""
-  fleet_https_required  = contains(["staging", "prod"], var.env_name)
+  fleet_https_required  = local.environment.public_edge.enabled
   fleet_hostname        = local.fleet_https ? "${var.version_name}.${local.fleet_domain_name}" : ""
   enclave_origin        = local.fleet_https ? "https://${local.fleet_hostname}" : "http://${aws_lb.fleet.dns_name}"
 }

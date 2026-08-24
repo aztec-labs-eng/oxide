@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { childArgs } from './child_command.js';
 import { requireVersionLabel } from './cli_args.js';
+import { clearLoadedEnvironment, loadDeploymentEnvFile } from './env_file.js';
 import { DESTROY_SEQUENCE, ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
 import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
 import { fundEnvironment } from './funding.js';
@@ -170,6 +171,7 @@ async function runWave(
   wave: readonly GraphNode[],
   env: Env,
   version: string | undefined,
+  suppliedManualInputs: boolean,
   total: number,
   done: number,
 ): Promise<NodeFailure[]> {
@@ -178,7 +180,7 @@ async function runWave(
 
   if (wave.length === 1) {
     log(started(wave[0], 0));
-    const code = await runNode(wave[0], env, version, 'inherit');
+    const code = await runNode(wave[0], env, version, suppliedManualInputs, 'inherit');
     return code === 0 ? [] : [{ id: wave[0].id, code: String(code) }];
   }
 
@@ -187,7 +189,7 @@ async function runWave(
   const results = await Promise.all(
     wave.map(async node => {
       const chunks: Buffer[] = [];
-      const code = await runNode(node, env, version, 'pipe', c => chunks.push(c));
+      const code = await runNode(node, env, version, suppliedManualInputs, 'pipe', c => chunks.push(c));
       return { node, code, output: Buffer.concat(chunks).toString() };
     }),
   );
@@ -202,22 +204,51 @@ function runNode(
   node: GraphNode,
   env: Env,
   version: string | undefined,
+  suppliedManualInputs: boolean,
   stdio: 'inherit' | 'pipe',
   onChunk?: (chunk: Buffer) => void,
 ): Promise<number> {
-  const args = childArgs(node.commandFor(env, version), node.childApproval);
+  const command =
+    suppliedManualInputs && node.id === 'resolver:seed'
+      ? `oxide resolver seed --env ${env}`
+      : suppliedManualInputs && node.id === 'env:fund'
+        ? `oxide env fund --env ${env} --version ${version!}`
+        : node.commandFor(env, version);
+  const args = childArgs(command, node.childApproval);
   const child = spawn(OXIDE, args, { stdio: stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
   child.stdout?.on('data', c => onChunk?.(c as Buffer));
   child.stderr?.on('data', c => onChunk?.(c as Buffer));
-  return new Promise(resolve => child.on('close', code => resolve(code ?? 1)));
+  return new Promise(resolve =>
+    child.on('close', code => {
+      clearConsumedInputs(node.id);
+      resolve(code ?? 1);
+    }),
+  );
 }
 
 async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
-  const version = parseStringFlag(argv, 'version');
+  const envFile = parseStringFlag(argv, 'env-file');
+  const loaded = envFile ? loadDeploymentEnvFile(envFile) : new Set<string>();
+  try {
+    await applyLoaded(argv, env, envFile !== undefined);
+  } finally {
+    clearLoadedEnvironment(loaded);
+  }
+}
+
+async function applyLoaded(argv: readonly string[], env: Env, suppliedManualInputs: boolean): Promise<void> {
+  const versionFlag = parseStringFlag(argv, 'version');
+  if (versionFlag && process.env.DEPLOY_VERSION && versionFlag !== process.env.DEPLOY_VERSION) {
+    throw new Error('--version and DEPLOY_VERSION disagree');
+  }
+  const version = versionFlag ?? process.env.DEPLOY_VERSION;
+  if (version) {
+    requireVersionLabel(version);
+  }
   const selected = select(argv);
 
-  const halt = selected.findIndex(n => n.manual);
+  const halt = suppliedManualInputs ? -1 : selected.findIndex(n => n.manual);
   const nodes = halt === -1 ? selected : selected.slice(0, halt);
   const blocker = halt === -1 ? undefined : selected[halt];
 
@@ -251,7 +282,7 @@ async function apply(argv: readonly string[]): Promise<void> {
       await preflight(preconditionsOf(wave, env, version), [], { log });
     },
     async (wave, done) => {
-      const failures = await runWave(wave, env, version, nodes.length, done);
+      const failures = await runWave(wave, env, version, suppliedManualInputs, nodes.length, done);
       if (failures.length > 0) {
         throw new Error(
           `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,
@@ -266,6 +297,24 @@ async function apply(argv: readonly string[]): Promise<void> {
         `${selected[halt + 1]?.id ?? '<next>'}:\n  ${blocker.commandFor(env, version)}`,
     );
   }
+}
+
+function clearConsumedInputs(nodeId: string): void {
+  const keys: Record<string, string[]> = {
+    'world:secrets': ['OXIDE_SECRET_L1_RPC_URL', 'OXIDE_SECRET_ETHERSCAN_API_KEY'],
+    'resolver:secrets': [
+      'OXIDE_SECRET_RESOLVER_DOMAIN_OWNER',
+      'OXIDE_SECRET_RESOLVER_CLAIM_FPC_CLASS_ID',
+      'OXIDE_SECRET_RESOLVER_CLAIM_FPC_PASSWORD_HASH',
+      'OXIDE_SECRET_RESOLVER_CLAIM_FPC_SALT',
+      'OXIDE_SECRET_RESOLVER_PIMLICO_API_KEY',
+      'OXIDE_SECRET_RESOLVER_PIMLICO_SPONSORSHIP_POLICY_ID',
+    ],
+    'relayer:secrets': ['OXIDE_SECRET_RELAYER_PROVER_NODE_URL'],
+    'resolver:seed': ['AZTEC_NODE_URL', 'ENS_DOMAIN', 'ENS_REGISTRY', 'ENS_VERSION'],
+    'env:fund': ['FUNDER_KEY', 'FUNDER_ADDRESS'],
+  };
+  clearLoadedEnvironment(keys[nodeId] ?? []);
 }
 
 async function destroy(argv: readonly string[]): Promise<void> {

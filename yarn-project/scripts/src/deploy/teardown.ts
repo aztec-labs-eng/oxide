@@ -2,6 +2,7 @@ import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
@@ -15,8 +16,6 @@ import {
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
 import { withProtocolVersionState } from './guards.js';
 import { runTerraform } from './terraform.js';
-
-const DEFAULT_REGION = 'us-east-1';
 
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
@@ -41,7 +40,7 @@ export async function teardown(args: readonly string[]): Promise<void> {
 
   const fleet = await state.getFleet();
   const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
-  const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
+  const ec2 = new EC2Client({ region: environmentFor(state.env).aws.region, credentials: cliCredentialProvider() });
   const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
 
   console.log(

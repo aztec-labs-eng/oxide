@@ -209,11 +209,11 @@ describe('the environment graph', () => {
     expect(unresolved).toEqual([]);
   });
 
-  it('checks remote state before world pre without claiming an in-graph producer', () => {
+  it('checks the complete account substrate before world pre without claiming an in-graph producer', () => {
     const pre = ENV_GRAPH.find(n => n.id === 'pre:bootstrap')!;
     const checks = pre.preconditions!({ env: 'staging' });
     expect(checks).toHaveLength(1);
-    expect(checks[0]!.name).toContain('oxide-infra-tfstate-469938015483');
+    expect(checks[0]!.name).toContain('canonical account prerequisites');
     expect(checks[0]!.producedBy).toBeUndefined();
   });
 

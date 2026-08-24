@@ -6,6 +6,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { deployerAddress, signingAddress } from '@oxide/deploy-lib/deployer_account.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { type ClaimStore, DEFAULT_FEE_JUICE_MIN_BALANCE, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
@@ -36,7 +37,6 @@ import {
   planFunding,
 } from './funding_plan.js';
 import { type EthFundingRole, fundingPolicyFor } from './funding_policy.js';
-import { deployConfigFor } from './infra_config.js';
 import { SEPOLIA_STATE_VIEW, STATE_VIEW_ABI } from './steps/uniswap_pool.js';
 import { parseLiquidityTokens, uniswapPoolId, uniswapPoolKey } from './uniswap_pool_config.js';
 
@@ -381,10 +381,7 @@ async function verifyTargets(
 }
 
 async function assertAwsAccount(env: Env): Promise<void> {
-  const expected = deployConfigFor('protocol').environments[env]?.aws;
-  if (!expected?.account_id || !expected.region) {
-    throw new Error(`infra/protocol/deploy.yaml has no account/region for '${env}'.`);
-  }
+  const expected = environmentFor(env).aws;
   const sts = new STSClient({ region: expected.region, credentials: cliCredentialProvider() });
   const actual = (await sts.send(new GetCallerIdentityCommand({}))).Account;
   if (actual !== expected.account_id) {

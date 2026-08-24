@@ -6,9 +6,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
+# shellcheck source=util/environment.sh
+source "$SCRIPT_DIR/util/environment.sh"
 [ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through ./oxide, which requires --env." >&2; exit 1; }
-CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
 DEPLOYABLE="${DEPLOYABLE:-all}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -32,21 +32,19 @@ esac
 
 seeds() { [ "$DEPLOYABLE" = all ] || [ "$DEPLOYABLE" = "$1" ]; }
 
-for tool in aws jq cast yq; do
+for tool in aws jq cast; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
-[ -f "$CONFIG_FILE" ] || die "deploy config not found: $CONFIG_FILE"
-
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE} (set ENV_NAME)."
-AWS_REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
-  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+AWS_REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
+ENV_TIER="$(jq -er '.tier' <<<"$ENV_JSON")"
 export AWS_REGION
 
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but deploy.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
@@ -136,7 +134,7 @@ if seeds protocol; then
 fi
 
 if seeds resolver; then
-  if [ "$ENV_NAME" = "dev" ]; then
+  if [ "$ENV_TIER" = development ]; then
     generate resolver/domain-owner-key "fund"
   else
     prompt resolver/domain-owner "AccountRegistry domainOwner, public address, its holder signs every name claim" \
@@ -151,12 +149,12 @@ if seeds resolver; then
   prompt resolver/claim-fpc-salt "zkmoney's own CLAIM_FPC_SALT, not one you invent (blank derives ours)" \
     '^0x[0-9a-fA-F]{1,64}$' optional visible
 
-  if [ "$ENV_NAME" = "prod" ]; then
+  if [ "$ENV_TIER" = production ]; then
     prompt resolver/account-factory "OxideAccountFactory address zkmoney deployed on mainnet" \
       '^0x[0-9a-fA-F]{40}$' required visible
   fi
 
-  if [ "$ENV_NAME" != "prod" ]; then
+  if [ "$ENV_TIER" != production ]; then
     prompt resolver/pimlico-api-key               "Pimlico API key, blank keeps self bundler/paymaster"  '.' optional
     prompt resolver/pimlico-sponsorship-policy-id "Pimlico sponsorship policy id"                       '.' optional
     generate resolver/paymaster-signer-key "stake"
@@ -164,6 +162,6 @@ if seeds resolver; then
   fi
 fi
 
-if seeds relayer && [ "$ENV_NAME" != "prod" ]; then
+if seeds relayer && [ "$ENV_TIER" != production ]; then
   prompt relayer/prover-node-url "ProverNode RPC URL, relayer early-withdrawal proofs" '^https?://'
 fi

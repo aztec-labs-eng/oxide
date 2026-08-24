@@ -13,7 +13,7 @@ provider "aws" {
 }
 
 locals {
-  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
+  env_config = yamldecode(file("${path.module}/../../../../environments.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }
@@ -25,14 +25,15 @@ module "account" {
 }
 
 variable "env_name" { type = string }
+variable "environment_tier" { type = string }
 variable "l1_chain_id" { type = string }
 variable "tee_fleet_container_insights" {
   type    = bool
-  default = false
+  default = null
 }
 variable "geo_blocked_countries" {
   type    = list(string)
-  default = []
+  default = null
 }
 variable "ephemeral" {
   type    = bool

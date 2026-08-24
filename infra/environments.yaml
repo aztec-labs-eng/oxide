@@ -1,0 +1,91 @@
+schema_version: 1
+
+# Account-level GitHub Actions trust. Provisioning uses only these audited values; it never
+# discovers or rotates trust material from the network.
+github_oidc_defaults:
+  url: https://token.actions.githubusercontent.com
+  audiences: [sts.amazonaws.com]
+  thumbprints: [6938fd4d98bab03faadb97b34396831e3780aea1]
+
+# This is the only deployment-environment allow-list. Environment names select data; tier selects
+# runtime policy. List position zero in operator_principal_arns is deliberately the singular KMS
+# provisioning principal; the complete ordered list administers keys and supplies human trust roots.
+environments:
+  dev:
+    tier: development
+    aws:
+      account_id: "936303389581"
+      region: us-east-1
+      organization_id: o-52h87hybly
+      require_default_vpc: true
+      operator_principal_arns:
+        - arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
+      github_oidc: {}
+    lifecycle:
+      ephemeral: true
+      allow_automated_destroy: true
+    chain:
+      l1_chain_id: "11155111"
+    network_access:
+      allowed_ssh_cidr: 89.37.175.125/32
+      account_public_cidr: 89.37.175.125/32
+    key_policy:
+      step_up_mechanism: none
+    public_edge:
+      enabled: false
+
+  staging:
+    tier: testnet
+    aws:
+      account_id: "469938015483"
+      region: us-east-1
+      organization_id: o-ccp18nu0g2
+      require_default_vpc: true
+      operator_principal_arns:
+        - arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178
+      github_oidc: {}
+    lifecycle:
+      ephemeral: false
+      allow_automated_destroy: false
+    chain:
+      l1_chain_id: "11155111"
+    network_access:
+      allowed_ssh_cidr: 0.0.0.0/0
+      account_public_cidr: 0.0.0.0/0
+    key_policy:
+      step_up_mechanism: none
+    public_edge:
+      enabled: true
+      zone_name: staging.oxide.zk.money
+      delegation:
+        mode: external
+        parent_zone_name: oxide.zk.money
+      certificate:
+        region: us-east-1
+        primary_domain: "*.staging.oxide.zk.money"
+        subject_alternative_names: []
+
+  prod:
+    tier: production
+    aws:
+      account_id: "432342420910"
+      region: us-east-1
+      # Existing production manifests did not declare these two values. Keep the environment
+      # intentionally incomplete instead of pretending an unreviewed identity is deployable.
+      organization_id: null
+      require_default_vpc: true
+      operator_principal_arns: []
+      github_oidc: {}
+    lifecycle:
+      ephemeral: false
+      allow_automated_destroy: false
+    chain:
+      l1_chain_id: "1"
+    network_access:
+      allowed_ssh_cidr: 0.0.0.0/0
+      account_public_cidr: 0.0.0.0/0
+    key_policy:
+      step_up_mechanism: principal-tag
+    public_edge:
+      enabled: false
+      incomplete_reason: Production organization, operators, and public-edge certificate intent require review.

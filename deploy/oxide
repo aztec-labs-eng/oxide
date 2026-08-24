@@ -24,7 +24,10 @@ while [ -L "$SOURCE" ]; do
   case "$SOURCE" in /*) ;; *) SOURCE="$LINK_DIR/$SOURCE" ;; esac
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
-SUPPORTED="dev, staging, prod"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=util/environment.sh
+source "$SCRIPT_DIR/util/environment.sh"
+SUPPORTED="$(oxide::supported_environments)" || { echo "ERROR: cannot read infra/environments.yaml." >&2; exit 2; }
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -49,6 +52,10 @@ Order, and what repeats:
 Commands:
 
   oxide build            [--check]                 (takes no --env)
+  oxide config environment --env <e> --json
+  oxide config terraform   --env <e> --tree <tree> --json
+  oxide prerequisites check     --env <e> [--json]
+  oxide prerequisites provision --env <e> [--only state|oidc|dns|certificate]
   oxide state provision  --env <e>
   oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
   oxide world secrets    --env <e>
@@ -58,7 +65,7 @@ Commands:
   oxide relayer <verb>   bootstrap | secrets | apply | seed
   oxide env <verb>       plan | apply | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
 
-Every command takes --env <dev|staging|prod>.
+Every environment command takes --env <e>; infra/environments.yaml is the allow-list.
 EOF
 }
 
@@ -68,8 +75,8 @@ oxide env — operations that join two deployables, so they belong to neither. A
 another unit; anything that has to lives here.
 
   oxide env plan     --env <e> [--version <v>]
-  oxide env apply    --env <e> [--version <v>] [--from <node>] [--to <node>] [--only <node>] [--serial]
-                     [--yes]
+  oxide env apply    --env <e> [--version <v>] [--env-file <path>] [--from <node>] [--to <node>]
+                     [--only <node>] [--serial] [--yes]
   oxide env destroy  --env <e> [--version <v>] [--yes]
   oxide env fund     --env <e> --version <v> [--tokens N] [--plan] [--yes]
   oxide env uniswap-pool --env <e> --version <v> [--tokens N] [--plan] [--yes]
@@ -82,7 +89,8 @@ and applies nothing. Version-scoped nodes are skipped unless --version names a r
 them run together — the three bootstrap trees converge in parallel — and `--serial` runs one at a time when
 you want the terminal. It asks once, up front, and the nodes never ask. A node needing values only you have —
 the resolver's public network/ENS seed or the external funding key — stops the walk and names itself; run it
-yourself and resume with --from <next node>.
+yourself and resume with --from <next node>. Supplying a mode-0600 `--env-file` lets `apply` run the
+resolver-seed and funding nodes from private environment values without putting secrets on argv.
 
 `uniswap-pool` initializes the testnet FPC swap pool and commits initial full-range liquidity once per
 token/fee-asset pair. The default is 500 whole tokens per side. The deployer pays transaction gas in ETH;
@@ -174,6 +182,19 @@ platform owner.
 EOF
 }
 
+usage_prerequisites() {
+  cat <<'EOF'
+oxide prerequisites — read-only account checks and additive prerequisite convergence.
+
+  oxide prerequisites check     --env <e> [--json]
+  oxide prerequisites provision --env <e> [--only state|oidc|dns|certificate]
+
+Check never mutates AWS. Provision creates only missing state, OIDC, DNS, and certificate resources,
+then runs the same checker. Account, organization, operator roles, and the default VPC are never created.
+EOF
+}
+
+
 # Pull --env out of the argument list into ENV_NAME and leave the rest in
 # ARGS. HELP is set when the caller asked for help instead of a run, in which case no env is needed.
 ENV_NAME=""
@@ -203,16 +224,12 @@ take_env() {
   done
   [ "$HELP" = false ] || return 0
   [ -n "$ENV_NAME" ] || die "--env is required (one of: $SUPPORTED)"
-  case "$ENV_NAME" in
-    dev | staging | prod) ;;
-    *) die "env '$ENV_NAME' not supported. Supported: $SUPPORTED." ;;
-  esac
+  oxide::environment_json "$ENV_NAME" >/dev/null \
+    || die "env '$ENV_NAME' not supported or invalid. Supported: $SUPPORTED."
 }
 
 # The remaining arguments after take_env, safe to expand when none are left.
 rest() { echo "${ARGS[@]+"${ARGS[@]}"}"; }
-
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Exec the typed orchestrator. Cold start: the CLI itself must be compiled before it can run, and on an
 # unbuilt checkout that has to happen before the first deploy decision — so build once, here, rather
@@ -254,6 +271,7 @@ usage_group() {
     protocol) usage_protocol ;;
     world) usage_world ;;
     state) usage_state ;;
+    prerequisites) usage_prerequisites ;;
     env) usage_env ;;
   esac
 }
@@ -301,6 +319,10 @@ case "$GROUP" in
     exec_cli build "$@"
     ;;
 
+  config)
+    exec "$SCRIPT_DIR/config.sh" "$@"
+    ;;
+
   bootstrap | secrets)
     reject_legacy "$GROUP" "$@"
     ;;
@@ -314,6 +336,20 @@ case "$GROUP" in
     reject_dispatcher_owned_flags ${ARGS[@]+"${ARGS[@]}"}
     export ENV_NAME
     exec "$SCRIPT_DIR/state.sh" ${ARGS[@]+"${ARGS[@]}"}
+    ;;
+
+  prerequisites)
+    VERB="${1:-}"
+    case "$VERB" in
+      '' | -h | --help) usage_group "$GROUP"; exit 0 ;;
+      check | provision) ;;
+      *) die "unknown ${GROUP} verb '${VERB}'. Use 'oxide ${GROUP} --help'." ;;
+    esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_group "$GROUP"; exit 0; }
+    export ENV_NAME
+    exec "$SCRIPT_DIR/${GROUP}.sh" "$VERB" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
   protocol | resolver | relayer | world | env)
@@ -344,6 +380,6 @@ case "$GROUP" in
     ;;
 
   *)
-    die "unknown command '$GROUP' (one of: build, state, world, protocol, resolver, relayer, env). See oxide --help."
+    die "unknown command '$GROUP' (one of: build, config, prerequisites, state, world, protocol, resolver, relayer, env). See oxide --help."
     ;;
 esac

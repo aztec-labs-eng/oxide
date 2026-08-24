@@ -6,26 +6,23 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="$SCRIPT_DIR/../infra/world/deploy.yaml"
+# shellcheck source=util/environment.sh
+source "$SCRIPT_DIR/util/environment.sh"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 [ -n "${ENV_NAME:-}" ] || die "ENV_NAME is not set — run './oxide state provision --env <e>'."
 [ "$#" -eq 0 ] || die "state provision takes no arguments (usage: ./oxide state provision --env <e>)."
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
-yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq v4, mikefarah) not found on PATH."
-[ -f "$CONFIG_FILE" ] || die "world deploy config not found: $CONFIG_FILE"
-
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
-REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
-  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
 export AWS_REGION="$REGION"
 
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
 if aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then

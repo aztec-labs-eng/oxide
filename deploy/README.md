@@ -3,13 +3,15 @@
 `./oxide` is the supported deployment entrypoint. Scripts under `build/`, `install/`, and `util/`
 are internal helpers.
 
-Every command requires `--env <dev|staging|prod>`. The dispatcher exports the equivalent
-environment for shell targets and configures the AWS region for TypeScript targets.
+Environment commands require `--env <e>`. The canonical allow-list and AWS placement live in
+`infra/environments.yaml`; the dispatcher validates the selection before invoking a target.
 
 ## Commands
 
 | Command                                                                 | Purpose                                                       |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `oxide prerequisites check`                                             | Read-only validation of account prerequisites                 |
+| `oxide prerequisites provision`                                         | Additively converge state, OIDC, DNS, and certificate inputs |
 | `oxide state provision`                                                 | Provision the out-of-band, per-account Terraform state bucket |
 | `oxide <world\|protocol\|resolver\|relayer> bootstrap [apply\|destroy]` | Manage one group’s bootstrap stacks                           |
 | `oxide <world\|protocol\|resolver\|relayer> secrets`                    | Seed one group’s out-of-band secrets or manifest object       |
@@ -40,15 +42,16 @@ entrypoint.
 | `bootstrap.sh`            | Walk a tree’s `deploy.yaml` waves                           |
 | `state.sh`                | Provision and harden the out-of-band state bucket           |
 
-Bootstrap trees are directories under `infra/` containing `deploy.yaml`. The manifest defines
-environments, AWS placement, state layout, apply waves, and destroy waves.
+Bootstrap trees are directories under `infra/` containing `deploy.yaml`. These manifests define
+tree topology: state layout, apply waves, destroy waves, and tree-owned notes. Environment identity,
+placement, lifecycle, and public-edge intent come only from `infra/environments.yaml`.
 
 Remote state is account substrate, not a deployment graph node. Run
 `oxide state provision --env <e>` once for the account mapping selected by the environment; production
 may instead be provisioned by the platform owner.
 
-Reading the manifest from shell requires Go yq v4 (mikefarah — `brew install yq`; python-yq is not
-compatible). Ubuntu CI runners ship it; the scripts check the flavor and fail early without it.
+The cold-checkout configuration resolver uses Go yq v4 when present and otherwise falls back to the
+system Ruby YAML parser. Both paths emit JSON and validate it with `jq`.
 
 ## Terraform runners
 

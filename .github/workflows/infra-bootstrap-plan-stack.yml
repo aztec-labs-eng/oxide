@@ -64,10 +64,13 @@ jobs:
         env:
           CONFIG_FILE: ${{ inputs.config_file }}
         run: |
-          account_id="$(yq -er '.environments[strenv(TF_ENV_NAME)].aws.account_id' "$CONFIG_FILE")"
-          region="$(yq -er '.environments[strenv(TF_ENV_NAME)].aws.region' "$CONFIG_FILE")"
+          env_json="$(./oxide config environment --env "$TF_ENV_NAME" --json)"
+          account_id="$(jq -er '.aws.account_id' <<<"$env_json")"
+          region="$(jq -er '.aws.region' <<<"$env_json")"
           state_prefix="$(yq -er '.bootstrap.state_key_prefix' "$CONFIG_FILE")"
-          yq -e -o=json '.environments[strenv(TF_ENV_NAME)].bootstrap' "$CONFIG_FILE" > "$TF_VARS_FILE"
+          tree="${TF_ROOT_DIR#infra/}"
+          tree="${tree%%/*}"
+          ./oxide config terraform --env "$TF_ENV_NAME" --tree "$tree" --json > "$TF_VARS_FILE"
           {
             echo "account_id=${account_id}"
             echo "region=${region}"
@@ -81,15 +84,8 @@ jobs:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ steps.env-config.outputs.region }}
 
-      - name: Check remote-state prerequisite
-        env:
-          STATE_BUCKET: oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}
-        run: |
-          if ! aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$AWS_REGION"; then
-            echo "ERROR: state bucket ${STATE_BUCKET} does not exist or is not accessible." >&2
-            echo "Run './oxide state provision --env ${TF_ENV_NAME}'; production may instead be provisioned by the platform owner." >&2
-            exit 1
-          fi
+      - name: Check account prerequisites (read-only)
+        run: ./oxide prerequisites check --env "$TF_ENV_NAME"
 
       - name: Mint a token for the kms module repo
         id: kms-token

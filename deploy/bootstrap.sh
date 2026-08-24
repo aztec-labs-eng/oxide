@@ -8,6 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 STACK_TOOL="$SCRIPT_DIR/util/terraform-stack.sh"
+# shellcheck source=util/environment.sh
+source "$SCRIPT_DIR/util/environment.sh"
 
 [ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through ./oxide, which requires --env." >&2; exit 1; }
 DEPLOYABLE="${DEPLOYABLE:-protocol}"
@@ -67,26 +69,23 @@ CONFIG_FILE="$TREE_DIR/deploy.yaml"
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
 command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
 command -v jq >/dev/null 2>&1 || die "jq not found on PATH."
-# Go yq v4 is required for strenv().
-yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq v4, mikefarah) not found on PATH."
 [ -x "$STACK_TOOL" ] || die "stack helper is not executable: $STACK_TOOL"
 [ -f "$CONFIG_FILE" ] || die "--tree must name a directory under infra/ with a deploy.yaml (got '${DEPLOYABLE}')."
 
-BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")" \
+BOOTSTRAP_JSON="$(oxide::yaml_file_json "$CONFIG_FILE" | jq -c '.bootstrap')" \
   || die "invalid deploy config: $CONFIG_FILE"
 LAYOUT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')"
 if [ "$LAYOUT" = "roots" ] && [ -z "$ONLY_STACK" ]; then
   die "--tree ${DEPLOYABLE} uses ordered roots; pass --only <stack>."
 fi
 
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
-REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
-  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
-EPHEMERAL="$(ENV_NAME="$ENV_NAME" yq -r '.environments[strenv(ENV_NAME)].bootstrap.ephemeral // false' "$CONFIG_FILE")"
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
+EPHEMERAL="$(jq -r '.lifecycle.ephemeral' <<<"$ENV_JSON")"
 
 if [ "$BOOTSTRAP_ACTION" = "destroy" ] && [ "$EPHEMERAL" != "true" ]; then
-  die "automated destroy is limited to environments with ephemeral: true in deploy.yaml."
+  die "automated destroy is limited to environments with lifecycle.ephemeral: true in infra/environments.yaml."
 fi
 export AWS_REGION="$REGION"
 export DEPLOYABLE
@@ -101,7 +100,7 @@ unset TF_PLUGIN_CACHE_DIR
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 export OXIDE_VERIFIED_ACCOUNT="$ACTUAL_ACCOUNT"
 

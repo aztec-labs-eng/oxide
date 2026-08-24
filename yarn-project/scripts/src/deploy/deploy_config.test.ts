@@ -10,27 +10,10 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 describe('infra/<deployable>/deploy.yaml', () => {
   const configs = DEPLOYABLES.map(deployConfigFor);
-  const [protocol, ...rest] = configs.map(config => config.environments);
 
-  it('declares the same environments in every tree', () => {
-    for (const environments of rest) {
-      expect(Object.keys(environments).sort()).toEqual(Object.keys(protocol!).sort());
-    }
-  });
-
-  it('keeps account placement aligned until a layer deliberately moves', () => {
-    const placement = (environments: typeof protocol) =>
-      Object.fromEntries(Object.entries(environments!).map(([name, environment]) => [name, environment.aws]));
-    for (const environments of rest) {
-      expect(placement(environments)).toEqual(placement(protocol));
-    }
-  });
-
-  it('declares a bootstrap input mapping for every environment', () => {
+  it('keeps environment placement out of tree topology manifests', () => {
     for (const config of configs) {
-      for (const environment of Object.values(config.environments)) {
-        expect(environment.bootstrap).toBeDefined();
-      }
+      expect(config).not.toHaveProperty('environments');
     }
   });
 

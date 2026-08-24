@@ -1,4 +1,5 @@
 import type { Env } from '@oxide/deploy-lib/state.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 
 export type EthFundingRole =
   | 'protocol-deployer'
@@ -29,7 +30,7 @@ const TESTNET_ETH: Record<EthFundingRole, EthFundingPolicy> = {
 
 export function fundingPolicyFor(env: Env): EnvironmentFundingPolicy {
   return {
-    automated: env !== 'prod',
+    automated: environmentFor(env).tier !== 'production',
     eth: TESTNET_ETH,
   };
 }

@@ -27,13 +27,21 @@ locals {
 
   address_keys = { for id, k in local.signing_keys : id => k if try(k.derive_address, true) }
 
+  manifest_signer_root_arns = distinct(flatten([
+    for signer in values(local.signers) : try(signer.sso_role_arns, [])
+  ]))
+  undeclared_signer_root_arns = setsubtract(
+    toset(local.manifest_signer_root_arns),
+    toset(var.operator_principal_arns),
+  )
+
   key_human_signers = {
     for id, k in local.signing_keys : id => length(try(k.human_signers, [])) > 0 ? {
       role_arns     = [for s in k.human_signers : module.human_signer[s].role_arn]
       mfa_mechanism = "assumed-role"
       principal_tag = null
-      } : length(var.human_signer_role_arns) > 0 ? {
-      role_arns     = var.human_signer_role_arns
+      } : length(var.operator_principal_arns) > 0 ? {
+      role_arns     = var.operator_principal_arns
       mfa_mechanism = var.key_step_up_mechanism
       principal_tag = var.key_step_up_mechanism == "principal-tag" ? var.key_step_up_principal_tag : null
     } : null
@@ -46,8 +54,13 @@ resource "terraform_data" "signing_key_inputs" {
 
   lifecycle {
     precondition {
-      condition     = length(try(trimspace(var.key_provisioning_role_arn), "")) > 0 && length(var.key_admin_role_arns) > 0
-      error_message = "${var.keys_manifest_path} provisions keys, so key_provisioning_role_arn and key_admin_role_arns must be set in the ${var.env_name} bootstrap mapping in deploy.yaml."
+      condition     = length(var.operator_principal_arns) > 0
+      error_message = "${var.keys_manifest_path} provisions keys, so operator_principal_arns must be set in infra/environments.yaml; list position zero is the provisioning principal."
+    }
+
+    precondition {
+      condition     = length(local.undeclared_signer_root_arns) == 0
+      error_message = "${var.keys_manifest_path} declares SSO signer roots outside canonical operator_principal_arns: ${join(", ", local.undeclared_signer_root_arns)}."
     }
   }
 }
@@ -79,8 +92,8 @@ module "signing_key" {
   expected_address             = each.value.expected_address
   address_is_committed_onchain = each.value.address_is_committed_onchain
 
-  provisioning_role_arn   = var.key_provisioning_role_arn
-  key_admin_role_arns     = var.key_admin_role_arns
+  provisioning_role_arn   = var.operator_principal_arns[0]
+  key_admin_role_arns     = var.operator_principal_arns
   organization_id         = var.organization_id
   deletion_window_in_days = var.key_deletion_window_days
 

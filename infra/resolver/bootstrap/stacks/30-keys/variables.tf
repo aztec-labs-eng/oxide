@@ -3,33 +3,21 @@ variable "env_name" {
   description = "Environment selecting keys/<name>.keys.yaml."
   type        = string
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.env_name)
-    error_message = "env_name must be one of dev, staging, prod."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env_name))
+    error_message = "env_name must be 2-31 lowercase letters, digits, or hyphens."
   }
 }
 
-variable "key_provisioning_role_arn" {
-  description = "Terraform role permitted to issue kms:Sign grants."
-  type        = string
-  default     = null
-}
-
-variable "key_admin_role_arns" {
-  description = "Signing-key administrator roles."
+variable "operator_principal_arns" {
+  description = "Ordered KMS operator roles; position zero is the provisioning principal."
   type        = list(string)
-  default     = []
+  nullable    = false
 }
 
 variable "organization_id" {
   description = "Organization id for the key policy's PrincipalOrgID condition. Null omits it."
   type        = string
   default     = null
-}
-
-variable "human_signer_role_arns" {
-  description = "Human signer role ARNs for non-A2 keys."
-  type        = list(string)
-  default     = []
 }
 
 variable "key_step_up_mechanism" {

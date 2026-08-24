@@ -15,10 +15,14 @@ describe('the Bash oxide dispatcher', () => {
     fixture = mkdtempSync(path.join(tmpdir(), 'oxide-dispatcher-'));
     const deploy = path.join(fixture, 'deploy');
     mkdirSync(path.join(deploy, 'build'), { recursive: true });
+    mkdirSync(path.join(deploy, 'util'), { recursive: true });
+    mkdirSync(path.join(fixture, 'infra'), { recursive: true });
     oxide = path.join(deploy, 'oxide');
     copyFileSync(path.join(REPO_ROOT, 'deploy', 'oxide'), oxide);
+    copyFileSync(path.join(REPO_ROOT, 'deploy', 'util', 'environment.sh'), path.join(deploy, 'util', 'environment.sh'));
+    copyFileSync(path.join(REPO_ROOT, 'infra', 'environments.yaml'), path.join(fixture, 'infra', 'environments.yaml'));
     chmodSync(oxide, 0o755);
-    for (const name of ['state.sh', 'bootstrap.sh', 'secrets.sh', 'protocol-contracts.sh']) {
+    for (const name of ['state.sh', 'prerequisites.sh', 'bootstrap.sh', 'secrets.sh', 'protocol-contracts.sh']) {
       const target = path.join(deploy, name);
       writeFileSync(target, '#!/usr/bin/env bash\nprintf "%s|%s|%s\\n" "$(basename "$0")" "$ENV_NAME" "$*"\n');
       chmodSync(target, 0o755);
@@ -38,6 +42,17 @@ describe('the Bash oxide dispatcher', () => {
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('state.sh|staging|');
     expect(result.stderr).not.toContain('BUILD');
+  });
+
+  it('exposes prerequisite convergence without separate DNS or certificate commands', () => {
+    expect(run('prerequisites', 'check', '--env', 'staging', '--json').stdout.trim()).toBe(
+      'prerequisites.sh|staging|check --json',
+    );
+    expect(run('prerequisites', 'provision', '--only', 'dns', '--env', 'staging').stdout.trim()).toBe(
+      'prerequisites.sh|staging|provision --only dns',
+    );
+    expect(run('dns', 'provision', '--env', 'staging').stderr).toContain("unknown command 'dns'");
+    expect(run('certificate', 'provision', '--env', 'staging').stderr).toContain("unknown command 'certificate'");
   });
 
   it.each(['protocol', 'resolver', 'relayer'])(
@@ -94,6 +109,7 @@ describe('the Bash oxide dispatcher', () => {
       ['resolver', 'bootstrap', '--help'],
       ['world', 'secrets', '--help'],
       ['state', '--help'],
+      ['prerequisites', '--help'],
     ]) {
       const result = run(...args);
       expect(result.status).toBe(0);

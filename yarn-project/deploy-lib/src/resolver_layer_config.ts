@@ -1,4 +1,5 @@
 import type { Env } from './state.js';
+import { environmentFor } from './environment_config.js';
 
 export interface ResolverLayerConfig {
   input: InputScope;
@@ -37,8 +38,6 @@ export interface ResolverLayerConfigOverrides {
   region?: string;
 }
 
-const DEFAULT_REGION = 'us-east-1';
-
 export function resolverLayerConfigFor(env: Env, overrides: ResolverLayerConfigOverrides = {}): ResolverLayerConfig {
   return {
     input: {
@@ -58,6 +57,6 @@ export function resolverLayerConfigFor(env: Env, overrides: ResolverLayerConfigO
     manifest: {
       key: overrides.manifest?.key ?? `${env}.json`,
     },
-    region: overrides.region ?? DEFAULT_REGION,
+    region: overrides.region ?? environmentFor(env).aws.region,
   };
 }

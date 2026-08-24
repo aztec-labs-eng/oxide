@@ -70,6 +70,8 @@ bench-out/
 .diagrams-venv
 
 .env.local
+.env.*
+!.env.*.example
 
 # `oxide build` records what it produced here; it describes this checkout, not the repo.
 .oxide-build/

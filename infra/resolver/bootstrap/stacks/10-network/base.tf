@@ -13,7 +13,7 @@ provider "aws" {
 }
 
 locals {
-  env_config = yamldecode(file("${path.module}/../../../deploy.yaml")).environments[var.env_name].aws
+  env_config = yamldecode(file("${path.module}/../../../../environments.yaml")).environments[var.env_name].aws
   account_id = local.env_config.account_id
   region     = local.env_config.region
 }

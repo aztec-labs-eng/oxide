@@ -1,30 +1,27 @@
+import { type EnvironmentName, environmentFor, supportedEnvironments } from './environment_config.js';
 import {
   type CachedL2Account,
-  type Env,
   ProtocolVersionState,
   type VersionDeployment,
   type VersionL2AccountRole,
 } from './state.js';
 
-export type { CachedL2Account, Env, VersionDeployment, VersionL2AccountRole };
-
-const SUPPORTED_ENVS: readonly Env[] = ['dev', 'staging', 'prod'];
+export type Env = EnvironmentName;
+export type { CachedL2Account, VersionDeployment, VersionL2AccountRole };
 
 export function requireEnv(value: string): Env {
-  if (!SUPPORTED_ENVS.includes(value as Env)) {
-    throw new Error(`env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}.`);
-  }
-  return value as Env;
+  environmentFor(value);
+  return value;
 }
 
 export function parseEnvFlag(argv: readonly string[]): Env {
   const idx = argv.indexOf('--env');
   if (idx === -1) {
-    throw new Error('--env is required (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
+    throw new Error('--env is required (one of: ' + supportedEnvironments().join(', ') + ')');
   }
   const value = argv[idx + 1];
   if (!value) {
-    throw new Error('--env requires a value (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
+    throw new Error('--env requires a value (one of: ' + supportedEnvironments().join(', ') + ')');
   }
   return requireEnv(value);
 }

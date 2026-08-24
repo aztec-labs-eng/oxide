@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=./lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
+# shellcheck source=./environment.sh
+source "${REPO_ROOT}/deploy/util/environment.sh"
 
 [ -n "${ENV_NAME:-}" ] || oxide::die "terraform.sh: ENV_NAME is not set — the deploy orchestrator exports it."
 TF_ACTION="${TF_ACTION:-apply}"
@@ -16,7 +18,7 @@ for var in TF_ROOT TF_VARS_FILE; do
   [ -n "${!var:-}" ] || oxide::die "terraform.sh: missing required env ${var}."
 done
 [ -f "$TF_VARS_FILE" ] || oxide::die "terraform.sh: TF_VARS_FILE not found: ${TF_VARS_FILE}"
-for t in jq terraform yq; do
+for t in jq terraform; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
 
@@ -28,13 +30,9 @@ case "$TF_ROOT" in
 esac
 [ -d "$ROOT_DIR" ] || oxide::die "terraform.sh: no such root: ${ROOT_DIR}"
 
-CONFIG_FILE="${TREE_DIR}/deploy.yaml"
-[ -f "$CONFIG_FILE" ] || oxide::die "terraform.sh: ${CONFIG_FILE} not found."
-
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || oxide::die "terraform.sh: no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
-REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
-  || oxide::die "terraform.sh: no region for '${ENV_NAME}' in ${CONFIG_FILE}."
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || oxide::die "terraform.sh: invalid environment '${ENV_NAME}'."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
 export AWS_DEFAULT_REGION="$REGION"
 
 case "$TF_ROOT" in

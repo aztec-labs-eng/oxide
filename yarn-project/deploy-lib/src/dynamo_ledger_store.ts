@@ -1,9 +1,8 @@
 import { DeleteItemCommand, DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
 
 import { cliCredentialProvider } from './credentials.js';
+import { environmentFor } from './environment_config.js';
 import type { LedgerScope, LedgerStore } from './ledger.js';
-
-const DEFAULT_REGION = 'us-east-1';
 
 /** The per-env deploy-ledger table, created by the world pre root. */
 export function deployLedgerTable(env: string): string {
@@ -25,7 +24,7 @@ export class DynamoLedgerStore implements LedgerStore {
 
   /** Build a store with real AWS clients, matching the ambient-credential model of the deploy states. */
   static forScope(scope: LedgerScope, env: string, scopeId: string): DynamoLedgerStore {
-    const ddb = new DynamoDBClient({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
+    const ddb = new DynamoDBClient({ region: environmentFor(env).aws.region, credentials: cliCredentialProvider() });
     return new DynamoLedgerStore(ddb, deployLedgerTable(env), `${scope}#${scopeId}`);
   }
 

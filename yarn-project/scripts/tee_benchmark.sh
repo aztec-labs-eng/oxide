@@ -35,7 +35,7 @@ done
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 test -f "$CONFIG" || { echo "config not found: $CONFIG" >&2; exit 1; }
 if [ -z "$ENV_NAME" ] || [ -z "$VERSION" ]; then
-  echo "need --env <dev|staging|prod> --version <v>" >&2
+  echo "need --env <e> --version <v>; <e> must be declared in infra/environments.yaml" >&2
   exit 1
 fi
 TARGET=(--env "$ENV_NAME" --version "$VERSION")

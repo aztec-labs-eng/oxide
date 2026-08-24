@@ -19,23 +19,17 @@ describe('state.sh', () => {
     bin = path.join(fixture, 'bin');
     log = path.join(fixture, 'aws.log');
     counter = path.join(fixture, 'head.count');
-    mkdirSync(path.join(fixture, 'deploy'), { recursive: true });
+    mkdirSync(path.join(fixture, 'deploy', 'util'), { recursive: true });
     mkdirSync(path.join(fixture, 'infra', 'world'), { recursive: true });
     mkdirSync(bin);
     script = path.join(fixture, 'deploy', 'state.sh');
     copyFileSync(path.join(REPO_ROOT, 'deploy', 'state.sh'), script);
+    copyFileSync(
+      path.join(REPO_ROOT, 'deploy', 'util', 'environment.sh'),
+      path.join(fixture, 'deploy', 'util', 'environment.sh'),
+    );
     chmodSync(script, 0o755);
     writeFileSync(path.join(fixture, 'infra', 'world', 'deploy.yaml'), 'fixture: true\n');
-
-    const yq = path.join(bin, 'yq');
-    writeFileSync(
-      yq,
-      `#!/usr/bin/env bash
-if [ "\${1:-}" = --version ]; then echo 'yq (https://github.com/mikefarah/yq/) version v4.45.1'; exit 0; fi
-case "$*" in *account_id*) echo "$STUB_EXPECTED_ACCOUNT" ;; *region*) echo "$STUB_REGION" ;; *) exit 1 ;; esac
-`,
-    );
-    chmodSync(yq, 0o755);
 
     const aws = path.join(bin, 'aws');
     writeFileSync(
@@ -56,8 +50,34 @@ exit 0
 
   afterEach(() => rmSync(fixture, { recursive: true, force: true }));
 
-  const run = (overrides: Record<string, string> = {}) =>
-    spawnSync(script, [], {
+  const run = (overrides: Record<string, string> = {}) => {
+    const account = overrides.STUB_EXPECTED_ACCOUNT ?? '123456789012';
+    const region = overrides.STUB_REGION ?? 'us-east-1';
+    writeFileSync(
+      path.join(fixture, 'infra', 'environments.yaml'),
+      `schema_version: 1
+github_oidc_defaults:
+  url: https://token.actions.githubusercontent.com
+  audiences: [sts.amazonaws.com]
+  thumbprints: [6938fd4d98bab03faadb97b34396831e3780aea1]
+environments:
+  staging:
+    tier: testnet
+    aws:
+      account_id: "${account}"
+      region: ${region}
+      organization_id: o-1234567890
+      require_default_vpc: true
+      operator_principal_arns: ["arn:aws:iam::${account}:role/operator"]
+      github_oidc: {}
+    lifecycle: {ephemeral: false, allow_automated_destroy: false}
+    chain: {l1_chain_id: "11155111"}
+    network_access: {allowed_ssh_cidr: 0.0.0.0/0, account_public_cidr: 0.0.0.0/0}
+    key_policy: {step_up_mechanism: none}
+    public_edge: {enabled: false}
+`,
+    );
+    return spawnSync(script, [], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -73,6 +93,7 @@ exit 0
         ...overrides,
       },
     });
+  };
 
   const calls = () => readFileSync(log, 'utf8').trim().split('\n');
 

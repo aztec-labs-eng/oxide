@@ -1,4 +1,5 @@
 import type { Env } from './state.js';
+import { environmentFor, type EnvironmentTier } from './environment_config.js';
 
 export interface EnvProfile {
   env: Env;
@@ -19,9 +20,10 @@ export interface EnvProfile {
   };
 }
 
-const PROFILES: Record<Env, EnvProfile> = {
-  dev: {
-    env: 'dev',
+type TierProfile = Omit<EnvProfile, 'env'>;
+
+const TIER_PROFILES: Record<EnvironmentTier, TierProfile> = {
+  development: {
     l1Token: 'deploy-test',
     domainOwner: 'generated',
     deploysAccountAbstraction: true,
@@ -38,8 +40,7 @@ const PROFILES: Record<Env, EnvProfile> = {
       feeJuiceLowThreshold: 10,
     },
   },
-  staging: {
-    env: 'staging',
+  testnet: {
     l1Token: 'deploy-test',
     domainOwner: 'supplied',
     deploysAccountAbstraction: true,
@@ -56,8 +57,7 @@ const PROFILES: Record<Env, EnvProfile> = {
       feeJuiceLowThreshold: 10,
     },
   },
-  prod: {
-    env: 'prod',
+  production: {
     l1Token: 'seeded',
     domainOwner: 'supplied',
     deploysAccountAbstraction: false,
@@ -77,5 +77,6 @@ const PROFILES: Record<Env, EnvProfile> = {
 };
 
 export function profileFor(env: Env): EnvProfile {
-  return PROFILES[env];
+  const { tier } = environmentFor(env);
+  return { env, ...TIER_PROFILES[tier] };
 }

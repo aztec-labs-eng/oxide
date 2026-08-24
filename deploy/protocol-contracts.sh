@@ -3,9 +3,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INFRA_DIR="$(cd "$SCRIPT_DIR/../infra" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 L1_DIR="$REPO_ROOT/l1-contracts"
+# shellcheck source=util/environment.sh
+source "$SCRIPT_DIR/util/environment.sh"
 
 [ -n "${ENV_NAME:-}" ] || { echo "ERROR: ENV_NAME is not set — run this through ./oxide, which requires --env." >&2; exit 1; }
 MODE=deploy            # deploy | plan | verify-only
@@ -39,39 +40,32 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-if [ "$ENV_NAME" = "prod" ]; then
+[ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
+for t in aws forge cast jq yarn openssl; do
+  command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
+done
+[ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
+
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
+ENV_TIER="$(jq -er '.tier' <<<"$ENV_JSON")"
+if [ "$ENV_TIER" = production ]; then
   DEPLOY_TOKEN=false
 else
   DEPLOY_TOKEN=true
-  [ -z "$TOKEN_ADDRESS" ] || die "--token-address is prod-only; '$ENV_NAME' deploys its own TestERC20."
+  [ -z "$TOKEN_ADDRESS" ] || die "--token-address is production-tier only; '$ENV_NAME' deploys its own TestERC20."
 fi
-[ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
-if [ "$MODE" != "verify-only" ]; then
-  if [ "$DEPLOY_TOKEN" = false ]; then
-    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. DAI)."
-    [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
-  fi
+if [ "$MODE" != "verify-only" ] && [ "$DEPLOY_TOKEN" = false ]; then
+  [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on the production tier (the seeded bridge underlying, e.g. DAI)."
+  [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
 fi
-
-CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
-
-
-for t in aws forge cast jq yarn openssl yq; do
-  command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
-done
-[ -f "$CONFIG_FILE" ] || die "deploy config not found: $CONFIG_FILE"
-[ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
-
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE} (set ENV_NAME)."
-REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
-  || die "no region for '${ENV_NAME}' in ${CONFIG_FILE}."
 export AWS_REGION="$REGION"
 
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 
 L1="/oxide/${ENV_NAME}/l1"

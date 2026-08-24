@@ -1,13 +1,14 @@
 import { createInterface } from 'node:readline/promises';
 
 import type { Env } from './state.js';
+import { environmentFor } from './environment_config.js';
 
 export type Approval = 'auto' | 'human';
 
 // Staging asks too: it is long-lived and its portals, burn logs and records outlive a mistake; only
-// dev is disposable enough to approve itself.
+// The contract, rather than a literal environment name, decides whether an environment is disposable.
 export function approvalFor(env: Env): Approval {
-  return env === 'dev' ? 'auto' : 'human';
+  return environmentFor(env).tier === 'development' ? 'auto' : 'human';
 }
 
 export async function confirmPhrase(question: string, phrase: string): Promise<void> {

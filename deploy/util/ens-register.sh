@@ -3,7 +3,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INFRA_DIR="$(cd "$SCRIPT_DIR/../../infra" && pwd)"
+# shellcheck source=./environment.sh
+source "$SCRIPT_DIR/environment.sh"
 
 readonly SEPOLIA_CHAIN_ID=11155111
 readonly ENS_REGISTRY=0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e
@@ -35,7 +36,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-[ -n "$ENV_NAME" ] || die "--env is required (one of: dev, staging, prod)."
+[ -n "$ENV_NAME" ] || die "--env is required; infra/environments.yaml is the allow-list."
 [ -n "$LABEL" ] || die "--label is required (the label alone, with no '.eth')."
 [ -n "$OWNER" ] || die "--owner is required."
 [[ "$LABEL" =~ ^[a-z0-9-]{3,}$ ]] || die "--label must be 3+ lowercase letters, digits or hyphens (got '${LABEL}')."
@@ -45,19 +46,18 @@ done
 [ -n "${FUNDER_KEY:-}" ] || die "FUNDER_KEY is unset. Export the funder's private key."
 [[ "$FUNDER_KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "FUNDER_KEY must be a 32-byte 0x-prefixed hex key."
 
-for tool in aws cast jq bc openssl yq; do
+for tool in aws cast jq bc openssl; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
 
-CONFIG_FILE="$INFRA_DIR/protocol/deploy.yaml"
-ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
-  || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
-AWS_REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" || die "no region for '${ENV_NAME}'."
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
+AWS_REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
 export AWS_REGION
 ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
   || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${CONFIG_FILE} puts ${ENV_NAME} in ${ACCOUNT_ID}."
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
 
 sm_get() { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
 

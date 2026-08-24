@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "infra/protocol/**"
+      - "infra/environments.yaml"
+      - "deploy/config.sh"
+      - "deploy/util/environment.sh"
       - "infra/resolver/bootstrap/**"
       - "infra/resolver/deploy.yaml"
       - "infra/relayer/bootstrap/**"

@@ -8,12 +8,11 @@ import {
 } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
+import { type EnvironmentName as Env, environmentFor } from './environment_config.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
 import { resolverLayerConfigFor } from './resolver_layer_config.js';
 
-export type Env = 'dev' | 'staging' | 'prod';
-
-const DEFAULT_REGION = 'us-east-1';
+export type { EnvironmentName as Env } from './environment_config.js';
 
 /** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
 export interface VersionOutputs {
@@ -189,10 +188,11 @@ export class ProtocolVersionState {
 
   static forEnv(env: Env, version: string, profile?: string): ProtocolVersionState {
     const credentials = cliCredentialProvider(profile);
+    const region = environmentFor(env).aws.region;
     return new ProtocolVersionState(
       version,
-      new SSMClient({ region: DEFAULT_REGION, credentials }),
-      new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
+      new SSMClient({ region, credentials }),
+      new SecretsManagerClient({ region, credentials }),
       env,
     );
   }
@@ -854,7 +854,7 @@ export class ProtocolVersionState {
  * signal; the fleet handle is.
  */
 export async function listStagedVersions(env: Env, profile?: string): Promise<string[]> {
-  const ssm = new SSMClient({ region: DEFAULT_REGION, credentials: cliCredentialProvider(profile) });
+  const ssm = new SSMClient({ region: environmentFor(env).aws.region, credentials: cliCredentialProvider(profile) });
   const staged = new Set<string>();
   let nextToken: string | undefined;
   do {

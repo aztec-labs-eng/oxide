@@ -8,11 +8,11 @@ variable "account_id" {
 }
 
 variable "env_name" {
-  description = "Logical env name, one of dev | staging | prod. Used in tags and resource names."
+  description = "Logical environment name declared in infra/environments.yaml. Used in tags and resource names."
   type        = string
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.env_name)
-    error_message = "env_name must be one of dev, staging, prod."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.env_name))
+    error_message = "env_name must be 2-31 lowercase letters, digits, or hyphens."
   }
 }
 

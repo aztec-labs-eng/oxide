@@ -37,10 +37,10 @@ export interface ResolverSeedPlan {
 export function parseResolverSeedArgs(argv: readonly string[]): ResolverSeedArgs {
   return {
     env: parseEnvFlag(argv),
-    aztecNodeUrl: parseStringFlag(argv, 'aztec-node-url'),
-    ensDomain: parseStringFlag(argv, 'ens-domain'),
-    ensRegistry: parseStringFlag(argv, 'ens-registry'),
-    ensVersion: parseStringFlag(argv, 'ens-version'),
+    aztecNodeUrl: parseStringFlag(argv, 'aztec-node-url') ?? process.env.AZTEC_NODE_URL,
+    ensDomain: parseStringFlag(argv, 'ens-domain') ?? process.env.ENS_DOMAIN,
+    ensRegistry: parseStringFlag(argv, 'ens-registry') ?? process.env.ENS_REGISTRY,
+    ensVersion: parseStringFlag(argv, 'ens-version') ?? process.env.ENS_VERSION,
     force: argv.includes('--force'),
     plan: argv.includes('--plan'),
   };
@@ -63,7 +63,9 @@ export function resolverSeedPlan(
   if (!/^https?:\/\/\S+$/.test(node)) {
     throw new Error('--aztec-node-url must be an http(s) URL with no whitespace.');
   }
-  refuseDrift('aztec-node-url', existing.aztecNodeUrl, node, args.force);
+  if (existing.aztecNodeUrl !== undefined && existing.aztecNodeUrl !== node && !args.force) {
+    throw new Error('aztec-node-url differs from the recorded secret value; pass --force to change seeded state.');
+  }
 
   const hasDomainFlag = args.ensDomain !== undefined;
   const hasRegistryFlag = args.ensRegistry !== undefined;
@@ -149,7 +151,7 @@ export async function seedResolver(argv: readonly string[], suppliedState?: Reso
 
   if (args.plan) {
     console.log('\n--plan: resolver seed');
-    console.log(`  ${plan.writeAztecNode ? 'write' : 'keep '} ${nodeParam} = ${plan.values.aztecNodeUrl}`);
+    console.log(`  ${plan.writeAztecNode ? 'write' : 'keep '} ${nodeParam} = [redacted URL]`);
     if (plan.values.ens) {
       console.log(`  ${plan.writeEns ? 'write' : 'keep '} ${ensPrefix}/ens-domain = ${plan.values.ens.domain}`);
       console.log(`  ${plan.writeEns ? 'write' : 'keep '} ${ensPrefix}/ens-registry = ${plan.values.ens.registry}`);
@@ -167,7 +169,7 @@ export async function seedResolver(argv: readonly string[], suppliedState?: Reso
   }
 
   console.log(`\nResolver inputs seeded for '${args.env}'.`);
-  console.log(`  ${nodeParam} = ${plan.values.aztecNodeUrl}`);
+  console.log(`  ${nodeParam} = [redacted URL]`);
   if (plan.values.ens) {
     console.log(`  ${ensPrefix}/ens-domain = ${plan.values.ens.domain}`);
     console.log(`  ${ensPrefix}/ens-registry = ${plan.values.ens.registry}`);

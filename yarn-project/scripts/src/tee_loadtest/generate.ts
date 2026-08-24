@@ -57,7 +57,7 @@ async function main() {
         'unprocessed-deposit-refund|withdrawal-finalization> [--histories K] [--variants M] ' +
         '[--spends S] [--blob-fields F] [--notes-per-tx N] [--creation-txs T] [--deposits D] [--pool P] ' +
         '[--out-notes N] [--out-withdrawals W] [--creation-withdrawals W] ' +
-        '[--env dev|staging|prod --version vN]',
+        '[--env <e> --version vN]',
     );
   }
   if (values['env']) {
