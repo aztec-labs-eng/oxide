@@ -128,21 +128,39 @@ export function validateDeploymentEntry(validate: ValidateFunction, entry: Deplo
   }
 }
 
-async function fetchManifest(s3: S3Client, bucket: string, key: string): Promise<EnvManifest> {
+/** The manifest plus the ETag its content was read at; etag is undefined only when no object exists. */
+async function fetchManifest(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+): Promise<{ manifest: EnvManifest; etag?: string }> {
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<EnvManifest>;
     if (parsed && parsed.schemaVersion === '3' && parsed.versions) {
-      return parsed as EnvManifest;
+      return { manifest: parsed as EnvManifest, etag: res.ETag };
     }
     console.log('  existing object is not a v3 manifest — seeding a fresh one.');
+    return { manifest: { schemaVersion: '3', shared: zeroShared(), versions: {} }, etag: res.ETag };
   } catch (err: unknown) {
     if (!(err instanceof NoSuchKey)) {
       throw err;
     }
     console.log('  no existing object — seeding a fresh manifest.');
   }
-  return { schemaVersion: '3', shared: zeroShared(), versions: {} };
+  return { manifest: { schemaVersion: '3', shared: zeroShared(), versions: {} } };
+}
+
+/** A conditional put lost to a concurrent writer: IfMatch/IfNoneMatch failed (412) or two conditional
+ *  writes collided in flight (409). Anything else is a real error. */
+function isLostConditionalWrite(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return (
+    e.name === 'PreconditionFailed' ||
+    e.name === 'ConditionalRequestConflict' ||
+    e.$metadata?.httpStatusCode === 412 ||
+    e.$metadata?.httpStatusCode === 409
+  );
 }
 
 export function renderManifest(existing: EnvManifest, shared: SharedConfig, entry?: DeploymentEntry): EnvManifest {
@@ -177,28 +195,42 @@ export async function publishEnvManifest(
   const s3 = new S3Client({ region, credentials });
   const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
 
-  console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
-  const existing = await fetchManifest(s3, opts.bucket, opts.key);
-  const shared = 'shared' in opts ? opts.shared : applySharedPatch(existing.shared, opts.sharedPatch);
-  const manifest = renderManifest(existing, shared, opts.entry);
+  // Read-merge-write against a shared object: the put is conditional on the ETag the merge read (or on
+  // the key being absent), so a concurrent publish loses cleanly and re-merges instead of being dropped.
+  const attempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
+    const { manifest: existing, etag } = await fetchManifest(s3, opts.bucket, opts.key);
+    const shared = 'shared' in opts ? opts.shared : applySharedPatch(existing.shared, opts.sharedPatch);
+    const manifest = renderManifest(existing, shared, opts.entry);
 
-  console.log('Validating full manifest payload against schema...');
-  const validate = loadValidator();
-  if (!validate(manifest)) {
-    throw new Error(`Schema validation failed:\n${formatErrors(validate)}`);
+    console.log('Validating full manifest payload against schema...');
+    const validate = loadValidator();
+    if (!validate(manifest)) {
+      throw new Error(`Schema validation failed:\n${formatErrors(validate)}`);
+    }
+
+    const body = JSON.stringify(manifest, null, 2) + '\n';
+    console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
+    try {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: opts.bucket,
+          Key: opts.key,
+          Body: body,
+          ContentType: 'application/json',
+          CacheControl: 'public, max-age=60',
+          ...(etag ? { IfMatch: etag } : { IfNoneMatch: '*' }),
+        }),
+      );
+      break;
+    } catch (err: unknown) {
+      if (!isLostConditionalWrite(err) || attempt >= attempts) {
+        throw err;
+      }
+      console.log(`  a concurrent publish moved the manifest — re-reading (attempt ${attempt + 1}/${attempts}).`);
+    }
   }
-
-  const body = JSON.stringify(manifest, null, 2) + '\n';
-  console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
-  await s3.send(
-    new PutObjectCommand({
-      Bucket: opts.bucket,
-      Key: opts.key,
-      Body: body,
-      ContentType: 'application/json',
-      CacheControl: 'public, max-age=60',
-    }),
-  );
 
   console.log(`Invalidating /${opts.key} on CloudFront distribution ${opts.distributionId}...`);
   await cloudfront.send(
