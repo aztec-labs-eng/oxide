@@ -7,7 +7,7 @@ CI only plans.
 
 | Root | Owns | Applies |
 | --- | --- | --- |
-| `pre` | Deploy-ledger table, CI plan identity | Before the deployable bootstraps |
+| `pre` | Env CMK, env-wide secret slots, deploy-ledger table, CI plan identity | Before the deployable bootstraps |
 | `post` | Env alarms topic, OTel collector, resolver-VPC peering | After the deployable bootstraps |
 
 [`deploy.yaml`](./deploy.yaml) declares them as flat sibling roots (`layout: roots`) with state at

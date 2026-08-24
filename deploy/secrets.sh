@@ -14,17 +14,17 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --tree)
       shift
-      [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver, relayer or all)."
+      [ "$#" -gt 0 ] || die "--tree needs a value (world, protocol, resolver, relayer or all)."
       DEPLOYABLE="$1"
       ;;
-    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree protocol|resolver|relayer|all])." ;;
+    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree world|protocol|resolver|relayer|all])." ;;
   esac
   shift
 done
 
 case "$DEPLOYABLE" in
-  protocol | resolver | relayer | all) ;;
-  *) die "--tree must be protocol, resolver, relayer or all (got '${DEPLOYABLE}')." ;;
+  world | protocol | resolver | relayer | all) ;;
+  *) die "--tree must be world, protocol, resolver, relayer or all (got '${DEPLOYABLE}')." ;;
 esac
 
 seeds() { [ "$DEPLOYABLE" = all ] || [ "$DEPLOYABLE" = "$1" ]; }
@@ -115,10 +115,12 @@ generate() {
 
 echo "Seeding '${ENV_NAME}' tree '${DEPLOYABLE}' in ${ACCOUNT_ID} (${AWS_REGION})."
 
-if seeds protocol; then
+if seeds world; then
   prompt l1-rpc-url        "L1 RPC URL, single node, embeds the provider key" '^https?://'
   prompt etherscan-api-key "Etherscan V2 API key"                            '^[A-Za-z0-9]{20,}$'
+fi
 
+if seeds protocol; then
   MANIFEST_BUCKET="oxide-env-manifest-${ENV_NAME}-${ACCOUNT_ID}"
   if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "${ENV_NAME}.json" >/dev/null 2>&1; then
     echo "  keep  s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"

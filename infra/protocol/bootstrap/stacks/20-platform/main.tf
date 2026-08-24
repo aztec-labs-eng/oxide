@@ -77,11 +77,11 @@ resource "aws_iam_policy" "resolver_manifest_publisher" {
   policy      = data.aws_iam_policy_document.resolver_manifest_publisher.json
 }
 
+# The env-wide slots (l1-rpc-url, etherscan-api-key) live in the world pre root — every tree reads
+# them. This tree keeps only its own.
 module "secrets" {
   for_each = {
     portal-deployer-key = "L1 deployer EOA private key. Populated out of band."
-    l1-rpc-url          = "Single-node L1 JSON-RPC endpoint. Populated out of band."
-    etherscan-api-key   = "Etherscan V2 API key. Populated out of band."
   }
   source                  = "../../../../modules/secrets"
   name                    = "${local.secrets_prefix}/${each.key}"

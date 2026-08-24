@@ -60,6 +60,72 @@ module "github_oidc" {
   }
 }
 
+# The env CMK. World-owned because every tree encrypts under it: protocol buckets and slots read it
+# by alias, and the env-wide secret slots below are its first world-side tenants.
+data "aws_iam_policy_document" "kms" {
+  statement {
+    sid       = "EnableIAMUserPermissions"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+  statement {
+    sid       = "AllowCloudFrontDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+}
+
+module "kms" {
+  source                  = "../../modules/kms-key"
+  description             = "Customer-managed KMS key for oxide ${var.env_name} workloads (S3, ECR, Secrets Manager, EBS)."
+  deletion_window_in_days = var.ephemeral ? 7 : 30
+  alias                   = "alias/oxide-${var.env_name}"
+  policy_json             = data.aws_iam_policy_document.kms.json
+}
+
+# Env-wide secret slots: every tree reads these (protocol/resolver deploys, the relayer host, the TEE
+# host). No allowed_reader_arns — the reader roles are created by the trees that apply after this
+# root, so access is granted by their identity policies instead of a resource policy here.
+module "secrets" {
+  for_each = {
+    l1-rpc-url        = "Single-node L1 JSON-RPC endpoint. Populated out of band."
+    etherscan-api-key = "Etherscan V2 API key. Populated out of band."
+  }
+  source                  = "../../modules/secrets"
+  name                    = "oxide/${var.env_name}/${each.key}"
+  description             = each.value
+  kms_key_arn             = module.kms.arn
+  recovery_window_in_days = var.ephemeral ? 0 : 30
+}
+
+module "shared_config" {
+  source   = "../../modules/ssm-params"
+  env_name = var.env_name
+  parameters = {
+    "shared/kms-key-arn" = {
+      description = "App CMK ARN."
+      value       = module.kms.arn
+    }
+    "shared/kms-alias" = {
+      description = "App CMK alias."
+      value       = module.kms.alias_name
+    }
+  }
+}
+
 # Claim records for the irreversible on-chain deploy tasks. DynamoDB rather than SSM because a claim
 # needs a conditional put; here rather than the tee-fleet tree because the contracts it records
 # outlive every per-version stack.

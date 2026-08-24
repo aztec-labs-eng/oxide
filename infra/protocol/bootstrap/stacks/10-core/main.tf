@@ -33,45 +33,10 @@ module "account" {
 }
 
 locals {
-  kms_alias       = "alias/oxide-${var.env_name}"
   oxide_repo_full = "${var.github_owner}/${var.oxide_repo}"
   deploy_subjects = [
     "repo:${local.oxide_repo_full}:environment:${var.env_name}",
   ]
-}
-
-data "aws_iam_policy_document" "kms" {
-  statement {
-    sid       = "EnableIAMUserPermissions"
-    actions   = ["kms:*"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:aws:iam::${local.account_id}:root"]
-    }
-  }
-  statement {
-    sid       = "AllowCloudFrontDecrypt"
-    actions   = ["kms:Decrypt"]
-    resources = ["*"]
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceAccount"
-      values   = [local.account_id]
-    }
-  }
-}
-
-module "kms" {
-  source                  = "../../../../modules/kms-key"
-  description             = "Customer-managed KMS key for oxide ${var.env_name} workloads (S3, ECR, Secrets Manager, EBS)."
-  deletion_window_in_days = var.ephemeral ? 7 : 30
-  alias                   = local.kms_alias
-  policy_json             = data.aws_iam_policy_document.kms.json
 }
 
 data "aws_iam_openid_connect_provider" "github" {
@@ -145,14 +110,6 @@ module "shared_config" {
       description = "L1 chain ID shared across versions."
       value       = var.l1_chain_id
     }
-    "shared/kms-key-arn" = {
-      description = "App CMK ARN."
-      value       = module.kms.arn
-    }
-    "shared/kms-alias" = {
-      description = "App CMK alias."
-      value       = module.kms.alias_name
-    }
     "shared/deploy-role-arn" = {
       description = "Scoped deploy role ARN."
       value       = module.deploy_oidc.role_arns["deploy"]
@@ -195,10 +152,6 @@ variable "github_owner" {
 variable "oxide_repo" {
   type    = string
   default = "oxide"
-}
-
-output "kms_key_arn" {
-  value = module.kms.arn
 }
 
 output "deploy_role_arn" {

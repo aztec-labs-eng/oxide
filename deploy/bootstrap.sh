@@ -71,6 +71,13 @@ yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq 
 [ -x "$STACK_TOOL" ] || die "stack helper is not executable: $STACK_TOOL"
 [ -f "$CONFIG_FILE" ] || die "--tree must name a directory under infra/ with a deploy.yaml (got '${DEPLOYABLE}')."
 
+BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")" \
+  || die "invalid deploy config: $CONFIG_FILE"
+LAYOUT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')"
+if [ "$STATE_ONLY" != true ] && [ "$LAYOUT" = "roots" ] && [ -z "$ONLY_STACK" ]; then
+  die "--tree ${DEPLOYABLE} uses ordered roots; pass --only <stack>."
+fi
+
 ACCOUNT_ID="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.account_id' "$CONFIG_FILE")" \
   || die "no account_id for '${ENV_NAME}' in ${CONFIG_FILE}."
 REGION="$(ENV_NAME="$ENV_NAME" yq -er '.environments[strenv(ENV_NAME)].aws.region' "$CONFIG_FILE")" \
@@ -296,7 +303,6 @@ run_destroy_wave() {
     || die "${wave_name} destroy failed. Some independent states in the wave may have completed; inspect them before retrying."
 }
 
-BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")"
 WAVE_COUNT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" '.[$a] | length')"
 [ "$WAVE_COUNT" -gt 0 ] || die "no ${BOOTSTRAP_ACTION} waves declared in ${CONFIG_FILE}."
 

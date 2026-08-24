@@ -77,6 +77,15 @@ const ROWS: Row[] = [
     'yes',
   ],
   [
+    'world:secrets',
+    ['bootstrap:world-pre'],
+    'secrets --tree world',
+    { missing: 'nothing here deletes a secret' },
+    'none',
+    undefined,
+    'interactive',
+  ],
+  [
     'protocol:secrets',
     ['bootstrap:protocol'],
     'secrets --tree protocol',
@@ -114,7 +123,7 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:seed',
-    ['protocol:secrets', 'resolver:seed'],
+    ['world:secrets', 'protocol:secrets', 'resolver:seed'],
     'protocol seed',
     { none: 'protocol version inputs survive teardown so a rebuild keeps the same rollup pin and bridge sizing' },
     'none',

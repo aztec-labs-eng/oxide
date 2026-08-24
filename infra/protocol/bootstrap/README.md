@@ -7,7 +7,7 @@ administrator; CI only plans.
 
 | Stack | Owns |
 | --- | --- |
-| `10-core` | Account CMK, deploy role, permissions boundary, core SSM |
+| `10-core` | Deploy role, permissions boundary, core SSM |
 | `20-platform` | ECR, manifest site, secret slots, budget |
 | `20-tee-fleet` | Fleet networking, IAM, ECS, WAF, storage |
 | `20-tee-ami` | Image Builder host AMI |

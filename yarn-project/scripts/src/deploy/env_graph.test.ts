@@ -40,7 +40,7 @@ describe('the environment graph', () => {
         .map(o => o.node.id);
     expect(waves(0)).toEqual(['bootstrap:state']);
     expect(waves(1)).toEqual(['bootstrap:world-pre']);
-    expect(waves(2)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver']);
+    expect(waves(2)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver', 'world:secrets']);
     expect(waves(3)).toContain('bootstrap:world-post');
   });
 
@@ -51,6 +51,7 @@ describe('the environment graph', () => {
 
   it('declares interactive and manual nodes explicitly', () => {
     expect(ENV_GRAPH.filter(n => n.interaction === 'interactive').map(n => n.id)).toEqual([
+      'world:secrets',
       'protocol:secrets',
       'resolver:secrets',
       'relayer:secrets',
@@ -250,6 +251,12 @@ describe('the destroy inverses', () => {
 
   it('holds the known-uncovered nodes to the seeded slots and the manifest', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
-    expect(missing).toEqual(['protocol:secrets', 'resolver:secrets', 'relayer:secrets', 'protocol:publish-version']);
+    expect(missing).toEqual([
+      'world:secrets',
+      'protocol:secrets',
+      'resolver:secrets',
+      'relayer:secrets',
+      'protocol:publish-version',
+    ]);
   });
 });
