@@ -1,5 +1,6 @@
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -44,11 +45,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     parseStringFlag(process.argv, 'unprocessed-deposit-refund-vk-sha256') ?? vkSha256('unprocessed_deposit_refund');
 
   const tuple = await state.readDeployment();
+  const l2SipaBroadcaster = await ResolverState.forEnv(env).getSipaBroadcaster();
+  if (!l2SipaBroadcaster) {
+    throw new Error(`no SIPA broadcaster recorded for '${env}' — run the sipa-broadcaster resolver step first.`);
+  }
   const entry: DeploymentEntry = {
     version,
     gitSha,
     timestamp: new Date().toISOString(),
     ...tuple,
+    l2SipaBroadcaster,
     frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256,

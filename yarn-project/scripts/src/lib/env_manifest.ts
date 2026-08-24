@@ -53,6 +53,9 @@ export type DeploymentEntry = VersionDeployment & {
   version: string;
   gitSha: string;
   timestamp: string;
+  /** The shared broadcaster, dual-published in its legacy per-version position for readers that predate
+   *  `shared.sipaBroadcaster`. */
+  l2SipaBroadcaster: string;
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
