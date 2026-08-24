@@ -135,7 +135,8 @@ export class SIPASyncer {
     l2TxHash: string,
     index: number,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } = broadcast;
+    const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
+      broadcast;
 
     const match = pools.match(depositPool, depositFeeStore);
     if (!match.inScope) {

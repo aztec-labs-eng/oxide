@@ -45,7 +45,14 @@ const REGISTRATION_RECORD_ABI = [
     components: [
       { name: 'nameHash', type: 'bytes32' },
       { name: 'owner', type: 'address' },
-      { name: 'publicKey', type: 'tuple', components: [{ name: 'x', type: 'uint256' }, { name: 'y', type: 'uint256' }] },
+      {
+        name: 'publicKey',
+        type: 'tuple',
+        components: [
+          { name: 'x', type: 'uint256' },
+          { name: 'y', type: 'uint256' },
+        ],
+      },
       { name: 'l2Address', type: 'bytes32' },
       { name: 'resolver', type: 'address' },
       { name: 'rollupVersion', type: 'uint256' },

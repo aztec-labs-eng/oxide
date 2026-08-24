@@ -23,7 +23,9 @@ describe('SIPA intent payload codec', () => {
     const { bytesLen, fields } = packIntentPayload(payload);
     expect(bytesLen).toBe(len);
     // The array is always the fixed size the Noir broadcast argument declares.
-    expect(fields).toHaveLength(SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS - SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS);
+    expect(fields).toHaveLength(
+      SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS - SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS,
+    );
     expect(unpackIntentPayload(bytesLen, fields).equals(payload)).toBe(true);
   });
 

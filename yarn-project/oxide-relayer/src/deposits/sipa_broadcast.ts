@@ -35,8 +35,16 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
     if (values.length !== SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS) {
       continue;
     }
-    const [calldataSelector, implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, bytesLen, ...payloadFields] =
-      values;
+    const [
+      calldataSelector,
+      implementation,
+      recoveryAddress,
+      depositPool,
+      depositFeeStore,
+      resweepable,
+      bytesLen,
+      ...payloadFields
+    ] = values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
     }
