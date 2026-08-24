@@ -46,7 +46,7 @@ module "shared_config" {
     "shared/fleet/registrar-security-group-id" = { description = "Registrar security group.", value = module.tee_fleet.registrar_security_group_id }
     "shared/fleet/host-security-group-id"      = { description = "Fleet host security group.", value = module.tee_fleet.host_security_group_id }
     "shared/fleet/nat-public-ip"               = { description = "Fleet NAT public IP.", value = module.tee_fleet.nat_public_ip }
-    "shared/fleet/alarms-topic-arn"            = { description = "Fleet alarms topic.", value = module.tee_fleet.alarms_topic_arn }
+    "shared/fleet/private-route-table-id"      = { description = "Fleet private route table; the world bootstrap adds the resolver-VPC peering return route.", value = module.tee_fleet.private_route_table_id }
     "shared/fleet/web-acl-arn"                 = { description = "Fleet Web ACL.", value = module.tee_fleet.web_acl_arn }
   }
 }

@@ -22,14 +22,10 @@ module "account" {
   env_name   = var.env_name
 }
 variable "env_name" { type = string }
-variable "l1_chain_id" { type = string }
-variable "tee_fleet_container_insights" {
-  type    = bool
-  default = false
-}
-variable "geo_blocked_countries" {
-  type    = list(string)
-  default = []
+variable "registrar_eth_low_threshold" {
+  description = "Registrar ETH balance alarm threshold, in ETH."
+  type        = number
+  default     = 1
 }
 variable "ephemeral" {
   type    = bool

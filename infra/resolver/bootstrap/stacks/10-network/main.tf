@@ -17,6 +17,7 @@ module "shared_config" {
     "resolver/private-subnet-ids"     = { description = "App private subnets.", value = join(",", module.vpc.private_subnet_ids) }
     "resolver/public-subnet-ids"      = { description = "App public subnets. The service host runs in the first.", value = join(",", module.vpc.public_subnet_ids) }
     "resolver/private-route-table-id" = { description = "App private route table.", value = module.vpc.private_route_table_id }
+    "resolver/public-route-table-id"  = { description = "App public route table.", value = module.vpc.public_route_table_id }
   }
 }
 

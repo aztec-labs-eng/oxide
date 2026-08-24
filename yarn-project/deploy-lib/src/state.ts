@@ -417,7 +417,7 @@ export class ProtocolVersionState {
       this.getRequiredShared(this.sharedParam('fleet/registrar-security-group-id')),
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
       this.getRequiredShared(this.sharedParam('tee-host/ami')),
-      this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
+      this.getRequiredShared(this.sharedParam('alarms-topic-arn')),
       this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),

@@ -42,6 +42,12 @@ data "aws_ssm_parameter" "gateway_api_execution_arn" {
   name = "${local.ssm_prefix}/gateway/api-execution-arn"
 }
 
+# Published by the world bootstrap; reachable from the gateway subnets over the resolver-VPC peering
+# it also creates.
+data "aws_ssm_parameter" "otel_collector_endpoint" {
+  name = "/oxide/${var.env_name}/shared/otel/collector-endpoint"
+}
+
 data "aws_ssm_parameter" "gateway_reserved_concurrency" {
   name = "${local.ssm_prefix}/gateway/reserved-concurrency"
 }

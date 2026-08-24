@@ -10,7 +10,7 @@ environment for shell targets and configures the AWS region for TypeScript targe
 
 | Command | Purpose |
 | --- | --- |
-| `oxide bootstrap [apply\|destroy]` | Manage protocol, resolver, or relayer bootstrap stacks |
+| `oxide bootstrap [apply\|destroy]` | Manage protocol, resolver, relayer, or world bootstrap stacks |
 | `oxide secrets` | Seed out-of-band secrets and the manifest object |
 | `oxide protocol contracts` | Deploy environment-level protocol contracts |
 | `oxide build` | Build and record repository artifacts |

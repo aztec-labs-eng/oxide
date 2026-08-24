@@ -38,6 +38,8 @@ resource "aws_lambda_function" "resolver_gateway" {
       OXIDE_RESOLVER_PROXY_KIND = "cloudfront"
 
 
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value
+
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = var.account_registry_address
       OXIDE_RESOLVER_L1_RPC_URL               = var.l1_rpc_url
       OXIDE_RESOLVER_DEPOSIT_TOKENS           = var.deposit_tokens

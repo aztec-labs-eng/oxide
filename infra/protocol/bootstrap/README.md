@@ -12,7 +12,6 @@ administrator; CI only plans.
 | `20-platform` | ECR, manifest site, secret slots, budget |
 | `20-tee-fleet` | Fleet networking, IAM, ECS, WAF, storage |
 | `20-tee-ami` | Image Builder host AMI |
-| `30-observability` | Private protocol OTel collector |
 | `30-access` | Protocol deploy-role grants |
 | `30-keys` | Protocol signing keys; excluded from destroy waves |
 

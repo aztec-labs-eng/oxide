@@ -83,7 +83,7 @@ data "aws_ssm_parameter" "private_subnet_ids" {
 }
 
 data "aws_ssm_parameter" "alarms_topic_arn" {
-  name = "${local.ssm_prefix}/shared/fleet/alarms-topic-arn"
+  name = "${local.ssm_prefix}/shared/alarms-topic-arn"
 }
 
 data "aws_ssm_parameter" "otel_collector_endpoint" {

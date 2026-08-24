@@ -13,7 +13,7 @@ bootstrap:
     - name: relayer bootstrap
       stacks: [bootstrap]
 
-  after_apply: Protocol 30-observability admits this tree's security group to the OTel collector.
+  after_apply: World 10-observability admits this tree's security group to the OTel collector.
   after_destroy: null
 
 environments:

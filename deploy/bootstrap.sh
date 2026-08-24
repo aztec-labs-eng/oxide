@@ -28,7 +28,7 @@ while [ "$#" -gt 0 ]; do
     apply|destroy) BOOTSTRAP_ACTION="$1" ;;
     --tree)
       shift
-      [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver or relayer)."
+      [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver, relayer or world)."
       DEPLOYABLE="$1"
       ;;
     --yes) AUTO_YES=true ;;

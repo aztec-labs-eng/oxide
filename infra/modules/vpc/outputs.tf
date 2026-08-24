@@ -23,6 +23,11 @@ output "private_route_table_id" {
   value       = aws_route_table.private.id
 }
 
+output "public_route_table_id" {
+  description = "Public route table."
+  value       = aws_route_table.public.id
+}
+
 output "nat_public_ip" {
   description = "NAT gateway's public IP — the source address of every outbound call from the private subnets."
   value       = aws_eip.nat.public_ip

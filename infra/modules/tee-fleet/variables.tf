@@ -83,12 +83,6 @@ variable "force_destroy_bucket" {
   default     = false
 }
 
-variable "registrar_eth_low_threshold" {
-  description = "Registrar ETH balance alarm threshold, in ETH."
-  type        = number
-  default     = 1
-}
-
 variable "geo_blocked_countries" {
   description = "ISO 3166-1 alpha-2 country codes blocked at the fleet ALB via an AWS WAF geo-match rule."
   type        = list(string)

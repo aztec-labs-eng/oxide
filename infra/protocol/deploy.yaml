@@ -12,13 +12,13 @@ bootstrap:
       stacks: [10-core]
     - name: wave 20 (independent platform branches)
       stacks: [20-platform, 20-tee-fleet, 20-tee-ami]
-    - name: wave 30 (observability, access and keys)
-      stacks: [30-observability, 30-access, 30-keys]
+    - name: wave 30 (access and keys)
+      stacks: [30-access, 30-keys]
 
   destroy:
     # Signing keys survive environment teardown.
-    - name: wave 30 (observability and access)
-      stacks: [30-observability, 30-access]
+    - name: wave 30 (access)
+      stacks: [30-access]
     - name: wave 20 (independent platform branches)
       stacks: [20-platform, 20-tee-fleet, 20-tee-ami]
     - name: wave 10 (shared core)

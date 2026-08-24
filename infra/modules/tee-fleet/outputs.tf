@@ -83,11 +83,6 @@ output "nat_public_ip" {
   value       = aws_eip.nat.public_ip
 }
 
-output "alarms_topic_arn" {
-  description = "SNS topic the fleet alarms (env-level funding + per-version deploy-created) publish to."
-  value       = aws_sns_topic.fleet_alarms.arn
-}
-
 output "registrar_key_secret_name" {
   description = "Secrets Manager name of the registrar L1 key slot."
   value       = module.registrar_key.name
@@ -99,6 +94,6 @@ output "web_acl_arn" {
 }
 
 output "private_route_table_id" {
-  description = "Route table of the fleet's private tier; the bootstrap adds the resolver-VPC peering return route so the collector can answer peered producers."
+  description = "Route table of the fleet's private tier; the world bootstrap adds the resolver-VPC peering return route so the collector can answer peered producers."
   value       = aws_route_table.private.id
 }

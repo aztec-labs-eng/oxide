@@ -637,37 +637,6 @@ resource "aws_wafv2_web_acl" "tee_fleet" {
   tags = var.tags
 }
 
-# ---------- Alarm topic + registrar balance alarm ----------
-
-# and teardown deletes.
-resource "aws_sns_topic" "fleet_alarms" {
-  name = "oxide-tee-fleet-alarms-${var.env_name}"
-  tags = var.tags
-}
-
-# (modules/otel-collector declares its version-free dimension set); the per-version fee-juice alarm
-# lives with the version. The balance only moves when a registrar spends, so datapoints are sparse:
-# ignore missing data and alarm on the latest reading.
-resource "aws_cloudwatch_metric_alarm" "registrar_eth_low" {
-  alarm_name        = "oxide-tee-registrar-eth-low-${var.env_name}"
-  alarm_description = "Registrar key ETH below the funding threshold; registrations will start failing out-of-gas."
-  namespace         = "Oxide"
-  metric_name       = "oxide.tee_registrar.eth_balance"
-  dimensions = {
-    "service.name"                = "oxide-tee-registrar"
-    "deployment.environment.name" = var.env_name
-  }
-  statistic           = "Minimum"
-  period              = 300
-  evaluation_periods  = 1
-  comparison_operator = "LessThanThreshold"
-  threshold           = var.registrar_eth_low_threshold
-  treat_missing_data  = "ignore"
-  alarm_actions       = [aws_sns_topic.fleet_alarms.arn]
-  ok_actions          = [aws_sns_topic.fleet_alarms.arn]
-  tags                = var.tags
-}
-
 # ---------- Registrar L1 key secret slot ----------
 
 module "registrar_key" {
