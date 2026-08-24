@@ -278,10 +278,12 @@ fi
 
 
 echo "== Broadcast =="
+# --slow sends sequentially and waits per receipt: parallel receipt polling can burst past the RPC
+# provider's rate limit and kill the run after the broadcast but before the SSM record is written.
 (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
   --sig "deployVersionIndependentContracts()" \
   --rpc-url l1 "${SIGNER_ARGS[@]}" \
-  --sender "$DEPLOYER_ADDR" --broadcast)
+  --sender "$DEPLOYER_ADDR" --broadcast --slow)
 
 
 RUN_LATEST="$L1_DIR/broadcast/DeployOxide.s.sol/${CHAIN_ID}/deployVersionIndependentContracts-latest.json"

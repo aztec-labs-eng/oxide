@@ -196,7 +196,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
-        ['script', script, '--rpc-url', 'l1', '--sender', signer.address, ...signer.forgeArgs, '--broadcast'],
+        // --slow sends sequentially and waits per receipt: parallel receipt polling can burst past the RPC
+        // provider's rate limit and kill the run after the broadcast but before the ledger record is written.
+        ['script', script, '--rpc-url', 'l1', '--sender', signer.address, ...signer.forgeArgs, '--broadcast', '--slow'],
         { cwd: L1_DIR, env, stdio: 'inherit' },
       );
 
