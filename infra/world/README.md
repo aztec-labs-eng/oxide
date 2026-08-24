@@ -5,10 +5,10 @@ CI only plans.
 
 ## Roots
 
-| Root | Owns | Applies |
-| --- | --- | --- |
-| `pre` | Env CMK, env-wide secret slots, deploy-ledger table, CI plan identity | Before the deployable bootstraps |
-| `post` | Env alarms topic, OTel collector, resolver-VPC peering | After the deployable bootstraps |
+| Root   | Owns                                                                  | Applies                          |
+| ------ | --------------------------------------------------------------------- | -------------------------------- |
+| `pre`  | Env CMK, env-wide secret slots, deploy-ledger table, CI plan identity | Before the deployable bootstraps |
+| `post` | Env alarms topic, OTel collector, resolver-VPC peering                | After the deployable bootstraps  |
 
 [`deploy.yaml`](./deploy.yaml) declares them as flat sibling roots (`layout: roots`) with state at
 `oxide-world/<env>/<root>.tfstate` in the shared state bucket.
@@ -17,9 +17,10 @@ CI only plans.
 
 ```bash
 export AWS_PROFILE=oxide
-./oxide bootstrap --env dev --tree world --only pre
+./oxide state provision --env dev
+./oxide world bootstrap --env dev --only pre
 # ... protocol, relayer and resolver bootstraps ...
-./oxide bootstrap --env dev --tree world --only post
+./oxide world bootstrap --env dev --only post
 ```
 
 `post` reads the deployables' SSM handles (fleet subnets and security groups, relayer host security

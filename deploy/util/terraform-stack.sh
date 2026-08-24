@@ -133,7 +133,7 @@ BACKEND_ARGS=(
 
 init_remote() {
   aws s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1 \
-    || die "state bucket ${STATE_BUCKET} does not exist or is not accessible; run deploy/bootstrap.sh first."
+    || die "state bucket ${STATE_BUCKET} does not exist or is not accessible; run './oxide state provision --env ${ENV_NAME}'. Production may instead be provisioned by the platform owner."
   (
     cd "$STACK_DIR"
     terraform init -input=false -reconfigure "${BACKEND_ARGS[@]}" >/dev/null

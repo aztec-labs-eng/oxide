@@ -106,7 +106,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'fleet-and-pcr0-recorded',
-      producedBy: 'enclave-fleet',
+      producedBy: 'protocol:enclave-fleet',
       check: async () => {
         const [fleet, pcr0] = await Promise.all([state.getFleet(), state.getPcr0()]);
         const missing = [fleet ? '' : 'fleet', pcr0 ? '' : 'pcr0'].filter(Boolean);

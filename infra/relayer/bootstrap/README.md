@@ -17,20 +17,20 @@ through Session Manager.
 - `/oxide/<env>/relayer/*` parameters.
 
 Protocol reads are individually scoped. The role cannot read the whole version prefix containing L2
-account and fee-juice claim secrets. `oxide secrets --tree relayer` seeds `prover-node-url`.
+account and fee-juice claim secrets. `oxide relayer secrets` seeds `prover-node-url`.
 
 ## Handles
 
 Published under `/oxide/<env>/relayer/*`:
 
-| Parameter | Consumer |
-| --- | --- |
-| `ecr/oxide-relayer-uri` | Image build and deploy |
-| `kms-key-arn`, `kms-alias` | Operators |
-| `deploy-role-arn` | Operators |
-| `host/launch-template-id` | Per-version relayer root |
-| `host/security-group-id` | Protocol observability |
-| `host/instance-profile-arn`, `host/role-arn` | Operators |
+| Parameter                                    | Consumer                 |
+| -------------------------------------------- | ------------------------ |
+| `ecr/oxide-relayer-uri`                      | Image build and deploy   |
+| `kms-key-arn`, `kms-alias`                   | Operators                |
+| `deploy-role-arn`                            | Operators                |
+| `host/launch-template-id`                    | Per-version relayer root |
+| `host/security-group-id`                     | Protocol observability   |
+| `host/instance-profile-arn`, `host/role-arn` | Operators                |
 
 Version signer material uses `relayer/versions/<version>/relayer-key` and
 `relayer/versions/<version>/relayer-address`.
@@ -39,8 +39,7 @@ Version signer material uses `relayer/versions/<version>/relayer-key` and
 
 ```bash
 export AWS_PROFILE=oxide
-export ENV_NAME=dev
-deploy/bootstrap.sh --tree relayer
+./oxide relayer bootstrap --env dev
 ```
 
 [`../deploy.yaml`](../deploy.yaml) defines the root and state layout. State is

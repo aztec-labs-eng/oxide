@@ -33,15 +33,15 @@ describe('the environment graph', () => {
     }
   });
 
-  it('creates shared state, then the world pre root, then the three bootstrap trees in one wave', () => {
+  it('starts at world pre, then runs its secrets and the three bootstrap trees', () => {
     const waves = (depth: number) =>
       topologicalOrder()
         .filter(o => o.depth === depth)
         .map(o => o.node.id);
-    expect(waves(0)).toEqual(['bootstrap:state']);
-    expect(waves(1)).toEqual(['bootstrap:world-pre']);
-    expect(waves(2)).toEqual(['bootstrap:protocol', 'bootstrap:relayer', 'bootstrap:resolver', 'world:secrets']);
-    expect(waves(3)).toContain('bootstrap:world-post');
+    expect(ENV_GRAPH).toHaveLength(27);
+    expect(waves(0)).toEqual(['pre:bootstrap']);
+    expect(waves(1)).toEqual(['protocol:bootstrap', 'relayer:bootstrap', 'resolver:bootstrap', 'world:secrets']);
+    expect(waves(2)).toContain('post:bootstrap');
   });
 
   it('keeps the cutover last — it is the only user-visible change in the estate', () => {
@@ -79,6 +79,15 @@ describe('the environment graph', () => {
     expect(byId.get('protocol:portal-contracts')!.needs).toContain('protocol:seed');
     expect(byId.get('env:fund')!.needs).toContain('protocol:seed');
     expect(byId.get('protocol:root-contracts')!.needs).toContain('env:fund');
+  });
+
+  it('seeds world-owned inputs after world pre and before the protocol version', () => {
+    const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
+    const secrets = byId.get('world:secrets')!;
+    expect(secrets.needs).toEqual(['pre:bootstrap']);
+    expect(secrets.commandFor('staging')).toBe('oxide world secrets --env staging');
+    expect(secrets.interaction).toBe('interactive');
+    expect(byId.get('protocol:seed')!.needs).toContain('world:secrets');
   });
 
   it('runs the SIPA broadcaster only through resolver apply', () => {
@@ -123,7 +132,7 @@ describe('the environment graph', () => {
     expect(byId.get('resolver:seed')!.commandFor('staging', 'v1')).toBe(
       'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
     );
-    expect(byId.get('bootstrap:relayer')!.commandFor('dev')).toBe('oxide bootstrap --env dev --tree relayer');
+    expect(byId.get('relayer:bootstrap')!.commandFor('dev')).toBe('oxide relayer bootstrap --env dev');
     expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide protocol contracts --env dev');
   });
 
@@ -149,12 +158,11 @@ describe('the environment graph', () => {
 
   it('forwards approval only to child commands that explicitly accept --yes', () => {
     expect(ENV_GRAPH.filter(n => n.childApproval === 'yes').map(n => n.id)).toEqual([
-      'bootstrap:state',
-      'bootstrap:world-pre',
-      'bootstrap:protocol',
-      'bootstrap:resolver',
-      'bootstrap:relayer',
-      'bootstrap:world-post',
+      'pre:bootstrap',
+      'protocol:bootstrap',
+      'resolver:bootstrap',
+      'relayer:bootstrap',
+      'post:bootstrap',
       'env:fund',
       'protocol:root-contracts',
       'protocol:portal-contracts',
@@ -180,26 +188,33 @@ describe('the environment graph', () => {
 
   it('groups only what it was given, keeping wave order', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
-    const some = ['resolver:cutover', 'bootstrap:relayer', 'protocol:portal-contracts'].map(id => byId.get(id)!);
+    const some = ['resolver:cutover', 'relayer:bootstrap', 'protocol:portal-contracts'].map(id => byId.get(id)!);
     expect(wavesOf(some).map(w => w.map(n => n.id))).toEqual([
-      ['bootstrap:relayer'],
+      ['relayer:bootstrap'],
       ['protocol:portal-contracts'],
       ['resolver:cutover'],
     ]);
   });
 
   it('tags every precondition with a producer the apply selection can resolve', () => {
-    // `oxide env apply` skips a check only when its producedBy matches a selected node id or the id's
-    // `:`-suffix; a tag outside that set is evaluated live and false-blocks a fresh apply. 'build' is
+    // `oxide env apply` skips a check only when producedBy is an exact selected node id. 'build' is
     // the one deliberate out-of-graph producer (`oxide build` is a prerequisite, not a node).
     const outOfGraph = new Set(['build']);
-    const selection = new Set(ENV_GRAPH.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]));
+    const selection = new Set(ENV_GRAPH.map(n => n.id));
     const unresolved = ENV_GRAPH.flatMap(n =>
       (n.preconditions?.({ env: 'dev', version: 'v1' }) ?? [])
         .filter(p => p.producedBy && !outOfGraph.has(p.producedBy) && !selection.has(p.producedBy))
         .map(p => `${n.id}: ${p.name} <- ${p.producedBy}`),
     );
     expect(unresolved).toEqual([]);
+  });
+
+  it('checks remote state before world pre without claiming an in-graph producer', () => {
+    const pre = ENV_GRAPH.find(n => n.id === 'pre:bootstrap')!;
+    const checks = pre.preconditions!({ env: 'staging' });
+    expect(checks).toHaveLength(1);
+    expect(checks[0]!.name).toContain('oxide-infra-tfstate-469938015483');
+    expect(checks[0]!.producedBy).toBeUndefined();
   });
 
   it('rejects an edge naming a node that does not exist', () => {
@@ -225,13 +240,13 @@ describe('the destroy inverses', () => {
   });
 
   it('brings the world pre root down last, since it is the substrate every tree stands on', () => {
-    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('bootstrap destroy --tree world --only pre');
+    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('world bootstrap destroy --only pre');
   });
 
   it('brings the world post root down before the resolver tree, whose VPC the peering blocks', () => {
     const commands = DESTROY_SEQUENCE.map(s => s.command);
-    expect(commands.indexOf('bootstrap destroy --tree world --only post')).toBeLessThan(
-      commands.indexOf('bootstrap destroy --tree resolver'),
+    expect(commands.indexOf('world bootstrap destroy --only post')).toBeLessThan(
+      commands.indexOf('resolver bootstrap destroy'),
     );
   });
 

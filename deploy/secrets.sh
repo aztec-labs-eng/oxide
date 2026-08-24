@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Internal secrets engine. Operators enter through:
+#   ./oxide <world|protocol|resolver|relayer> secrets --env <e>
+# The dispatcher owns --tree and appends it after caller arguments.
 
 set -euo pipefail
 
@@ -17,7 +20,7 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -gt 0 ] || die "--tree needs a value (world, protocol, resolver, relayer or all)."
       DEPLOYABLE="$1"
       ;;
-    *) die "unknown argument '$1' (usage: deploy/secrets.sh [--tree world|protocol|resolver|relayer|all])." ;;
+    *) die "unknown argument '$1' (use ./oxide <world|protocol|resolver|relayer> secrets --env <e>)." ;;
   esac
   shift
 done
@@ -51,7 +54,7 @@ trap 'rm -rf "$WORKDIR"' EXIT
 put() {
   local slot="oxide/${ENV_NAME}/$1"
   aws secretsmanager describe-secret --secret-id "$slot" >/dev/null 2>&1 \
-    || die "slot ${slot} does not exist — run deploy/bootstrap.sh (the resolver's slots come from --tree resolver)."
+    || die "slot ${slot} does not exist — run './oxide ${DEPLOYABLE} bootstrap --env ${ENV_NAME}' first."
   printf '%s' "$2" >"$WORKDIR/value"
   aws secretsmanager put-secret-value --secret-id "$slot" --secret-string "file://$WORKDIR/value" --no-cli-pager >/dev/null
   rm -f "$WORKDIR/value"

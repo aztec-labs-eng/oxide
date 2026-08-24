@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# The one entrypoint. A thin bash dispatcher, deliberately: the first thing it runs,
-# `oxide bootstrap`, creates the state bucket on an empty AWS account, so it cannot depend on
-# compiled TypeScript.
+# The one entrypoint. A thin bash dispatcher, deliberately: account state provisioning and
+# tree-owned bootstrap/secrets operations must work on a cold checkout without compiled TypeScript.
 #
-# Two kinds of target sit behind it. `bootstrap`, `secrets` and `protocol contracts` are bash targets
-# that run before any build exists and drive a foreign toolchain; they take the env as ENV_NAME.
+# Two kinds of target sit behind it. `state provision`, group-owned `bootstrap`/`secrets`, and
+# `protocol contracts` are bash targets that run before any build exists and drive a foreign
+# toolchain; they take the env as ENV_NAME.
 # Everything else is one compiled TypeScript orchestrator, yarn-project/scripts/dest/deploy/oxide_cli.js,
 # exec'd here with `<group> <verb>` and taking the env as a flag. `oxide` takes `--env <e>` everywhere,
 # validates it, and re-emits whichever form the target wants, so no target can fall back to its own
@@ -34,9 +34,10 @@ oxide — the deploy dispatcher.
 
 Order, and what repeats:
 
-  before anything:       build                    (artifacts are a function of the source, not of an env)
-  once per account:      bootstrap (world --only pre, then protocol/relayer/resolver, then world --only post)
-                         → secrets → protocol contracts
+  account prerequisite: state provision          (one bucket per AWS account; selected through --env)
+  before deployment:    build                    (artifacts are a function of the source, not of an env)
+  once per account:      world bootstrap --only pre → protocol/relayer/resolver bootstrap
+                         → world bootstrap --only post → group-owned secrets → protocol contracts
   once per environment:  resolver seed → resolver contracts → resolver apply
   per release:           protocol/relayer seed → env fund → protocol deploy → env uniswap-pool → relayer apply
                          → env fund-fpc
@@ -48,15 +49,13 @@ Order, and what repeats:
 Commands:
 
   oxide build            [--check]                 (takes no --env)
-  oxide bootstrap        [apply|destroy] --env <e> [--tree protocol|resolver|relayer|world] [--only <stack>]
-                         [--state-only] [--yes]
-  oxide secrets          --env <e> [--tree world|protocol|resolver|relayer|all]
+  oxide state provision  --env <e>
+  oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
+  oxide world secrets    --env <e>
 
-  `--tree world` requires `--only pre` or `--only post` because the deployable trees run between them.
-
-  oxide protocol <verb>  contracts | deploy | seed | import | teardown (oxide protocol --help)
-  oxide resolver <verb>  seed | contracts | apply | cutover | destroy (oxide resolver --help)
-  oxide relayer <verb>   apply | seed                          (oxide relayer --help)
+  oxide protocol <verb>  bootstrap | secrets | contracts | deploy | seed | import | teardown
+  oxide resolver <verb>  bootstrap | secrets | seed | contracts | apply | cutover | destroy
+  oxide relayer <verb>   bootstrap | secrets | apply | seed
   oxide env <verb>       plan | apply | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
 
 Every command takes --env <dev|staging|prod>.
@@ -106,6 +105,8 @@ go-live. `apply` builds images and applies Terraform; `cutover` does neither —
 and restages the watcher from what `apply` recorded, and re-running it on the prior version is the
 rollback.
 
+  oxide resolver bootstrap [apply|destroy] --env <e> [--yes]
+  oxide resolver secrets   --env <e>
   oxide resolver seed      --env <e> --aztec-node-url <url> [--ens-domain <name>]
                          [--ens-registry 0x…] [--ens-version v1|v2] [--plan] [--force]
   oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force]
@@ -121,6 +122,8 @@ usage_relayer() {
 oxide relayer — the relayer, a deployable of its own: one host per (env, version), its own image and
 its own signing key. Two versions' relayers run side by side through a migration.
 
+  oxide relayer bootstrap [apply|destroy] --env <e> [--yes]
+  oxide relayer secrets   --env <e>
   oxide relayer seed     --env <e> --version <v> [--relayer-key 0x…] [--force] [--plan]
   oxide relayer apply    --env <e> --version <v> [--force] [--plan]
 
@@ -136,6 +139,8 @@ usage_protocol() {
 oxide protocol — the protocol deployable. Shared contracts are environment-scoped; every other
 operation manages one version, which stays invisible until `oxide resolver cutover` selects it.
 
+  oxide protocol bootstrap [apply|destroy] --env <e> [--yes]
+  oxide protocol secrets   --env <e>
   oxide protocol contracts --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                             [--verify-only] [--no-verify] [--yes]
   oxide protocol deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
@@ -143,6 +148,29 @@ operation manages one version, which stays invisible until `oxide resolver cutov
                          [--fee-juice-amount <base-units>] [--plan] [--force]
   oxide protocol import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
   oxide protocol teardown --env <e> --version <v> [--complete] [--yes]
+EOF
+}
+
+usage_world() {
+  cat <<'EOF'
+oxide world — environment-wide Terraform roots and inputs that no deployable tree owns.
+
+  oxide world bootstrap [apply|destroy] --env <e> --only pre|post [--yes]
+  oxide world secrets   --env <e>
+
+The pre root runs before protocol, resolver, and relayer bootstrap; the post root runs after them.
+EOF
+}
+
+usage_state() {
+  cat <<'EOF'
+oxide state — out-of-band Terraform remote-state substrate. The bucket is one per AWS account;
+--env selects the canonical world account and region mapping.
+
+  oxide state provision --env <e>
+
+Provision is idempotent and has no destroy operation. Production may instead be provisioned by the
+platform owner.
 EOF
 }
 
@@ -159,6 +187,7 @@ take_env() {
     case "$1" in
       --env)
         [ "$#" -ge 2 ] || die "$1 requires a value (one of: $SUPPORTED)"
+        [ -z "$ENV_NAME" ] || die "--env may be specified only once."
         ENV_NAME="$2"
         shift 2
         ;;
@@ -223,8 +252,46 @@ usage_group() {
     resolver) usage_resolver ;;
     relayer) usage_relayer ;;
     protocol) usage_protocol ;;
+    world) usage_world ;;
+    state) usage_state ;;
     env) usage_env ;;
   esac
+}
+
+reject_dispatcher_owned_flags() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --tree | --tree=*) die "--tree is dispatcher-owned on group/verb routes; use 'oxide ${GROUP} ${VERB} --env ${ENV_NAME}'." ;;
+      --state-only) die "--state-only was removed; use 'oxide state provision --env ${ENV_NAME}'." ;;
+    esac
+  done
+}
+
+reject_legacy() {
+  local legacy="$1"
+  shift
+  local tree="" env="<e>" action=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --state-only)
+        while [ "$#" -gt 0 ]; do
+          if [ "$1" = --env ] && [ "$#" -ge 2 ]; then env="$2"; break; fi
+          shift
+        done
+        die "--state-only was removed; use 'oxide state provision --env ${env}'."
+        ;;
+      --tree) [ "$#" -ge 2 ] || die "--tree requires a value."; tree="$2"; shift 2; continue ;;
+      --env) [ "$#" -ge 2 ] || die "--env requires a value."; env="$2"; shift 2; continue ;;
+      apply | destroy) action="$1" ;;
+    esac
+    shift
+  done
+  if [ "$tree" = all ] && [ "$legacy" = secrets ]; then
+    die "legacy 'oxide secrets --tree all' syntax was removed; run each of 'oxide world|protocol|resolver|relayer secrets --env ${env}'."
+  fi
+  case "$tree" in world | protocol | resolver | relayer) ;; *) tree="<group>" ;; esac
+  die "legacy 'oxide ${legacy} --tree ${tree}' syntax was removed; use 'oxide ${tree} ${legacy}${action:+ ${action}} --env ${env}'."
 }
 
 case "$GROUP" in
@@ -235,13 +302,21 @@ case "$GROUP" in
     ;;
 
   bootstrap | secrets)
-    take_env "$@"
-    [ "$HELP" = false ] || { usage; exit 0; }
-    export ENV_NAME
-    exec "$SCRIPT_DIR/${GROUP}.sh" ${ARGS[@]+"${ARGS[@]}"}
+    reject_legacy "$GROUP" "$@"
     ;;
 
-  protocol | resolver | relayer | env)
+  state)
+    VERB="${1:-}"
+    case "$VERB" in '' | -h | --help) usage_state; exit 0 ;; provision) ;; *) die "unknown state verb '${VERB}'. Use 'oxide state provision --env <e>'." ;; esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_state; exit 0; }
+    reject_dispatcher_owned_flags ${ARGS[@]+"${ARGS[@]}"}
+    export ENV_NAME
+    exec "$SCRIPT_DIR/state.sh" ${ARGS[@]+"${ARGS[@]}"}
+    ;;
+
+  protocol | resolver | relayer | world | env)
     VERB="${1:-}"
     case "$VERB" in
       '' | -h | --help)
@@ -252,6 +327,14 @@ case "$GROUP" in
     shift
     take_env "$@"
     [ "$HELP" = false ] || { usage_group "$GROUP"; exit 0; }
+    reject_dispatcher_owned_flags ${ARGS[@]+"${ARGS[@]}"}
+    if [ "$GROUP" = world ]; then
+      case "$VERB" in bootstrap | secrets) ;; *) die "unknown world verb '${VERB}'. Use 'oxide world --help'." ;; esac
+    fi
+    if [ "$VERB" = bootstrap ] || [ "$VERB" = secrets ]; then
+      export ENV_NAME
+      exec "$SCRIPT_DIR/${VERB}.sh" ${ARGS[@]+"${ARGS[@]}"} --tree "$GROUP"
+    fi
     if [ "$GROUP" = protocol ] && [ "$VERB" = contracts ]; then
       export ENV_NAME
       exec "$SCRIPT_DIR/protocol-contracts.sh" ${ARGS[@]+"${ARGS[@]}"}
@@ -261,6 +344,6 @@ case "$GROUP" in
     ;;
 
   *)
-    die "unknown command '$GROUP' (one of: build, bootstrap, secrets, protocol, resolver, relayer, env). See oxide --help."
+    die "unknown command '$GROUP' (one of: build, state, world, protocol, resolver, relayer, env). See oxide --help."
     ;;
 esac

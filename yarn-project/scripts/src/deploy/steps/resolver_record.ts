@@ -130,7 +130,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
     },
     {
       name: 'record-owner-published',
-      producedBy: 'bootstrap:resolver',
+      producedBy: 'resolver:bootstrap',
       check: async () =>
         (await state.signingKeyArn('resolver-record-owner')) || (await state.signingKeyAddress('resolver-record-owner'))
           ? undefined

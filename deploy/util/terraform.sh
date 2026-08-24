@@ -56,6 +56,10 @@ esac
 
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
 
+command -v aws >/dev/null 2>&1 || oxide::die "aws CLI not found on PATH."
+aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$AWS_DEFAULT_REGION" >/dev/null 2>&1 \
+  || oxide::die "state bucket ${STATE_BUCKET} does not exist or is not accessible; run './oxide state provision --env ${ENV_NAME}'. Production may instead be provisioned by the platform owner."
+
 cd "$ROOT_DIR"
 
 oxide::log "== terraform ${TF_ACTION} (${ROOT_DIR#"${REPO_ROOT}/"}) =="

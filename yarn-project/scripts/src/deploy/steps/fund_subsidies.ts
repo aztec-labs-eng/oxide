@@ -108,7 +108,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'subsidy-managers-recorded',
-      producedBy: 'portal-contracts',
+      producedBy: 'protocol:portal-contracts',
       check: async () => {
         const [deposit, withdrawal] = await Promise.all([
           state.getDepositSubsidyManager(),

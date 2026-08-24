@@ -157,7 +157,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'l1-tuple-recorded',
-      producedBy: 'portal-contracts',
+      producedBy: 'protocol:portal-contracts',
       check: async () => {
         const [portal, deposit, withdrawal, executor] = await Promise.all([
           versionState.getPortal(),

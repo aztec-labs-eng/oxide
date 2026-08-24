@@ -9,6 +9,7 @@ import { preconditions as fundSubsidiesPreconditions } from './steps/fund_subsid
 import { preconditions as l2Preconditions } from './steps/l2_contracts.js';
 import { preconditions as l1Preconditions } from './steps/portal_contracts.js';
 import { preconditions as publishPreconditions } from './steps/publish_version.js';
+import { preconditions as remoteStatePreconditions } from './steps/remote_state.js';
 import { preconditions as cutoverPreconditions } from './steps/resolver_cutover.js';
 import { preconditions as signupPreconditions } from './steps/resolver_record.js';
 import { preconditions as broadcasterPreconditions } from './steps/sipa_broadcaster.js';
@@ -22,7 +23,7 @@ const resolverApply: Preconditions = ({ env }) => [
 ];
 
 const PER_VERSION =
-  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer |env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
+  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer (?:seed|apply)(?: |$)|env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
 
 export type Inverse = string | { none: string } | { missing: string };
 export type Interaction = 'automatic' | 'interactive' | 'manual';
@@ -41,45 +42,27 @@ type Row = [
 
 const ROWS: Row[] = [
   [
-    'bootstrap:state',
+    'pre:bootstrap',
     [],
-    'bootstrap --state-only',
-    { none: 'the shared state bucket is retained across every environment teardown' },
+    'world bootstrap --only pre',
+    'world bootstrap destroy --only pre',
     'yes',
+    remoteStatePreconditions,
   ],
+  ['protocol:bootstrap', ['pre:bootstrap'], 'protocol bootstrap', 'protocol bootstrap destroy', 'yes'],
+  ['resolver:bootstrap', ['pre:bootstrap'], 'resolver bootstrap', 'resolver bootstrap destroy', 'yes'],
+  ['relayer:bootstrap', ['pre:bootstrap'], 'relayer bootstrap', 'relayer bootstrap destroy', 'yes'],
   [
-    'bootstrap:world-pre',
-    ['bootstrap:state'],
-    'bootstrap --tree world --only pre',
-    'bootstrap destroy --tree world --only pre',
-    'yes',
-  ],
-  [
-    'bootstrap:protocol',
-    ['bootstrap:world-pre'],
-    'bootstrap --tree protocol',
-    'bootstrap destroy --tree protocol',
-    'yes',
-  ],
-  [
-    'bootstrap:resolver',
-    ['bootstrap:world-pre'],
-    'bootstrap --tree resolver',
-    'bootstrap destroy --tree resolver',
-    'yes',
-  ],
-  ['bootstrap:relayer', ['bootstrap:world-pre'], 'bootstrap --tree relayer', 'bootstrap destroy --tree relayer', 'yes'],
-  [
-    'bootstrap:world-post',
-    ['bootstrap:protocol', 'bootstrap:resolver', 'bootstrap:relayer'],
-    'bootstrap --tree world --only post',
-    'bootstrap destroy --tree world --only post',
+    'post:bootstrap',
+    ['protocol:bootstrap', 'resolver:bootstrap', 'relayer:bootstrap'],
+    'world bootstrap --only post',
+    'world bootstrap destroy --only post',
     'yes',
   ],
   [
     'world:secrets',
-    ['bootstrap:world-pre'],
-    'secrets --tree world',
+    ['pre:bootstrap'],
+    'world secrets',
     { missing: 'nothing here deletes a secret' },
     'none',
     undefined,
@@ -87,8 +70,8 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:secrets',
-    ['bootstrap:protocol'],
-    'secrets --tree protocol',
+    ['protocol:bootstrap'],
+    'protocol secrets',
     { missing: 'nothing here deletes a secret' },
     'none',
     undefined,
@@ -96,8 +79,8 @@ const ROWS: Row[] = [
   ],
   [
     'resolver:secrets',
-    ['bootstrap:resolver'],
-    'secrets --tree resolver',
+    ['resolver:bootstrap'],
+    'resolver secrets',
     { missing: 'nothing here deletes a secret' },
     'none',
     undefined,
@@ -105,7 +88,7 @@ const ROWS: Row[] = [
   ],
   [
     'resolver:seed',
-    ['bootstrap:resolver'],
+    ['resolver:bootstrap'],
     'resolver seed --aztec-node-url … --ens-domain … --ens-registry …',
     { none: 'resolver configuration survives environment teardown and is reused deliberately' },
     'none',
@@ -114,8 +97,8 @@ const ROWS: Row[] = [
   ],
   [
     'relayer:secrets',
-    ['bootstrap:relayer'],
-    'secrets --tree relayer',
+    ['relayer:bootstrap'],
+    'relayer secrets',
     { missing: 'nothing here deletes a secret' },
     'none',
     undefined,
@@ -155,9 +138,9 @@ const ROWS: Row[] = [
   ],
   [
     'resolver:apply',
-    // bootstrap:world-post is a data dependency: the gateway Terraform and the watcher stage read the
+    // post:bootstrap is a data dependency: the gateway Terraform and the watcher stage read the
     // collector endpoint it publishes.
-    ['resolver:contracts', 'bootstrap:world-post'],
+    ['resolver:contracts', 'post:bootstrap'],
     'resolver apply',
     'resolver destroy',
     'none',
@@ -181,9 +164,9 @@ const ROWS: Row[] = [
   ],
   [
     'protocol:enclave-fleet',
-    // bootstrap:world-post is a data dependency: the version Terraform reads the collector endpoint
+    // post:bootstrap is a data dependency: the version Terraform reads the collector endpoint
     // and alarms-topic handles it publishes.
-    ['protocol:l2-contracts', 'bootstrap:world-post'],
+    ['protocol:l2-contracts', 'post:bootstrap'],
     'protocol deploy --only enclave-fleet',
     TEARDOWN,
     'yes',
@@ -229,7 +212,7 @@ const ROWS: Row[] = [
   ],
   [
     'relayer:seed',
-    ['bootstrap:relayer'],
+    ['relayer:bootstrap'],
     'relayer seed',
     { none: 'the key is a seed input that survives teardown on purpose, so a redeploy reuses the same signer.' },
     'none',
@@ -311,11 +294,11 @@ const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
   [TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
   ['resolver destroy', 'the resolver services host and gateway'],
   // Before the resolver tree: the peering connection blocks the resolver VPC's deletion.
-  ['bootstrap destroy --tree world --only post', 'the world post root: collector, peering, alarms topic'],
-  ['bootstrap destroy --tree relayer', 'the relayer tree'],
-  ['bootstrap destroy --tree resolver', 'the resolver tree'],
-  ['bootstrap destroy --tree protocol', 'the protocol tree'],
-  ['bootstrap destroy --tree world --only pre', 'the world pre root: deploy ledger and CI plan identity'],
+  ['world bootstrap destroy --only post', 'the world post root: collector, peering, alarms topic'],
+  ['relayer bootstrap destroy', 'the relayer tree'],
+  ['resolver bootstrap destroy', 'the resolver tree'],
+  ['protocol bootstrap destroy', 'the protocol tree'],
+  ['world bootstrap destroy --only pre', 'the world pre root: deploy ledger and CI plan identity'],
 ];
 
 export interface DestroyStep {
@@ -327,7 +310,7 @@ export interface DestroyStep {
 export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([command, what]) => ({
   what,
   command,
-  perVersion: command.startsWith('protocol '),
+  perVersion: command === TEARDOWN,
 }));
 
 export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { node: GraphNode; depth: number }[] {

@@ -153,7 +153,7 @@ async function resolveDomainOwner(state: ResolverState, profile: EnvProfile): Pr
     throw new Error(
       `no domain owner for '${profile.env}': we deploy the AccountRegistry but hold no authority inside ` +
         `it. Pass --domain-owner 0x…, or seed the oxide/${profile.env}/resolver/domain-owner slot ` +
-        '(`oxide secrets`).',
+        '(`oxide resolver secrets`).',
     );
   }
   if (!/^0x[0-9a-fA-F]{40}$/.test(supplied)) {
@@ -272,7 +272,7 @@ export function preconditions(opts: { env: Env }): Precondition[] {
         const owner = (await state.suppliedDomainOwner()) ?? (await state.getDomainOwner());
         return owner
           ? undefined
-          : `no domain owner for '${opts.env}' — seed oxide/${opts.env}/resolver/domain-owner (\`oxide secrets\`). ` +
+          : `no domain owner for '${opts.env}' — seed oxide/${opts.env}/resolver/domain-owner (\`oxide resolver secrets\`). ` +
               'The AccountRegistry takes it as a constructor arg, so a wrong value means redeploying it.';
       },
     },

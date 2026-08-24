@@ -5,14 +5,14 @@ administrator; CI only plans.
 
 ## Stacks
 
-| Stack | Owns |
-| --- | --- |
-| `10-core` | Deploy role, permissions boundary, core SSM |
-| `20-platform` | ECR, manifest site, secret slots, budget |
-| `20-tee-fleet` | Fleet networking, IAM, ECS, WAF, storage |
-| `20-tee-ami` | Image Builder host AMI |
-| `30-access` | Protocol deploy-role grants |
-| `30-keys` | Protocol signing keys; excluded from destroy waves |
+| Stack          | Owns                                               |
+| -------------- | -------------------------------------------------- |
+| `10-core`      | Deploy role, permissions boundary, core SSM        |
+| `20-platform`  | ECR, manifest site, secret slots, budget           |
+| `20-tee-fleet` | Fleet networking, IAM, ECS, WAF, storage           |
+| `20-tee-ami`   | Image Builder host AMI                             |
+| `30-access`    | Protocol deploy-role grants                        |
+| `30-keys`      | Protocol signing keys; excluded from destroy waves |
 
 [`../deploy.yaml`](../deploy.yaml) defines apply and destroy waves. Each stack uses
 `oxide-infra/<env>/<stack>.tfstate` in the shared state bucket with S3 lockfiles.
@@ -27,13 +27,14 @@ and a matching environment in `infra/protocol/deploy.yaml`.
 
 ```bash
 export AWS_PROFILE=oxide
-./oxide bootstrap --env dev --tree protocol
+./oxide state provision --env dev
+./oxide protocol bootstrap --env dev
 ```
 
 Tune concurrent Terraform work when needed:
 
 ```bash
-TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 ./oxide bootstrap --env dev --tree protocol
+TF_PARALLELISM=8 TF_STATE_CONCURRENCY=4 ./oxide protocol bootstrap --env dev
 ```
 
 Operate one stack directly:
@@ -49,7 +50,7 @@ Destroy is allowed only when the manifest marks the environment `ephemeral: true
 
 ```bash
 export AWS_PROFILE=oxide
-./oxide bootstrap destroy --env dev --tree protocol
+./oxide protocol bootstrap destroy --env dev
 ```
 
 The state bucket and signing keys remain. Ephemeral roots may delete data without recovery waits or

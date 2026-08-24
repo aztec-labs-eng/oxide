@@ -185,7 +185,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'l1-l2-tuple-recorded',
-      producedBy: 'l2-contracts',
+      producedBy: 'protocol:l2-contracts',
       check: async () => {
         const [portal, l2Token, aztecDeployment] = await Promise.all([
           state.getPortal(),
@@ -204,7 +204,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'l2-token-binds-this-portal',
-      producedBy: 'l2-contracts',
+      producedBy: 'protocol:l2-contracts',
       check: async () => {
         const [portal, bound] = await Promise.all([
           state.getPortal(),

@@ -117,7 +117,7 @@ async function plan(argv: readonly string[]): Promise<void> {
 }
 
 function selectionOf(nodes: readonly GraphNode[]): string[] {
-  return nodes.flatMap(n => [n.id, n.id.slice(n.id.indexOf(':') + 1)]);
+  return nodes.map(n => n.id);
 }
 
 function preconditionsOf(nodes: readonly GraphNode[], env: Env, version: string | undefined) {

@@ -532,7 +532,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'chain-id',
-      producedBy: 'bootstrap:protocol',
+      producedBy: 'protocol:bootstrap',
       check: async () => {
         await chainGuard(state, await state.l1RpcUrl());
         return undefined;

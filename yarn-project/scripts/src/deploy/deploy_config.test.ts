@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { type Deployable, deployConfigFor } from './infra_config.js';
 
-const DEPLOYABLES: Deployable[] = ['protocol', 'resolver', 'relayer'];
+const DEPLOYABLES: Deployable[] = ['world', 'protocol', 'resolver', 'relayer'];
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
 describe('infra/<deployable>/deploy.yaml', () => {
@@ -41,7 +41,9 @@ describe('infra/<deployable>/deploy.yaml', () => {
         const root =
           config.bootstrap.layout === 'flat'
             ? path.join(REPO_ROOT, 'infra', deployable, 'bootstrap')
-            : path.join(REPO_ROOT, 'infra', deployable, 'bootstrap', 'stacks', stack);
+            : config.bootstrap.layout === 'roots'
+              ? path.join(REPO_ROOT, 'infra', deployable, stack)
+              : path.join(REPO_ROOT, 'infra', deployable, 'bootstrap', 'stacks', stack);
         expect(existsSync(root)).toBe(true);
       }
     }

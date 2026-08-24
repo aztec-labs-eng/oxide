@@ -157,7 +157,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'pool-recorded',
-      producedBy: 'portal-contracts',
+      producedBy: 'protocol:portal-contracts',
       check: async () =>
         (await versionState.getPool())
           ? undefined

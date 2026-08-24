@@ -81,6 +81,16 @@ jobs:
           role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ steps.env-config.outputs.region }}
 
+      - name: Check remote-state prerequisite
+        env:
+          STATE_BUCKET: oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}
+        run: |
+          if ! aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$AWS_REGION"; then
+            echo "ERROR: state bucket ${STATE_BUCKET} does not exist or is not accessible." >&2
+            echo "Run './oxide state provision --env ${TF_ENV_NAME}'; production may instead be provisioned by the platform owner." >&2
+            exit 1
+          fi
+
       - name: Mint a token for the kms module repo
         id: kms-token
         if: ${{ env.KMS_MODULES_APP_ID != '' }}

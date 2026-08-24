@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Internal Terraform bootstrap engine. Operators enter through:
+#   ./oxide <world|protocol|resolver|relayer> bootstrap [apply|destroy] --env <e>
+# The dispatcher owns --tree and appends it after caller arguments.
 
 set -euo pipefail
 
@@ -11,7 +14,6 @@ DEPLOYABLE="${DEPLOYABLE:-protocol}"
 TF_PARALLELISM="${TF_PARALLELISM:-8}"
 TF_STATE_CONCURRENCY="${TF_STATE_CONCURRENCY:-4}"
 AUTO_YES=false
-STATE_ONLY=false
 ONLY_STACK=""
 BOOTSTRAP_ACTION=apply
 
@@ -33,7 +35,6 @@ while [ "$#" -gt 0 ]; do
       DEPLOYABLE="$1"
       ;;
     --yes) AUTO_YES=true ;;
-    --state-only) STATE_ONLY=true ;;
     --only)
       shift
       [ "$#" -gt 0 ] || die "--only needs a stack name."
@@ -74,7 +75,7 @@ yq --version 2>/dev/null | grep -Eq 'mikefarah.*version v4\.' || die "yq (Go yq 
 BOOTSTRAP_JSON="$(yq -o=json -I=0 '.bootstrap' "$CONFIG_FILE")" \
   || die "invalid deploy config: $CONFIG_FILE"
 LAYOUT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.layout')"
-if [ "$STATE_ONLY" != true ] && [ "$LAYOUT" = "roots" ] && [ -z "$ONLY_STACK" ]; then
+if [ "$LAYOUT" = "roots" ] && [ -z "$ONLY_STACK" ]; then
   die "--tree ${DEPLOYABLE} uses ordered roots; pass --only <stack>."
 fi
 
@@ -87,9 +88,6 @@ EPHEMERAL="$(ENV_NAME="$ENV_NAME" yq -r '.environments[strenv(ENV_NAME)].bootstr
 if [ "$BOOTSTRAP_ACTION" = "destroy" ] && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to environments with ephemeral: true in deploy.yaml."
 fi
-[ "$STATE_ONLY" != true ] || [ "$BOOTSTRAP_ACTION" = "apply" ] \
-  || die "--state-only supports apply only; the shared state bucket is retained on destroy."
-
 export AWS_REGION="$REGION"
 export DEPLOYABLE
 export TF_PARALLELISM
@@ -108,64 +106,8 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 export OXIDE_VERIFIED_ACCOUNT="$ACTUAL_ACCOUNT"
 
 STATE_BUCKET="oxide-infra-tfstate-${ACCOUNT_ID}"
-
-ensure_state_bucket() {
-  if aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
-    echo "state bucket ${STATE_BUCKET}: exists"
-  else
-    [ "$BOOTSTRAP_ACTION" != "destroy" ] \
-      || die "state bucket ${STATE_BUCKET} is missing; there is no remote state to destroy."
-    echo "state bucket ${STATE_BUCKET}: creating"
-    local -a create_args=(--bucket "$STATE_BUCKET" --region "$REGION")
-    if [ "$REGION" = "us-east-1" ]; then
-      :
-    else
-      create_args+=(--create-bucket-configuration "LocationConstraint=${REGION}")
-    fi
-    if aws s3api create-bucket "${create_args[@]}" >/dev/null 2>&1; then
-      echo "state bucket ${STATE_BUCKET}: created"
-    elif aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1; then
-      echo "state bucket ${STATE_BUCKET}: another bootstrap created it"
-    else
-      die "state bucket ${STATE_BUCKET} creation failed and it still does not exist."
-    fi
-  fi
-
-  if [ "$BOOTSTRAP_ACTION" = "destroy" ]; then
-    return 0
-  fi
-
-  aws s3api put-public-access-block \
-    --bucket "$STATE_BUCKET" \
-    --region "$REGION" \
-    --public-access-block-configuration \
-      'BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'
-  aws s3api put-bucket-ownership-controls \
-    --bucket "$STATE_BUCKET" \
-    --region "$REGION" \
-    --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
-  aws s3api put-bucket-versioning \
-    --bucket "$STATE_BUCKET" \
-    --region "$REGION" \
-    --versioning-configuration 'Status=Enabled'
-  aws s3api put-bucket-encryption \
-    --bucket "$STATE_BUCKET" \
-    --region "$REGION" \
-    --server-side-encryption-configuration \
-      '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-}
-
-ensure_state_bucket
-
-if [ "$STATE_ONLY" = true ]; then
-  cat <<EOF
-
-Shared Terraform state is ready for '${ENV_NAME}':
-  s3://${STATE_BUCKET}/
-
-EOF
-  exit 0
-fi
+aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&1 \
+  || die "state bucket ${STATE_BUCKET} does not exist or is not accessible; run './oxide state provision --env ${ENV_NAME}'. Production may instead be provisioned by the platform owner."
 
 cat <<EOF
 

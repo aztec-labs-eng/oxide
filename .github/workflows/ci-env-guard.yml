@@ -1,6 +1,5 @@
 name: ci-env-guard
 
-
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -30,6 +29,7 @@ jobs:
             const ENV_PATHS = [
               'infra/',
               'deploy/bootstrap.sh',
+              'deploy/state.sh',
               'deploy/secrets.sh',
               'deploy/protocol-contracts.sh',
               'deploy/util/terraform-stack.sh',

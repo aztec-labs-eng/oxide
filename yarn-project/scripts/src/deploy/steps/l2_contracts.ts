@@ -116,7 +116,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
   return [
     {
       name: 'portal-deployed',
-      producedBy: 'portal-contracts',
+      producedBy: 'protocol:portal-contracts',
       check: async () => ((await state.hasPortal()) ? undefined : `no portal for '${opts.version}'.`),
     },
     {

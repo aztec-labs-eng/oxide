@@ -17,7 +17,7 @@ const DeployConfigSchema = z
     schema_version: z.literal(1),
     bootstrap: z.object({
       state_key_prefix: z.string().min(1),
-      layout: z.enum(['flat', 'stacks']),
+      layout: z.enum(['flat', 'stacks', 'roots']),
       ec2_key_stack: z.string().nullable(),
       apply: z.array(WaveSchema).min(1),
       destroy: z.array(WaveSchema).min(1),
@@ -52,7 +52,7 @@ const DeployConfigSchema = z
     }
   });
 
-export type Deployable = 'protocol' | 'resolver' | 'relayer';
+export type Deployable = 'world' | 'protocol' | 'resolver' | 'relayer';
 export type DeployConfig = z.infer<typeof DeployConfigSchema>;
 
 export function deployConfigFor(deployable: Deployable): DeployConfig {
