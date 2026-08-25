@@ -3,7 +3,7 @@ import type { Env } from '@oxide/deploy-lib/state.js';
 
 import { createPublicClient, http, parseAbi } from 'viem';
 
-import type { SharedClaimFpc } from '../lib/env_manifest.js';
+import type { ClaimFpcManifest } from '../lib/env_manifest.js';
 import { type ClaimFpcBinding, bindingFingerprint, resolveClaimFpc } from './claim_fpc.js';
 
 const REGISTRY_ABI = parseAbi(['function domainOwner() view returns (address)']);
@@ -66,13 +66,13 @@ export async function mintOrCheckClaimFpc(state: ResolverState, rotate: boolean)
   if (decision.action !== 'reuse') {
     console.error(
       `  zkmoney must deploy a ClaimFPC at ${record.beneficiary} and configure it before this env's ` +
-        `FPCFunder can deposit; the address is published in the manifest's shared.claimFpc.`,
+        `FPCFunder can deposit; the binding is published in each concrete deployment's resolver.claimFpc.`,
     );
   }
   return record;
 }
 
-export function sharedClaimFpc(record: ClaimFpcRecord): SharedClaimFpc {
+export function sharedClaimFpc(record: ClaimFpcRecord): ClaimFpcManifest {
   return {
     classId: record.classId,
     salt: record.salt,
@@ -90,7 +90,7 @@ export async function requireFpcBeneficiary(env: Env): Promise<string> {
   if (!record) {
     throw new Error(
       `'${env}' has no ClaimFPC beneficiary. It is derived by the resolver deploy: ` +
-        `oxide resolver contracts --env ${env} --only publish-contracts`,
+        `oxide resolver contracts --env ${env} --only claim-fpc`,
     );
   }
   const live = bindingFingerprint(await readClaimFpcBinding(state));
@@ -99,7 +99,7 @@ export async function requireFpcBeneficiary(env: Env): Promise<string> {
       `ClaimFPC beneficiary ${record.beneficiary} is stale on '${env}': the env-level constants its ` +
         `ClaimFPC binds have moved since the salt was minted (${record.bindingFingerprint} -> ${live}). ` +
         `Baking it into an immutable FPCFunder now would strand it. Re-run 'oxide resolver contracts ` +
-        `--only publish-contracts', which will refuse or rotate.`,
+        `--only claim-fpc', which will refuse or rotate.`,
     );
   }
   return record.beneficiary;

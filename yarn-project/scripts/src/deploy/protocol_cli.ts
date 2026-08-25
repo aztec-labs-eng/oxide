@@ -21,7 +21,6 @@ import { run as registerEnclave, preconditions as registerPreconditions } from '
 import { run as fundSubsidies, preconditions as fundSubsidiesPreconditions } from './steps/fund_subsidies.js';
 import { run as deployL2Token, preconditions as l2Preconditions } from './steps/l2_contracts.js';
 import { preconditions as l1Preconditions, run as l1Step } from './steps/portal_contracts.js';
-import { preconditions as publishPreconditions, run as versionManifest } from './steps/publish_version.js';
 import { teardown } from './teardown.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -54,9 +53,6 @@ async function runStep(step: Step, a: DeployArgs, env: Env): Promise<void> {
     case 'smoke':
       await smoke(opts);
       break;
-    case 'publish-version':
-      await versionManifest(opts);
-      break;
   }
 }
 
@@ -66,7 +62,7 @@ function toolsFor(steps: readonly Step[]): string[] {
   if (has('enclave-fleet')) {
     tools.add('bash');
   }
-  if (has('portal-contracts') || has('enclave-fleet') || has('publish-version')) {
+  if (has('portal-contracts') || has('enclave-fleet')) {
     tools.add('git');
   }
   if (has('portal-contracts')) {
@@ -81,7 +77,7 @@ function toolsFor(steps: readonly Step[]): string[] {
   return [...tools];
 }
 
-const ARTIFACT_CONSUMERS: readonly Step[] = ['portal-contracts', 'l2-contracts', 'enclave-fleet', 'publish-version'];
+const ARTIFACT_CONSUMERS: readonly Step[] = ['portal-contracts', 'l2-contracts', 'enclave-fleet'];
 
 function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPreconditions[] {
   const declared: Partial<Record<Step, (o: StepOpts) => Precondition[]>> = {
@@ -90,7 +86,6 @@ function preconditionsFor(steps: readonly Step[], opts: StepOpts): StepPrecondit
     'enclave-fleet': fleetPreconditions,
     'fleet-launch': registerPreconditions,
     'fund-subsidies': fundSubsidiesPreconditions,
-    'publish-version': publishPreconditions,
   };
   const perStep = steps.flatMap(step => {
     const declare = declared[step];

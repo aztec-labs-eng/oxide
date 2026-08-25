@@ -169,13 +169,29 @@ export class ResolverState {
     return this.getRequiredShared(this.l1Param('chain-id'));
   }
   async token(): Promise<string> {
-    const value =
-      (await this.getOptional(this.l1Param('token-address'))) ??
-      (await this.getOptional(this.l1Param('test-token-address')));
+    const value = await this.getToken();
     if (!value) {
       throw new Error(`missing shared handle ${this.l1Param('token-address')} — run the shared L1 deploy first.`);
     }
     return value;
+  }
+
+  // Destroy reads these after earlier destroy steps have already removed them, so absent must stay absent rather than
+  // become a refusal.
+  getChainId(): Promise<string | undefined> {
+    return this.getOptional(this.l1Param('chain-id'));
+  }
+  async getToken(): Promise<string | undefined> {
+    return (
+      (await this.getOptional(this.l1Param('token-address'))) ??
+      (await this.getOptional(this.l1Param('test-token-address')))
+    );
+  }
+  getGatewayFunctionName(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('gateway/function-name'));
+  }
+  getGatewaySecurityGroupId(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('gateway/security-group-id'));
   }
 
   getOtelCollectorEndpoint(): Promise<string> {
@@ -248,6 +264,36 @@ export class ResolverState {
   }
   writeLiveVersion(version: string): Promise<unknown> {
     return this.put(this.resolverParam('live-version'), version);
+  }
+  getLiveDeploymentId(): Promise<string | undefined> {
+    return this.getOptional(this.resolverParam('live-deployment-id'));
+  }
+  writeLiveDeploymentId(deploymentId: string): Promise<unknown> {
+    return this.put(this.resolverParam('live-deployment-id'), deploymentId);
+  }
+  /** Clear the watcher/cutover marker. Missing is already-clear and therefore successful. */
+  async deleteLiveVersion(): Promise<boolean> {
+    try {
+      await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam('live-version') }));
+      return true;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return false;
+      }
+      throw err;
+    }
+  }
+  /** Clear the exact live deployment marker. Missing is already-clear and therefore successful. */
+  async deleteLiveDeploymentId(): Promise<boolean> {
+    try {
+      await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam('live-deployment-id') }));
+      return true;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return false;
+      }
+      throw err;
+    }
   }
 
   async getStagedServices(): Promise<StagedServices | undefined> {
@@ -456,11 +502,16 @@ export class ResolverState {
 
   async l1RpcUrl(): Promise<string> {
     const id = this.inputSecretId('l1-rpc-url');
-    const value = (await this.getSecret(id))?.trim();
-    if (!value || !/^https?:\/\//.test(value)) {
+    const value = await this.getL1RpcUrl();
+    if (!value) {
       throw new Error(`Secret ${id} is not an http(s) URL. Seed via \`aws secretsmanager put-secret-value\`.`);
     }
     return value;
+  }
+
+  async getL1RpcUrl(): Promise<string | undefined> {
+    const value = (await this.getSecret(this.inputSecretId('l1-rpc-url')))?.trim();
+    return value && /^https?:\/\//.test(value) ? value : undefined;
   }
 
   async proverNodeUrl(): Promise<string | undefined> {

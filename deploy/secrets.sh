@@ -131,15 +131,8 @@ if seeds protocol; then
     generate tee-registrar-key "fund"
   fi
 
-  MANIFEST_BUCKET="oxide-env-manifest-${ENV_NAME}-${ACCOUNT_ID}"
-  if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "${ENV_NAME}.json" >/dev/null 2>&1; then
-    echo "  keep  s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
-  else
-    printf '%s' '{"schemaVersion":"3","versions":{}}' \
-      | aws s3 cp - "s3://${MANIFEST_BUCKET}/${ENV_NAME}.json" \
-          --content-type application/json --sse aws:kms --sse-kms-key-id "alias/oxide-${ENV_NAME}" --no-progress >/dev/null
-    echo "  wrote s3://${MANIFEST_BUCKET}/${ENV_NAME}.json"
-  fi
+  # Manifest v4 is deployment output. The environment coordinator creates the first immutable
+  # release/deployment and the mutable environment index after it has a complete concrete tuple.
 fi
 
 if seeds resolver; then

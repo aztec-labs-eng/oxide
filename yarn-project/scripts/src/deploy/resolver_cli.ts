@@ -11,12 +11,11 @@ import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
 import { seedResolver } from './seed_resolver.js';
 import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.js';
-import { publishResolverEndpoints } from './steps/publish_manifest.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
 import { run as resolverSignupStep, preconditions as signupPreconditions } from './steps/resolver_record.js';
 import { preconditions as broadcasterPreconditions, run as sipaBroadcasterStep } from './steps/sipa_broadcaster.js';
 
-const APPLY_STEPS = ['ens', 'sipa-broadcaster', 'resolver-record', 'services', 'publish-endpoints'] as const;
+const APPLY_STEPS = ['ens', 'sipa-broadcaster', 'resolver-record', 'services'] as const;
 type ApplyStep = (typeof APPLY_STEPS)[number];
 
 function log(msg: string): void {
@@ -50,9 +49,6 @@ async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: Re
       });
       break;
     }
-    case 'publish-endpoints':
-      await publishResolverEndpoints({ env });
-      break;
   }
 }
 

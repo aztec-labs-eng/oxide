@@ -1,6 +1,6 @@
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 
 import type { ChildApproval } from './child_command.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
@@ -24,7 +24,7 @@ const resolverApply: Preconditions = ({ env }) => [
 ];
 
 const PER_VERSION =
-  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer (?:seed|apply)(?: |$)|env (?:fund|uniswap-pool|fund-fpc)$|resolver cutover$)/;
+  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer (?:seed|apply)(?: |$)|env (?:fund|uniswap-pool|fund-fpc|publish)$|resolver cutover$)/;
 
 export type Inverse = string | { none: string } | { missing: string };
 export type Interaction = 'automatic' | 'interactive' | 'manual';
@@ -202,11 +202,11 @@ const ROWS: Row[] = [
   ],
   ['protocol:smoke', ['protocol:fleet-launch'], 'protocol deploy --only smoke', { none: 'it deploys nothing' }, 'yes'],
   [
-    'protocol:publish-version',
-    ['protocol:smoke'],
-    'protocol deploy --only publish-version',
+    'env:publish-deployment',
+    ['protocol:smoke', 'resolver:apply', 'relayer:seed'],
+    'env publish',
     {
-      missing: 'teardown touches no manifest, so a torn-down version stays advertised',
+      missing: 'protocol teardown retires only this release current and retains immutable deployment history',
     },
     'yes',
     publishPreconditions,
@@ -220,7 +220,7 @@ const ROWS: Row[] = [
   ],
   [
     'relayer:apply',
-    ['relayer:seed', 'relayer:secrets', 'protocol:fleet-launch', 'resolver:apply'],
+    ['relayer:seed', 'relayer:secrets', 'env:publish-deployment', 'resolver:apply'],
     'relayer apply',
     TEARDOWN,
     'none',
@@ -234,7 +234,7 @@ const ROWS: Row[] = [
   ],
   [
     'resolver:cutover',
-    ['protocol:publish-version', 'resolver:apply'],
+    ['env:publish-deployment', 'resolver:apply', 'env:fund-fpc'],
     'resolver cutover',
     { none: 'the record always points somewhere' },
     'none',
@@ -295,24 +295,27 @@ export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<s
   return byCommand;
 }
 
-const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
-  [TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
-  ['resolver destroy', 'the resolver services host and gateway'],
+// The id is the resume handle for `env destroy --from`, so it stays stable even when the command behind it changes.
+const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: string])[] = [
+  ['version', TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
+  ['resolver-services', 'resolver destroy', 'the resolver services host and gateway'],
   // Before the resolver tree: the peering connection blocks the resolver VPC's deletion.
-  ['world bootstrap destroy --only post', 'the world post root: collector, peering, alarms topic'],
-  ['relayer bootstrap destroy', 'the relayer tree'],
-  ['resolver bootstrap destroy', 'the resolver tree'],
-  ['protocol bootstrap destroy', 'the protocol tree'],
-  ['world bootstrap destroy --only pre', 'the world pre root: deploy ledger and CI plan identity'],
+  ['world-post', 'world bootstrap destroy --only post', 'the world post root: collector, peering, alarms topic'],
+  ['relayer-tree', 'relayer bootstrap destroy', 'the relayer tree'],
+  ['resolver-tree', 'resolver bootstrap destroy', 'the resolver tree'],
+  ['protocol-tree', 'protocol bootstrap destroy', 'the protocol tree'],
+  ['world-pre', 'world bootstrap destroy --only pre', 'the world pre root: deploy ledger and CI plan identity'],
 ];
 
 export interface DestroyStep {
+  id: string;
   what: string;
   command: string;
   perVersion: boolean;
 }
 
-export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([command, what]) => ({
+export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([id, command, what]) => ({
+  id,
   what,
   command,
   perVersion: command === TEARDOWN,

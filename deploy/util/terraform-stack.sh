@@ -93,7 +93,7 @@ ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
 REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
 TFVARS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oxide-bootstrap-vars.XXXXXX")"
 TFVARS="$TFVARS_DIR/bootstrap.tfvars.json"
-trap 'rm -f "$TFVARS"; rmdir "$TFVARS_DIR"' EXIT
+trap 'rm -rf "$TFVARS_DIR"' EXIT
 oxide::terraform_environment_json "$ENV_NAME" "$DEPLOYABLE" > "$TFVARS" \
   || die "no resolved ${DEPLOYABLE} bootstrap inputs for '${ENV_NAME}' in infra/environments.yaml."
 EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
@@ -101,6 +101,18 @@ EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
 if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
   && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to environments with lifecycle.ephemeral: true in infra/environments.yaml."
+fi
+
+# One resolved input object serves a whole tree, but each root declares only the variables it uses. Terraform warns
+# once per undeclared variable per root, and that warning block buries the progress and failure lines a long destroy
+# needs to stay readable.
+DECLARED="$({ grep -hoE '^variable[[:space:]]+"[^"]+"' "$STACK_DIR"/*.tf 2>/dev/null || true; } \
+  | sed -E 's/.*"([^"]+)"$/\1/' | jq -R . | jq -sc .)"
+if [ "$DECLARED" != "[]" ]; then
+  jq --argjson declared "$DECLARED" 'with_entries(select(.key as $k | $declared | index($k)))' "$TFVARS" \
+    > "${TFVARS}.scoped" \
+    || die "could not scope ${DEPLOYABLE} inputs to the variables ${STACK} declares."
+  mv "${TFVARS}.scoped" "$TFVARS"
 fi
 
 export AWS_REGION="$REGION"

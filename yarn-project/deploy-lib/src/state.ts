@@ -95,6 +95,9 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  // Derived from the portal deployment and consumed as the relayer's scan boundary. It must never
+  // survive the deployment tuple it describes.
+  'deployment-start-checkpoint',
   'fpc-beneficiary',
   'pool',
   'deposit-subsidy-manager',

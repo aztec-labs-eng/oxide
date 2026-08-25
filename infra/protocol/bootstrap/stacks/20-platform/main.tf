@@ -40,10 +40,14 @@ module "env_manifest_bucket" {
 
 data "aws_iam_policy_document" "resolver_manifest_publisher" {
   statement {
-    sid       = "EnvManifestObject"
-    effect    = "Allow"
-    actions   = ["s3:PutObject", "s3:GetObject"]
-    resources = ["${module.env_manifest_bucket.bucket_arn}/${var.env_name}.json"]
+    sid     = "EnvManifestObject"
+    effect  = "Allow"
+    actions = ["s3:PutObject", "s3:GetObject"]
+    resources = [
+      "${module.env_manifest_bucket.bucket_arn}/releases/*",
+      "${module.env_manifest_bucket.bucket_arn}/environments/${var.env_name}/environment.json",
+      "${module.env_manifest_bucket.bucket_arn}/environments/${var.env_name}/deployments/*",
+    ]
   }
 
   statement {
@@ -163,7 +167,7 @@ module "shared_config" {
     {
       "shared/env-manifest-bucket"        = { description = "Env manifest bucket.", value = module.env_manifest_bucket.bucket_id }
       "shared/env-manifest-cloudfront-id" = { description = "Env manifest distribution.", value = module.env_manifest_bucket.cloudfront_distribution_id }
-      "shared/env-manifest-url"           = { description = "Env manifest URL.", value = "${trimsuffix(module.env_manifest_bucket.site_url, "/")}/${var.env_name}.json" }
+      "shared/env-manifest-url"           = { description = "Schema-v4 environment index URL.", value = "${trimsuffix(module.env_manifest_bucket.site_url, "/")}/environments/${var.env_name}/environment.json" }
       "shared/budget-topic-arn"           = { description = "Account budget topic.", value = aws_sns_topic.budget.arn }
     }
   )

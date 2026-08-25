@@ -304,10 +304,12 @@ describe('ProtocolVersionState required reads + deletes', () => {
     await st.setL2Token('0xt');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
     await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
+    await st.setDeploymentStartCheckpoint(42);
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
     expect(cleared.sort()).toEqual(
       [
         '/oxide/dev/versions/v9/aztec-deployment',
+        '/oxide/dev/versions/v9/deployment-start-checkpoint',
         '/oxide/dev/versions/v9/l2-token',
         '/oxide/dev/versions/v9/portal',
         '/oxide/dev/versions/v9/verifiers',
@@ -315,6 +317,7 @@ describe('ProtocolVersionState required reads + deletes', () => {
     );
     expect(await st.hasPortal()).toBe(false);
     expect(await st.hasL2Token()).toBe(false);
+    expect(await st.getDeploymentStartCheckpoint()).toBeUndefined();
   });
 });
 
@@ -413,10 +416,25 @@ describe('ResolverState default paths', () => {
 });
 
 describe('ResolverState lifecycle record', () => {
-  it('has no live version and no staged services before the first apply', async () => {
+  it('has no live version/deployment and no staged services before the first apply', async () => {
     const { st } = newResolverState();
     expect(await st.getLiveVersion()).toBeUndefined();
+    expect(await st.getLiveDeploymentId()).toBeUndefined();
     expect(await st.getStagedServices()).toBeUndefined();
+  });
+
+  it('clears the live marker idempotently for last-version environment retirement', async () => {
+    const { st } = newResolverState();
+    await st.writeLiveVersion('v4');
+    await st.writeLiveDeploymentId('dev-oxide-v4-20260825t040735068z');
+    expect(await st.getLiveVersion()).toBe('v4');
+    expect(await st.getLiveDeploymentId()).toBe('dev-oxide-v4-20260825t040735068z');
+    expect(await st.deleteLiveVersion()).toBe(true);
+    expect(await st.deleteLiveVersion()).toBe(false);
+    expect(await st.deleteLiveDeploymentId()).toBe(true);
+    expect(await st.deleteLiveDeploymentId()).toBe(false);
+    expect(await st.getLiveVersion()).toBeUndefined();
+    expect(await st.getLiveDeploymentId()).toBeUndefined();
   });
 
   it('round-trips the host and images an apply staged, in the resolver’s own prefix', async () => {

@@ -35,6 +35,28 @@ export interface RunRelayerOptions {
 /** Bounded final telemetry flush on shutdown, so a hung exporter cannot block exit. */
 const TELEMETRY_STOP_MS = 5_000;
 
+function assertManifestRollup(
+  config: EnvManifestPublicConfig,
+  chainId: bigint,
+  nodeInfo: {
+    rollupVersion: number | bigint;
+    l1ContractAddresses: { registryAddress: { toString(): string } };
+  },
+): void {
+  if (config.chainId !== chainId) {
+    throw new Error(`manifest chainId=${config.chainId} but the Aztec node and L1 RPC use ${chainId}`);
+  }
+  const registry = nodeInfo.l1ContractAddresses.registryAddress.toString();
+  if (config.aztecRegistry.toString().toLowerCase() !== registry.toLowerCase()) {
+    throw new Error(`manifest Aztec registry=${config.aztecRegistry} but the Aztec node reports ${registry}`);
+  }
+  if (config.rollupVersion !== BigInt(nodeInfo.rollupVersion)) {
+    throw new Error(
+      `manifest rollupVersion=${config.rollupVersion} but the Aztec node reports ${nodeInfo.rollupVersion}`,
+    );
+  }
+}
+
 export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(runConfig.readL1RpcUrl);
@@ -46,7 +68,8 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const config = withResolvedSubsidyManagers(runConfig, manifest.publicConfig);
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
-  const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
+  const { publicClient, chainId, nodeInfo } = await getL1PublicClient(config.readL1RpcUrl, node);
+  assertManifestRollup(manifest.publicConfig, chainId, nodeInfo);
 
   let signer: LoadedSigner | undefined;
   let l1TxUtils: QueuedL1TxUtils | undefined;

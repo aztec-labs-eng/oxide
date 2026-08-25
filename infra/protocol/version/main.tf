@@ -39,6 +39,9 @@ resource "aws_service_discovery_service" "tee" {
   name         = local.cloudmap_service
   namespace_id = data.aws_ssm_parameter.cloudmap_namespace_id.insecure_value
   description  = "TEE fleet instances for one version. Registered by the registrar after L1+L2 registration."
+  # The deploy explicitly deregisters instances first for visible, ordered retirement. This is the
+  # idempotent backstop for a direct Terraform destroy or a teardown that lost its SSM fleet handle.
+  force_destroy = true
 
   health_check_custom_config {
     failure_threshold = 1

@@ -43,12 +43,13 @@ Order, and what repeats:
                          → world bootstrap --only post → group-owned secrets → resolver seed
   funding gate:          protocol/relayer seed → env fund   (every deployer needs ETH before any broadcast)
   after funding, once:   protocol contracts → resolver contracts → resolver apply
-  per release:           protocol deploy → env uniswap-pool → relayer apply
+  per deployment:        protocol deploy → env uniswap-pool → env publish → relayer apply
                          → env fund-fpc
                          → resolver cutover
 
 `resolver apply` stands the environment up and runs once, before the first `resolver cutover`. Only
-`protocol deploy` and `resolver cutover` repeat. The relayer is a deployable of its own, per version.
+the persistent resolver layer is environment-wide; protocol deployment, manifest publication, relayer
+deployment, FPC funding, and resolver cutover repeat for each concrete deployment.
 
 Commands:
 
@@ -64,7 +65,7 @@ Commands:
   oxide protocol <verb>  bootstrap | secrets | contracts | deploy | seed | import | teardown
   oxide resolver <verb>  bootstrap | secrets | seed | contracts | apply | cutover | destroy
   oxide relayer <verb>   bootstrap | secrets | apply | seed
-  oxide env <verb>       plan | apply | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
+  oxide env <verb>       plan | apply | publish | destroy | fund | uniswap-pool | fund-fpc (oxide env --help)
 
 Every environment command takes --env <e>; infra/environments.yaml is the allow-list.
 EOF
@@ -78,7 +79,8 @@ another unit; anything that has to lives here.
   oxide env plan     --env <e> [--version <v>]
   oxide env apply    --env <e> [--version <v>] [--env-file <path>] [--from <node>] [--to <node>]
                      [--only <node>] [--serial] [--yes]
-  oxide env destroy  --env <e> [--version <v>] [--yes]
+  oxide env publish  --env <e> --version <v> [--yes]
+  oxide env destroy  --env <e> [--version <v>] [--from <step>] [--yes]
   oxide env fund     --env <e> --version <v> [--tokens N] [--plan] [--yes]
   oxide env uniswap-pool --env <e> --version <v> [--tokens N] [--plan] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
@@ -92,6 +94,15 @@ you want the terminal. It asks once, up front, and the nodes never ask. A node n
 the resolver's public network/ENS seed or the external funding key — stops the walk and names itself; run it
 yourself and resume with --from <next node>. Supplying a mode-0600 `--env-file` lets `apply` run the
 resolver-seed and funding nodes from private environment values without putting secrets on argv.
+
+`publish` is the environment-owned manifest boundary. It writes one immutable deployment on every successful
+apply, creates an immutable release only when the built protocol artifacts changed, then advances the mutable
+environment index. Resolver and protocol subcommands never publish partial manifest state.
+
+`destroy` runs the ordered inverse of the bring-up: version, resolver services, world post, the three trees,
+then world pre. A step that fails names the `--from <step>` that resumes at it, so recovery does not replay
+the roots it already emptied. Step ids are version, resolver-services, world-post, relayer-tree,
+resolver-tree, protocol-tree and world-pre.
 
 `uniswap-pool` initializes the testnet FPC swap pool and commits initial full-range liquidity once per
 token/fee-asset pair. The default is 500 whole tokens per side. The deployer pays transaction gas in ETH;
@@ -157,6 +168,11 @@ operation manages one version, which stays invisible until `oxide resolver cutov
                          [--fee-juice-amount <base-units>] [--plan] [--force]
   oxide protocol import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
   oxide protocol teardown --env <e> --version <v> [--complete] [--yes]
+
+Teardown retires only the release's current deployment into immutable manifest history, then drains and
+destroys the version runtime. It refuses the resolver's active version; cut over first. The last active version
+is retired by `oxide env destroy --env <e> --version <v>`. `--complete` also clears its
+deployment tuple and ledger; seed inputs and on-chain contracts remain.
 EOF
 }
 

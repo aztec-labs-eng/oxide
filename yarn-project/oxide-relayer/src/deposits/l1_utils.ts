@@ -6,7 +6,11 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 export async function getL1PublicClient(
   readL1RpcUrl: string,
   node: AztecNode,
-): Promise<{ publicClient: ViemPublicClient; chainId: bigint }> {
+): Promise<{
+  publicClient: ViemPublicClient;
+  chainId: bigint;
+  nodeInfo: Awaited<ReturnType<AztecNode['getNodeInfo']>>;
+}> {
   const info = await node.getNodeInfo();
   const expectedChainId = info.l1ChainId;
   const publicClient = createPublicClient({ l1RpcUrls: [readL1RpcUrl], l1ChainId: expectedChainId });
@@ -16,7 +20,7 @@ export async function getL1PublicClient(
       `L1 RPC at ${readL1RpcUrl} reports chain id ${rpcChainId}, but Aztec node reports l1ChainId ${expectedChainId}`,
     );
   }
-  return { publicClient, chainId: BigInt(expectedChainId) };
+  return { publicClient, chainId: BigInt(expectedChainId), nodeInfo: info };
 }
 
 const KNOWN_L1_NETWORKS: Record<string, string> = { '1': 'mainnet', '11155111': 'sepolia', '31337': 'anvil' };

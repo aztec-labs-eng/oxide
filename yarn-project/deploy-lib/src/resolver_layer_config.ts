@@ -1,5 +1,5 @@
-import type { Env } from './state.js';
 import { environmentFor } from './environment_config.js';
+import type { Env } from './state.js';
 
 export interface ResolverLayerConfig {
   input: InputScope;
@@ -55,7 +55,7 @@ export function resolverLayerConfigFor(env: Env, overrides: ResolverLayerConfigO
       secretPrefix: overrides.relayer?.secretPrefix ?? `oxide/${env}/relayer`,
     },
     manifest: {
-      key: overrides.manifest?.key ?? `${env}.json`,
+      key: overrides.manifest?.key ?? `environments/${env}/environment.json`,
     },
     region: overrides.region ?? environmentFor(env).aws.region,
   };

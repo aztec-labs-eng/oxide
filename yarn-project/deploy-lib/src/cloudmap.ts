@@ -53,14 +53,54 @@ export async function admitInstance(
 }
 
 export async function removeAllInstances(client: ServiceDiscoveryClient, serviceId: string): Promise<number> {
-  const { Instances } = await client.send(new ListInstancesCommand({ ServiceId: serviceId }));
-  for (const inst of Instances ?? []) {
-    const { OperationId } = await client.send(
-      new DeregisterInstanceCommand({ ServiceId: serviceId, InstanceId: inst.Id }),
-    );
-    await waitForOperation(client, OperationId);
+  const instanceIds: string[] = [];
+  let nextToken: string | undefined;
+  do {
+    let page;
+    try {
+      page = await client.send(
+        new ListInstancesCommand({ ServiceId: serviceId, NextToken: nextToken, MaxResults: 100 }),
+      );
+    } catch (err) {
+      if (isCloudMapNotFound(err)) {
+        return 0;
+      }
+      throw err;
+    }
+    for (const inst of page.Instances ?? []) {
+      if (inst.Id) {
+        instanceIds.push(inst.Id);
+      }
+    }
+    nextToken = page.NextToken;
+  } while (nextToken);
+
+  let removed = 0;
+  for (const instanceId of instanceIds) {
+    try {
+      const { OperationId } = await client.send(
+        new DeregisterInstanceCommand({ ServiceId: serviceId, InstanceId: instanceId }),
+      );
+      await waitForOperation(client, OperationId);
+      removed++;
+    } catch (err) {
+      // A prior teardown attempt or the instance's drain agent may have won the same race.
+      if (!isCloudMapNotFound(err)) {
+        throw err;
+      }
+    }
   }
-  return Instances?.length ?? 0;
+  return removed;
+}
+
+function isCloudMapNotFound(err: unknown): boolean {
+  const name = (err as { name?: string }).name ?? '';
+  return (
+    name === 'ServiceNotFound' ||
+    name === 'ServiceNotFoundException' ||
+    name === 'InstanceNotFound' ||
+    name === 'InstanceNotFoundException'
+  );
 }
 
 /** Healthy (registered + admitted) enclave identities, as the router sees them. */

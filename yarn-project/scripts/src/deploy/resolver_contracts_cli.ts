@@ -2,11 +2,11 @@ import { deployerAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
+import { mintOrCheckClaimFpc } from './claim_fpc_env.js';
 import { preflight } from './preflight.js';
-import { run as publishStep } from './steps/publish_manifest.js';
 import { preconditions as contractsPreconditions, run as envL1Step } from './steps/registry_contracts.js';
 
-const STEPS = ['registry-contracts', 'publish-contracts'] as const;
+const STEPS = ['registry-contracts', 'claim-fpc'] as const;
 type EnvContractsStep = (typeof STEPS)[number];
 
 function log(msg: string): void {
@@ -24,11 +24,11 @@ function selectSteps(args: readonly string[]): EnvContractsStep[] {
   return [only as EnvContractsStep];
 }
 
-async function runStep(step: EnvContractsStep, env: Env, force: boolean): Promise<void> {
+async function runStep(step: EnvContractsStep, env: Env, force: boolean, rotateClaimFpc: boolean): Promise<void> {
   if (step === 'registry-contracts') {
     await envL1Step({ env, force });
   } else {
-    await publishStep({ env });
+    await mintOrCheckClaimFpc(ResolverState.forEnv(env), rotateClaimFpc);
   }
 }
 
@@ -45,7 +45,7 @@ export async function contracts(argv: readonly string[]): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, env, force);
+    await runStep(step, env, force, argv.includes('--rotate-claim-fpc'));
   }
 
   log(`\nEcosystem contracts complete for '${env}': ${JSON.stringify(await state.getContracts())}`);

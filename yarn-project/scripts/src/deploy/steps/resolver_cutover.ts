@@ -15,10 +15,19 @@ import {
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 
 import { runAsScript } from '../../lib/entrypoint.js';
+import { readPublishedManifestDocuments, releaseIdForVersion } from '../../lib/env_manifest.js';
 import { smokeResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { resolverDataDir, stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
 import { run as ensureL2Account } from '../ensure_l2_account.js';
+import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
+
+function requireMatch(label: string, published: string, actual: string, caseInsensitive = false): void {
+  const matches = caseInsensitive ? published.toLowerCase() === actual.toLowerCase() : published === actual;
+  if (!matches) {
+    throw new Error(`published deployment ${label}=${published}, but operational state has ${actual}; republish first`);
+  }
+}
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -35,11 +44,18 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const resolverState = ResolverState.forEnv(env);
   const versionState = ProtocolVersionState.forEnv(env, version);
+  const deploymentId = await versionState.getParam('published-manifest-deployment');
+  if (!deploymentId) {
+    throw new Error(
+      `no published deployment for '${version}' — run \`oxide env publish --env ${env} --version ${version}\`.`,
+    );
+  }
 
-  const [registry, pool, l2SipaBroadcaster] = await Promise.all([
+  const [registry, pool, l2SipaBroadcaster, manifestBucket] = await Promise.all([
     resolverState.getAccountRegistry(),
     versionState.getPool(),
     resolverState.getSipaBroadcaster(),
+    resolverState.envManifestBucket(),
   ]);
   if (!registry) {
     throw new Error('no app AccountRegistry recorded — run `oxide resolver contracts` first.');
@@ -50,12 +66,25 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!l2SipaBroadcaster) {
     throw new Error(`no SIPABroadcaster for '${env}' — run \`oxide resolver apply --only sipa-broadcaster\` first.`);
   }
+  const releaseId = releaseIdForVersion(version);
+  const { deployment } = await readPublishedManifestDocuments({
+    bucket: manifestBucket,
+    region: resolverState.config.region,
+    environmentId: env,
+    deploymentId,
+    releaseId,
+  });
+  requireMatch('resolver.accountRegistry', deployment.resolver.accountRegistry, registry, true);
+  requireMatch('resolver.sipaBroadcaster', deployment.resolver.sipaBroadcaster, l2SipaBroadcaster, true);
+  requireMatch('l1Contracts.pool', deployment.l1Contracts.pool, pool, true);
 
   if (plan) {
     console.log(
       `--plan: would provision the resolver L2 account, restage the resolver watcher against version ` +
-        `'${version}' (SIPABroadcaster ${l2SipaBroadcaster}), smoke the gateway, then re-point the resolver ` +
-        `record (pool ${pool} + resolver L2 publishing address + CCIP URL). No image build, no Terraform, ` +
+        `'${version}' (SIPABroadcaster ${deployment.resolver.sipaBroadcaster}), smoke the gateway, then ` +
+        `re-point the resolver record for deployment ${deploymentId} (pool ${deployment.l1Contracts.pool} + ` +
+        `resolver L2 publishing address + CCIP URL). ` +
+        `No image build, no Terraform, ` +
         `no txs, no service changes.`,
     );
     return;
@@ -65,16 +94,23 @@ export async function run(opts?: StepOpts): Promise<void> {
   // account and resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ env, version, role: 'resolver' });
 
-  const [chainId, l1RpcUrl, owner] = await Promise.all([
+  const [chainId, l1RpcUrl, owner, resolverBaseUrl] = await Promise.all([
     resolverState.chainId(),
     resolverState.l1RpcUrl(),
     signingAccount(resolverState, 'resolver-record-owner', () => resolverState.resolverRecordOwnerKey()),
+    resolverState.resolverServiceUrl(),
   ]);
+  requireMatch('chainId', deployment.chainId, chainId);
+  const gatewayUrl = ccipGatewayUrl(resolverBaseUrl);
+  requireMatch('resolver.gatewayUrl', deployment.resolver.gatewayUrl, gatewayUrl);
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
 
-  const record = await readResolver(publicClient, registry as Address, owner.address);
+  const rpcChainId = await publicClient.getChainId();
+  requireMatch('chainId', deployment.chainId, String(rpcChainId));
+
+  const record = await readResolver(publicClient, deployment.resolver.accountRegistry as Address, owner.address);
   if (!record.url) {
     throw new Error(
       `no resolver record for ${owner.address} — run \`oxide resolver apply --only resolver-record\` first.`,
@@ -82,6 +118,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   const aztecNodeUrl = await versionState.aztecNodeUrl();
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl);
+  requireMatch('registry', deployment.registry, aztecDeployment.registry, true);
+  requireMatch('rollupVersion', deployment.rollupVersion, aztecDeployment.rollupVersion);
   const staged = await resolverState.getStagedServices();
   if (!staged) {
     throw new Error('no staged services recorded — run `oxide resolver apply` for this env first.');
@@ -92,23 +131,20 @@ export async function run(opts?: StepOpts): Promise<void> {
   // host keeps only the deposit watcher/broadcaster (on the shared SQL store); it broadcasts SIPA notes
   // from `l2Account`, whose address the record write below publishes to note recipients.
   console.error(
-    `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
+    `Starting resolver watcher for '${version}': sipaBroadcaster=${deployment.resolver.sipaBroadcaster} ` +
+      `node=${aztecNodeUrl}`,
   );
   await stageServices(resolverState, staged, {
     stageAccount: false,
     resolver: {
       aztecNodeUrl,
-      sipaBroadcasterAddress: l2SipaBroadcaster,
+      sipaBroadcasterAddress: deployment.resolver.sipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       dataDir: resolverDataDir(version),
       version,
     },
   });
-
-  // Records which version the watcher is staged for — what a later `resolver apply` must restage —
-  // not outward liveness; the record writes below are the outward flip.
-  await resolverState.writeLiveVersion(version);
 
   // 3. Prove the gateway serves before the record can route anything at this version.
   await smokeResolverGateway(resolverState);
@@ -117,11 +153,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   // naming a pool no watcher scans strands deposits, and on prod an unsequenced flip can hand one SIPA
   // to two senders. Each write is idempotent, and rerunning the cutover on the prior version is the
   // rollback. The URL is env-scoped, so past the first cutover that write is usually a re-assert.
-  if (record.depositPool.toLowerCase() === pool.toLowerCase()) {
-    console.error(`Resolver record already points at pool ${pool}.`);
+  const publishedPool = deployment.l1Contracts.pool;
+  if (record.depositPool.toLowerCase() === publishedPool.toLowerCase()) {
+    console.error(`Resolver record already points at pool ${publishedPool}.`);
   } else {
-    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
-    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
+    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${publishedPool}`);
+    await updateResolverDepositPool(
+      wallet,
+      publicClient,
+      deployment.resolver.accountRegistry as Address,
+      publishedPool as Address,
+    );
     console.error('Re-point confirmed.');
   }
 
@@ -129,26 +171,41 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
   } else {
     console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
-    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
+    await updateResolverL2Address(
+      wallet,
+      publicClient,
+      deployment.resolver.accountRegistry as Address,
+      l2Account.address as Hex,
+    );
     console.error('L2 address update confirmed.');
   }
 
-  const url = ccipGatewayUrl(await resolverState.resolverServiceUrl());
-  if (record.url === url) {
-    console.error(`Resolver record already points at ${url}.`);
+  if (record.url === gatewayUrl) {
+    console.error(`Resolver record already points at ${gatewayUrl}.`);
   } else {
-    console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${url}`);
-    await updateResolverUrl(wallet, publicClient, registry as Address, url);
+    console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${gatewayUrl}`);
+    await updateResolverUrl(wallet, publicClient, deployment.resolver.accountRegistry as Address, gatewayUrl);
     console.error('URL update confirmed.');
   }
 
-  console.error(`Resolver cutover complete for '${version}'.`);
+  // Only a fully completed on-chain flip becomes operational liveness. Keep the legacy version marker
+  // for watcher restaging and record the exact immutable deployment so two applies of one release are distinct.
+  await Promise.all([resolverState.writeLiveVersion(version), resolverState.writeLiveDeploymentId(deploymentId)]);
+  console.error(`Resolver cutover complete for '${version}' (${deploymentId}).`);
 }
 
 export function preconditions(opts: StepOpts): Precondition[] {
   const resolverState = ResolverState.forEnv(opts.env);
   const versionState = ProtocolVersionState.forEnv(opts.env, opts.version!);
   return [
+    {
+      name: 'deployment-published',
+      producedBy: 'env:publish-deployment',
+      check: async () =>
+        (await versionState.getParam('published-manifest-deployment'))
+          ? undefined
+          : `no published deployment for '${opts.version}' — run the environment publication step first.`,
+    },
     {
       name: 'account-registry-recorded',
       producedBy: 'resolver:contracts',

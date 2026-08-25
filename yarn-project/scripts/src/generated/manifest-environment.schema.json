@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxide.aztec-labs/manifest-environment.schema.json",
+  "title": "Oxide environment deployment index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "environmentId",
+    "displayName",
+    "tier",
+    "createdAt",
+    "updatedAt",
+    "current",
+    "history"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "4" },
+    "environmentId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+    "displayName": { "type": "string", "minLength": 1 },
+    "tier": { "enum": ["development", "testnet", "production"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "current": {
+      "type": "object",
+      "propertyNames": { "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+      "additionalProperties": { "$ref": "#/$defs/deploymentId" }
+    },
+    "history": {
+      "type": "object",
+      "propertyNames": { "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": { "$ref": "#/$defs/deploymentId" }
+      }
+    }
+  },
+  "$defs": {
+    "deploymentId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*-[0-9]{8}t[0-9]{9}z$" }
+  }
+}
