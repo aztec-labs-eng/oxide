@@ -16,7 +16,7 @@ Environment commands require `--env <e>`. The canonical allow-list and AWS place
 | `oxide <world\|protocol\|resolver\|relayer> bootstrap [apply\|destroy]` | Manage one group’s bootstrap stacks                           |
 | `oxide <world\|protocol\|resolver\|relayer> secrets`                    | Seed one group’s out-of-band secrets or manifest object       |
 | `oxide protocol contracts`                                              | Deploy environment-level protocol contracts                   |
-| `oxide build`                                                           | Build and record repository artifacts                         |
+| `oxide build`                                                           | Build and record repository artifacts and container images    |
 | `oxide env plan\|apply\|destroy`                                        | Coordinate an environment graph                               |
 | `oxide env fund`                                                        | Fund live signer shortfalls on testnets                       |
 | `oxide resolver contracts\|apply\|cutover`                              | Manage the resolver layer                                     |
@@ -31,9 +31,8 @@ entrypoint.
 | Path                      | Responsibility                                              |
 | ------------------------- | ----------------------------------------------------------- |
 | `build/repo.sh`           | Build the monorepo and deployment CLI                       |
-| `build/enclave-fleet.sh`  | Build fleet images, EIF, boot bundle, router, and registrar |
-| `build/service-images.sh` | Build resolver and account-service images                   |
-| `build/relayer-image.sh`  | Build the relayer image                                     |
+| `build/enclave-fleet.sh`  | Stamp the portal-bound enclave, build the EIF + boot bundle |
+| `build/push-image.sh`     | Push one pre-built image to ECR under its content tag       |
 | `install/service-host.sh` | Stage resolver services over SSM                            |
 | `install/relayer-host.sh` | Stage the relayer over SSM                                  |
 | `install/remote/`         | Host-side systemd installation                              |

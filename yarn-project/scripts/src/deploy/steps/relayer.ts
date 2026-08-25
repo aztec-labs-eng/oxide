@@ -14,12 +14,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { ensureImage } from '../ensure_image.js';
 import { requireOutput, runTerraform } from '../terraform.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
-const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
-const IMAGE_SCRIPT = path.join(DEPLOY_DIR, 'build', 'relayer-image.sh');
-const INSTALL_SCRIPT = path.join(DEPLOY_DIR, 'install', 'relayer-host.sh');
+const INSTALL_SCRIPT = path.join(REPO_ROOT, 'deploy', 'install', 'relayer-host.sh');
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -108,7 +107,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
       `node=${aztecNodeUrl} manifest=${envManifestUrl}`,
   );
-  const relayerImage = buildRelayerImage({ env, version, relayerUri, force });
+  const relayerImage = ensureImage({ name: 'oxide-relayer', remoteUri: relayerUri, force });
 
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -197,38 +196,6 @@ export function preconditions(opts: StepOpts): Precondition[] {
       },
     },
   ];
-}
-
-function buildRelayerImage(opts: { env: string; version: string; relayerUri: string; force: boolean }): string {
-  const result = spawnSync('bash', [IMAGE_SCRIPT], {
-    stdio: ['inherit', 'pipe', 'inherit'],
-    env: {
-      ...process.env,
-      ENV_NAME: opts.env,
-      VERSION: opts.version,
-      RELAYER_SERVICE_URI: opts.relayerUri,
-      FORCE: opts.force ? 'true' : 'false',
-    },
-  });
-  if (result.status !== 0) {
-    throw new Error(`build/relayer-image.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
-  }
-  const last = result.stdout
-    .toString()
-    .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean)
-    .pop();
-  let parsed: { relayerImage?: string };
-  try {
-    parsed = JSON.parse(last ?? '') as { relayerImage?: string };
-  } catch {
-    throw new Error(`build/relayer-image.sh emitted no JSON result line (got: ${last?.slice(0, 200)})`);
-  }
-  if (!parsed.relayerImage) {
-    throw new Error('build/relayer-image.sh result missing relayerImage.');
-  }
-  return parsed.relayerImage;
 }
 
 runAsScript(import.meta.url, run);

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Stamp the portal-bound enclave image, build + measure the EIF, and upload the version's fleet
+# artifacts. This is the one deploy-time image operation left: the portal context is baked into PCR0,
+# so the enclave cannot be pre-built. Its source-only prefix is pre-warmed by `oxide build`
+# (enclave/build.sh --base-only), so the stamp here is a cache-hit of stages 1–3 plus trailing layers.
+# The proxy/router/registrar sidecars arrive pre-pushed as PROXY_IMAGE/ROUTER_IMAGE/REGISTRAR_IMAGE.
 
 set -euo pipefail
 
@@ -16,36 +21,15 @@ export OXIDE_IMAGE_PLATFORM="${OXIDE_IMAGE_PLATFORM:-linux/amd64}"
 log() { echo "$*" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# The stamp normally cache-hits, but a cold builder rebuilds the workspace stage, which needs the token.
 if [ -z "${GITHUB_PACKAGES_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
   GITHUB_PACKAGES_TOKEN="$(gh auth token 2>/dev/null)" || true
 fi
 [ -n "${GITHUB_PACKAGES_TOKEN:-}" ] || die "GITHUB_PACKAGES_TOKEN is unset (and gh auth token gave nothing). Export a PAT with read:packages."
 export GITHUB_PACKAGES_TOKEN
 
-with_retry() {
-  local -r delays=(5 15 45)
-  local -r attempts=$(( ${#delays[@]} + 1 ))
-  local n=1
-  while true; do
-    if "$@"; then
-      return 0
-    fi
-    if [ "$n" -ge "$attempts" ]; then
-      log "  command failed after ${attempts} attempts: $*"
-      return 1
-    fi
-    local delay="${delays[$((n - 1))]}"
-    log "  attempt ${n}/${attempts} failed: $* — retrying in ${delay}s"
-    sleep "$delay"
-    n=$((n + 1))
-  done
-}
-
-ecr_login() {
-  aws ecr get-login-password | docker login --username AWS --password-stdin "${TEE_URI%%/*}"
-}
-
-for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION TEE_URI PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
+for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION TEE_URI \
+  PROXY_IMAGE ROUTER_IMAGE REGISTRAR_IMAGE BUILD_DIGEST EIF_BUCKET; do
   [ -n "${!var:-}" ] || die "enclave-fleet: missing required env ${var}."
 done
 for t in aws docker jq git sha256sum tar; do
@@ -55,13 +39,10 @@ done
 export PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION
 
 PORTAL_HASH="$(printf '%s' "${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}" | sha256sum | cut -c1-12)"
-TAG="${VERSION}-$(oxide::git_build_tag "$REPO_ROOT")-${PORTAL_HASH}"
-
-ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
+TAG="${VERSION}-${BUILD_DIGEST}-${PORTAL_HASH}"
 
 all_present() {
-  ecr_tag_exists "${TEE_URI##*/}" "$TAG" && ecr_tag_exists "${PROXY_URI##*/}" "$TAG" \
-    && ecr_tag_exists "${ROUTER_URI##*/}" "$TAG" && ecr_tag_exists "${REGISTRAR_URI##*/}" "$TAG" \
+  oxide::ecr_tag_exists "${TEE_URI##*/}" "$TAG" \
     && aws s3api head-object --bucket "$EIF_BUCKET" --key "versions/${VERSION}/${TAG}/oxide-tee.eif" >/dev/null 2>&1
 }
 
@@ -74,9 +55,6 @@ EIF_S3_KEY="versions/${VERSION}/${TAG}/oxide-tee.eif"
 BUNDLE_S3_KEY="versions/${VERSION}/${TAG}/boot-bundle.tar.gz"
 MEASUREMENTS_S3_KEY="versions/${VERSION}/${TAG}/measurements.json"
 TEE_IMAGE="${TEE_URI}:${TAG}"
-PROXY_IMAGE="${PROXY_URI}:${TAG}"
-ROUTER_IMAGE="${ROUTER_URI}:${TAG}"
-REGISTRAR_IMAGE="${REGISTRAR_URI}:${TAG}"
 
 cat >&2 <<EOF
 Fleet artifacts for '${VERSION}' (portal context baked into PCR0):
@@ -96,7 +74,7 @@ if all_present; then
   [[ "$EIF_SHA" =~ ^[0-9a-f]{64}$ ]] \
     || die "s3://${EIF_BUCKET}/${EIF_S3_KEY} has no sha256 metadata (got '${EIF_SHA}'); rebuild with FORCE=true rather than reusing an unverifiable EIF."
 else
-  log "== Build enclave image =="
+  log "== Stamp enclave image (portal layers over the pre-warmed base) =="
   "${REPO_ROOT}/enclave/build.sh"
 
   log "== Build EIF + measure PCR0 (nitro-cli in Docker) =="
@@ -126,30 +104,18 @@ else
   tar -czf "$WORK/boot-bundle.tar.gz" -C "$BUNDLE" .
 
   log "== Upload EIF + bundle to s3://${EIF_BUCKET} =="
-  with_retry aws s3 cp "$WORK/oxide-tee.eif" "s3://${EIF_BUCKET}/${EIF_S3_KEY}" --no-progress --metadata "sha256=${EIF_SHA}"
-  with_retry aws s3 cp "$WORK/measurements.json" "s3://${EIF_BUCKET}/${MEASUREMENTS_S3_KEY}" --no-progress
-  with_retry aws s3 cp "$WORK/boot-bundle.tar.gz" "s3://${EIF_BUCKET}/${BUNDLE_S3_KEY}" --no-progress
+  oxide::with_retry aws s3 cp "$WORK/oxide-tee.eif" "s3://${EIF_BUCKET}/${EIF_S3_KEY}" --no-progress --metadata "sha256=${EIF_SHA}"
+  oxide::with_retry aws s3 cp "$WORK/measurements.json" "s3://${EIF_BUCKET}/${MEASUREMENTS_S3_KEY}" --no-progress
+  oxide::with_retry aws s3 cp "$WORK/boot-bundle.tar.gz" "s3://${EIF_BUCKET}/${BUNDLE_S3_KEY}" --no-progress
 
-  log "== Build proxy / router / registrar images =="
-  SECRET_ARG=(--secret "id=github_packages_token,env=GITHUB_PACKAGES_TOKEN" --provenance=false --sbom=false)
-  docker build --platform "$OXIDE_IMAGE_PLATFORM" "${SECRET_ARG[@]}" -f "${REPO_ROOT}/yarn-project/tee-proxy/Dockerfile" -t oxide-tee-proxy:latest "${REPO_ROOT}"
-  docker build --platform "$OXIDE_IMAGE_PLATFORM" "${SECRET_ARG[@]}" -f "${REPO_ROOT}/yarn-project/tee-router/Dockerfile" -t oxide-tee-router:latest "${REPO_ROOT}"
-  docker build --platform "$OXIDE_IMAGE_PLATFORM" "${SECRET_ARG[@]}" -f "${REPO_ROOT}/yarn-project/tee-registrar/Dockerfile" -t oxide-tee-registrar:latest "${REPO_ROOT}"
-
-  log "== Push images to ECR (${TAG}) =="
-  with_retry ecr_login
-  for pair in "oxide-tee-enclave:latest=${TEE_IMAGE}" "oxide-tee-proxy:latest=${PROXY_IMAGE}" \
-              "oxide-tee-router:latest=${ROUTER_IMAGE}" "oxide-tee-registrar:latest=${REGISTRAR_IMAGE}"; do
-    local_tag="${pair%%=*}"
-    remote="${pair#*=}"
-    repo="$(basename "${remote%%:*}")"
-    if ecr_tag_exists "$repo" "$TAG"; then
-      log "  ${remote} already in ECR; skipping push."
-      continue
-    fi
-    docker tag "$local_tag" "$remote"
-    with_retry docker push "$remote"
-  done
+  log "== Push stamped enclave image to ECR (${TAG}) =="
+  if oxide::ecr_tag_exists "${TEE_URI##*/}" "$TAG"; then
+    log "  ${TEE_IMAGE} already in ECR; skipping push."
+  else
+    docker tag oxide-tee-enclave:latest "$TEE_IMAGE"
+    oxide::with_retry oxide::ecr_login "$TEE_URI"
+    oxide::with_retry docker push "$TEE_IMAGE"
+  fi
 fi
 
 jq -nc \

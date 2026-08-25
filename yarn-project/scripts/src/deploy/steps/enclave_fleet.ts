@@ -1,5 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { readBuildRecord } from '@oxide/deploy-lib/build_digest.js';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { ensureImage } from '../ensure_image.js';
 import { requireOutput, runTerraform } from '../terraform.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -64,7 +66,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
 
-  // ── Shell half: build + measure + push ──────────────────────────────────────
+  // ── Sidecar images: pushed from the build layer's artifacts, never built here ─
+  const proxyImage = ensureImage({ name: 'tee-proxy', remoteUri: proxyUri, force });
+  const routerImage = ensureImage({ name: 'tee-router', remoteUri: routerUri, force });
+  const registrarImage = ensureImage({ name: 'tee-registrar', remoteUri: registrarUri, force });
+
+  // ── Shell half: stamp + measure + push the portal-bound enclave ─────────────
   const stageEnv: NodeJS.ProcessEnv = {
     ...process.env,
     VERSION: version,
@@ -74,9 +81,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     L1_CHAIN_ID: chainId,
     ROLLUP_VERSION: aztecDeployment.rollupVersion,
     TEE_URI: teeUri,
-    PROXY_URI: proxyUri,
-    ROUTER_URI: routerUri,
-    REGISTRAR_URI: registrarUri,
+    PROXY_IMAGE: proxyImage,
+    ROUTER_IMAGE: routerImage,
+    REGISTRAR_IMAGE: registrarImage,
+    BUILD_DIGEST: readBuildRecord(REPO_ROOT)!.digest,
     EIF_BUCKET: shared.eifBucket,
     FORCE: force ? 'true' : 'false',
   };
