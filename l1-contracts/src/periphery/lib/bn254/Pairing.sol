@@ -42,7 +42,7 @@ library Pairing {
   error InvalidG2Point();
   /// @dev The G2 point is on the twist curve but outside the order-`R` subgroup.
   error G2PointOutsideSubgroup();
-  
+
   /// @dev Reverts unless both points are on their curve and neither is the point at infinity.
   function pairing(uint256[2] memory p, uint256[4] memory q) public view returns (uint256[12] memory) {
     requireG1(p);
