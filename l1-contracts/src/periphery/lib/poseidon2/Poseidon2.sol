@@ -9,7 +9,7 @@ error NonCanonicalInput(uint256 value);
 /// @title Poseidon2 over the BN254 scalar field.
 /// @dev Ported from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
 /// (gh aztec-packages, commit 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0)
-/// @dev Without sponge!
+/// @dev Three inputs only!
 library Poseidon2 {
   /// internal_matrix_diagonal_minus_one
   uint256 private constant D0 = 0x10dc6e9c006ea38b04b1e03b4bd9490c0d03f98929ca1d7fb56821fd19d3b6e7;
@@ -39,7 +39,6 @@ library Poseidon2 {
     if (value >= R) revert NonCanonicalInput(value);
   }
 
-  /// @dev One initial external matrix, then 4 external rounds, 56 internal rounds, and 4 more external rounds.
   function _permute(uint256[4] memory state, uint256[32] memory rcExternal, uint256[56] memory rcInternal)
     private
     pure
@@ -66,8 +65,8 @@ library Poseidon2 {
     _externalMatrix(state);
   }
 
-  /// @dev The MDS matrix [[5,7,1,3],[4,6,1,1],[1,3,5,7],[1,1,4,6]], by the addition chain from the Poseidon2 paper.
   function _externalMatrix(uint256[4] memory state) private pure {
+    // matrix_multiplication_4x4
     uint256 t0 = addmod(state[0], state[1], R);
     uint256 t1 = addmod(state[2], state[3], R);
     uint256 t2 = addmod(addmod(state[1], state[1], R), t1, R);
@@ -97,6 +96,7 @@ library Poseidon2 {
 
   /// @dev The eight external rounds, four constants each: barretenberg rounds 0 to 3, then 60 to 63.
   function _externalRoundConstants() private pure returns (uint256[32] memory rc) {
+    // round_constants
     // barretenberg round 0
     rc[0] = 0x19b849f69450b06848da1d39bd5e4a4302bb86744edc26238b0878e269ed23e5;
     rc[1] = 0x265ddfe127dd51bd7239347b758f0a1320eb2cc7450acc1dad47f80c8dcf34d6;
