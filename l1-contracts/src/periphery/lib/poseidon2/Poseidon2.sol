@@ -3,74 +3,35 @@ pragma solidity >=0.8.27;
 
 import {R} from "../bn254/Fp.sol";
 
-/// @dev An input is not a canonical scalar field element, so its hash would not match the one Noir computes.
+/// @dev An input is not a canonical scalar field element.
 error NonCanonicalInput(uint256 value);
 
-/// @title Poseidon2 over the BN254 scalar field, as Aztec computes it.
-/// @dev Ported from barretenberg `crypto/poseidon2/` (aztec-packages, commit e18e5b8735): `poseidon2_params.hpp`
-/// for the constants, `poseidon2_permutation.hpp` for the round function, and `sponge/sponge.hpp` for the sponge.
-/// The parameters are t = 4, rate 3, capacity 1, the `x^5` S-box, and 4 + 56 + 4 rounds.
-/// The sponge holds `iv = inputLength << 64` in lane 3, per section 4.2 of https://eprint.iacr.org/2019/458.
-/// `hashWithSeparator` prepends the separator, which therefore counts toward that length.
+/// @title Poseidon2 over the BN254 scalar field.
+/// @dev Ported from barretenberg `crypto/poseidon2/` (gh aztec-packages, commit
+/// 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0): `poseidon2_params.hpp` for the constants, `poseidon2_permutation.hpp` for
+/// the round function, and `sponge/sponge.hpp` for the sponge.
 library Poseidon2 {
   uint256 private constant RATE = 3;
 
-  // The internal matrix diagonal, less one: a round computes `(D_i - 1) * x_i + sum(x)`, which is `D_i * x_i` plus
-  // the other lanes. The names follow `internal_matrix_diagonal_minus_one` in barretenberg.
+  /// internal_matrix_diagonal_minus_one
   uint256 private constant D0 = 0x10dc6e9c006ea38b04b1e03b4bd9490c0d03f98929ca1d7fb56821fd19d3b6e7;
   uint256 private constant D1 = 0x0c28145b6a44df3e0149b3d0a30b3bb599df9756d4dd9b84a86b38cfb45a740b;
   uint256 private constant D2 = 0x00544b8338791518b2c7645a50392798b21f75bb60e3596170067d00141cac15;
   uint256 private constant D3 = 0x222c01175718386f2e2e82eb122789e352e105a3b8fa852613bc534433ee428b;
 
-  /// @notice Aztec's `poseidon2_hash_with_separator([a, b], separator)`, the two-input case.
-  /// @dev The separator becomes the first of three inputs, so the IV is `3 << 64` and not `2 << 64`.
   function hashWithSeparator(uint32 separator, uint256 a, uint256 b) public pure returns (uint256) {
     return hash3(separator, a, b);
   }
 
-  /// @notice Aztec's `poseidon2_hash` over three inputs, which is one permutation and no cache loop.
   function hash3(uint256 a, uint256 b, uint256 c) public pure returns (uint256) {
     _requireCanonical(a);
     _requireCanonical(b);
     _requireCanonical(c);
-    // The rate lanes start at zero, so seeding them with the inputs is what absorbing the three inputs would do.
     uint256[4] memory state = [a, b, c, uint256(3) << 64];
     _permute(state, _externalRoundConstants(), _internalRoundConstants());
     return state[0];
   }
 
-  /// @notice Aztec's `poseidon2_hash` over any number of inputs.
-  function hash(uint256[] memory inputs) public pure returns (uint256) {
-    uint256[32] memory rcExternal = _externalRoundConstants();
-    uint256[56] memory rcInternal = _internalRoundConstants();
-
-    uint256 length = inputs.length;
-    uint256[4] memory state;
-    // An array this long is unreachable, so the shift cannot overflow and the result stays below R.
-    state[3] = length << 64;
-
-    uint256[3] memory cache;
-    uint256 cached;
-    for (uint256 i = 0; i < length; i++) {
-      uint256 input = inputs[i];
-      _requireCanonical(input);
-      if (cached == RATE) {
-        _duplex(state, cache, rcExternal, rcInternal);
-        cache[0] = input;
-        cache[1] = 0;
-        cache[2] = 0;
-        cached = 1;
-      } else {
-        cache[cached] = input;
-        cached++;
-      }
-    }
-
-    _duplex(state, cache, rcExternal, rcInternal);
-    return state[0];
-  }
-
-  /// @notice The bare permutation, which mirrors Noir's `poseidon2_permutation`. Lanes must already be reduced.
   function permutation(uint256[4] memory state) internal pure returns (uint256[4] memory) {
     _permute(state, _externalRoundConstants(), _internalRoundConstants());
     return state;
@@ -78,19 +39,6 @@ library Poseidon2 {
 
   function _requireCanonical(uint256 value) private pure {
     if (value >= R) revert NonCanonicalInput(value);
-  }
-
-  /// @dev Absorbs the cache into the rate lanes and permutes. The caller clears the cache.
-  function _duplex(
-    uint256[4] memory state,
-    uint256[3] memory cache,
-    uint256[32] memory rcExternal,
-    uint256[56] memory rcInternal
-  ) private pure {
-    state[0] = addmod(state[0], cache[0], R);
-    state[1] = addmod(state[1], cache[1], R);
-    state[2] = addmod(state[2], cache[2], R);
-    _permute(state, rcExternal, rcInternal);
   }
 
   /// @dev One initial external matrix, then 4 external rounds, 56 internal rounds, and 4 more external rounds.
@@ -193,9 +141,8 @@ library Poseidon2 {
     rc[31] = 0x176563472456aaa746b694c60e1823611ef39039b2edc7ff391e6f2293d2c404;
   }
 
-  /// @dev The 56 internal rounds, one constant each: column 0 of barretenberg rounds 4 to 59. The other three
-  /// columns of those rounds are zero in barretenberg's table, so they are not stored here.
   function _internalRoundConstants() private pure returns (uint256[56] memory rc) {
+    // round_constants
     rc[0] = 0x0c6f8f958be0e93053d7fd4fc54512855535ed1539f051dcb43a26fd926361cf; // barretenberg round 4
     rc[1] = 0x123106a93cd17578d426e8128ac9d90aa9e8a00708e296e084dd57e69caaf811; // barretenberg round 5
     rc[2] = 0x26e1ba52ad9285d97dd3ab52f8e840085e8fa83ff1e8f1877b074867cd2dee75; // barretenberg round 6
