@@ -32,7 +32,7 @@ const DEFAULT_REGION = 'us-east-1';
  * + resolver steps. */
 export interface DeploymentEnvContracts {
   accountRegistry: string;
-  /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, waiver) blessed by the
+  /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, signed terms) blessed by the
    *  registry via `setRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
    *  have it until re-deployed. */
   registrationController?: string;

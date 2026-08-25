@@ -29,7 +29,7 @@ const RECORD: RegistrationRecord = {
 const PROOFS: RegistrationProofs = {
   consentSig: `0x${'cd'.repeat(65)}`,
   domainAuth: { nonce: 7n, deadline: 111n, signature: `0x${'ef'.repeat(65)}` },
-  feeWaiver: { nonce: 0n, deadline: 0n, signature: '0x' },
+  signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
 };
 
 describe('intent codec', () => {
