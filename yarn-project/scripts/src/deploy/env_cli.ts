@@ -49,6 +49,7 @@ async function fundEnvironmentCommand(argv: readonly string[]): Promise<void> {
     version: requireVersionLabel(parseStringFlag(argv, 'version') ?? ''),
     tokens: parseStringFlag(argv, 'tokens'),
     plan: argv.includes('--plan'),
+    fundToTarget: argv.includes('--fund-to-target'),
     yes: argv.includes('--yes'),
   });
 }
@@ -207,27 +208,46 @@ function splitOutInteractive(wave: GraphNode[]): GraphNode[][] {
   return [...interactive.map(n => [n]), ...(rest.length > 0 ? [rest] : [])];
 }
 
+export function commandForRun(
+  node: GraphNode,
+  env: Env,
+  version: string | undefined,
+  suppliedManualInputs: boolean,
+  fundToTarget: boolean,
+): string {
+  const command =
+    suppliedManualInputs && node.id === 'resolver:seed'
+      ? `oxide resolver seed --env ${env}`
+      : suppliedManualInputs && node.id === 'env:fund'
+        ? `oxide env fund --env ${env} --version ${version!}`
+        : node.commandFor(env, version);
+  return fundToTarget && node.id === 'env:fund' ? `${command} --fund-to-target` : command;
+}
+
 async function runWave(
   wave: readonly GraphNode[],
   env: Env,
   version: string | undefined,
   suppliedManualInputs: boolean,
+  fundToTarget: boolean,
   total: number,
   done: number,
 ): Promise<NodeFailure[]> {
+  const commandFor = (node: GraphNode): string =>
+    commandForRun(node, env, version, suppliedManualInputs, fundToTarget);
   const started = (node: GraphNode, i: number): string =>
-    `\n════════ ${done + i + 1}/${total}  ${node.id} ════════\n${node.commandFor(env, version)}`;
+    `\n════════ ${done + i + 1}/${total}  ${node.id} ════════\n${commandFor(node)}`;
 
   if (wave.length === 1) {
     log(started(wave[0], 0));
     const startedAt = Date.now();
-    const code = await runNode(wave[0], env, version, suppliedManualInputs, 'inherit');
+    const code = await runNode(wave[0], commandFor(wave[0]), 'inherit');
     log(`──── ${wave[0].id} finished (exit ${code}, ${((Date.now() - startedAt) / 1000).toFixed(1)}s) ────`);
     return code === 0 ? [] : [{ id: wave[0].id, code: String(code) }];
   }
 
   log(`\n════════ ${done + 1}-${done + wave.length}/${total}  ${wave.map(n => n.id).join(' + ')} ════════`);
-  log(wave.map(n => `  ${n.commandFor(env, version)}`).join('\n'));
+  log(wave.map(n => `  ${commandFor(n)}`).join('\n'));
   const results = await Promise.all(
     wave.map(async node => {
       const stdout = prefixedLineWriter(`[${node.id}] `);
@@ -236,9 +256,7 @@ async function runWave(
       log(`[${node.id}] started`);
       const code = await runNode(
         node,
-        env,
-        version,
-        suppliedManualInputs,
+        commandFor(node),
         'pipe',
         chunk => stdout.write(chunk),
         chunk => stderr.write(chunk),
@@ -254,19 +272,11 @@ async function runWave(
 
 function runNode(
   node: GraphNode,
-  env: Env,
-  version: string | undefined,
-  suppliedManualInputs: boolean,
+  command: string,
   stdio: 'inherit' | 'pipe',
   onStdout?: (chunk: Buffer) => void,
   onStderr?: (chunk: Buffer) => void,
 ): Promise<number> {
-  const command =
-    suppliedManualInputs && node.id === 'resolver:seed'
-      ? `oxide resolver seed --env ${env}`
-      : suppliedManualInputs && node.id === 'env:fund'
-        ? `oxide env fund --env ${env} --version ${version!}`
-        : node.commandFor(env, version);
   const args = childArgs(command, node.childApproval);
   const child = spawn(OXIDE, args, { stdio: stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
   child.stdout?.on('data', c => onStdout?.(c as Buffer));
@@ -305,6 +315,7 @@ async function applyLoaded(
   pinnedCommit: string,
 ): Promise<void> {
   const versionFlag = parseStringFlag(argv, 'version');
+  const fundToTarget = argv.includes('--fund-to-target');
   if (versionFlag && process.env.DEPLOY_VERSION && versionFlag !== process.env.DEPLOY_VERSION) {
     throw new Error('--version and DEPLOY_VERSION disagree');
   }
@@ -350,7 +361,7 @@ async function applyLoaded(
       requirePinnedDeploymentSource(REPO_ROOT, pinnedCommit);
     },
     async (wave, done) => {
-      const failures = await runWave(wave, env, version, suppliedManualInputs, nodes.length, done);
+      const failures = await runWave(wave, env, version, suppliedManualInputs, fundToTarget, nodes.length, done);
       if (failures.length > 0) {
         throw new Error(
           `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,

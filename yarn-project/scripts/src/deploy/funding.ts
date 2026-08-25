@@ -53,6 +53,7 @@ export interface FundEnvironmentOpts {
   env: Env;
   version: string;
   plan: boolean;
+  fundToTarget?: boolean;
   yes?: boolean;
   tokens?: string;
 }
@@ -239,7 +240,13 @@ async function discoverFunding(opts: FundEnvironmentOpts): Promise<ResolvedFundi
     },
   );
 
-  return { chainId, rpcUrl, feeAsset, plan: planFunding(requirements), mode };
+  return {
+    chainId,
+    rpcUrl,
+    feeAsset,
+    plan: planFunding(requirements, { fundToTarget: opts.fundToTarget }),
+    mode,
+  };
 }
 
 async function l2BridgeRequirement<R extends L2AccountRole>(
@@ -314,6 +321,7 @@ async function erc20Balance(
 function printPlan(opts: FundEnvironmentOpts, resolved: ResolvedFunding): void {
   console.log(`\noxide env fund: env=${opts.env} version=${opts.version} chain=${resolved.chainId}`);
   console.log(`account-abstraction=${resolved.mode} fee-asset=${resolved.feeAsset}`);
+  console.log(`funding-mode=${opts.fundToTarget ? 'to-target' : 'threshold-triggered'}`);
   console.log('');
   for (const line of resolved.plan.lines) {
     const unit = line.asset.symbol;

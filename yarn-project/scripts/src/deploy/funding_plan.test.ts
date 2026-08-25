@@ -43,6 +43,21 @@ describe('planFunding', () => {
     expect(plan.nativeTransferTotal).toBe(11n);
   });
 
+  it('can deliberately top every balance below its target up to that target', () => {
+    const plan = planFunding(
+      [native({ current: 9n }), native({ role: 'role-b', address: B, current: 10n })],
+      { fundToTarget: true },
+    );
+    expect(plan.lines.map(line => line.shortfall)).toEqual([11n, 10n]);
+    expect(plan.nativeTransferTotal).toBe(21n);
+  });
+
+  it('does not transfer when force-to-target finds a balance already at target', () => {
+    const plan = planFunding([native({ current: 20n })], { fundToTarget: true });
+    expect(plan.lines[0].shortfall).toBe(0n);
+    expect(plan.transfers).toEqual([]);
+  });
+
   it('aggregates ERC20 transfer totals by token', () => {
     const asset = { kind: 'erc20' as const, address: TOKEN, symbol: 'FEE', decimals: 18 };
     const plan = planFunding([

@@ -81,10 +81,15 @@ Use serial execution for the first run.
   --env staging \
   --version v1 \
   --env-file /secure/path/.env.staging \
+  --fund-to-target \
   --serial
 ```
 
 Do not pass `--yes` on the first run. Confirm the coordinator prompt interactively.
+
+`--fund-to-target` deliberately refills every managed funding role below its configured target instead of
+waiting for the lower threshold. The funding preflight still verifies the aggregate transfers and gas before
+broadcasting.
 
 Expected liveness recovery during `resolver:apply`:
 

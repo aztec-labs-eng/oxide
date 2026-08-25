@@ -23,6 +23,11 @@ export interface FundingPlan {
   erc20TransferTotals: Map<Address, bigint>;
 }
 
+export interface FundingPlanOptions {
+  /** Refill every balance below its target, instead of waiting for it to cross the lower threshold. */
+  fundToTarget?: boolean;
+}
+
 export function feeAssetInventory(input: {
   operatorBridge: bigint;
   resolverBridge: bigint;
@@ -40,7 +45,10 @@ export function feeAssetInventory(input: {
   };
 }
 
-export function planFunding(requirements: readonly FundingRequirement[]): FundingPlan {
+export function planFunding(
+  requirements: readonly FundingRequirement[],
+  opts: FundingPlanOptions = {},
+): FundingPlan {
   const seen = new Set<string>();
   const lines = requirements.map(requirement => {
     if (requirement.minimum < 0n || requirement.target < requirement.minimum || requirement.current < 0n) {
@@ -55,7 +63,8 @@ export function planFunding(requirements: readonly FundingRequirement[]): Fundin
       throw new Error(`duplicate funding requirement for ${requirement.address} / ${assetKey}; aggregate it first.`);
     }
     seen.add(key);
-    const shortfall = requirement.current < requirement.minimum ? requirement.target - requirement.current : 0n;
+    const refillBelow = opts.fundToTarget ? requirement.target : requirement.minimum;
+    const shortfall = requirement.current < refillBelow ? requirement.target - requirement.current : 0n;
     return { ...requirement, shortfall };
   });
 
