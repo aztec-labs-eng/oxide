@@ -78,6 +78,8 @@ jobs:
         run: curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
         env:
           NON_INTERACTIVE: "1"
+          # Aztec 5.2.0 expects Foundryup's activated binaries to be regular files, not symlinks.
+          FOUNDRYUP_VERSION: "0.0.1"
 
       - name: Add aztec to PATH
         run: |

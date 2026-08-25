@@ -20,10 +20,11 @@ for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM IMAGES_SPEC AZTEC_
   [ -n "${!var:-}" ] || die "builder: missing required env ${var}."
 done
 
-log "1/6 Toolchain (docker, git, node ${AZTEC_VERSION%%.*}x, foundry ${FOUNDRY_VERSION}, aztec ${AZTEC_VERSION})"
+log "1/6 Toolchain (docker, git, node 24x, foundry ${FOUNDRY_VERSION}, aztec ${AZTEC_VERSION})"
 apt-get update -q
 apt-get install -yq docker.io docker-buildx git curl jq ca-certificates build-essential python3 python3-setuptools unzip
 systemctl enable --now docker
+export DOCKER_BUILDKIT=1
 
 # Ubuntu server ships no aws CLI, and the token read + every ECR push below need one.
 curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
@@ -37,7 +38,11 @@ curl -fsSL https://foundry.paradigm.xyz | bash >/dev/null
 export PATH="$HOME/.foundry/bin:$PATH"
 foundryup --install "$FOUNDRY_VERSION" >/dev/null
 
-curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" NON_INTERACTIVE=1 bash >/dev/null
+# Aztec 5.2.0 moves Foundryup's activated binaries out of a temporary directory and then removes
+# that directory. Foundryup 0.0.2+ activates with symlinks, leaving the moved binaries dangling;
+# 0.0.1 is the last copying release. Keep every cold installer pinned until Aztec handles symlinks.
+curl -fsSL https://install.aztec.network \
+  | VERSION="$AZTEC_VERSION" NON_INTERACTIVE=1 FOUNDRYUP_VERSION=0.0.1 bash >/dev/null
 export PATH="$HOME/.aztec/current/bin:$HOME/.aztec/current/node_modules/.bin:$HOME/.aztec/bin:$PATH"
 # `aztec compile` shells out to a bare `nargo`; the installer only ships the `aztec-nargo` wrapper.
 for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do

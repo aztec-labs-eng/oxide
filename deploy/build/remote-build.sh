@@ -9,7 +9,8 @@
 # read+delete, ECR push to the target repos, CloudWatch log delivery).
 #
 # Tunables: OXIDE_BUILDER_INSTANCE_TYPE (default c7i.4xlarge), OXIDE_BUILDER_AMI (default: latest
-# Ubuntu 24.04 amd64), OXIDE_BUILDER_DISK_GB (default 200), OXIDE_BUILDER_SPOT (default false),
+# Ubuntu 24.04 amd64), OXIDE_BUILDER_DISK_GB (default 200), OXIDE_BUILDER_DISK_IOPS (default 16000),
+# OXIDE_BUILDER_DISK_THROUGHPUT (default 1000 MiB/s), OXIDE_BUILDER_SPOT (default false),
 # OXIDE_BUILDER_KEEP (default false: terminate on exit), OXIDE_BUILDER_TIMEOUT_MINUTES (default 120),
 # OXIDE_AZTEC_VERSION / OXIDE_FOUNDRY_VERSION (defaults must track .github/workflows/deploy.yml).
 
@@ -29,6 +30,8 @@ export AWS_PAGER=""
 
 INSTANCE_TYPE="${OXIDE_BUILDER_INSTANCE_TYPE:-c7i.4xlarge}"
 DISK_GB="${OXIDE_BUILDER_DISK_GB:-200}"
+DISK_IOPS="${OXIDE_BUILDER_DISK_IOPS:-16000}"
+DISK_THROUGHPUT="${OXIDE_BUILDER_DISK_THROUGHPUT:-1000}"
 SPOT="${OXIDE_BUILDER_SPOT:-false}"
 KEEP="${OXIDE_BUILDER_KEEP:-false}"
 TIMEOUT_MINUTES="${OXIDE_BUILDER_TIMEOUT_MINUTES:-120}"
@@ -110,7 +113,7 @@ oxide::log "== Token handoff (SSM ${TOKEN_PARAM}) =="
 aws ssm put-parameter --name "$TOKEN_PARAM" --type SecureString --overwrite \
   --value "$GITHUB_PACKAGES_TOKEN" >/dev/null
 
-oxide::log "== Request builder (${INSTANCE_TYPE}, ${DISK_GB}GB, spot=${SPOT}) =="
+oxide::log "== Request builder (${INSTANCE_TYPE}, ${DISK_GB}GB, ${DISK_IOPS} IOPS, ${DISK_THROUGHPUT}MiB/s, spot=${SPOT}) =="
 MARKET_ARGS=()
 if [ "$SPOT" = true ]; then
   MARKET_ARGS=(--instance-market-options '{"MarketType":"spot","SpotOptions":{"SpotInstanceType":"one-time"}}')
@@ -123,7 +126,7 @@ INSTANCE_ID="$(aws ec2 run-instances \
   --instance-type "$INSTANCE_TYPE" \
   --iam-instance-profile "Name=${OXIDE_BUILDER_INSTANCE_PROFILE}" \
   --instance-initiated-shutdown-behavior terminate \
-  --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":${DISK_GB},\"VolumeType\":\"gp3\",\"DeleteOnTermination\":true}}]" \
+  --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":${DISK_GB},\"VolumeType\":\"gp3\",\"Iops\":${DISK_IOPS},\"Throughput\":${DISK_THROUGHPUT},\"DeleteOnTermination\":true}}]" \
   --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=oxide-builder-${ENV_NAME}-${SHORT_SHA}},{Key=oxide:role,Value=builder}]" \
   --user-data "#!/bin/bash
 shutdown -h +${FUSE_MINUTES}" \

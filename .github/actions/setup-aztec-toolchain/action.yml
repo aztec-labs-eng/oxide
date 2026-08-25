@@ -72,6 +72,9 @@ runs:
       env:
         NON_INTERACTIVE: "1"
         AZTEC_VERSION: ${{ inputs.aztec-version }}
+        # Aztec 5.2.0 moves activated Foundry binaries before deleting Foundryup's temporary root.
+        # Foundryup 0.0.2+ activates with symlinks, so pin the last copying release for cold installs.
+        FOUNDRYUP_VERSION: "0.0.1"
       run: |
         set -euo pipefail
         curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash

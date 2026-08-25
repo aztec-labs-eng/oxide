@@ -29,7 +29,7 @@ echo "== 5/6  @oxide/l1-contracts ABI codegen (from foundry out/) =="
 (cd yarn-project/l1-contracts && yarn generate)
 
 echo "== 6/6  Build @oxide/scripts + its workspace deps =="
-(cd yarn-project && yarn workspaces foreach -Rt --from '@oxide/scripts' run build)
+(cd yarn-project && yarn workspaces foreach -R -p -t --from '@oxide/scripts' run build)
 
 echo
 echo "Build complete. Host artifacts ready; \`oxide build\` builds the container images next."
