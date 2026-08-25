@@ -349,9 +349,11 @@ abstract contract SIPABase {
         Routing memory routing = _execute(token, intentData, proofs);
 
         // Pay the fee (when nonzero), then deposit the remaining balance of the output token; the pool rejects
-        // tokens it has no portal for.
+        // tokens it has no portal for. The fee must leave a nonzero remainder to bridge, so an underfunded
+        // intent fails with a named error instead of an arithmetic panic.
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
+        assert(routing.fee < balance);
         if (routing.fee > 0) ERC20(token).transfer(routing.feeRecipient, routing.fee);
         balance -= routing.fee;
 
@@ -395,6 +397,24 @@ contract DepositSIPA is SIPABase {
 ```
 
 The version check and the intent-data check in `sweep` come before the balance check. A sweep of a SIPA that is pinned to a superseded rollup fails with the version error, and a sweep with `intentData` that does not hash to the committed `intentHash` fails with the mismatch error — not the empty-balance error. Those two faults are permanent (the clone address commits the version and the hash), while an empty balance is retryable: a relayer retries an empty SIPA later, but must not retry a permanent fault.
+
+### Registration by deposit
+
+A user registers a name with a deposit to a registration SIPA. The SIPA address commits to the name, the owner, and the payment terms. The SIPA is a clone of the `RegistrationSIPA` implementation that commits to `intentHash = keccak256(registrationData)`, where `registrationData` is the full record: `abi.encode(RegistrationRecord{ nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId, recipientCommitment, terms })`. The record carries the routing keys (`publicKey`, `l2Address`, `resolver`), so the name resolves for inbound payments the moment the registry writes it. `recipientCommitment` is the L2 recipient the deposit remainder bridges to. `beneficiaryId` selects the fee beneficiary; in the current terms only id 0 exists. Because the address commits to the record hash, a record variant with swapped routing keys, a swapped beneficiary id, a swapped recipient, or swapped terms is a different address that the payer never funded.
+
+The record pins the payment terms: `terms` names the `RegistrationTerms` contract the payer agrees to, and `register` rejects a record that names a different contract (`RegistrationTerms__TermsMismatch`). The terms contract holds the price list as immutables, so the pin fixes the exact price at the moment the payer funds the SIPA. This mirrors the deposit intent, which pins its fee source through the `depositFeeStore` address in `Args`. When the operator replaces the terms with `setRegistrationTerms`, a funded but unswept registration SIPA that pins the old terms does not settle at the new price: its sweep reverts with `RegistrationTerms__TermsMismatch`, the funds exit through the recovery signature, and the user registers again under the new terms. Before the operator replaces the terms, the operator sweeps or drains the in-flight registration SIPAs.
+
+A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the returned `Routing`: the fee to the beneficiary, the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the registry from its deposit pool (`Pool.ACCOUNT_REGISTRY`), reads `registry.registrationTerms()`, and calls `RegistrationTerms.register(token, balance, registrationData, proofs)`. It moves no tokens itself; custody stays in the base. Until the operator sets the terms, `_execute` reverts with `RegistrationSIPA__TermsNotSet`.
+
+`RegistrationTerms` owns the payment policy: `FEE_TOKEN`, `REGISTRATION_MIN` (the floor that funds the bridge, set above the pool deposit fee), `REGISTRATION_FEE`, and the single fee `BENEFICIARY` (id 0). It also holds `REGISTRATION_SIPA_IMPLEMENTATION` and authenticates its caller as a genuine registration SIPA clone: it re-derives the caller address from the caller's own clone args against that implementation with the registry as the create2 deployer, and it checks the clone's `intentHash` equals `keccak256(registrationData)`. A byte-identical clone from another deployer or another implementation lands at a different address, so only a funded registration SIPA can register, and the operator's `NameClaim` is never consumed without a deposit. `register` then checks the terms pin and the fee token, resolves the fee (`beneficiaryId` 0 routes `REGISTRATION_FEE` to `BENEFICIARY`), enforces `balance >= REGISTRATION_MIN + fee`, and calls `AccountRegistry.writeRegistration(registrationData, consentSig, domainAuth)`. It moves no tokens: it returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }` and the base transfers.
+
+The registry gates `writeRegistration` on `msg.sender == registrationTerms`, the single operator-settable slot blessed with `setRegistrationTerms`. `writeRegistration` recovers `consentSig` over `keccak256(abi.encode(registrationData, chainId, registryAddress))` to a bootstrap key, requires `OxideAccountFactory.predictAccountAddress(bootstrapKey)` to equal the record's `owner`, requires the name and the owner to be free, consumes the `domainAuth` NameClaim (nonce burn plus the `NameClaimed` event), writes the whole record, and deploys the owner's 4337 account through the factory when the owner has no code yet (the factory deploy is idempotent). The consent digest covers the full record bytes, the chain, and the registry, so the payer's signature also names the pinned terms and cannot replay on another chain or registry.
+
+The registration price list changes without a registry redeploy: the operator deploys a new `RegistrationTerms` and points the registry at it with `setRegistrationTerms`. A new intent implementation also arrives without a registry redeploy: the operator deploys the implementation and blesses it with `addSIPAImplementation`. The registry constructor takes the deposit implementation and the account factory as addresses and deploys neither, so no intent change forces the registry — and with it every SIPA address — to move.
+
+The deploy order is: deposit and registration SIPA implementations and `OxideAccountFactory`; `AccountRegistry(verifier, domainOwner, factory, depositSIPAImplementation)`; `addSIPAImplementation(registrationSIPAImplementation)`; `RegistrationTerms(registry, registrationSIPAImplementation, feeToken, registrationMin, registrationFee, beneficiary)`; `setRegistrationTerms(terms)`. Registration reverts until the last transaction lands, so the deploy step sends it as part of the same sequence.
+
+The relayer sweeps a registration SIPA through the same intent-agnostic path as a deposit. A registration sweep costs more gas than a deposit sweep (two signature recoveries, the record write, and the account deploy), while the deposit subsidy models the deposit sweep cost. The operator-run relayer accepts the difference; a per-intent subsidy model is future work if third-party relayers become important.
 
 ### Relayer
 

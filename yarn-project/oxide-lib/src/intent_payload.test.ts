@@ -17,9 +17,22 @@ function patterned(len: number): Buffer {
 }
 
 const DEPOSIT_PAYLOAD_BYTES = 160;
+const REGISTRATION_RECORD_BYTES = 320;
+const REGISTRATION_PROOFS_BYTES = 416;
+const ABI_FRAME_OVERHEAD_BYTES = 128;
+const REGISTRATION_PAYLOAD_BYTES = ABI_FRAME_OVERHEAD_BYTES + REGISTRATION_RECORD_BYTES + REGISTRATION_PROOFS_BYTES;
 
 describe('SIPA intent payload codec', () => {
-  it.each([0, 1, 31, 32, DEPOSIT_PAYLOAD_BYTES, MAX_SIPA_INTENT_PAYLOAD_BYTES])('round-trips %i bytes', len => {
+  it.each([
+    0,
+    1,
+    31,
+    32,
+    DEPOSIT_PAYLOAD_BYTES,
+    REGISTRATION_RECORD_BYTES,
+    REGISTRATION_PAYLOAD_BYTES,
+    MAX_SIPA_INTENT_PAYLOAD_BYTES,
+  ])('round-trips %i bytes', len => {
     const payload = patterned(len);
     const { bytesLen, fields } = packIntentPayload(payload);
     expect(bytesLen).toBe(len);
@@ -27,6 +40,10 @@ describe('SIPA intent payload codec', () => {
       SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS - SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS,
     );
     expect(unpackIntentPayload(bytesLen, fields).equals(payload)).toBe(true);
+  });
+
+  it('holds the registration intent payload with headroom', () => {
+    expect(MAX_SIPA_INTENT_PAYLOAD_BYTES).toBeGreaterThanOrEqual(REGISTRATION_PAYLOAD_BYTES);
   });
 
   it('round-trips through unpadded fields', () => {

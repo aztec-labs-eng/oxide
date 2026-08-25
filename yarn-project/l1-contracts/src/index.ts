@@ -76,11 +76,17 @@ export {
   AccountRegistryAbi,
   AccountRegistryBytecode,
   AccountRegistryLinkReferences,
+  RegistrationTermsAbi,
+  RegistrationTermsBytecode,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
   SIPAAbi,
   SIPABytecode,
+  DepositSIPAAbi,
+  DepositSIPABytecode,
+  RegistrationSIPAAbi,
+  RegistrationSIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
   OperationExecutorAbi,
@@ -101,6 +107,8 @@ export {
   deployMockDepositPool,
   deployOxideAccountFactory,
   deployAccountRegistryAndSIPAFactory,
+  deployRegistrationSIPA,
+  deployRegistrationTerms,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -191,7 +199,17 @@ export {
   packPaymasterAndData,
 } from './paymaster.js';
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
-export { decodeIntentPayload, encodeDepositIntentData, encodeIntentPayload } from './intent.js';
+export {
+  decodeIntentPayload,
+  decodeRegistrationProofs,
+  decodeRegistrationRecord,
+  encodeDepositIntentData,
+  encodeIntentPayload,
+  encodeRegistrationProofs,
+  encodeRegistrationRecord,
+  registrationConsentDigest,
+} from './intent.js';
+export type { RegistrationProofs, RegistrationRecord } from './intent.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
   MAINNET_DAI,

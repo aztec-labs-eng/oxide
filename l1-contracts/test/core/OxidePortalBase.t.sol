@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -37,6 +39,7 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   AccountRegistry internal accountRegistry;
+  IOxideAccountFactory internal accountFactory;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -139,7 +142,8 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER);
+    accountFactory = _deployAccountFactory();
+    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER, accountFactory, address(new DepositSIPA()));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
@@ -169,6 +173,10 @@ abstract contract OxidePortalBase is Test {
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {
+    return IOxideAccountFactory(makeAddr("placeholderAccountFactory"));
   }
 
   function _setupOutbox() internal virtual {

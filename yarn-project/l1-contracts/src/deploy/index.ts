@@ -15,6 +15,8 @@ export { deployEntryPoint } from './deploy_entry_point.js';
 export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';
 export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployAccountRegistryAndSIPAFactory } from './deploy_account_registry.js';
+export { deployRegistrationSIPA } from './deploy_registration_sipa.js';
+export { deployRegistrationTerms } from './deploy_registration_terms.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';

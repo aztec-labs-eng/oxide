@@ -185,11 +185,13 @@ export class RollupSetup {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
+    const placeholderAccountFactory = l1Client.account.address;
     const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
+      placeholderAccountFactory,
     );
     return EthAddress.fromString(accountRegistry);
   }

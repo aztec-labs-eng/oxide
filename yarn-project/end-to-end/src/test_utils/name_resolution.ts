@@ -83,11 +83,13 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [],
   );
+  const placeholderAccountFactory = domainOwner.address;
   const { accountRegistry: registryAddress } = await deployAccountRegistryAndSIPAFactory(
     deployerWallet,
     publicClient,
     verifierAddress,
     domainOwner.address,
+    placeholderAccountFactory,
   );
   return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }

@@ -4,10 +4,12 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
 
 /// Shared fixture for AccountRegistry tests.
 ///
@@ -83,7 +85,7 @@ abstract contract AccountRegistryTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
-    registry = new AccountRegistry(verifier, domainOwner);
+    registry = deployTestAccountRegistry(verifier, domainOwner);
   }
 
   // ---------------------------------------------------------------------------
@@ -115,15 +117,15 @@ abstract contract AccountRegistryTestBase is Test {
     address userAddress,
     uint256 nonce,
     uint256 deadline
-  ) internal view returns (AccountRegistry.DomainAuth memory) {
+  ) internal view returns (DomainAuth memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _nameClaimDigest(nameHash, userAddress, nonce, deadline));
-    return AccountRegistry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+    return DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
   }
 
   function _domainAuth(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)
     internal
     view
-    returns (AccountRegistry.DomainAuth memory)
+    returns (DomainAuth memory)
   {
     return _domainAuthSignedBy(domainOwnerKey, nameHash, userAddress, nonce, deadline);
   }
@@ -147,8 +149,7 @@ abstract contract AccountRegistryTestBase is Test {
   }
 
   function _signupUser(address account, AccountRegistry.User memory user) internal {
-    AccountRegistry.DomainAuth memory domainAuth =
-      _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(account);
     registry.userSignup(user, domainAuth);
   }
@@ -170,7 +171,7 @@ abstract contract AccountRegistryTestBase is Test {
     registry.resolverSignup(_resolverFixture());
   }
 
-  function _emptyDomainAuth() internal view returns (AccountRegistry.DomainAuth memory domainAuth) {
+  function _emptyDomainAuth() internal view returns (DomainAuth memory domainAuth) {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 }

@@ -5,8 +5,9 @@ import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {DepositSIPA} from "./DepositSIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
+import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
@@ -14,7 +15,7 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
+contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -110,14 +111,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint32 day;
   }
 
-  /// @dev A domain-owner authorization to claim a name hash. `signature` is a secp256k1 EIP-712
-  ///      signature by `domainOwner` over a `NameClaim`; valid until `deadline`, single-use per `nonce`.
-  struct DomainAuth {
-    uint256 nonce;
-    uint256 deadline;
-    bytes signature;
-  }
-
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
@@ -136,13 +129,31 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   mapping(address implementation => bool) public isSIPAImplementation;
   address[] private sipaImplementations;
 
+  IOxideAccountFactory public immutable FACTORY;
+  address public override registrationTerms;
+
+  event RegistrationTermsSet(address indexed oldTerms, address indexed newTerms);
   event SIPAImplementationAdded(address indexed implementation);
 
-  constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide AccountRegistry", "1") {
+  constructor(
+    IVerifier _verifier,
+    address _domainOwner,
+    IOxideAccountFactory _factory,
+    address _depositSIPAImplementation
+  ) EIP712("Oxide AccountRegistry", "1") {
+    require(address(_factory) != address(0), Errors.AccountRegistry__ZeroFactory());
     verifier = _verifier;
     domainOwner = _domainOwner;
-    depositSIPAImplementation = address(new DepositSIPA());
-    _addSIPAImplementation(depositSIPAImplementation);
+    FACTORY = _factory;
+    depositSIPAImplementation = _depositSIPAImplementation;
+    _addSIPAImplementation(_depositSIPAImplementation);
+  }
+
+  function setRegistrationTerms(address terms) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationTerms());
+    emit RegistrationTermsSet(registrationTerms, terms);
+    registrationTerms = terms;
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -304,7 +315,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return a.x == b.x && a.y == b.y;
   }
 
-  function _isValidPublicKey(K1Point calldata pk) internal pure {
+  function _isValidPublicKey(K1Point memory pk) internal pure {
     if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
       revert Errors.AccountRegistry__InvalidPublicKey();
     }
@@ -394,6 +405,66 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     usedDomainOwnerNonces[domainAuth.nonce] = true;
 
     emit NameClaimed(userAddress, nameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
+  }
+
+  struct RegistrationRecord {
+    bytes32 nameHash;
+    address owner;
+    K1Point publicKey;
+    bytes32 l2Address;
+    address resolver;
+    uint256 rollupVersion;
+    uint256 beneficiaryId;
+    bytes32 recipientCommitment;
+    address terms;
+  }
+
+  function writeRegistration(
+    bytes calldata registrationData,
+    bytes calldata consentSig,
+    DomainAuth calldata domainAuth
+  ) external override {
+    require(msg.sender == registrationTerms, Errors.AccountRegistry__CallerNotRegistrationTerms(msg.sender));
+
+    RegistrationRecord memory r = abi.decode(registrationData, (RegistrationRecord));
+    require(r.nameHash != bytes32(0), Errors.AccountRegistry__EmptyNameHash());
+
+    address bootstrapKey = ECDSA.recover(_consentDigest(registrationData), consentSig);
+    address ownerAccount = FACTORY.predictAccountAddress(bootstrapKey);
+    require(ownerAccount == r.owner, Errors.AccountRegistry__InvalidConsent(ownerAccount, r.owner));
+
+    require(userByNameHash[r.nameHash] == address(0), Errors.AccountRegistry__NameHashAlreadyRegistered());
+    require(users[r.owner].nameHash == bytes32(0), Errors.AccountRegistry__UserAlreadyExists());
+    _isValidPublicKey(r.publicKey);
+
+    _consumeDomainAuth(r.nameHash, r.owner, domainAuth);
+
+    _writeRegistration(r);
+
+    if (r.owner.code.length == 0) {
+      FACTORY.deploy(bootstrapKey);
+    }
+  }
+
+  function _consentDigest(bytes calldata registrationData) internal view returns (bytes32) {
+    return keccak256(abi.encode(registrationData, block.chainid, address(this)));
+  }
+
+  function _writeRegistration(RegistrationRecord memory r) internal {
+    users[r.owner] = User({
+      nameHash: r.nameHash,
+      l2Address: r.l2Address,
+      rollupVersion: r.rollupVersion,
+      publicKey: r.publicKey,
+      resolver: r.resolver
+    });
+    userByNameHash[r.nameHash] = r.owner;
+
+    emit UserSignup(r.owner);
+    emit UserNameHashChange(r.owner, 0, r.nameHash);
+    emit UserL2AddressChange(r.owner, 0, r.l2Address, 0, r.rollupVersion);
+    emit UserPublicKeyChange(r.owner, K1Point(0, 0), r.publicKey);
+    emit UserResolverChange(r.owner, address(0), r.resolver);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the

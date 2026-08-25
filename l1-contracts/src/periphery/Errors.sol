@@ -80,9 +80,27 @@ library Errors {
   error AccountRegistry__NotDomainOwner();
   error AccountRegistry__ZeroSIPAImplementation();
   error AccountRegistry__NotSIPAImplementation(address implementation);
+  error AccountRegistry__ZeroFactory();
+  error AccountRegistry__InvalidConsent(address recovered, address owner);
+  error AccountRegistry__CallerNotRegistrationTerms(address caller);
+  error AccountRegistry__ZeroRegistrationTerms();
+
+  error RegistrationSIPA__TermsNotSet();
+
+  error RegistrationTerms__ZeroRegistry();
+  error RegistrationTerms__ZeroSIPAImplementation();
+  error RegistrationTerms__ZeroFeeToken();
+  error RegistrationTerms__ZeroBeneficiary();
+  error RegistrationTerms__CallerNotSIPA(address caller);
+  error RegistrationTerms__RegistrationDataMismatch();
+  error RegistrationTerms__TermsMismatch(address committed);
+  error RegistrationTerms__FeeTokenMismatch(address token, address feeToken);
+  error RegistrationTerms__BalanceBelowFloor(uint256 balance, uint256 required);
+  error RegistrationTerms__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
+  error SIPA__FeeExceedsBalance(uint256 fee, uint256 balance);
   error SIPA__RollupVersionMismatch();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();

@@ -91,6 +91,7 @@ abstract contract SIPABase {
   {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
+    require(routing.fee < balance, Errors.SIPA__FeeExceedsBalance(routing.fee, balance));
 
     if (routing.fee > 0) {
       IERC20(token).safeTransfer(routing.feeRecipient, routing.fee);

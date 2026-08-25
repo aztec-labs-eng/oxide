@@ -4,12 +4,16 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
+  AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
+  RegistrationTermsAbi,
   deployAccountRegistryAndSIPAFactory,
   deployContract,
   deployOxideAccountFactory,
   deployOxidePaymaster,
+  deployRegistrationSIPA,
+  deployRegistrationTerms,
   deployResolverVerifierAndZkTranscriptLib,
 } from '@oxide/l1-contracts';
 
@@ -29,10 +33,11 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /**
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, AccountRegistry + SIPAFactory, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
- * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
- * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
- * version-scoped and deployed by the per-version `01-l1` step, not here.
+ * ZKTranscriptLib, OxideAccountFactory, deposit + registration SIPA implementations, AccountRegistry + SIPAFactory,
+ * RegistrationTerms, DepositFeeStore) on every deployment env, plus the ERC-4337 stack (OxidePaymaster, EntryPoint
+ * pin) where the profile provisions it — zero-address sentinels otherwise. The
+ * Pool/subsidy-manager/refund-verifier/OxidePortal tuple is version-scoped and deployed by the per-version `01-l1`
+ * step, not here.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -72,7 +77,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // domainOwner signs AccountRegistry NameClaims; the AccountRegistry immutable binds to it.
-  const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
+  const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
+  const domainOwner = domainOwnerAccount.address;
 
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
@@ -81,17 +87,49 @@ export async function run(opts?: StepOpts): Promise<void> {
     wallet,
     publicClient,
   );
-  const { accountRegistry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
+  const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
+  const { accountRegistry, sipaFactory, depositSIPAImplementation } = await deployAccountRegistryAndSIPAFactory(
     wallet,
     publicClient,
     resolverProofVerifier,
     domainOwner,
+    accountFactory,
   );
+
+  const registrationSIPAImplementation = await deployRegistrationSIPA(wallet, publicClient);
+  const feeToken = (await state.token()) as Address;
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const registrationTerms = await deployRegistrationTerms(
+    wallet,
+    publicClient,
+    accountRegistry,
+    registrationSIPAImplementation,
+    feeToken,
+    registrationMin,
+    registrationFee,
+    domainOwner,
+  );
+  const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
+  const blessImplementationHash = await domainOwnerWallet.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'addSIPAImplementation',
+    args: [registrationSIPAImplementation],
+  });
+  await publicClient.waitForTransactionReceipt({ hash: blessImplementationHash });
+  const setTermsHash = await domainOwnerWallet.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'setRegistrationTerms',
+    args: [registrationTerms],
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
+
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
-  let accountFactory: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
     entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
@@ -110,15 +148,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     const bundler = privateKeyToAccount(bundlerKey as Hex).address;
 
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
-    accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
     console.error(
-      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address sentinels.`,
+      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address ` +
+        `paymaster/entryPoint sentinels.`,
     );
   }
 
   await state.writeContracts({
     accountRegistry,
+    registrationTerms,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -129,7 +168,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.error(
-    `\nEnv contracts deployed: registry=${accountRegistry} paymaster=${paymaster} accountFactory=${accountFactory} ` +
+    `\nEnv contracts deployed: registry=${accountRegistry} registrationTerms=${registrationTerms} ` +
+      `depositSIPAImplementation=${depositSIPAImplementation} ` +
+      `registrationSIPAImplementation=${registrationSIPAImplementation} ` +
+      `paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
       `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib}`,
   );
@@ -166,11 +208,21 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const twoAddr = (a: Address, b: Address): Hex =>
-    encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
+  const fourAddr = (a: Address, b: Address, c: Address, d: Address): Hex =>
+    encodeAbiParameters(
+      [{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }],
+      [a, b, c, d],
+    );
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const depositSIPAImplementation = await publicClient.readContract({
+    address: contracts.accountRegistry as Address,
+    abi: AccountRegistryAbi,
+    functionName: 'depositSIPAImplementation',
+  });
 
   const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
@@ -194,12 +246,58 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
     );
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
+  forgeVerify(forgeEnv, chainId, depositSIPAImplementation, 'src/periphery/DepositSIPA.sol:DepositSIPA');
+
+  if (contracts.registrationTerms) {
+    const termsAddress = contracts.registrationTerms as Address;
+    const terms = { address: termsAddress, abi: RegistrationTermsAbi } as const;
+    const [registrationSIPAImplementation, feeToken, registrationMin, registrationFee, beneficiary] = await Promise.all(
+      [
+        publicClient.readContract({ ...terms, functionName: 'REGISTRATION_SIPA_IMPLEMENTATION' }),
+        publicClient.readContract({ ...terms, functionName: 'FEE_TOKEN' }),
+        publicClient.readContract({ ...terms, functionName: 'REGISTRATION_MIN' }),
+        publicClient.readContract({ ...terms, functionName: 'REGISTRATION_FEE' }),
+        publicClient.readContract({ ...terms, functionName: 'BENEFICIARY' }),
+      ],
+    );
+    forgeVerify(
+      forgeEnv,
+      chainId,
+      registrationSIPAImplementation,
+      'src/periphery/RegistrationSIPA.sol:RegistrationSIPA',
+    );
+    forgeVerify(forgeEnv, chainId, termsAddress, 'src/periphery/RegistrationTerms.sol:RegistrationTerms', {
+      ctorArgs: encodeAbiParameters(
+        [
+          { type: 'address' },
+          { type: 'address' },
+          { type: 'address' },
+          { type: 'uint256' },
+          { type: 'uint256' },
+          { type: 'address' },
+        ],
+        [
+          contracts.accountRegistry as Address,
+          registrationSIPAImplementation,
+          feeToken,
+          registrationMin,
+          registrationFee,
+          beneficiary,
+        ],
+      ),
+    });
+  }
 
   // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
   if (contracts.sipaFactory) {
     forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
     forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-      ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
+      ctorArgs: fourAddr(
+        contracts.resolverProofVerifier as Address,
+        domainOwner,
+        contracts.accountFactory as Address,
+        depositSIPAImplementation,
+      ),
       library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
     });
   }

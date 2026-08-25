@@ -1,4 +1,6 @@
-import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
+import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256 } from 'viem';
+
+import type { DomainAuthArg } from './account_registry.js';
 
 const INTENT_PAYLOAD_ABI = [{ type: 'bytes' }, { type: 'bytes' }] as const;
 
@@ -13,4 +15,84 @@ export function decodeIntentPayload(payload: Hex): { intentData: Hex; proofs: He
 
 export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
+}
+
+export interface RegistrationRecord {
+  nameHash: Hex;
+  owner: Address;
+  publicKey: { x: bigint; y: bigint };
+  l2Address: Hex;
+  resolver: Address;
+  rollupVersion: bigint;
+  beneficiaryId: bigint;
+  recipientCommitment: Hex;
+  terms: Address;
+}
+
+const REGISTRATION_RECORD_ABI = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'nameHash', type: 'bytes32' },
+      { name: 'owner', type: 'address' },
+      {
+        name: 'publicKey',
+        type: 'tuple',
+        components: [
+          { name: 'x', type: 'uint256' },
+          { name: 'y', type: 'uint256' },
+        ],
+      },
+      { name: 'l2Address', type: 'bytes32' },
+      { name: 'resolver', type: 'address' },
+      { name: 'rollupVersion', type: 'uint256' },
+      { name: 'beneficiaryId', type: 'uint256' },
+      { name: 'recipientCommitment', type: 'bytes32' },
+      { name: 'terms', type: 'address' },
+    ],
+  },
+] as const;
+
+export function encodeRegistrationRecord(record: RegistrationRecord): Hex {
+  return encodeAbiParameters(REGISTRATION_RECORD_ABI, [record]);
+}
+
+export function decodeRegistrationRecord(intentData: Hex): RegistrationRecord {
+  const [record] = decodeAbiParameters(REGISTRATION_RECORD_ABI, intentData);
+  return record as RegistrationRecord;
+}
+
+export interface RegistrationProofs {
+  consentSig: Hex;
+  domainAuth: DomainAuthArg;
+}
+
+const REGISTRATION_PROOFS_ABI = [
+  { type: 'bytes' },
+  {
+    type: 'tuple',
+    components: [
+      { name: 'nonce', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' },
+      { name: 'signature', type: 'bytes' },
+    ],
+  },
+] as const;
+
+export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
+  return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [proofs.consentSig, proofs.domainAuth]);
+}
+
+export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
+  const [consentSig, domainAuth] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
+  return { consentSig, domainAuth } as RegistrationProofs;
+}
+
+export function registrationConsentDigest(registrationData: Hex, chainId: bigint, registry: Address): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }],
+      [registrationData, chainId, registry],
+    ),
+  );
 }

@@ -449,11 +449,13 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
+  const placeholderAccountFactory = l1Client.account.address;
   const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
     l1Client,
     publicClient,
     verifier,
     l1Client.account.address,
+    placeholderAccountFactory,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(
