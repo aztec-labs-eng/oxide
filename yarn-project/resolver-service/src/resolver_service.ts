@@ -113,9 +113,12 @@ export class ResolverService {
     }
   }
 
-  /** Starts the watcher background loop; the gateway already listens after `create()`. */
-  start(): void {
-    this.watcher.start();
+  /**
+   * Runs the watcher's first poll and starts its background loop. The gateway has listened since `create()`, but it
+   * refuses to resolve until that first poll writes the heartbeat, so this is what makes the service live.
+   */
+  async start(): Promise<void> {
+    await this.watcher.start();
   }
 
   async stop(): Promise<void> {

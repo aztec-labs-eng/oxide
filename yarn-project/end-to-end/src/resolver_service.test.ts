@@ -187,7 +187,7 @@ describe('resolver service e2e', () => {
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 
-    service.start();
+    await service.start();
   }, TIMEOUT);
 
   afterAll(async () => {

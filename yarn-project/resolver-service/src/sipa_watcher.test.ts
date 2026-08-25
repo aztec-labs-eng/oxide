@@ -245,6 +245,19 @@ describe('SIPAWatcher', () => {
     expect(await store.getWatcherHeartbeat()).toEqual(NOW);
   });
 
+  it('heartbeats before start returns, so a gateway sees the watcher as live right away', async () => {
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const w = watcher({ publicClient: fakeClient({ tip: () => 42n }), transferStore, transferIngester: ingester });
+
+    await w.start();
+    try {
+      expect(await store.getWatcherHeartbeat()).toEqual(NOW);
+    } finally {
+      await w.stop();
+    }
+  });
+
   it('records no heartbeat when the scan itself fails', async () => {
     const { store: transferStore } = fakeTransferStore();
     const ingester = {
