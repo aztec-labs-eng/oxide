@@ -5,8 +5,9 @@
 // if they drift from this generator.
 //
 // Supported `global` initializers: integer / hex literals (with `_` separators), `[u8; N]` byte
-// arrays, `NAME + n` / `NAME - n` arithmetic over an earlier constant, `sha256_to_field("s".as_bytes())`,
-// and `compute_secret_hash([NAME])` (single-element secret only). Any other expression aborts the build.
+// arrays written either as literals or as `"s".as_bytes()`, `NAME + n` / `NAME - n` arithmetic over an
+// earlier constant, `sha256_to_field("s".as_bytes())`, and `compute_secret_hash([NAME])` (single-element
+// secret only). Any other expression aborts the build.
 //
 // The TypeScript mirror carries every constant. The Solidity mirror carries only the constants the
 // Solidity sources reference as `OxideConstants.NAME`, so the L1 library does not grow with every
@@ -34,10 +35,17 @@ const GLOBAL_RE = /pub\s+global\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=]+?)\s*=\s*
 // Parse one global's RHS into a normalized record. `prev` maps already-parsed names to their BigInt
 // value, used by arithmetic and `compute_secret_hash`.
 async function parseExpr(name, type, expr, prev) {
-  // [u8; N] byte array -> TS Buffer only (no Solidity consumer).
+  // [u8; N] byte array, written as a literal or as an ASCII string. A domain separation tag is far easier
+  // to read and to review as the string it is, so `"s".as_bytes()` is spelled out rather than transcribed.
   const arr = type.match(/^\[\s*u8\s*;\s*(\d+)\s*\]$/);
   if (arr) {
-    const bytes = (expr.match(/0x[0-9a-fA-F]+|\d+/g) ?? []).map(t => Number(BigInt(t)));
+    const ascii = expr.match(/^"([^"]*)"\s*\.as_bytes\(\)$/);
+    if (ascii && !/^[\x20-\x7e]*$/.test(ascii[1])) {
+      throw new Error(`${name}: string initializer must be printable US-ASCII`);
+    }
+    const bytes = ascii
+      ? [...Buffer.from(ascii[1], 'ascii')]
+      : (expr.match(/0x[0-9a-fA-F]+|\d+/g) ?? []).map(t => Number(BigInt(t)));
     if (bytes.length !== Number(arr[1])) {
       throw new Error(`${name}: expected ${arr[1]} bytes, parsed ${bytes.length}`);
     }
@@ -83,7 +91,11 @@ function tsValue(c) {
 }
 
 function solDecl(c) {
-  if (c.kind === 'bytes') return null; // TS-only
+  // A byte array reaches Solidity as a `bytes` literal, so one source of truth covers all three languages.
+  if (c.kind === 'bytes') {
+    const hex = c.bytes.map(b => b.toString(16).padStart(2, '0')).join('');
+    return `  bytes internal constant ${c.name} = hex"${hex}";`;
+  }
   if (c.kind === 'fieldHash') {
     return `  bytes32 internal constant ${c.name} = bytes32(0x${c.value.toString(16).padStart(64, '0')});`;
   }

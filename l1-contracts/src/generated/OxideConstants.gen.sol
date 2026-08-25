@@ -14,6 +14,7 @@ library OxideConstants {
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 18;
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
   uint32 internal constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 10;
+  bytes internal constant DST_INDEX = hex"534950412d56322d424e32353447315f584d443a5348412d3235365f535644575f524f5f";
   uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
   uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
   uint128 internal constant K1_P_HI = 0xffffffffffffffffffffffffffffffff;
