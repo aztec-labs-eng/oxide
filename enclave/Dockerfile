@@ -1,14 +1,19 @@
 # Build context = repo root. The repo's .dockerignore keeps the context small (no node_modules).
 #
-# Three stages:
+# Four stages:
 #   1. nsm-attest-builder: compiles the Rust NSM attestation helper to a static
 #      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
 #   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
 #      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
 #      pulled in transitively via @aztec/stdlib → @aztec/blob-lib and only ships
 #      glibc binaries).
-#   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
-#      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
+#   3. runtime-base: slim image hosting the compiled JS, the NSM helper, and a socat
+#      bridge from VSOCK to TCP loopback. No KMS, no outbound network. Everything in
+#      it is a function of the source alone, so `oxide build` pre-builds it once per tree.
+#   4. runtime: runtime-base plus the deploy-time bridge context (the layers PCR0 exists
+#      to attest). `oxide build` pre-builds runtime-base into the buildx cache
+#      (enclave/build.sh --base-only), so the deploy-time build of this stage is a
+#      cache-hit stamp of the trailing layers, not a rebuild of stages 1–3.
 
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
 # Rust base image pinned by tag here (digest can be added the same way as the node
@@ -111,8 +116,8 @@ RUN --mount=type=secret,id=github_packages_token \
     yarn workspace @oxide/tee-enclave build && \
     yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
 
-# ---------- Stage 3: runtime ----------
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+# ---------- Stage 3: runtime-base (source-only) ----------
+FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime-base
 WORKDIR /app
 
 ARG SOURCE_DATE_EPOCH=0
@@ -184,6 +189,9 @@ RUN cd /app/yarn-project && \
 ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001
 ENV OXIDE_TEE_VSOCK_LISTEN_PORT=5000
+
+# ---------- Stage 4: runtime (deploy-stamped) ----------
+FROM runtime-base AS runtime
 
 # Bridge context — REQUIRED. Baked into the EIF at build time so it ends up inside PCR0;
 # the enclave reads these at boot to construct the BridgeContext it generates keys against.

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Build the oxide-tee enclave EIF and capture its measurements.
 # Run from any directory; resolves the repo root from the script location.
+#
+# --base-only builds just the source-only runtime-base stage into the buildx cache and exits.
+# It needs no portal context, so `oxide build` runs it before any contracts exist; the full
+# deploy-time build then cache-hits stages 1–3 and only computes the trailing portal layers.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,12 +13,17 @@ IMAGE_TAG="oxide-tee-enclave:latest"
 EIF_PATH="${SCRIPT_DIR}/oxide-tee.eif"
 MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 
-# Portal context is baked into PCR0 — must be supplied via env, no defaults.
-# Names match scripts/.env so the operator can `source scripts/.env` and run this directly.
-: "${PORTAL_ADDRESS:?PORTAL_ADDRESS is required (e.g. 0xabc...)}"
-: "${L1_CHAIN_ID:?L1_CHAIN_ID is required (e.g. 11155111)}"
-: "${L2_TOKEN_ADDRESS:?L2_TOKEN_ADDRESS is required (AztecAddress hex)}"
-: "${ROLLUP_VERSION:?ROLLUP_VERSION is required}"
+BASE_ONLY=false
+[ "${1:-}" != "--base-only" ] || BASE_ONLY=true
+
+if [ "$BASE_ONLY" = false ]; then
+  # Portal context is baked into PCR0 — must be supplied via env, no defaults.
+  # Names match scripts/.env so the operator can `source scripts/.env` and run this directly.
+  : "${PORTAL_ADDRESS:?PORTAL_ADDRESS is required (e.g. 0xabc...)}"
+  : "${L1_CHAIN_ID:?L1_CHAIN_ID is required (e.g. 11155111)}"
+  : "${L2_TOKEN_ADDRESS:?L2_TOKEN_ADDRESS is required (AztecAddress hex)}"
+  : "${ROLLUP_VERSION:?ROLLUP_VERSION is required}"
+fi
 
 # The exporter rewrites build-layer file mtimes to SOURCE_DATE_EPOCH (rewrite-timestamp below).
 # The rewrite only clamps timestamps newer than the epoch, so any epoch > 0 preserves
@@ -27,6 +36,23 @@ SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 BUILDER_NAME=oxide-tee-builder
 docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
     || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null
+
+if [ "$BASE_ONLY" = true ]; then
+  # No -t and no --output: the result only has to land in the builder's cache. SOURCE_DATE_EPOCH
+  # must match the full build's value or the cache keys diverge and the pre-warm buys nothing.
+  echo "Building oxide-tee runtime-base into the buildx cache (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
+  docker buildx build \
+      --builder "${BUILDER_NAME}" \
+      --platform "${OXIDE_IMAGE_PLATFORM:-linux/amd64}" \
+      --secret "id=github_packages_token,env=GITHUB_PACKAGES_TOKEN" \
+      --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+      --provenance=false --sbom=false \
+      --target runtime-base \
+      -f "${SCRIPT_DIR}/Dockerfile" \
+      "${REPO_ROOT}"
+  echo "runtime-base cached."
+  exit 0
+fi
 
 echo "Building oxide-tee Docker image (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
 echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
