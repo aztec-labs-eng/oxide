@@ -5,7 +5,14 @@ import type { IncomingMessage } from 'node:http';
 import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
 
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
-import { type GatewayDeps, type RunningGateway, decodeNameHash, parseRequest, startGateway } from './gateway.js';
+import {
+  type GatewayDeps,
+  type RunningGateway,
+  decodeNameHash,
+  parseRequest,
+  redactInfuraKeys,
+  startGateway,
+} from './gateway.js';
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
 
@@ -71,6 +78,21 @@ describe('decodeNameHash', () => {
 
   it('throws on junk calldata', () => {
     expect(() => decodeNameHash('0xdeadbeef')).toThrow();
+  });
+});
+
+describe('redactInfuraKeys', () => {
+  it('redacts every URL-shaped token mentioning infura and leaves other text alone', () => {
+    const msg =
+      'first https://mainnet.infura.io/v3/0123456789abcdefABCDEF0123456789 then ' +
+      'wss://sepolia.INFURA.io/ws/v3/whatever?secret=x done';
+    expect(redactInfuraKeys(msg)).toBe('first <infura-url> then <infura-url> done');
+    expect(redactInfuraKeys('name not registered: 0xdeadbeef')).toBe('name not registered: 0xdeadbeef');
+  });
+
+  it('leaves prose that merely mentions infura untouched', () => {
+    expect(redactInfuraKeys('Infura returned 429, retry later')).toBe('Infura returned 429, retry later');
+    expect(redactInfuraKeys('rate limited by infura.')).toBe('rate limited by infura.');
   });
 });
 
@@ -160,6 +182,26 @@ describe('gateway HTTP round-trip', () => {
 
       const put = await fetch(t.url, { method: 'PUT' });
       expect(put.status).toBe(405);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {
+    // A viem transport error carries the full RPC URL; the key must come out, the rest must survive so users can
+    // report what actually failed.
+    const key = 'aaaabbbbccccddddeeeeffff00001111';
+    const t = await startStubbedGateway({
+      cursor: CURSOR,
+      resolve: () =>
+        Promise.reject(new Error(`HTTP request failed.\nStatus: 429\nURL: https://mainnet.infura.io/v3/${key}`)),
+    });
+    try {
+      const res = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      expect(res.status).toBe(500);
+      const body = await res.text();
+      expect(body).not.toContain(key);
+      expect((JSON.parse(body) as { message: string }).message).toContain('Status: 429\nURL: <infura-url>');
     } finally {
       await t.gateway.close();
     }

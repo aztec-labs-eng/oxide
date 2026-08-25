@@ -102,6 +102,21 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
   return 'internal_error';
 }
 
+// Candidate tokens: any whitespace-delimited token that mentions infura — deliberately coarse so no key format,
+// subdomain, path, or query-param variant slips through. The replace callback keeps non-URL prose.
+const INFURA_TOKEN_RE = /\S*infura\S*/gi;
+
+/**
+ * Redacts anything that looks like an Infura URL from a message before it goes into a client-visible error body. A
+ * viem transport error formats the full RPC URL, key included, and viem's own sanitizer (wevm/viem#4564) strips only
+ * basic-auth credentials, not path-embedded keys. Only URL-shaped tokens (containing a path separator) are redacted;
+ * prose that merely says "infura" stays, so client errors remain specific enough for users to report. The key is the
+ * only leakable secret the resolver holds, so this redaction only targets Infura URLs.
+ */
+export function redactInfuraKeys(message: string): string {
+  return message.replace(INFURA_TOKEN_RE, token => (token.includes('/') ? '<infura-url>' : token));
+}
+
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
 export function decodeNameHash(callData: Hex): Hex {
   const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
@@ -326,7 +341,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     if (status >= 500) {
       deps.log.error(`gateway error: ${(err as Error).message}`);
     }
-    body = { message: (err as Error).message };
+    body = { message: redactInfuraKeys((err as Error).message) };
   }
   deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
   // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
@@ -368,8 +383,9 @@ export async function startGateway(
 
   const server = createServer((req, res) => {
     void handle(deps, req, res).catch(err => {
+      log.error(`gateway error: ${(err as Error).message}`);
       try {
-        sendJson(res, 500, { message: (err as Error).message });
+        sendJson(res, 500, { message: redactInfuraKeys((err as Error).message) });
       } catch {
         // response already sent
       }
