@@ -32,4 +32,4 @@ echo "== 6/6  Build @oxide/scripts + its workspace deps =="
 (cd yarn-project && yarn workspaces foreach -Rt --from '@oxide/scripts' run build)
 
 echo
-echo "Build complete. Artifacts ready for: oxide protocol deploy (portal-contracts … publish-version) and service image builds."
+echo "Build complete. Host artifacts ready; \`oxide build\` builds the container images next."

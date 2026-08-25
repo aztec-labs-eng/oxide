@@ -52,7 +52,7 @@ Order, and what repeats:
 
 Commands:
 
-  oxide build            [--check]                 (takes no --env)
+  oxide build            [--check] [--host-only|--images-only] [--only <image,…>]   (takes no --env)
   oxide config environment --env <e> --json
   oxide config terraform   --env <e> --tree <tree> --json
   oxide prerequisites check     --env <e> [--json]
@@ -249,8 +249,12 @@ exec_cli() {
     # Record what that produced. The cold start has to build from bash, before any TypeScript exists
     # to record it — without this the deploy that triggered the build fails its own artifacts check.
     node "$cli" build --record
-    # `oxide build` on a cold checkout is already done: the build above is the one it would run.
-    [ "${1:-}" != "build" ] || exit 0
+    # `oxide build` on a cold checkout: the host half is the build above; only the images remain.
+    if [ "${1:-}" = "build" ]; then
+      shift
+      case " $* " in *" --host-only "* | *" --record "*) exit 0 ;; esac
+      exec node "$cli" build --images-only "$@"
+    fi
   fi
   exec node "$cli" "$@"
 }
