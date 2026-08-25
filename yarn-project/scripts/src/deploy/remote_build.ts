@@ -43,6 +43,9 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
     ...(profile.requiresRelayer ? ([['relayer', await resolver.ecrRelayerUri()]] as [string, string][]) : []),
   ];
 
+  // world pre provisions the profile and publishes its name; an explicit env value overrides.
+  const instanceProfile = process.env.OXIDE_BUILDER_INSTANCE_PROFILE ?? (await shared.builderInstanceProfile());
+
   const result = spawnSync('bash', [REMOTE_SCRIPT], {
     stdio: 'inherit',
     env: {
@@ -51,6 +54,7 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
       GIT_SHA: current.commit,
       EXPECTED_DIGEST: current.digest,
       IMAGES_SPEC: images.map(([name, uri]) => `${name}=${uri}`).join(','),
+      OXIDE_BUILDER_INSTANCE_PROFILE: instanceProfile,
     },
   });
   if (result.status !== 0) {

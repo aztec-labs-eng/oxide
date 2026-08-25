@@ -1,6 +1,6 @@
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
-import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 
 import type { ChildApproval } from './child_command.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
@@ -303,7 +303,7 @@ const DESTROY_ORDER: readonly (readonly [command: string, what: string])[] = [
   ['relayer bootstrap destroy', 'the relayer tree'],
   ['resolver bootstrap destroy', 'the resolver tree'],
   ['protocol bootstrap destroy', 'the protocol tree'],
-  ['world bootstrap destroy --only pre', 'the world pre root: deploy ledger and CI plan identity'],
+  ['world bootstrap destroy --only pre', 'the world pre root: deploy ledger, CI plan identity, builder identity'],
 ];
 
 export interface DestroyStep {

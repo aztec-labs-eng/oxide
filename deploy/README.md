@@ -64,12 +64,14 @@ shutdown fuse self-terminates a leaked builder). The local half of a laptop depl
 `oxide build --host-only` for the host artifacts and `oxide build --images-only --only tee-base` for
 the enclave cache warm.
 
-`OXIDE_BUILDER_INSTANCE_PROFILE` must name a pre-provisioned instance profile whose role allows: the
-SSM managed-instance core policy, `ssm:GetParameter` on `/oxide/<env>/builder/*` (the token handoff),
-ECR auth + push to the image repos, and CloudWatch Logs delivery for `/aws/ssm/AWS-RunShellScript`.
-The caller needs `ec2:RunInstances`/`TerminateInstances`, `iam:PassRole` on that role, the token
-parameter put/delete, and read on the SSM log group. Instance type, AMI, disk, spot, and timeout are
-tunable through `OXIDE_BUILDER_*` variables (see `build/remote-build.sh`).
+The builder's instance profile (`oxide-builder-<env>`) is provisioned by the world `pre` root, which
+publishes its name at the `shared/builder/instance-profile-name` parameter; setting
+`OXIDE_BUILDER_INSTANCE_PROFILE` overrides it. The role allows: the SSM managed-instance core policy,
+`ssm:GetParameter` on `/oxide/<env>/builder/*` (the token handoff), ECR push to the `oxide-*-<env>`
+repos, and CloudWatch Logs delivery for `/aws/ssm/*`. The caller needs
+`ec2:RunInstances`/`TerminateInstances`, `iam:PassRole` on that role, the token parameter put/delete,
+and read on the SSM log group. Instance type, AMI, disk, spot, and timeout are tunable through
+`OXIDE_BUILDER_*` variables (see `build/remote-build.sh`).
 
 ## Terraform runners
 

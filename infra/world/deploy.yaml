@@ -1,7 +1,7 @@
 schema_version: 1
 
 # The world tree holds what spans deployables within one environment. `pre` is the substrate no
-# deployable owns (deploy ledger, CI plan identity) and applies before the protocol, relayer and
+# deployable owns (deploy ledger, CI plan identity, builder identity) and applies before the protocol, relayer and
 # resolver bootstraps. `post` joins the deployables (resolver-VPC peering, OTel collector, env alarms
 # topic) and applies after them — it reads their SSM outputs and fails with a pointed error when one
 # is missing. Run one root at a time with `--only pre` / `--only post`. Destroy inverts the order:
