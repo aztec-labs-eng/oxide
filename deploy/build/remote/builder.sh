@@ -26,6 +26,14 @@ apt-get install -yq docker.io docker-buildx git curl jq ca-certificates build-es
 systemctl enable --now docker
 export DOCKER_BUILDKIT=1
 
+# `oxide` resolves infra/environments.yaml before dispatching any command. Ubuntu's `yq` package is
+# the incompatible Python wrapper, so install the pinned Go implementation the resolver expects.
+YQ_VERSION=v4.45.4
+curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
+  -o /usr/local/bin/yq
+chmod 0755 /usr/local/bin/yq
+yq --version
+
 # Ubuntu server ships no aws CLI, and the token read + every ECR push below need one.
 curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
 unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install >/dev/null && rm -rf /tmp/aws /tmp/awscliv2.zip
@@ -63,6 +71,9 @@ git init -q oxide && cd oxide
 git remote add origin "$REPO_HTTPS_URL"
 git fetch -q --depth 1 origin "$GIT_SHA"
 git checkout -q FETCH_HEAD
+
+# Fail explicitly if the cold builder ever loses a prerequisite needed before the build starts.
+yq -e -o=json '.' infra/environments.yaml | jq -e . >/dev/null
 
 IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
 image_names=()
