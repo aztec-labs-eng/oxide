@@ -98,6 +98,10 @@ async function publishCommand(argv: readonly string[]): Promise<void> {
   await publishDeployment({ env, version });
 }
 
+function paint(code: number, value: string): string {
+  return process.stdout.isTTY && process.env.NO_COLOR === undefined ? `\x1b[${code}m${value}\x1b[0m` : value;
+}
+
 async function plan(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = parseStringFlag(argv, 'version');
@@ -120,7 +124,7 @@ async function plan(argv: readonly string[]): Promise<void> {
   for (const { node, depth: d } of ordered) {
     if (d !== depth) {
       depth = d;
-      process.stdout.write(`\n── wave ${d} ──\n`);
+      process.stdout.write(paint(36, `\n── wave ${d} ──\n`));
     }
     const pending = pendingByNode.get(node.id);
     if (pending) {
@@ -135,16 +139,19 @@ async function plan(argv: readonly string[]): Promise<void> {
       : node.perVersion && !version
         ? 'skipped'
         : 'unchecked';
-    process.stdout.write(`  ${state.padEnd(9)} ${node.id.padEnd(26)} ${node.commandFor(env, version)}\n`);
+    const stateColor = state === 'BLOCKED' ? 31 : state === 'ready' ? 32 : state === 'skipped' ? 2 : 33;
+    process.stdout.write(
+      `  ${paint(stateColor, state.padEnd(9))} ${node.id.padEnd(26)} ${node.commandFor(env, version)}\n`,
+    );
     for (const line of formatPreconditionResults(checks ?? [])) {
       process.stdout.write(`    ${line.trim()}\n`);
     }
   }
 
   const blocked = results.filter(r => r.status === 'failed');
-  process.stdout.write(
-    `\n${ordered.length} nodes, ${results.length} preconditions checked, ${blocked.length} blocking.\n`,
-  );
+  const summary = `\n${ordered.length} nodes, ${results.length} preconditions checked, ${blocked.length} blocking.\n`;
+  process.stdout.write(paint(blocked.length > 0 ? 31 : 32, summary));
+  process.exitCode = blocked.length > 0 ? 1 : 0;
   if (!version) {
     process.stdout.write('Pass --version to check the per-release nodes too.\n');
   }

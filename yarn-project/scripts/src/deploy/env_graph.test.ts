@@ -165,6 +165,7 @@ describe('the environment graph', () => {
   it('checks ENS for dev resolver apply, but not for staging', () => {
     const resolverApply = ENV_GRAPH.find(n => n.id === 'resolver:apply')!;
     const names = (env: 'dev' | 'staging') => resolverApply.preconditions!({ env }).map(check => check.name);
+    expect(names('staging')).toContain('resolver-liveness-consistent');
     expect(names('dev')).toContain('ens-domain-seeded');
     expect(names('staging')).not.toContain('ens-domain-seeded');
   });

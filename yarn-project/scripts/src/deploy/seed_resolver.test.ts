@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { resolverSeedPlan, seedResolver } from './seed_resolver.js';
+import { parseResolverSeedArgs, resolverSeedPlan, seedResolver } from './seed_resolver.js';
 
 const REGISTRY = '0x1111111111111111111111111111111111111111';
 
@@ -102,32 +102,54 @@ describe('resolverSeedPlan', () => {
   });
 });
 
+describe('parseResolverSeedArgs', () => {
+  it('ignores blank optional env-file values for staging', () => {
+    const previous = {
+      AZTEC_NODE_URL: process.env.AZTEC_NODE_URL,
+      ENS_DOMAIN: process.env.ENS_DOMAIN,
+      ENS_REGISTRY: process.env.ENS_REGISTRY,
+      ENS_VERSION: process.env.ENS_VERSION,
+    };
+    process.env.AZTEC_NODE_URL = 'https://aztec.example';
+    process.env.ENS_DOMAIN = '';
+    process.env.ENS_REGISTRY = '';
+    process.env.ENS_VERSION = '';
+    try {
+      expect(parseResolverSeedArgs(['--env', 'staging'])).toMatchObject({
+        aztecNodeUrl: 'https://aztec.example',
+        ensDomain: undefined,
+        ensRegistry: undefined,
+        ensVersion: undefined,
+      });
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+});
+
 describe('seedResolver', () => {
   it('plans without writing SSM', async () => {
     const writes: string[] = [];
-    await seedResolver(
-      [
-        '--env',
-        'staging',
-        '--aztec-node-url',
-        'https://aztec.example',
-        '--plan',
-      ],
-      {
-        getAztecNodeUrl: () => Promise.resolve(undefined),
-        getEnsDomain: () => Promise.resolve(undefined),
-        getEnsRegistry: () => Promise.resolve(undefined),
-        getEnsVersion: () => Promise.resolve(undefined),
-        writeAztecNodeUrl: url => {
-          writes.push(url);
-          return Promise.resolve();
-        },
-        writeEnsConfig: (...values) => {
-          writes.push(...values);
-          return Promise.resolve();
-        },
+    await seedResolver(['--env', 'staging', '--aztec-node-url', 'https://aztec.example', '--plan'], {
+      getAztecNodeUrl: () => Promise.resolve(undefined),
+      getEnsDomain: () => Promise.resolve(undefined),
+      getEnsRegistry: () => Promise.resolve(undefined),
+      getEnsVersion: () => Promise.resolve(undefined),
+      writeAztecNodeUrl: url => {
+        writes.push(url);
+        return Promise.resolve();
       },
-    );
+      writeEnsConfig: (...values) => {
+        writes.push(...values);
+        return Promise.resolve();
+      },
+    });
     expect(writes).toEqual([]);
   });
 });

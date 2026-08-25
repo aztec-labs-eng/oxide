@@ -9,6 +9,7 @@ import { applyResolverServicesStack, destroyResolverServicesStack } from '../lib
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
+import { healResolverLivenessForApply, preconditions as resolverLivenessPreconditions } from './resolver_liveness.js';
 import { seedResolver } from './seed_resolver.js';
 import { preconditions as ensPreconditions, run as ensStep } from './steps/ens.js';
 import { preconditions as cutoverPreconditions, run as resolverCutover } from './steps/resolver_cutover.js';
@@ -38,6 +39,11 @@ async function runApplyStep(step: ApplyStep, env: Env, force: boolean, state: Re
       await resolverSignupStep({ env, force });
       break;
     case 'services': {
+      const healed = await healResolverLivenessForApply(state);
+      if (healed) {
+        log(`WARNING: ${healed}`);
+        log('Cleared orphaned resolver liveness; applying services as a cold environment.');
+      }
       const staged = await applyResolverServicesStack(state, { force });
       await state.writeStagedServices(staged);
       const live = await state.getLiveVersion();
@@ -83,7 +89,10 @@ function preconditionsFor(steps: readonly ApplyStep[], env: Env): StepPreconditi
     if (step === 'sipa-broadcaster') {
       return [{ step, preconditions: broadcasterPreconditions({ env }) }];
     }
-    return step === 'resolver-record' ? [{ step, preconditions: signupPreconditions({ env }) }] : [];
+    if (step === 'resolver-record') {
+      return [{ step, preconditions: signupPreconditions({ env }) }];
+    }
+    return step === 'services' ? [{ step, preconditions: resolverLivenessPreconditions({ env }) }] : [];
   });
 }
 

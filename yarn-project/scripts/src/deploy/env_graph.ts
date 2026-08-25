@@ -4,6 +4,7 @@ import type { Env } from '@oxide/deploy-lib/state.js';
 
 import type { ChildApproval } from './child_command.js';
 import { preconditions as remoteBuildPreconditions } from './remote_build.js';
+import { preconditions as resolverLivenessPreconditions } from './resolver_liveness.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
 import { preconditions as ensPreconditions } from './steps/ens.js';
 import { preconditions as registerPreconditions } from './steps/fleet_launch.js';
@@ -19,6 +20,7 @@ import { preconditions as broadcasterPreconditions } from './steps/sipa_broadcas
 export type Preconditions = (opts: { env: Env; version?: string }) => Precondition[];
 
 const resolverApply: Preconditions = ({ env }) => [
+  ...resolverLivenessPreconditions({ env }),
   ...(profileFor(env).doesEns ? ensPreconditions({ env }) : []),
   ...broadcasterPreconditions({ env }),
   ...signupPreconditions({ env }),

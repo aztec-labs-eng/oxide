@@ -77,15 +77,16 @@ esac
     const body = JSON.parse(result.stdout) as {
       schema_version: number;
       ready: boolean;
-      components: { status: string }[];
+      components: { id: string; status: string; detail?: string }[];
     };
     expect(body.schema_version).toBe(1);
     expect(body.ready).toBe(true);
     expect(body.components.every(component => component.status === 'OK')).toBe(true);
-    expect(readFileSync(log, 'utf8')).not.toMatch(/\b(create|put|delete|change|update)-/);
-    expect(readFileSync(log, 'utf8')).toContain(
-      'dig @1.1.1.1 +short NS staging.flocker.aztec-labs.com',
+    expect(body.components.find(component => component.id === 'aws.caller_operator')?.detail).toBe(
+      'caller normalizes to a declared operator',
     );
+    expect(readFileSync(log, 'utf8')).not.toMatch(/\b(create|put|delete|change|update)-/);
+    expect(readFileSync(log, 'utf8')).toContain('dig @1.1.1.1 +short NS staging.flocker.aztec-labs.com');
   });
 
   it('treats account mismatch as fatal and performs no cross-account inventory', () => {

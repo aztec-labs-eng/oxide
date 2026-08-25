@@ -34,13 +34,17 @@ export interface ResolverSeedPlan {
   writeEns: boolean;
 }
 
+function envValue(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
 export function parseResolverSeedArgs(argv: readonly string[]): ResolverSeedArgs {
   return {
     env: parseEnvFlag(argv),
-    aztecNodeUrl: parseStringFlag(argv, 'aztec-node-url') ?? process.env.AZTEC_NODE_URL,
-    ensDomain: parseStringFlag(argv, 'ens-domain') ?? process.env.ENS_DOMAIN,
-    ensRegistry: parseStringFlag(argv, 'ens-registry') ?? process.env.ENS_REGISTRY,
-    ensVersion: parseStringFlag(argv, 'ens-version') ?? process.env.ENS_VERSION,
+    aztecNodeUrl: parseStringFlag(argv, 'aztec-node-url') ?? envValue('AZTEC_NODE_URL'),
+    ensDomain: parseStringFlag(argv, 'ens-domain') ?? envValue('ENS_DOMAIN'),
+    ensRegistry: parseStringFlag(argv, 'ens-registry') ?? envValue('ENS_REGISTRY'),
+    ensVersion: parseStringFlag(argv, 'ens-version') ?? envValue('ENS_VERSION'),
     force: argv.includes('--force'),
     plan: argv.includes('--plan'),
   };

@@ -92,16 +92,16 @@ oxide::check_operators_into_results() {
   fi
 }
 
-oxide::caller_role_arn() {
+oxide::role_identity() {
   local arn="$1"
   case "$arn" in
     arn:aws:sts::*:assumed-role/*/*)
       local account resource="${arn#*:assumed-role/}"
       account="$(cut -d: -f5 <<<"$arn")"
       resource="${resource%/*}"
-      printf 'arn:aws:iam::%s:role/%s' "$account" "$resource"
+      printf '%s:%s' "$account" "${resource##*/}"
       ;;
-    arn:aws:iam::*:role/*) printf '%s' "$arn" ;;
+    arn:aws:iam::*:role/*) printf '%s:%s' "$(cut -d: -f5 <<<"$arn")" "${arn##*/}" ;;
     *) printf '%s' "$arn" ;;
   esac
 }
@@ -138,8 +138,8 @@ oxide::prerequisites_check_into_results() {
 
   oxide::check_operators_into_results
   local normalized_caller
-  normalized_caller="$(oxide::caller_role_arn "$caller_arn")"
-  if jq -e --arg arn "$normalized_caller" 'index($arn) != null' <<<"$OXIDE_OPERATORS" >/dev/null; then
+  normalized_caller="$(oxide::role_identity "$caller_arn")"
+  if jq -e --arg identity "$normalized_caller" 'any(.[]; (split(":")[4] + ":" + split("/")[-1]) == $identity)' <<<"$OXIDE_OPERATORS" >/dev/null; then
     oxide::result aws.caller_operator OK "caller normalizes to a declared operator"
   else
     oxide::result aws.caller_operator OK "informational warning: caller is not a declared operator"
