@@ -65,27 +65,29 @@ export function decodeRegistrationRecord(intentData: Hex): RegistrationRecord {
 export interface RegistrationProofs {
   consentSig: Hex;
   domainAuth: DomainAuthArg;
+  feeWaiver: DomainAuthArg;
 }
 
-const REGISTRATION_PROOFS_ABI = [
-  { type: 'bytes' },
-  {
-    type: 'tuple',
-    components: [
-      { name: 'nonce', type: 'uint256' },
-      { name: 'deadline', type: 'uint256' },
-      { name: 'signature', type: 'bytes' },
-    ],
-  },
-] as const;
+export const EMPTY_FEE_WAIVER: DomainAuthArg = { nonce: 0n, deadline: 0n, signature: '0x' };
+
+const NONCED_SIGNATURE_ABI = {
+  type: 'tuple',
+  components: [
+    { name: 'nonce', type: 'uint256' },
+    { name: 'deadline', type: 'uint256' },
+    { name: 'signature', type: 'bytes' },
+  ],
+} as const;
+
+const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, NONCED_SIGNATURE_ABI, NONCED_SIGNATURE_ABI] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
-  return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [proofs.consentSig, proofs.domainAuth]);
+  return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [proofs.consentSig, proofs.domainAuth, proofs.feeWaiver]);
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, domainAuth] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
-  return { consentSig, domainAuth } as RegistrationProofs;
+  const [consentSig, domainAuth, feeWaiver] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
+  return { consentSig, domainAuth, feeWaiver } as RegistrationProofs;
 }
 
 export function registrationConsentDigest(registrationData: Hex, chainId: bigint, registry: Address): Hex {

@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
 import {
+  EMPTY_FEE_WAIVER,
   type RegistrationProofs,
   type RegistrationRecord,
   decodeIntentPayload,
@@ -31,7 +32,14 @@ const RECORD: RegistrationRecord = {
 const PROOFS: RegistrationProofs = {
   consentSig: `0x${'cd'.repeat(65)}`,
   domainAuth: { nonce: 7n, deadline: 111n, signature: `0x${'ef'.repeat(65)}` },
+  feeWaiver: { nonce: 9n, deadline: 222n, signature: `0x${'ab'.repeat(65)}` },
 };
+
+const PROOFS_WITHOUT_WAIVER: RegistrationProofs = { ...PROOFS, feeWaiver: EMPTY_FEE_WAIVER };
+
+function byteLength(hex: Hex): number {
+  return (hex.length - 2) / 2;
+}
 
 describe('intent codec', () => {
   test('deposit intent payload round-trips through the generic frame', () => {
@@ -55,6 +63,21 @@ describe('intent codec', () => {
   test('registration proofs round-trip', () => {
     const proofs = encodeRegistrationProofs(PROOFS);
     expect(decodeRegistrationProofs(proofs)).toEqual(PROOFS);
+  });
+
+  test('registration proofs are 672 bytes with a signed waiver and 576 without', () => {
+    expect(byteLength(encodeRegistrationProofs(PROOFS))).toBe(672);
+    expect(byteLength(encodeRegistrationProofs(PROOFS_WITHOUT_WAIVER))).toBe(576);
+  });
+
+  test('an empty fee waiver round-trips as absent rather than as a signature', () => {
+    const proofs = encodeRegistrationProofs(PROOFS_WITHOUT_WAIVER);
+    expect(decodeRegistrationProofs(proofs).feeWaiver).toEqual(EMPTY_FEE_WAIVER);
+  });
+
+  test('registration intent payload is 1120 bytes at its worst case', () => {
+    const payload = encodeIntentPayload(encodeRegistrationRecord(RECORD), encodeRegistrationProofs(PROOFS));
+    expect(byteLength(payload)).toBe(1120);
   });
 
   test('registration intent payload round-trips through the generic frame', () => {

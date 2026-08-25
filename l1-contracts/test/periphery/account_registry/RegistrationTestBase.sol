@@ -6,6 +6,7 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {RegistrationTerms} from "@periphery/RegistrationTerms.sol";
 import {DomainAuth, IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
+import {FeeWaiver} from "@periphery/interfaces/IRegistrationTerms.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -20,6 +21,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
+  bytes32 internal constant FEE_WAIVER_TYPEHASH =
+    keccak256("FeeWaiver(bytes32 nameHash,address owner,uint256 nonce,uint256 deadline)");
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
@@ -155,18 +158,62 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     underlying.mint(address(sipa), amount);
   }
 
-  function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth) internal pure returns (bytes memory) {
-    return abi.encode(consentSig, domainAuth);
+  function _noWaiver() internal pure returns (FeeWaiver memory) {
+    return FeeWaiver({nonce: 0, deadline: 0, signature: ""});
+  }
+
+  function _termsDomainSeparator() internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(
+        EIP712_DOMAIN_TYPEHASH,
+        keccak256(bytes("Oxide RegistrationTerms")),
+        keccak256(bytes("1")),
+        block.chainid,
+        address(registrationTerms)
+      )
+    );
+  }
+
+  function _waiver(bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (FeeWaiver memory)
+  {
+    return _waiverSignedBy(regDomainOwnerKey, nameHash, owner, nonce, deadline);
+  }
+
+  function _waiverSignedBy(uint256 signerKey, bytes32 nameHash, address owner, uint256 nonce, uint256 deadline)
+    internal
+    view
+    returns (FeeWaiver memory)
+  {
+    bytes32 structHash = keccak256(abi.encode(FEE_WAIVER_TYPEHASH, nameHash, owner, nonce, deadline));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _termsDomainSeparator(), structHash));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, digest);
+    return FeeWaiver({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+  }
+
+  function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth, FeeWaiver memory feeWaiver)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encode(consentSig, domainAuth, feeWaiver);
   }
 
   function _sweepRegistration(
     SIPABase sipa,
     bytes memory registrationData,
     bytes memory consentSig,
-    DomainAuth memory domainAuth
+    DomainAuth memory domainAuth,
+    FeeWaiver memory feeWaiver
   ) internal {
     sipa.sweep(
-      address(underlying), relayer, address(depositSubsidyManager), registrationData, _regProofs(consentSig, domainAuth)
+      address(underlying),
+      relayer,
+      address(depositSubsidyManager),
+      registrationData,
+      _regProofs(consentSig, domainAuth, feeWaiver)
     );
   }
 }

@@ -200,6 +200,7 @@ export {
 } from './paymaster.js';
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export {
+  EMPTY_FEE_WAIVER,
   decodeIntentPayload,
   decodeRegistrationProofs,
   decodeRegistrationRecord,

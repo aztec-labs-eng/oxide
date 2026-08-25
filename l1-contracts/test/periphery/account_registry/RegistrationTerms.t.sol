@@ -19,7 +19,9 @@ contract RegistrationTermsTest is RegistrationTestBase {
 
   function _proofs(bytes memory registrationData) internal returns (bytes memory) {
     return _regProofs(
-      _consentSig(bootstrapKey, registrationData), _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline())
+      _consentSig(bootstrapKey, registrationData),
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noWaiver()
     );
   }
 
@@ -107,7 +109,8 @@ contract RegistrationTermsTest is RegistrationTestBase {
       sipa,
       registrationData,
       _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline())
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noWaiver()
     );
   }
 
@@ -122,7 +125,8 @@ contract RegistrationTermsTest is RegistrationTestBase {
       sipa,
       registrationData,
       _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline())
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noWaiver()
     );
   }
 
@@ -138,7 +142,8 @@ contract RegistrationTermsTest is RegistrationTestBase {
       sipa,
       registrationData,
       _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline())
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noWaiver()
     );
   }
 
@@ -162,7 +167,8 @@ contract RegistrationTermsTest is RegistrationTestBase {
       sipa,
       registrationData,
       _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline())
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noWaiver()
     );
   }
 }

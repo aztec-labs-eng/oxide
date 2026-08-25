@@ -97,6 +97,9 @@ library Errors {
   error RegistrationTerms__FeeTokenMismatch(address token, address feeToken);
   error RegistrationTerms__BalanceBelowFloor(uint256 balance, uint256 required);
   error RegistrationTerms__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
+  error RegistrationTerms__WaiverExpired();
+  error RegistrationTerms__WaiverNonceAlreadyUsed();
+  error RegistrationTerms__InvalidWaiverSignature();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

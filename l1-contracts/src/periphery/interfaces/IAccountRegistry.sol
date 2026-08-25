@@ -8,6 +8,8 @@ struct DomainAuth {
 }
 
 interface IAccountRegistry {
+  function domainOwner() external view returns (address);
+
   function registrationTerms() external view returns (address);
 
   function writeRegistration(

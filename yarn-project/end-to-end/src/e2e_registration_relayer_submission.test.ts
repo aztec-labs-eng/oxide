@@ -12,6 +12,7 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
+  EMPTY_FEE_WAIVER,
   MockVerifierAbi,
   MockVerifierBytecode,
   OxideAccountFactoryAbi,
@@ -237,7 +238,7 @@ describe('e2e_registration_relayer_submission', () => {
             }),
           ),
         };
-        const proofs = encodeRegistrationProofs({ consentSig, domainAuth });
+        const proofs = encodeRegistrationProofs({ consentSig, domainAuth, feeWaiver: EMPTY_FEE_WAIVER });
 
         const intentHash = keccak256(registrationData);
         const intentHashBig = BigInt(intentHash);
