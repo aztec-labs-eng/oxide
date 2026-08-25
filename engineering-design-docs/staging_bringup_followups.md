@@ -99,6 +99,85 @@ Terraform's AWS provider reports `health_check_custom_config.failure_threshold` 
 always fixed to one. Remove the argument before the provider's next major version removes the schema
 field.
 
+### Reconcile protected resources before an ephemeral destroy
+
+Staging was created while its lifecycle was non-ephemeral, then changed to `ephemeral: true` immediately
+before teardown. Terraform destroy uses the attributes already recorded on each remote resource; it
+does not first apply the new lifecycle settings. The destroy runner therefore needs a pre-destroy
+reconciliation phase, or a clear migration command, for mutable safety controls: ECR `force_delete`,
+versioned S3 `force_destroy`, RDS deletion protection/final-snapshot policy, DynamoDB deletion
+protection, Secrets Manager recovery windows, and KMS deletion windows. A newly created staging
+environment with the current profile receives the ephemeral values, but an existing environment that
+changes profile does not.
+
+The preferred experiment for a future lifecycle transition is to apply the existing roots once under
+the ephemeral profile, confirm that only destroy-safety attributes change, and only then run destroy.
+This should be a deliberate migration operation rather than an unrestricted full environment apply:
+some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
+not be rerun merely to prepare teardown.
+
+### Reclaim Lambda VPC ENIs before destroying resolver networking
+
+AWS removed the resolver gateway Lambda before releasing its four VPC ENIs, leaving the resolver
+security group in use. The destroy runner should wait visibly for Lambda ENI reclamation and, when an
+ENI is `available` and unambiguously belongs to the deleted staging function, delete it before retrying
+the security group. It must resolve exact IDs and tags/descriptions so unrelated workloads such as
+Gantry are never touched.
+
+### Make environment destroy resumable
+
+Every retry after a late failure reran all earlier, already-empty roots because `env destroy` has no
+resume/`--from` mechanism. Add per-root checkpointing or a destroy-side `--from`, and avoid passing the
+full environment tfvars object to roots that do not declare those variables; the resulting warning
+flood hides the useful progress and failure lines.
+
+The final retry also failed before reaching the remaining `world pre` root because the already-destroyed
+resolver step required `/oxide/staging/l1/chain-id`. A destroy step must treat absent state/handles as
+already complete; otherwise recovery requires invoking the remaining Terraform root directly.
+
+## Manual requirements observed during the 2026-08-25 teardown
+
+These were recovery actions required for this particular first staging deployment. They are not meant
+to become standing runbook steps. No broad account cleanup was used: every mutation targeted an exact
+Oxide staging resource, and Gantry resources and the shared GitHub OIDC provider were left untouched.
+
+- **Cloud Map deregistration:** deregistered instance `i-08df8721af9833561` from service
+  `srv-4dcqbxdi2tmc7pga`. Version Terraform attempted to delete a service that still contained its
+  fleet instance; teardown ordering must deregister instances first.
+- **Relayer ECR cleanup:** force-deleted `oxide-relayer-staging`. The repository contained an image and
+  retained `force_delete=false` from the old non-ephemeral profile.
+- **Resolver database cleanup:** disabled deletion protection on `oxide-resolver-db-staging`, then
+  deleted it without a final snapshot and with automated-backup deletion. Its old state retained
+  `deletion_protection=true` and `skip_final_snapshot=false`.
+- **Resolver Lambda ENI cleanup:** after the gateway function was gone, deleted available ENIs
+  `eni-07876f585298a5a55`, `eni-089bd6b51cab7f867`, `eni-03df55dc47b259309`, and
+  `eni-0de793d700c592c38`. AWS's asynchronous Lambda network cleanup was still holding resolver security
+  group `sg-0b8f4e69f352ce627`.
+- **Resolver ECR cleanup:** force-deleted `oxide-account-service-staging` and
+  `oxide-resolver-service-staging`. Both contained images and retained `force_delete=false`.
+- **EIF artifact bucket cleanup:** deleted the three recorded v1 object versions from versioned bucket
+  `oxide-tee-eif-staging-936303389581` before deleting the bucket. Its old state retained
+  `force_destroy=false`, and ordinary object deletion would not remove version history.
+- **Protocol ECR cleanup:** force-deleted `oxide-tee-proxy-staging`,
+  `oxide-tee-registrar-staging`, `oxide-tee-staging`, and `oxide-tee-router-staging`. They contained
+  images and retained `force_delete=false`.
+- **Environment manifest bucket cleanup:** deleted four historical `staging.json` versions from
+  `oxide-env-manifest-staging-936303389581`. The versioned bucket retained `force_destroy=false`.
+- **Deploy-ledger cleanup:** disabled deletion protection on DynamoDB table
+  `oxide-deploy-ledger-staging` so the last environment substrate destroy could remove it. The table
+  retained protection from the old non-ephemeral profile.
+- **Final-root recovery:** invoked `world bootstrap destroy --only pre` directly after a full
+  `env destroy` retry stopped at the already-empty resolver step because `/oxide/staging/l1/chain-id`
+  no longer existed. The environment destroy sequence is not idempotent and cannot resume at a later
+  root; the direct invocation removed only the one resource remaining in that root.
+
+The relayer, resolver, and shared symmetric CMKs were consequently scheduled with their recorded
+30-day deletion windows rather than the current ephemeral profile's seven days. Likewise, the two
+Secrets Manager entries used their recorded 30-day recovery windows. This is the same profile-transition
+gap, but did not block Terraform once deletion was scheduled. Signing-key stacks were deliberately
+excluded from environment destroy; their key handles remain for controlled reuse or separate explicit
+retirement.
+
 ## In flight on `rq/build-layer`
 
 ### Stop tracking the build record
