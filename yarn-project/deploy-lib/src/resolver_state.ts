@@ -56,6 +56,12 @@ export interface StagedServices {
   accountImage: string;
 }
 
+/** Durable intent written before resolver-record mutation and cleared only after liveness persists. */
+export interface PendingCutover {
+  version: string;
+  deploymentId: string;
+}
+
 export class ResolverState {
   readonly env: Env;
   readonly config: ResolverLayerConfig;
@@ -271,6 +277,20 @@ export class ResolverState {
   writeLiveDeploymentId(deploymentId: string): Promise<unknown> {
     return this.put(this.resolverParam('live-deployment-id'), deploymentId);
   }
+  async getPendingCutover(): Promise<PendingCutover | undefined> {
+    const raw = await this.getOptional(this.resolverParam('cutover-pending'));
+    if (!raw) {
+      return undefined;
+    }
+    const pending = JSON.parse(raw) as Partial<PendingCutover>;
+    if (!pending.version || !pending.deploymentId) {
+      throw new Error(`SSM parameter ${this.resolverParam('cutover-pending')} is missing version/deploymentId`);
+    }
+    return pending as PendingCutover;
+  }
+  writePendingCutover(pending: PendingCutover): Promise<unknown> {
+    return this.put(this.resolverParam('cutover-pending'), JSON.stringify(pending));
+  }
   /** Clear the watcher/cutover marker. Missing is already-clear and therefore successful. */
   async deleteLiveVersion(): Promise<boolean> {
     try {
@@ -287,6 +307,18 @@ export class ResolverState {
   async deleteLiveDeploymentId(): Promise<boolean> {
     try {
       await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam('live-deployment-id') }));
+      return true;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return false;
+      }
+      throw err;
+    }
+  }
+  /** Clear the in-flight cutover marker. Missing is already-clear and therefore successful. */
+  async deletePendingCutover(): Promise<boolean> {
+    try {
+      await this.ssm.send(new DeleteParameterCommand({ Name: this.resolverParam('cutover-pending') }));
       return true;
     } catch (err: unknown) {
       if (isParameterNotFound(err)) {

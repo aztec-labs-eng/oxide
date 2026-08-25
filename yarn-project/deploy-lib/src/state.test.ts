@@ -11,6 +11,7 @@ import {
   ProtocolVersionState,
   isParameterNotFound,
   isSecretNotFound,
+  stagedVersionsFromParameterNames,
 } from './state.js';
 
 /**
@@ -137,7 +138,7 @@ describe('ProtocolVersionState outputs round-trip', () => {
 
   it('round-trips the aztec deployment JSON', async () => {
     const { st } = newState();
-    const aztecDeployment = { registry: '0xd', rollupVersion: '7' };
+    const aztecDeployment = { chainId: '11155111', registry: '0xd', rollupVersion: '7' };
     await st.setAztecDeployment(aztecDeployment);
     expect(await st.getAztecDeployment()).toEqual(aztecDeployment);
   });
@@ -303,7 +304,7 @@ describe('ProtocolVersionState required reads + deletes', () => {
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
-    await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
+    await st.setAztecDeployment({ chainId: '31337', registry: '0xg', rollupVersion: '1' });
     await st.setDeploymentStartCheckpoint(42);
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
     expect(cleared.sort()).toEqual(
@@ -420,7 +421,17 @@ describe('ResolverState lifecycle record', () => {
     const { st } = newResolverState();
     expect(await st.getLiveVersion()).toBeUndefined();
     expect(await st.getLiveDeploymentId()).toBeUndefined();
+    expect(await st.getPendingCutover()).toBeUndefined();
     expect(await st.getStagedServices()).toBeUndefined();
+  });
+
+  it('round-trips and idempotently clears the cutover intent marker', async () => {
+    const { st } = newResolverState();
+    const pending = { version: 'v4', deploymentId: 'dev-oxide-v4-20260825t040735068z' };
+    await st.writePendingCutover(pending);
+    expect(await st.getPendingCutover()).toEqual(pending);
+    expect(await st.deletePendingCutover()).toBe(true);
+    expect(await st.deletePendingCutover()).toBe(false);
   });
 
   it('clears the live marker idempotently for last-version environment retirement', async () => {
@@ -453,6 +464,21 @@ describe('ResolverState lifecycle record', () => {
     const { st, ssm } = newResolverState();
     ssm.seed('/oxide/dev/resolver/staged/svc-host-instance-id', 'i-abc');
     expect(await st.getStagedServices()).toBeUndefined();
+  });
+});
+
+describe('staged version discovery', () => {
+  it('treats any non-seed version state as standing and ignores retained seed inputs', () => {
+    expect(
+      stagedVersionsFromParameterNames([
+        '/oxide/dev/versions/v-seeded/rollup-version',
+        '/oxide/dev/versions/v-seeded/relayer-address',
+        '/oxide/dev/versions/v-portal/portal',
+        '/oxide/dev/versions/v-ledger/ledger/deploy-portal',
+        '/oxide/dev/versions/v-published/published-manifest-deployment',
+        '/oxide/dev/shared/something',
+      ]),
+    ).toEqual(['v-ledger', 'v-portal', 'v-published']);
   });
 });
 

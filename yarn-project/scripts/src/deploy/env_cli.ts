@@ -364,11 +364,13 @@ async function destroy(argv: readonly string[]): Promise<void> {
 
   // A tree destroy under a standing version orphans its fleet and relayer host, so versions this
   // destroy will not tear down must not exist.
-  const [staged, liveVersion] = await Promise.all([
+  const resolverState = ResolverState.forEnv(env);
+  const [staged, liveVersion, pendingCutover] = await Promise.all([
     listStagedVersions(env),
-    ResolverState.forEnv(env).getLiveVersion(),
+    resolverState.getLiveVersion(),
+    resolverState.getPendingCutover(),
   ]);
-  assertEnvironmentVersionsCovered(env, staged, liveVersion, version);
+  assertEnvironmentVersionsCovered(env, staged, liveVersion, pendingCutover?.version, version);
 
   const { steps, done, skipped } = selectDestroySteps(DESTROY_SEQUENCE, {
     version,

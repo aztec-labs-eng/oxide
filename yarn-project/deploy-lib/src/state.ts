@@ -33,6 +33,7 @@ export interface RefundVerifiers {
 
 /** The Aztec deployment the portal was bound to, cached so later steps don't re-resolve and drift. */
 export interface AztecDeployment {
+  chainId: string;
   registry: string;
   rollupVersion: string;
 }
@@ -851,28 +852,40 @@ export class ProtocolVersionState {
   }
 }
 
+/** Return versions with any non-seed state beneath their version prefix. */
+export function stagedVersionsFromParameterNames(names: readonly string[]): string[] {
+  const seedKeys = new Set<string>(Object.values(SEED_INPUT_KEYS));
+  const staged = new Set<string>();
+  for (const name of names) {
+    const match = name.match(/\/versions\/([^/]+)\/(.+)$/);
+    if (match && !seedKeys.has(match[2])) {
+      staged.add(match[1]);
+    }
+  }
+  return [...staged].sort();
+}
+
 /**
- * Versions whose fleet handle is set — i.e. versions with (or believed to have) standing AWS
- * resources. Seed inputs survive teardown on purpose, so mere presence under `versions/` is not the
- * signal; the fleet handle is.
+ * Versions with runtime, deployment, publication, or ledger state. Seed inputs survive teardown on
+ * purpose and are the only version-scoped parameters that do not signal standing resources. Looking
+ * beyond the final `fleet` handle also catches runs interrupted after earlier deploy phases.
  */
 export async function listStagedVersions(env: Env, profile?: string): Promise<string[]> {
   const ssm = new SSMClient({ region: environmentFor(env).aws.region, credentials: cliCredentialProvider(profile) });
-  const staged = new Set<string>();
+  const names: string[] = [];
   let nextToken: string | undefined;
   do {
     const page = await ssm.send(
       new GetParametersByPathCommand({ Path: `/oxide/${env}/versions`, Recursive: true, NextToken: nextToken }),
     );
     for (const param of page.Parameters ?? []) {
-      const match = param.Name?.match(/\/versions\/([^/]+)\/fleet$/);
-      if (match) {
-        staged.add(match[1]);
+      if (param.Name) {
+        names.push(param.Name);
       }
     }
     nextToken = page.NextToken;
   } while (nextToken);
-  return [...staged].sort();
+  return stagedVersionsFromParameterNames(names);
 }
 
 export function isParameterNotFound(err: unknown): boolean {

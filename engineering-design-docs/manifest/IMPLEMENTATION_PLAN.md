@@ -10,7 +10,7 @@ This is the implementation contract for the JSON shape in this directory. It rep
 4. Deployment and release objects are create-only. Retries may confirm an identical object but may never overwrite it with different content.
 5. `environment.json` is the only mutable document. Its update uses an S3 ETag compare-and-swap loop so concurrent publishes for different releases merge rather than lose data.
 6. `environment.current[releaseId]` means the most recently published deployment for that release. It is not a live channel.
-7. Resolver cutover remains the live-traffic operation and records the exact live deployment ID in operational state after the on-chain resolver writes succeed.
+7. Resolver cutover remains the live-traffic operation. It records durable intent before the first on-chain write, records the exact live deployment ID after all writes succeed, and only then clears the intent; teardown treats either marker as liveness.
 8. Teardown never deletes a release or deployment. If the torn-down release has a `current` deployment, teardown moves that ID into `history` and removes only the `current` entry. An already-retired release is a no-op.
 
 ## Publication paths

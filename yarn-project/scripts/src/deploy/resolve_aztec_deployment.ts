@@ -6,7 +6,7 @@ import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
 import { runAsScript } from '../lib/entrypoint.js';
 
 /**
- * Resolve node's Aztec deployment (registry + rollupVersion)
+ * Resolve the node's Aztec deployment tuple (L1 chain + registry + rollupVersion).
  *
  * Throws if `pin` doesn't match the resolved version.
  */
@@ -17,8 +17,9 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
   const info = await node.getNodeInfo();
 
   const { registryAddress } = info.l1ContractAddresses;
+  const chainId = String(info.l1ChainId);
   const rollupVersion = String(info.rollupVersion);
-  console.error(`  rollupVersion=${rollupVersion} registry=${registryAddress}`);
+  console.error(`  chainId=${chainId} rollupVersion=${rollupVersion} registry=${registryAddress}`);
 
   if (pin && pin !== rollupVersion) {
     throw new Error(
@@ -33,13 +34,17 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
     throw new Error(`Aztec node returned a zero/empty registry address: ${JSON.stringify(info.l1ContractAddresses)}`);
   }
 
-  return { registry: registryAddress.toString(), rollupVersion };
+  return { chainId, registry: registryAddress.toString(), rollupVersion };
 }
 
 /** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
 async function main(): Promise<void> {
   const d = await resolveAztecDeployment(requireEnvVar('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
-  process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
+  process.stdout.write(
+    [`OXIDE_CHAIN_ID=${d.chainId}`, `OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join(
+      '\n',
+    ),
+  );
 }
 
 runAsScript(import.meta.url, main);

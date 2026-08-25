@@ -105,6 +105,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
+  if (aztecDeployment.chainId !== chainId) {
+    throw new Error(
+      `Aztec node L1 chainId=${aztecDeployment.chainId} does not match configured chainId=${chainId}. ` +
+        'Refusing to deploy rollup-bound contracts against a split L1/Aztec configuration.',
+    );
+  }
 
   await chainGuard(state, l1RpcUrl);
 

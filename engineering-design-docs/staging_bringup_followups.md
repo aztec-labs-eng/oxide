@@ -153,10 +153,12 @@ layer integration.
 - Teardown paginates through and deregisters all recorded Cloud Map instances before Terraform runs;
   missing services or instances are idempotent, and the Terraform service has `force_destroy` as a
   lost-handle backstop.
-- Standalone teardown refuses the resolver's active version before confirmation or mutation. The
+- Standalone teardown refuses versions referenced by the resolver's completed or pending cutover
+  state before confirmation or mutation. Cutover writes durable version/deployment intent before its
+  first on-chain mutation and clears it only after both live pointers persist. The
   explicit last-version path belongs to ephemeral `env destroy`: it stops and disables the shared
-  watcher, removes its container, clears `resolver/live-version`, and then continues the complete
-  teardown and higher environment destroy.
+  watcher, removes its container, clears all resolver liveness markers, and then continues the
+  complete teardown and higher environment destroy.
 - Complete teardown now classifies `deployment-start-checkpoint` with the derived L1/L2 outputs and
   tests that it is removed. Seed inputs remain retained by design.
 - Destroying the resolver services stack reclaims the gateway's Lambda interfaces, where the function

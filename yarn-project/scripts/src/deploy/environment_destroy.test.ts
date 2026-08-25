@@ -18,13 +18,17 @@ describe('environment destroy policy', () => {
   });
 
   it('requires the active last version to be included explicitly', () => {
-    expect(() => assertEnvironmentVersionsCovered('dev', ['v1'], 'v1', undefined)).toThrow(/--version v1/);
-    expect(() => assertEnvironmentVersionsCovered('dev', ['v1'], 'v1', 'v1')).not.toThrow();
+    expect(() => assertEnvironmentVersionsCovered('dev', ['v1'], 'v1', undefined, undefined)).toThrow(/--version v1/);
+    expect(() => assertEnvironmentVersionsCovered('dev', ['v1'], 'v1', undefined, 'v1')).not.toThrow();
   });
 
   it('refuses shared destruction while any other staged version remains', () => {
-    expect(() => assertEnvironmentVersionsCovered('dev', ['v1', 'v2'], 'v2', 'v2')).toThrow(/v1/);
-    expect(() => assertEnvironmentVersionsCovered('dev', [], undefined, undefined)).not.toThrow();
+    expect(() => assertEnvironmentVersionsCovered('dev', ['v1', 'v2'], 'v2', undefined, 'v2')).toThrow(/v1/);
+    expect(() => assertEnvironmentVersionsCovered('dev', [], undefined, undefined, undefined)).not.toThrow();
+  });
+
+  it('refuses shared destruction while another cutover is pending', () => {
+    expect(() => assertEnvironmentVersionsCovered('dev', [], undefined, 'v2', 'v1')).toThrow(/v2/);
   });
 });
 

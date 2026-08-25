@@ -71,10 +71,14 @@ The deployment's `resolver` block describes the resolver configuration associate
 2. Run the rollup checks above.
 3. Stage the resolver watcher against that deployment's node, rollup, SIPA broadcaster, and resolver account.
 4. Smoke-test the gateway.
-5. Update the on-chain resolver record to the deployment's pool, L2 publishing address, and gateway URL.
-6. Record the live **deployment ID** in operational state after the on-chain writes succeed.
+5. Persist a pending cutover marker naming the version and immutable deployment ID.
+6. Update the on-chain resolver record to the deployment's pool, L2 publishing address, and gateway URL.
+7. Record the live **deployment ID** and version after the on-chain writes succeed, then clear the pending marker.
 
 Recording a deployment ID rather than only a release label distinguishes two deployments of the same release. The manifest environment index remains unchanged by cutover; it records publication history, while the resolver record and operational live-deployment state record liveness.
+The pending marker is retained across any record or live-pointer write failure. Teardown treats both
+pending and completed pointers as liveness, closing the crash window in which on-chain traffic has
+moved but the final operational pointers have not.
 
 Today the resolver record shape and CCIP gateway behaviour are compatibility contracts embodied by their implementations. If they later evolve independently, the owning packages must first expose stable, testable identifiers—for example a resolver-record format and gateway API version. Only then should the release declare resolver compatibility, and cutover must compare the declaration with the running resolver before changing the live record.
 

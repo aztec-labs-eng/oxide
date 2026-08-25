@@ -559,6 +559,7 @@ async function verifyPublicEnvironment(
   url: string,
   releaseId: string,
   expectedDeploymentId: string | undefined,
+  allowMissingDocument = false,
 ): Promise<void> {
   let last = '';
   for (let attempt = 1; attempt <= 6; attempt++) {
@@ -569,7 +570,7 @@ async function verifyPublicEnvironment(
         signal: AbortSignal.timeout(10_000),
       });
       last = `HTTP ${response.status}`;
-      if (response.status === 404 && expectedDeploymentId === undefined) {
+      if (response.status === 404 && expectedDeploymentId === undefined && allowMissingDocument) {
         return;
       }
       if (response.ok) {
@@ -660,7 +661,9 @@ export async function retirePublishedRelease(
     await invalidateEnvironment(cloudfront, opts.distributionId, key, `retire-${opts.releaseId}`);
   }
   if (opts.publicEnvironmentUrl) {
-    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.releaseId, undefined);
+    // A no-op retirement may legitimately target an environment document that was never published.
+    // Once S3 changed, however, a CDN 404 is not proof of retirement: it could hide every other release.
+    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.releaseId, undefined, !changed);
   }
   return changed;
 }

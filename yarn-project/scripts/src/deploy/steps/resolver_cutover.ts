@@ -119,6 +119,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const aztecNodeUrl = await versionState.aztecNodeUrl();
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl);
+  requireMatch('chainId', deployment.chainId, aztecDeployment.chainId);
   requireMatch('registry', deployment.registry, aztecDeployment.registry, true);
   requireMatch('rollupVersion', deployment.rollupVersion, aztecDeployment.rollupVersion);
   const staged = await resolverState.getStagedServices();
@@ -149,7 +150,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   // 3. Prove the gateway serves before the record can route anything at this version.
   await smokeResolverGateway(resolverState);
 
-  // 4. The record writes, together and last, pool first only after the watcher above is live: a record
+  // 4. Persist intent before the first record mutation. If any record or SSM write fails, teardown
+  // treats this deployment as live until a retry finishes the cutover or a deliberate environment
+  // destroy quiesces it. This closes the crash window between the on-chain flip and live markers.
+  await resolverState.writePendingCutover({ version, deploymentId });
+
+  // 5. The record writes, together and last, pool first only after the watcher above is live: a record
   // naming a pool no watcher scans strands deposits, and on prod an unsequenced flip can hand one SIPA
   // to two senders. Each write is idempotent, and rerunning the cutover on the prior version is the
   // rollback. The URL is env-scoped, so past the first cutover that write is usually a re-assert.
@@ -191,6 +197,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Only a fully completed on-chain flip becomes operational liveness. Keep the legacy version marker
   // for watcher restaging and record the exact immutable deployment so two applies of one release are distinct.
   await Promise.all([resolverState.writeLiveVersion(version), resolverState.writeLiveDeploymentId(deploymentId)]);
+  await resolverState.deletePendingCutover();
   console.error(`Resolver cutover complete for '${version}' (${deploymentId}).`);
 }
 

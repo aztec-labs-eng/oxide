@@ -5,7 +5,7 @@ import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { protocolLedger } from '@oxide/deploy-lib/ledger.js';
-import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
+import { type PendingCutover, ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '@oxide/deploy-lib/state.js';
 
 import {
@@ -51,8 +51,14 @@ export async function teardown(args: readonly string[]): Promise<void> {
   }
 
   const resolverState = ResolverState.forEnv(state.env);
-  const liveVersion = await resolverState.getLiveVersion();
-  assertVersionMayBeTornDown(liveVersion, a.version, a.environmentDestroy);
+  const [liveVersion, liveDeploymentId, pendingCutover, publishedDeploymentId] = await Promise.all([
+    resolverState.getLiveVersion(),
+    resolverState.getLiveDeploymentId(),
+    resolverState.getPendingCutover(),
+    state.getParam('published-manifest-deployment'),
+  ]);
+  const liveness = { liveVersion, liveDeploymentId, pendingCutover, publishedDeploymentId };
+  assertVersionMayBeTornDown(liveness, a.version, a.environmentDestroy);
 
   const fleet = await state.getFleet();
   const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
@@ -73,9 +79,13 @@ export async function teardown(args: readonly string[]): Promise<void> {
 
   // A standalone teardown cannot reach an active version (guard above). Environment destroy has no
   // successor, so stop its watcher before clearing both operational liveness markers.
-  if (a.environmentDestroy && liveVersion === a.version) {
+  if (a.environmentDestroy && versionHasLivenessReference(liveness, a.version)) {
     await quiesceResolverWatcher(resolverState, ec2);
-    await Promise.all([resolverState.deleteLiveVersion(), resolverState.deleteLiveDeploymentId()]);
+    await Promise.all([
+      resolverState.deleteLiveVersion(),
+      resolverState.deleteLiveDeploymentId(),
+      resolverState.deletePendingCutover(),
+    ]);
     console.log(`cleared resolver liveness (${a.version})`);
   }
 
@@ -134,14 +144,31 @@ export async function teardown(args: readonly string[]): Promise<void> {
 
 /** The active version cannot be reset while the environment remains live. `env destroy` is the only
  * caller allowed through, and it quiesces the watcher before the live marker is removed. */
+export interface VersionLiveness {
+  liveVersion?: string;
+  liveDeploymentId?: string;
+  pendingCutover?: PendingCutover;
+  publishedDeploymentId?: string;
+}
+
+export function versionHasLivenessReference(liveness: VersionLiveness, version: string): boolean {
+  return (
+    liveness.liveVersion === version ||
+    (!!liveness.publishedDeploymentId && liveness.liveDeploymentId === liveness.publishedDeploymentId) ||
+    liveness.pendingCutover?.version === version ||
+    (!!liveness.publishedDeploymentId && liveness.pendingCutover?.deploymentId === liveness.publishedDeploymentId)
+  );
+}
+
 export function assertVersionMayBeTornDown(
-  liveVersion: string | undefined,
+  liveness: VersionLiveness,
   version: string,
   environmentDestroy: boolean,
 ): void {
-  if (liveVersion === version && !environmentDestroy) {
+  if (versionHasLivenessReference(liveness, version) && !environmentDestroy) {
     throw new Error(
-      `'${version}' is the resolver's active version. Cut over to another standing version before teardown. ` +
+      `'${version}' is referenced by the resolver's active or pending cutover state. ` +
+        `Cut over to another standing version before teardown. ` +
         `For the last version, use \`oxide env destroy --env <e> --version ${version}\`, which stops the watcher ` +
         'and retires the environment explicitly. Nothing was destroyed.',
     );

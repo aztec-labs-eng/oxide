@@ -18,11 +18,12 @@ export function assertEnvironmentVersionsCovered(
   env: Env,
   staged: readonly string[],
   liveVersion: string | undefined,
+  pendingVersion: string | undefined,
   requestedVersion: string | undefined,
 ): void {
-  const uncovered = [...new Set([...staged, ...(liveVersion ? [liveVersion] : [])])].filter(
-    version => version !== requestedVersion,
-  );
+  const uncovered = [
+    ...new Set([...staged, ...(liveVersion ? [liveVersion] : []), ...(pendingVersion ? [pendingVersion] : [])]),
+  ].filter(version => version !== requestedVersion);
   if (uncovered.length === 0) {
     return;
   }
