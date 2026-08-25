@@ -8,6 +8,15 @@ completed successfully.
 
 ## Open
 
+### Deregister Cloud Map instances before destroying a version stack
+
+The first `protocol teardown --complete` partially destroyed the v1 stack, then Terraform failed to
+delete its Cloud Map service with `ResourceInUse: Service contains registered instances`. Teardown
+discovers tagged EC2 hosts but does not remove the corresponding Cloud Map records before asking
+Terraform to delete the service. Before stack destruction it should enumerate and deregister every
+instance from the recorded service, wait for those operations, and remain idempotent when a preceding
+attempt already removed some infrastructure.
+
 ### Unpublish a version before or during complete teardown
 
 `oxide protocol teardown --complete` destroys the version stack and clears its state, but leaves the
@@ -18,6 +27,23 @@ also invalidate CloudFront and prove the public manifest no longer names the ver
 
 Evidence: `protocol:publish-version` declares no inverse in `env_graph.ts`, with the current note that a
 torn-down version stays advertised.
+
+### Refuse or reverse teardown of the resolver's active version
+
+After v1 teardown, `/oxide/staging/resolver/live-version` still named `v1`, and the shared resolver
+services/on-chain record still represented the cutover even though the version fleet and relayer were
+gone. A version teardown should either require a prior cutover to another standing version, provide an
+explicit last-version retirement path that stops the watcher and removes the live marker, or refuse
+before changing infrastructure. Silently leaving the control-plane pointer on a retired version is not
+a complete inverse.
+
+### Define and enforce complete-teardown state retention
+
+`protocol teardown --complete` cleared the L1/L2 outputs and ledger but retained
+`/oxide/staging/versions/v1/deployment-start-checkpoint`. This does not make the version count as staged
+because `listStagedVersions` keys only on `/fleet`, but it conflicts with the command's claim that all
+host-independent outputs are cleared. Either classify the checkpoint as a documented seed input or add
+it to `L1_L2_OUTPUT_KEYS` and test its removal.
 
 ### Drain launch-hook-held instances deterministically
 
@@ -66,6 +92,12 @@ The image scripts check only that `GITHUB_PACKAGES_TOKEN` is non-empty. A placeh
 an unexported replacement survives that check and fails later inside `yarn install` as an anonymous
 user. Add a credential preflight that distinguishes unset, invalid, missing `read:packages`, and missing
 organization SSO authorization without printing the token.
+
+### Remove the deprecated Cloud Map health threshold argument
+
+Terraform's AWS provider reports `health_check_custom_config.failure_threshold` as unsupported and
+always fixed to one. Remove the argument before the provider's next major version removes the schema
+field.
 
 ## In flight on `rq/build-layer`
 
