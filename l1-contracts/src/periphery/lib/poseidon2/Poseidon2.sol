@@ -7,12 +7,10 @@ import {R} from "../bn254/Fp.sol";
 error NonCanonicalInput(uint256 value);
 
 /// @title Poseidon2 over the BN254 scalar field.
-/// @dev Ported from barretenberg `crypto/poseidon2/` (gh aztec-packages, commit
-/// 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0): `poseidon2_params.hpp` for the constants, `poseidon2_permutation.hpp` for
-/// the round function, and `sponge/sponge.hpp` for the sponge.
+/// @dev Ported from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
+/// (gh aztec-packages, commit 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0)
+/// @dev Without sponge!
 library Poseidon2 {
-  uint256 private constant RATE = 3;
-
   /// internal_matrix_diagonal_minus_one
   uint256 private constant D0 = 0x10dc6e9c006ea38b04b1e03b4bd9490c0d03f98929ca1d7fb56821fd19d3b6e7;
   uint256 private constant D1 = 0x0c28145b6a44df3e0149b3d0a30b3bb599df9756d4dd9b84a86b38cfb45a740b;
