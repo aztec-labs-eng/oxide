@@ -38,10 +38,21 @@ describe('the environment graph', () => {
       topologicalOrder()
         .filter(o => o.depth === depth)
         .map(o => o.node.id);
-    expect(ENV_GRAPH).toHaveLength(27);
+    expect(ENV_GRAPH).toHaveLength(28);
     expect(waves(0)).toEqual(['pre:bootstrap']);
     expect(waves(1)).toEqual(['protocol:bootstrap', 'relayer:bootstrap', 'resolver:bootstrap', 'world:secrets']);
     expect(waves(2)).toContain('post:bootstrap');
+  });
+
+  it('builds images beside the funding middle, gated only by the bootstraps', () => {
+    const build = ENV_GRAPH.find(n => n.id === 'build:images')!;
+    expect(build.needs).toEqual(['pre:bootstrap', 'protocol:bootstrap', 'resolver:bootstrap', 'relayer:bootstrap']);
+    expect(build.commandFor('staging')).toBe('oxide build --env staging --remote');
+    expect(build.perVersion).toBe(false);
+    for (const consumer of ['resolver:apply', 'protocol:enclave-fleet', 'relayer:apply']) {
+      expect(ENV_GRAPH.find(n => n.id === consumer)!.needs).toContain('build:images');
+    }
+    expect(build.preconditions!({ env: 'staging' })[0]!.producedBy).toBe('pre:bootstrap');
   });
 
   it('keeps the cutover last — it is the only user-visible change in the estate', () => {

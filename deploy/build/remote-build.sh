@@ -56,6 +56,24 @@ AMI="${OXIDE_BUILDER_AMI:-$(aws ssm get-parameter \
 SHORT_SHA="${GIT_SHA:0:7}"
 TOKEN_PARAM="/oxide/${ENV_NAME}/builder/${SHORT_SHA}/github-token"
 
+# Content-addressed idempotence: when every image for the digest is already in ECR there is nothing
+# for a builder to do, so a re-run (an env apply resume, a repeated node) launches no instance.
+if [ "${FORCE:-false}" != true ]; then
+  ALL_PRESENT=true
+  IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
+  for pair in "${pairs[@]}"; do
+    uri="${pair#*=}"
+    if ! oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST"; then
+      ALL_PRESENT=false
+      break
+    fi
+  done
+  if [ "$ALL_PRESENT" = true ]; then
+    oxide::log "All images for ${EXPECTED_DIGEST} already in ECR — nothing to build."
+    exit 0
+  fi
+fi
+
 INSTANCE_ID=""
 TAIL_PID=""
 stop_tail() {

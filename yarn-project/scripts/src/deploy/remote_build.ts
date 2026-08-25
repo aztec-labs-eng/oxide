@@ -1,6 +1,7 @@
 import { computeBuildDigest } from '@oxide/deploy-lib/build_digest.js';
-import { parseEnvFlag } from '@oxide/deploy-lib/env.js';
+import { type Env, parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 
@@ -60,4 +61,22 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
   if (result.status !== 0) {
     throw new Error(`deploy/build/remote-build.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
   }
+}
+
+export function preconditions(opts: { env: Env }): Precondition[] {
+  const shared = ProtocolVersionState.forEnv(opts.env, 'unused');
+  return [
+    {
+      name: 'builder-profile-published',
+      producedBy: 'pre:bootstrap',
+      check: async () => {
+        try {
+          await shared.builderInstanceProfile();
+          return undefined;
+        } catch {
+          return `no shared/builder/instance-profile-name parameter — run 'oxide world bootstrap --only pre --env ${opts.env}'.`;
+        }
+      },
+    },
+  ];
 }
