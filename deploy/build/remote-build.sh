@@ -49,6 +49,12 @@ case "$ORIGIN" in
 esac
 REPO_HTTPS_URL="${REPO_HTTPS_URL%.git}.git"
 
+# The builder's first act is `git fetch origin <sha>`; run the same fetch here so an unpushed commit
+# fails in seconds on this side, not minutes later inside the instance. Near-free: the objects are
+# already local, so the negotiation transfers nothing.
+git -C "$REPO_ROOT" fetch -q origin "$GIT_SHA" 2>/dev/null \
+  || oxide::die "commit ${GIT_SHA} is not on origin — push it first."
+
 AMI="${OXIDE_BUILDER_AMI:-$(aws ssm get-parameter \
   --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
   --query Parameter.Value --output text)}"
