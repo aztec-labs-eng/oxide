@@ -1,6 +1,6 @@
-import { computeBuildDigest } from '@oxide/deploy-lib/build_digest.js';
 import { type Env, parseEnvFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
@@ -8,6 +8,8 @@ import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { DEPLOY_SOURCE_COMMIT_ENV, requireRemoteBuildSource } from './source_policy.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const REMOTE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'build', 'remote-build.sh');
@@ -22,14 +24,10 @@ const REMOTE_SCRIPT = path.join(REPO_ROOT, 'deploy', 'build', 'remote-build.sh')
  */
 export async function runRemote(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
-  const current = computeBuildDigest(REPO_ROOT);
-  if (current.dirty) {
-    throw new Error(
-      `the tree is dirty (${current.digest}); a remote build checks out a pushed commit, so commit and push first.`,
-    );
-  }
+  const current = requireRemoteBuildSource(REPO_ROOT, process.env[DEPLOY_SOURCE_COMMIT_ENV]);
 
   const profile = profileFor(env);
+  const region = environmentFor(env).aws.region;
   const resolver = ResolverState.forEnv(env);
   // The tee sidecar repos are env-shared parameters; the version on this handle is never read.
   const shared = ProtocolVersionState.forEnv(env, 'unused');
@@ -51,6 +49,8 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
     stdio: 'inherit',
     env: {
       ...process.env,
+      AWS_DEFAULT_REGION: region,
+      AWS_REGION: region,
       ENV_NAME: env,
       GIT_SHA: current.commit,
       EXPECTED_DIGEST: current.digest,

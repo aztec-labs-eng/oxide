@@ -23,9 +23,7 @@ source "${REPO_ROOT}/deploy/util/lib.sh"
 for var in ENV_NAME GIT_SHA EXPECTED_DIGEST IMAGES_SPEC OXIDE_BUILDER_INSTANCE_PROFILE; do
   [ -n "${!var:-}" ] || oxide::die "remote-build: missing required env ${var}."
 done
-for t in aws jq git; do
-  command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
-done
+command -v aws >/dev/null 2>&1 || oxide::die "aws not found on PATH."
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -38,6 +36,27 @@ AZTEC_VERSION="${OXIDE_AZTEC_VERSION:-5.2.0}"
 FOUNDRY_VERSION="${OXIDE_FOUNDRY_VERSION:-v1.4.1}"
 SSM_LOG_GROUP="/aws/ssm/AWS-RunShellScript"
 
+# Content-addressed idempotence: when every image for the digest is already in ECR there is nothing
+# for a builder to do, so a re-run (an env apply resume, a repeated node) launches no instance.
+if [ "${FORCE:-false}" != true ]; then
+  ALL_PRESENT=true
+  IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
+  for pair in "${pairs[@]}"; do
+    uri="${pair#*=}"
+    if ! oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST"; then
+      ALL_PRESENT=false
+      break
+    fi
+  done
+  if [ "$ALL_PRESENT" = true ]; then
+    oxide::log "All images for ${EXPECTED_DIGEST} already in ECR — nothing to build."
+    exit 0
+  fi
+fi
+
+for t in jq git; do
+  command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
+done
 oxide::require_packages_token
 
 # The builder clones from GitHub over https; derive the URL from origin so forks keep working.
@@ -60,25 +79,10 @@ AMI="${OXIDE_BUILDER_AMI:-$(aws ssm get-parameter \
   --query Parameter.Value --output text)}"
 
 SHORT_SHA="${GIT_SHA:0:7}"
-TOKEN_PARAM="/oxide/${ENV_NAME}/builder/${SHORT_SHA}/github-token"
-
-# Content-addressed idempotence: when every image for the digest is already in ECR there is nothing
-# for a builder to do, so a re-run (an env apply resume, a repeated node) launches no instance.
-if [ "${FORCE:-false}" != true ]; then
-  ALL_PRESENT=true
-  IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
-  for pair in "${pairs[@]}"; do
-    uri="${pair#*=}"
-    if ! oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST"; then
-      ALL_PRESENT=false
-      break
-    fi
-  done
-  if [ "$ALL_PRESENT" = true ]; then
-    oxide::log "All images for ${EXPECTED_DIGEST} already in ECR — nothing to build."
-    exit 0
-  fi
-fi
+# Same-commit builds may overlap (two deployers or a retry before cleanup). Give each handoff its own
+# parameter so one process can never delete the token while another builder is still checking out.
+RUN_ID="${SHORT_SHA}-$(date +%s)-$$"
+TOKEN_PARAM="/oxide/${ENV_NAME}/builder/${RUN_ID}/github-token"
 
 INSTANCE_ID=""
 TAIL_PID=""

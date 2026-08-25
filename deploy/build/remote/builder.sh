@@ -59,9 +59,16 @@ git remote add origin "$REPO_HTTPS_URL"
 git fetch -q --depth 1 origin "$GIT_SHA"
 git checkout -q FETCH_HEAD
 
-log "4/6 oxide build (host artifacts + the six source-only images)"
+IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
+image_names=()
+for pair in "${pairs[@]}"; do
+  image_names+=("${pair%%=*}")
+done
+ONLY_IMAGES="$(IFS=,; printf '%s' "${image_names[*]}")"
+
+log "4/6 oxide build (host artifacts + ${#image_names[@]} source-only images)"
 export OXIDE_BUILD_IMAGE_CONCURRENCY="${OXIDE_BUILD_IMAGE_CONCURRENCY:-6}"
-./oxide build --only tee-proxy,tee-router,tee-registrar,resolver-service,account-service,relayer
+./oxide build --only "$ONLY_IMAGES"
 
 log "5/6 Digest check"
 DIGEST="$(jq -r .digest .oxide-build/digest.json)"
@@ -69,7 +76,6 @@ DIGEST="$(jq -r .digest .oxide-build/digest.json)"
   || die "built digest ${DIGEST} does not match the expected ${EXPECTED_DIGEST} — the checkout differs from the caller's tree."
 
 log "6/6 Push images"
-IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
 for pair in "${pairs[@]}"; do
   name="${pair%%=*}"
   uri="${pair#*=}"

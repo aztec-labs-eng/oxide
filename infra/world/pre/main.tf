@@ -203,6 +203,10 @@ module "shared_config" {
       description = "Instance profile for throwaway oxide image builders (oxide build --remote)."
       value       = aws_iam_instance_profile.builder.name
     }
+    "shared/builder/role-arn" = {
+      description = "Role ARN for throwaway oxide image builders; the deploy role may pass only this builder identity."
+      value       = aws_iam_role.builder.arn
+    }
   }
 }
 

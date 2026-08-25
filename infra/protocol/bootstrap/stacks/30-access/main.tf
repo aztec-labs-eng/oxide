@@ -6,6 +6,7 @@ locals {
     "/oxide/${var.env_name}/shared",
     "/oxide/${var.env_name}/versions",
     "/oxide/${var.env_name}/keys",
+    "/oxide/${var.env_name}/builder",
   ]
 
   secret_names = [
@@ -29,6 +30,7 @@ data "aws_ssm_parameter" "router_task_role" { name = "${local.prefix}/fleet/rout
 data "aws_ssm_parameter" "router_execution_role" { name = "${local.prefix}/fleet/router-execution-role-arn" }
 data "aws_ssm_parameter" "registrar_role" { name = "${local.prefix}/fleet/registrar-role-arn" }
 data "aws_ssm_parameter" "fleet_domain" { name = "${local.prefix}/fleet/domain-name" }
+data "aws_ssm_parameter" "builder_role" { name = "${local.prefix}/builder/role-arn" }
 
 data "aws_route53_zone" "fleet" {
   count        = data.aws_ssm_parameter.fleet_domain.value == "" ? 0 : 1
@@ -49,9 +51,17 @@ module "deploy_access" {
 
   readonly_ssm_parameter_arns = [
     "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/resolver/account-registry",
+    "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/resolver/ecr/oxide-resolver-service-uri",
+    "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/resolver/ecr/oxide-account-service-uri",
+    "arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/relayer/ecr/oxide-relayer-uri",
+  ]
+
+  readonly_ecr_repository_arns = [
+    "arn:aws:ecr:${local.region}:${local.account_id}:repository/oxide-*-${var.env_name}",
   ]
 
   host_role_arn             = "arn:aws:iam::${local.account_id}:role/oxide-tee-${var.env_name}-host"
+  builder_role_arn          = data.aws_ssm_parameter.builder_role.value
   fleet_bucket_arn          = "arn:aws:s3:::${data.aws_ssm_parameter.fleet_bucket.value}"
   fleet_route53_zone_arn    = length(data.aws_route53_zone.fleet) == 0 ? "" : data.aws_route53_zone.fleet[0].arn
   router_task_role_arn      = data.aws_ssm_parameter.router_task_role.value

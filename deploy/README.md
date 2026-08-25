@@ -70,7 +70,8 @@ publishes its name at the `shared/builder/instance-profile-name` parameter; sett
 `ssm:GetParameter` on `/oxide/<env>/builder/*` (the token handoff), ECR push to the `oxide-*-<env>`
 repos, and CloudWatch Logs delivery for `/aws/ssm/*`. The caller needs
 `ec2:RunInstances`/`TerminateInstances`, `iam:PassRole` on that role, the token parameter put/delete,
-and read on the SSM log group. Instance type, AMI, disk, spot, and timeout are tunable through
+read-only discovery of every target ECR repo, and read on the SSM log group. Each concurrent build
+uses a distinct token parameter. Instance type, AMI, disk, spot, and timeout are tunable through
 `OXIDE_BUILDER_*` variables (see `build/remote-build.sh`).
 
 ## Terraform runners
