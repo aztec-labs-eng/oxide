@@ -79,6 +79,12 @@ This should be a deliberate migration operation rather than an unrestricted full
 some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
 not be rerun merely to prepare teardown.
 
+### Consider immediate secret deletion for ephemeral teardown
+
+Consider `--force-delete-without-recovery` for Secrets Manager inputs owned by an ephemeral environment after teardown confirms that replacement values exist or are intentionally discarded. The 2026-08-25 teardown scheduled `oxide/staging/l1-rpc-url` and `oxide/staging/etherscan-api-key` for 30-day deletion. The next bring-up could not create replacements because AWS retained both names. Restoring and importing the old secrets also did not complete recovery because their previous KMS key was pending deletion and could not decrypt them during the required key migration.
+
+Any implementation must target exact secret ARNs, refuse production environments, require `lifecycle.ephemeral: true`, and wait until `DescribeSecret` returns `ResourceNotFoundException`. The teardown must report that every retained secret version becomes unrecoverable. This path prevents a later bring-up from inheriting reserved names and an unusable KMS dependency.
+
 ## Manual requirements observed during the 2026-08-25 teardown
 
 These were recovery actions required for this particular first staging deployment. They are not meant
