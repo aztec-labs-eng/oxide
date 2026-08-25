@@ -5,6 +5,7 @@ import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationTerms} from "@periphery/RegistrationTerms.sol";
 import {DomainAuth, IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
+import {FeeWaiver} from "@periphery/interfaces/IRegistrationTerms.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -60,6 +61,7 @@ contract RegistrationTermsTest is RegistrationTestBase {
   }
 
   function test_seedsBeneficiaryAndPolicy() external view {
+    assertGt(REGISTRATION_FEE, 0);
     assertEq(registrationTerms.BENEFICIARY(), FEE_BENEFICIARY);
     assertEq(registrationTerms.REGISTRATION_MIN(), REGISTRATION_MIN);
     assertEq(registrationTerms.REGISTRATION_FEE(), REGISTRATION_FEE);
@@ -127,6 +129,22 @@ contract RegistrationTermsTest is RegistrationTestBase {
       _consentSig(bootstrapKey, registrationData),
       _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
       _noWaiver()
+    );
+  }
+
+  function test_unallowlistedBeneficiaryIdRevertsWithWaiver() external {
+    AccountRegistry.RegistrationRecord memory r = _record(NAME_HASH, defaultOwner);
+    r.beneficiaryId = 999;
+    bytes memory registrationData = abi.encode(r);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationTerms__BeneficiaryNotAllowlisted.selector, uint256(999)));
+    _sweepRegistration(
+      sipa,
+      registrationData,
+      _consentSig(bootstrapKey, registrationData),
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _waiver(NAME_HASH, defaultOwner, nextNonce++, _deadline())
     );
   }
 

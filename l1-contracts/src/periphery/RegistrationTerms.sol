@@ -55,6 +55,7 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
 
     AccountRegistry.RegistrationRecord memory r = abi.decode(registrationData, (AccountRegistry.RegistrationRecord));
     require(r.terms == address(this), Errors.RegistrationTerms__TermsMismatch(r.terms));
+    require(r.beneficiaryId == 0, Errors.RegistrationTerms__BeneficiaryNotAllowlisted(r.beneficiaryId));
     require(token == address(FEE_TOKEN), Errors.RegistrationTerms__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
     (bytes memory consentSig, DomainAuth memory domainAuth, FeeWaiver memory feeWaiver) =
@@ -62,7 +63,6 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
 
     routing.fee = _consumeFeeWaiverIfPresent(r.nameHash, r.owner, feeWaiver) ? 0 : REGISTRATION_FEE;
     if (routing.fee > 0) {
-      require(r.beneficiaryId == 0, Errors.RegistrationTerms__BeneficiaryNotAllowlisted(r.beneficiaryId));
       routing.feeRecipient = BENEFICIARY;
     }
     uint256 floor = REGISTRATION_MIN + routing.fee;
