@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { IMAGES, buildImages, missingImages } from './build_images.js';
+import { runRemote } from './remote_build.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const REPO_BUILD = path.join(REPO_ROOT, 'deploy', 'build', 'repo.sh');
@@ -96,6 +97,9 @@ export function run(argv: readonly string[]): Promise<void> {
   if (argv.includes('--record')) {
     record();
     return Promise.resolve();
+  }
+  if (argv.includes('--remote')) {
+    return runRemote(argv);
   }
   return build(argv);
 }

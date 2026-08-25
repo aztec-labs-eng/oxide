@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# The laptop half of `oxide build --remote`: request one EC2 builder with plain AWS CLI calls, ship
+# deploy/build/remote/builder.sh to it over SSM, stream its output back through the SSM CloudWatch
+# log group, verify every image landed in ECR, and terminate the instance. The builder is a throwaway
+# amd64 machine — builds run native instead of emulated, on as many cores as the type buys.
+#
+# Required env (from remote_build.ts): ENV_NAME, GIT_SHA, EXPECTED_DIGEST, IMAGES_SPEC (name=uri,…),
+# OXIDE_BUILDER_INSTANCE_PROFILE (a pre-provisioned instance profile: SSM core, the token parameter
+# read+delete, ECR push to the target repos, CloudWatch log delivery).
+#
+# Tunables: OXIDE_BUILDER_INSTANCE_TYPE (default c7i.4xlarge), OXIDE_BUILDER_AMI (default: latest
+# Ubuntu 24.04 amd64), OXIDE_BUILDER_DISK_GB (default 200), OXIDE_BUILDER_SPOT (default false),
+# OXIDE_BUILDER_KEEP (default false: terminate on exit), OXIDE_BUILDER_TIMEOUT_MINUTES (default 120),
+# OXIDE_AZTEC_VERSION / OXIDE_FOUNDRY_VERSION (defaults must track .github/workflows/deploy.yml).
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+# shellcheck source=../util/lib.sh
+source "${REPO_ROOT}/deploy/util/lib.sh"
+
+for var in ENV_NAME GIT_SHA EXPECTED_DIGEST IMAGES_SPEC OXIDE_BUILDER_INSTANCE_PROFILE; do
+  [ -n "${!var:-}" ] || oxide::die "remote-build: missing required env ${var}."
+done
+for t in aws jq git; do
+  command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
+done
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
+export AWS_PAGER=""
+
+INSTANCE_TYPE="${OXIDE_BUILDER_INSTANCE_TYPE:-c7i.4xlarge}"
+DISK_GB="${OXIDE_BUILDER_DISK_GB:-200}"
+SPOT="${OXIDE_BUILDER_SPOT:-false}"
+KEEP="${OXIDE_BUILDER_KEEP:-false}"
+TIMEOUT_MINUTES="${OXIDE_BUILDER_TIMEOUT_MINUTES:-120}"
+AZTEC_VERSION="${OXIDE_AZTEC_VERSION:-5.2.0}"
+FOUNDRY_VERSION="${OXIDE_FOUNDRY_VERSION:-v1.4.1}"
+SSM_LOG_GROUP="/aws/ssm/AWS-RunShellScript"
+
+oxide::require_packages_token
+
+# The builder clones from GitHub over https; derive the URL from origin so forks keep working.
+ORIGIN="$(git -C "$REPO_ROOT" config --get remote.origin.url)"
+case "$ORIGIN" in
+  git@github.com:*) REPO_HTTPS_URL="https://github.com/${ORIGIN#git@github.com:}" ;;
+  https://github.com/*) REPO_HTTPS_URL="$ORIGIN" ;;
+  *) oxide::die "origin '${ORIGIN}' is not a github.com remote." ;;
+esac
+REPO_HTTPS_URL="${REPO_HTTPS_URL%.git}.git"
+
+AMI="${OXIDE_BUILDER_AMI:-$(aws ssm get-parameter \
+  --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
+  --query Parameter.Value --output text)}"
+
+SHORT_SHA="${GIT_SHA:0:7}"
+TOKEN_PARAM="/oxide/${ENV_NAME}/builder/${SHORT_SHA}/github-token"
+
+INSTANCE_ID=""
+TAIL_PID=""
+stop_tail() {
+  [ -n "$TAIL_PID" ] || return 0
+  pkill -P "$TAIL_PID" 2>/dev/null || true
+  kill "$TAIL_PID" 2>/dev/null || true
+  TAIL_PID=""
+}
+cleanup() {
+  stop_tail
+  aws ssm delete-parameter --name "$TOKEN_PARAM" >/dev/null 2>&1 || true
+  if [ -n "$INSTANCE_ID" ]; then
+    if [ "$KEEP" = true ]; then
+      oxide::log "OXIDE_BUILDER_KEEP=true — leaving ${INSTANCE_ID} running (it self-terminates on its shutdown fuse)."
+    else
+      oxide::log "Terminating builder ${INSTANCE_ID}."
+      aws ec2 terminate-instances --instance-ids "$INSTANCE_ID" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+trap cleanup EXIT
+
+oxide::log "== Token handoff (SSM ${TOKEN_PARAM}) =="
+aws ssm put-parameter --name "$TOKEN_PARAM" --type SecureString --overwrite \
+  --value "$GITHUB_PACKAGES_TOKEN" >/dev/null
+
+oxide::log "== Request builder (${INSTANCE_TYPE}, ${DISK_GB}GB, spot=${SPOT}) =="
+MARKET_ARGS=()
+if [ "$SPOT" = true ]; then
+  MARKET_ARGS=(--instance-market-options '{"MarketType":"spot","SpotOptions":{"SpotInstanceType":"one-time"}}')
+fi
+# The shutdown fuse self-terminates a leaked builder (laptop killed mid-run) once the timeout plus
+# slack passes; shutdown-behavior terminate makes the fuse a real terminate, not a stop.
+FUSE_MINUTES=$((TIMEOUT_MINUTES + 30))
+INSTANCE_ID="$(aws ec2 run-instances \
+  --image-id "$AMI" \
+  --instance-type "$INSTANCE_TYPE" \
+  --iam-instance-profile "Name=${OXIDE_BUILDER_INSTANCE_PROFILE}" \
+  --instance-initiated-shutdown-behavior terminate \
+  --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":${DISK_GB},\"VolumeType\":\"gp3\",\"DeleteOnTermination\":true}}]" \
+  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=oxide-builder-${ENV_NAME}-${SHORT_SHA}},{Key=oxide:role,Value=builder}]" \
+  --user-data "#!/bin/bash
+shutdown -h +${FUSE_MINUTES}" \
+  ${MARKET_ARGS[@]+"${MARKET_ARGS[@]}"} \
+  --count 1 \
+  --query 'Instances[0].InstanceId' --output text)"
+oxide::log "  instance: ${INSTANCE_ID}"
+
+aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+oxide::log "  running; waiting for the SSM agent"
+for _ in $(seq 1 60); do
+  ping="$(aws ssm describe-instance-information \
+    --filters "Key=InstanceIds,Values=${INSTANCE_ID}" \
+    --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || echo None)"
+  [ "$ping" = Online ] && break
+  sleep 5
+done
+[ "$ping" = Online ] || oxide::die "builder ${INSTANCE_ID} never registered with SSM (last ping: ${ping})."
+
+oxide::log "== Ship the build =="
+BUILDER_B64="$(oxide::b64_oneline <"${SCRIPT_DIR}/remote/builder.sh")"
+WRAPPER="$(cat <<WRAP
+set -euo pipefail
+WORK="\$(mktemp -d)"
+trap 'rm -rf "\$WORK"' EXIT
+printf '%s' '${BUILDER_B64}' | base64 -d > "\$WORK/builder.sh"
+AWS_DEFAULT_REGION='${AWS_DEFAULT_REGION}' \
+  GIT_SHA='${GIT_SHA}' EXPECTED_DIGEST='${EXPECTED_DIGEST}' REPO_HTTPS_URL='${REPO_HTTPS_URL}' \
+  TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
+  AZTEC_VERSION='${AZTEC_VERSION}' FOUNDRY_VERSION='${FOUNDRY_VERSION}' \
+  bash "\$WORK/builder.sh"
+WRAP
+)"
+CMD_ID="$(aws ssm send-command \
+  --document-name AWS-RunShellScript \
+  --instance-ids "$INSTANCE_ID" \
+  --comment "oxide remote build ${ENV_NAME} ${SHORT_SHA}" \
+  --cloud-watch-output-config CloudWatchOutputEnabled=true \
+  --timeout-seconds 600 \
+  --parameters "$(jq -n --arg c "$WRAPPER" --arg t "$((TIMEOUT_MINUTES * 60))" \
+    '{commands:[$c], executionTimeout:[$t]}')" \
+  --query Command.CommandId --output text)"
+oxide::log "  command: ${CMD_ID}"
+
+# Stream the builder's output. SSM flushes to CloudWatch in near-real-time chunks; the group and
+# streams appear shortly after the command starts, so keep retrying the tail until then.
+(
+  until aws logs tail "$SSM_LOG_GROUP" \
+    --log-stream-name-prefix "${CMD_ID}/${INSTANCE_ID}" --follow --format short 2>/dev/null; do
+    sleep 5
+  done
+) &
+TAIL_PID=$!
+
+STATUS=Pending
+DEADLINE=$((SECONDS + TIMEOUT_MINUTES * 60 + 300))
+while [ "$SECONDS" -lt "$DEADLINE" ]; do
+  STATUS="$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+    --query Status --output text 2>/dev/null || echo Pending)"
+  case "$STATUS" in Success | Failed | Cancelled | TimedOut) break ;; esac
+  sleep 15
+done
+stop_tail
+
+if [ "$STATUS" != Success ]; then
+  oxide::log "== Builder command ${CMD_ID} finished ${STATUS}; last stderr: =="
+  aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+    --query StandardErrorContent --output text >&2 || true
+  oxide::die "remote build ${STATUS}."
+fi
+
+oxide::log "== Verify images in ECR =="
+IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
+for pair in "${pairs[@]}"; do
+  name="${pair%%=*}"
+  uri="${pair#*=}"
+  oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST" \
+    || oxide::die "builder reported success but ${uri}:${EXPECTED_DIGEST} is not in ECR."
+  oxide::log "  ${name}: ${uri}:${EXPECTED_DIGEST}"
+done
+oxide::log "Remote build complete for ${EXPECTED_DIGEST}. Deploys will find every image already pushed."

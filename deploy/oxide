@@ -53,6 +53,7 @@ Order, and what repeats:
 Commands:
 
   oxide build            [--check] [--host-only|--images-only] [--only <image,…>]   (takes no --env)
+  oxide build --remote   --env <e>       (images on a throwaway EC2 builder, pushed to the env's ECR)
   oxide config environment --env <e> --json
   oxide config terraform   --env <e> --tree <tree> --json
   oxide prerequisites check     --env <e> [--json]

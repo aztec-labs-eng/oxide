@@ -33,6 +33,8 @@ entrypoint.
 | `build/repo.sh`           | Build the monorepo and deployment CLI                       |
 | `build/enclave-fleet.sh`  | Stamp the portal-bound enclave, build the EIF + boot bundle |
 | `build/push-image.sh`     | Push one pre-built image to ECR under its content tag       |
+| `build/remote-build.sh`   | Run the image build on a throwaway EC2 builder over SSM     |
+| `build/remote/builder.sh` | The builder-side toolchain bootstrap, build, and push       |
 | `install/service-host.sh` | Stage resolver services over SSM                            |
 | `install/relayer-host.sh` | Stage the relayer over SSM                                  |
 | `install/remote/`         | Host-side systemd installation                              |
@@ -51,6 +53,23 @@ may instead be provisioned by the platform owner.
 
 The cold-checkout configuration resolver uses Go yq v4 when present and otherwise falls back to the
 system Ruby YAML parser. Both paths emit JSON and validate it with `jq`.
+
+## Remote builds
+
+`oxide build --remote --env <e>` runs the image build on a throwaway amd64 EC2 instance and pushes
+every image to the env's ECR repos under the content tag, so deploys from any machine find them
+already present. The instance is requested with plain AWS CLI calls — no runner fleet — shipped the
+build over SSM, streamed back through the SSM CloudWatch log group, and terminated on exit (a
+shutdown fuse self-terminates a leaked builder). The local half of a laptop deploy stays local:
+`oxide build --host-only` for the host artifacts and `oxide build --images-only --only tee-base` for
+the enclave cache warm.
+
+`OXIDE_BUILDER_INSTANCE_PROFILE` must name a pre-provisioned instance profile whose role allows: the
+SSM managed-instance core policy, `ssm:GetParameter` on `/oxide/<env>/builder/*` (the token handoff),
+ECR auth + push to the image repos, and CloudWatch Logs delivery for `/aws/ssm/AWS-RunShellScript`.
+The caller needs `ec2:RunInstances`/`TerminateInstances`, `iam:PassRole` on that role, the token
+parameter put/delete, and read on the SSM log group. Instance type, AMI, disk, spot, and timeout are
+tunable through `OXIDE_BUILDER_*` variables (see `build/remote-build.sh`).
 
 ## Terraform runners
 
