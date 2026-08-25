@@ -44,8 +44,8 @@ environments:
         - arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2
       github_oidc: {}
     lifecycle:
-      ephemeral: false
-      allow_automated_destroy: false
+      ephemeral: true
+      allow_automated_destroy: true
     chain:
       l1_chain_id: "11155111"
     network_access:
