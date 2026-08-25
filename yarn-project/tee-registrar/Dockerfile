@@ -80,6 +80,7 @@ ENV LANG=C.UTF-8 \
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 COPY --from=builder /repo/noir-projects /repo/noir-projects
 COPY --from=builder /ric/node_modules /ric/node_modules
+COPY --from=builder /repo/infra/environments.yaml /repo/infra/environments.yaml
 
 # CRS_PATH) is set at CreateFunction time; only /tmp is writable at runtime.
 ENTRYPOINT ["node", "/ric/node_modules/aws-lambda-ric/bin/index.mjs"]
