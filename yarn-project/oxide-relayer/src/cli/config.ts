@@ -99,10 +99,10 @@ export interface RunConfig {
   withdrawalDeferralBackoffMs?: number;
   /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
   withdrawalMinTip?: bigint;
-  /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
-  withdrawalMinBatchProfit?: bigint;
-  /** Minimum withdrawal batch profit margin in basis points of the reward value. */
-  withdrawalMinBatchProfitMarginBps?: bigint;
+  /** Minimum per-withdrawal profit in the price oracle's common quote currency. */
+  withdrawalMinProfit?: bigint;
+  /** Minimum per-withdrawal profit margin in basis points of the reward value. */
+  withdrawalMinProfitMarginBps?: bigint;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -153,8 +153,8 @@ export interface CommanderRunOptions {
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;
   withdrawalMinTip?: string;
-  withdrawalMinBatchProfit?: string;
-  withdrawalMinBatchProfitMarginBps?: number;
+  withdrawalMinProfit?: string;
+  withdrawalMinProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

@@ -3,10 +3,6 @@ import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { readFileSync } from 'node:fs';
 
 export const PRICING_ENV: Record<string, string> = {
-  withdrawalSubsidyStartPriceWei: 'OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI',
-  refundSubsidyStartPriceWei: 'OXIDE_REFUND_SUBSIDY_START_PRICE_WEI',
-  maxSubsidyPerWithdrawal: 'OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL',
-  maxSubsidyPerRefund: 'OXIDE_MAX_SUBSIDY_PER_REFUND',
   subsidyPerProverClaim: 'OXIDE_SUBSIDY_PER_PROVER_CLAIM',
 };
 

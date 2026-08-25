@@ -577,16 +577,6 @@ abstract contract OxidePortalBase is Test {
     path[3] = bytes32(uint256(0x4444));
   }
 
-  /// @dev Build a path with `_length` sibling hashes.
-  function _pathOfLength(uint256 _length) internal pure returns (bytes32[] memory path) {
-    path = new bytes32[](_length);
-    for (uint256 i = 0; i < _length; i++) {
-      // A real sibling is a hash, so keep every byte non-zero — calldata gas depends on it.
-      path[i] = keccak256(abi.encode("sibling", i));
-    }
-  }
-
-  /// @dev Build a withdrawal request for the default test portal.
   function _buildWithdrawal(
     address _recipient,
     uint256 _amount,
@@ -594,7 +584,7 @@ abstract contract OxidePortalBase is Test {
     uint256 _proverTip,
     bytes32 _withdrawalId,
     uint256 _seed
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _dummyPath());
   }
 
@@ -606,7 +596,7 @@ abstract contract OxidePortalBase is Test {
     bytes32 _withdrawalId,
     uint256 _seed,
     bytes32[] memory _path
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _path, teePk);
   }
 
@@ -621,7 +611,7 @@ abstract contract OxidePortalBase is Test {
     uint256 _seed,
     bytes32[] memory _path,
     uint256 _teePk
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.recipient = _recipient;
     p.amount = _amount;
@@ -641,20 +631,16 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(_teePk, _finalDigest(p))
     });
 
-    request =
-      Pool.ProcessWithdrawalRequest({processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args))});
+    processData = abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args));
   }
 
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for a frozen-notes refund, the refund twin of
-  ///      `_buildWithdrawal`. Call only on a frozen portal: the TEE digest signs the freeze archive and the
-  ///      context reports the freeze epoch.
   function _buildRefundFrozenNotes(
     address _recipient,
     uint256 _amount,
     uint256 _processorTip,
     bytes32[] memory _nullifiers,
     bytes memory _proof
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.recipient = _recipient;
     p.amount = _amount;
@@ -669,8 +655,6 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, _nullifiers))
     });
 
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args))
-    });
+    processData = abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args));
   }
 }

@@ -61,9 +61,9 @@ describe('Regular withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
+    'pays L1 recipient the amount minus tips and releases the escrowed processor tip through the executor',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals');
+      logger.info('Finalising on L1 through PlainWithdrawalExecutor');
       const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
@@ -74,9 +74,7 @@ describe('Regular withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.processWithdrawals(portal.portal.address, [request], {
-        waitForReceipt: true,
-      });
+      await portal.processWithdrawal(request);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);

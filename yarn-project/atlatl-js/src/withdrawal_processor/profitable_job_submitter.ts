@@ -1,58 +1,59 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
+import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
 
-import { maxUint256 } from 'viem';
+import { getContract, maxUint256 } from 'viem';
 
-import { MAX_ITEMS_PER_BATCH, selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
+import { MAX_ITEMS_PER_BATCH, sortByTipDescending } from '../batch_selection.js';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import { toWithdrawalRequest } from './batch_publisher.js';
-import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
-import { BatchingPolicy, CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, omitUndefined } from './types.js';
+import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalPolicy, omitUndefined } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
+import { toWithdrawalRequest } from './withdrawal_publisher.js';
 
-export interface ProfitableJobBatchSubmitterOptions {
+export interface ProfitableJobSubmitterOptions {
   portals: PortalConfig[];
   store: WithdrawalJobStore;
   outbox: OutboxContract;
-  pool: PoolContract;
+  plainWithdrawalExecutor: EthAddress;
+  client: ViemClient;
   senderAddress: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   /**
-   * The per-gas price the batch is judged at. Must be the max fee the tx carries, which is what `BatchPublisher`
-   * denominates its payout floor in; anything lower selects batches the publisher then always rejects.
+   * The per-gas price a job is judged at. Must be the max fee the tx carries, which is what `WithdrawalPublisher`
+   * denominates its payout floor in; anything lower selects jobs the publisher then always rejects.
    */
   getEffectiveGasPriceWei: () => Promise<bigint>;
-  defaultBatchingPolicy: BatchingPolicy;
+  defaultWithdrawalPolicy: WithdrawalPolicy;
   allowUnprofitable: boolean;
   intervalMs: number;
   /** How long a Portal whose proven set did not change is left alone after an evaluation declined to submit it. */
   deferralBackoffMs: number;
   maxRetries: number;
-  publisher: { addBatch(batch: CandidateWithdrawalJob[]): void };
+  publisher: { addJob(job: CandidateWithdrawalJob): void };
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
 
-/** Evaluates stored jobs and emits profitable per-Portal batch candidates. */
-export class ProfitableJobBatchSubmitter {
+/** Evaluates stored jobs and emits profitable per-Portal job candidates, one tx per job. */
+export class ProfitableJobSubmitter {
   private readonly loops: RunningPromise[] = [];
   /** Per Portal: the proven set the last evaluation ran on, and when an unchanged set may be evaluated again. */
   private readonly lastEvaluation = new Map<string, { provenSet: string; until: number }>();
   private readonly log: Logger;
 
-  constructor(private readonly options: ProfitableJobBatchSubmitterOptions) {
-    this.log = options.log ?? createLogger('atlatl:withdrawal-batch-submitter');
+  constructor(private readonly options: ProfitableJobSubmitterOptions) {
+    this.log = options.log ?? createLogger('atlatl:withdrawal-job-submitter');
   }
 
   start(): Promise<void> {
     if (this.loops.length > 0) {
-      throw new Error('ProfitableJobBatchSubmitter already started');
+      throw new Error('ProfitableJobSubmitter already started');
     }
-    const logger = this.options.log ?? createLogger('atlatl:withdrawal-batch-submitter');
+    const logger = this.options.log ?? createLogger('atlatl:withdrawal-job-submitter');
     for (const portal of this.options.portals) {
       const loop = new RunningPromise(() => this.pollPortal(portal), logger, this.options.intervalMs);
       loop.start();
@@ -72,7 +73,7 @@ export class ProfitableJobBatchSubmitter {
         portal: portal.context.l1Portal,
         statuses: ['proven', 'candidate'],
       });
-      // A candidate is a batch already handed to the publisher; wait for it to settle before selecting another.
+      // A candidate is a job already handed to the publisher; wait for it to settle before selecting more.
       if (jobs.some(job => job.status === 'candidate')) {
         return;
       }
@@ -80,9 +81,9 @@ export class ProfitableJobBatchSubmitter {
       if (proven.length === 0) {
         return;
       }
-      // Selection is deterministic over the whole proven set and trims from the lowest tip down, so re-running it on
-      // an unchanged set gives the same answer until a quote moves. Wait out the backoff in that case. Any change to
-      // the set - a new job, a published one deleted, one pulled out to retry - is new input, so evaluate at once.
+      // Selection is deterministic over the whole proven set, so re-running it on an unchanged set gives the same
+      // answer until a quote moves. Wait out the backoff in that case. Any change to the set - a new job, a
+      // published one deleted, one pulled out to retry - is new input, so evaluate at once.
       const provenSet = provenSetKey(proven);
       const last = this.lastEvaluation.get(portal.context.l1Portal.toString());
       if (last && last.provenSet === provenSet && Date.now() < last.until) {
@@ -123,7 +124,7 @@ export class ProfitableJobBatchSubmitter {
 
     // A persistent failure here (e.g. an op that makes gas estimation revert) leaves the set unchanged, so
     // pollPortal's backoff is what stops it from re-failing every poll. The throw reaches onError.
-    const { batch, portalFailedJobs, underTippedJobs } = await this.findProfitableJobs(portal, candidates);
+    const { profitable, portalFailedJobs, underTippedJobs } = await this.findProfitableJobs(portal, candidates);
 
     if (underTippedJobs.length > 0) {
       this.log.warn(
@@ -153,20 +154,22 @@ export class ProfitableJobBatchSubmitter {
     }
 
     // Nothing submittable: the set is unprofitable, and pollPortal's backoff holds it out of re-pricing.
-    if (batch.length === 0) {
+    if (profitable.length === 0) {
       return;
     }
 
-    const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
+    const candidateJobs: CandidateWithdrawalJob[] = profitable.map(job => ({ ...job, status: 'candidate' }));
     try {
-      // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
+      // Throw if any jobs are missing, since every staged candidate must be handed to the publisher.
       await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
-      this.options.publisher.addBatch(candidateJobs);
+      for (const job of candidateJobs) {
+        this.options.publisher.addJob(job);
+      }
     } catch (error: any) {
-      // A failure here can leave rows 'candidate' and pollPortal waits forever. Roll the batch back to 'proven' so
-      // the next poll re-evaluates it; rows that vanished mid-flip are skipped.
-      this.log.warn(`Error staging candidate batch, rolling it back to proven: ${error}`);
-      await this.options.store.updateJobs(batch, /* throwIfMissing */ false);
+      // A failure here can leave rows 'candidate' and pollPortal waits forever. Roll the jobs back to 'proven' so
+      // the next poll re-evaluates them; rows that vanished mid-flip are skipped.
+      this.log.warn(`Error staging candidate jobs, rolling them back to proven: ${error}`);
+      await this.options.store.updateJobs(profitable, /* throwIfMissing */ false);
     }
   }
 
@@ -174,77 +177,68 @@ export class ProfitableJobBatchSubmitter {
     { context, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
   ): Promise<{
-    batch: ProvenWithdrawalJob[];
+    profitable: ProvenWithdrawalJob[];
     portalFailedJobs: ProvenWithdrawalJob[];
     underTippedJobs: ProvenWithdrawalJob[];
   }> {
     const policy = {
-      ...this.options.defaultBatchingPolicy,
+      ...this.options.defaultWithdrawalPolicy,
       ...omitUndefined(portalPolicy ?? {}),
     };
     const { allowUnprofitable } = this.options;
 
-    const poolContract = this.options.pool.getContract();
+    const executor = getContract({
+      address: this.options.plainWithdrawalExecutor.toString(),
+      abi: PlainWithdrawalExecutorAbi,
+      client: this.options.client,
+    });
     const account = this.options.senderAddress.toString();
 
     const underTippedJobs = candidates.filter(job => job.message.processorTip < policy.minWithdrawalTip);
-    let eligibleJobs = candidates.filter(job => job.message.processorTip >= policy.minWithdrawalTip);
-    let portalFailedJobs: ProvenWithdrawalJob[] = [];
+    const eligibleJobs = candidates.filter(job => job.message.processorTip >= policy.minWithdrawalTip);
+    const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(0, MAX_ITEMS_PER_BATCH);
 
-    if (eligibleJobs.length > 0) {
-      // Simulate to find the jobs whose Portal call the Pool would skip, and exclude them from the eligible jobs.
-      const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(0, MAX_ITEMS_PER_BATCH);
-      const { result: results } = await poolContract.simulate.processWithdrawals(
-        [context.l1Portal.toString(), screened.map(toWithdrawalRequest)],
-        { account },
-      );
-      eligibleJobs = screened.filter((_, i) => results[i].success);
-      portalFailedJobs = screened.filter((_, i) => !results[i].success);
-    }
+    // Needed even under allowUnprofitable: the gas estimate is only correct at the price the job will pay.
+    const gasPriceWei = await this.options.getEffectiveGasPriceWei();
 
-    if (eligibleJobs.length === 0) {
-      return { batch: [], portalFailedJobs, underTippedJobs };
-    }
-
-    const quote = async (
-      jobs: readonly ProvenWithdrawalJob[],
-      effectiveGasPriceWei: bigint,
-    ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
-      if (jobs.length === 0) {
-        return { totalGas: 0n, subsidy: 0n };
-      }
-      const args = [context.l1Portal.toString(), jobs.map(toWithdrawalRequest)] as const;
-      // The balance override keeps the priced call from being capped by the sender.
-      const totalGas =
-        (await poolContract.estimateGas.processWithdrawals(args, {
+    const profitable: ProvenWithdrawalJob[] = [];
+    const portalFailedJobs: ProvenWithdrawalJob[] = [];
+    for (const job of screened) {
+      const args = [context.l1Portal.toString(), toWithdrawalRequest(job), 0n] as const;
+      // Simulate first so a job whose Portal call reverts goes to the retry pool. A failure past this point (e.g.
+      // a transient RPC error on the gas estimate) fails the whole evaluation instead of burning the job's budget.
+      let reward: bigint;
+      try {
+        const { result } = await executor.simulate.execute(args, {
           account,
-          gasPrice: effectiveGasPriceWei,
+          gasPrice: gasPriceWei,
           stateOverride: [{ address: account, balance: maxUint256 }],
-        })) + EXECUTOR_MAX_OVERHEAD_GAS;
-      return { totalGas, subsidy: 0n };
-    };
+        });
+        reward = result;
+      } catch {
+        portalFailedJobs.push(job);
+        continue;
+      }
 
-    // Needed even under allowUnprofitable: the gas estimate is only correct at the price the batch will pay.
-    const gasPriceAtSelection = await this.options.getEffectiveGasPriceWei();
+      // The balance override keeps the priced call from being capped by the sender.
+      const totalGas = await executor.estimateGas.execute(args, {
+        account,
+        gasPrice: gasPriceWei,
+        stateOverride: [{ address: account, balance: maxUint256 }],
+      });
 
-    // Under allowUnprofitable the batch is not priced at all: profit reads as zero everywhere, so no candidate
-    // is ever trimmed for profitability and only the gas cap bounds the batch.
-    const pricing = allowUnprofitable
-      ? { profitOf: () => Promise.resolve(0n), minProfit: 0n, minProfitMarginBps: 0n }
-      : {
-          // The reward is in the 18-decimal USD-pegged Portal underlying, already on the oracle's quote scale.
-          profitOf: async (gas: bigint, reward: bigint) =>
-            reward - (await this.options.priceOracle.weiToUSD(gas * gasPriceAtSelection)),
-          minProfit: policy.minBatchProfit,
-          minProfitMarginBps: policy.minBatchProfitMarginBps,
-        };
+      if (allowUnprofitable) {
+        profitable.push(job);
+        continue;
+      }
 
-    const { batch } = await selectProfitableBatch(eligibleJobs, jobs => quote(jobs, gasPriceAtSelection), {
-      tipOf: job => job.message.processorTip,
-      ...pricing,
-    });
+      const profit = reward - (await this.options.priceOracle.weiToUSD(totalGas * gasPriceWei));
+      if (profit >= policy.minWithdrawalProfit && profit * 10_000n >= reward * policy.minWithdrawalProfitMarginBps) {
+        profitable.push(job);
+      }
+    }
 
-    return { batch, portalFailedJobs, underTippedJobs };
+    return { profitable, portalFailedJobs, underTippedJobs };
   }
 }
 

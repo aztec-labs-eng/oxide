@@ -234,6 +234,11 @@
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
+        "plainWithdrawalExecutor": {
+          "description": "L1 PlainWithdrawalExecutor for single tipped withdrawals.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
         "firstProverProofSubmitter": {
           "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the Pool. Not required, so entries that predate it stay valid; every new publish carries it.",
           "type": "string",

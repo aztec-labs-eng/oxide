@@ -14,6 +14,7 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployPlainWithdrawalExecutor,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -75,10 +76,6 @@ async function deployTestToken(
 }
 
 export interface SubsidyPricing {
-  withdrawalSubsidyStartPriceWei?: bigint;
-  refundSubsidyStartPriceWei?: bigint;
-  maxSubsidyPerWithdrawal?: bigint;
-  maxSubsidyPerRefund?: bigint;
   subsidyPerProverClaim?: bigint;
 }
 
@@ -102,10 +99,6 @@ async function configureWithdrawalSubsidyManager(
   await send(
     manager.write.setPricing([
       {
-        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
-        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
         subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
       },
     ]),
@@ -125,6 +118,7 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
   withdrawalSubsidyManagerAddress: EthAddress;
+  plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -291,12 +285,8 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
-      l1Client,
-      owner,
-      portal.address,
-      this.rollupSetup.priceFeed,
-    );
+    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client);
+    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
       await configureWithdrawalSubsidyManager(
@@ -356,6 +346,7 @@ export class PortalFactory {
       portal,
       pool,
       withdrawalSubsidyManagerAddress,
+      plainWithdrawalExecutorAddress,
       token,
       fpcFunderAddress,
     };

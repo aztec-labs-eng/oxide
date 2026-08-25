@@ -5,16 +5,16 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
 
 import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
-import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
+import { WithdrawalPublisher, WithdrawalPublisherOptions } from './withdrawal_publisher.js';
 
 const MAX_RETRIES = 3;
 const GAS_LIMIT_BUFFER_PERCENTAGE = 25;
@@ -31,11 +31,10 @@ const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryC
   blockHash: `0x${blockNumber.toString(16).padStart(64, '0')}`,
 });
 
-describe('BatchPublisher', () => {
+describe('WithdrawalPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
-  let operationExecutor: EthAddress;
-  let poolAddress: EthAddress;
+  let plainWithdrawalExecutor: EthAddress;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let getGasPrice: jest.Mock<() => Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>>;
@@ -43,7 +42,7 @@ describe('BatchPublisher', () => {
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
   let onError: jest.Mock<(error: unknown) => void>;
-  let publisher: BatchPublisher;
+  let publisher: WithdrawalPublisher;
 
   // A candidate job not backed by the store (for the stale path).
   const detachedCandidate = (leafId: bigint): CandidateWithdrawalJob => ({
@@ -104,10 +103,10 @@ describe('BatchPublisher', () => {
     return job;
   };
 
-  const publish = (batch: CandidateWithdrawalJob[], target: BatchPublisher = publisher) =>
-    (target as any).publishBatch(batch);
+  const publish = (job: CandidateWithdrawalJob, target: WithdrawalPublisher = publisher) =>
+    (target as any).publishJob(job);
 
-  const makePublisher = (overrides: Partial<BatchPublisherOptions> = {}) => {
+  const makePublisher = (overrides: Partial<WithdrawalPublisherOptions> = {}) => {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
     const l1TxUtils = new QueuedL1TxUtils(
       {
@@ -127,13 +126,12 @@ describe('BatchPublisher', () => {
       .spyOn(l1TxUtils, 'sendTransactionWithGasPrice')
       .mockImplementation(((...args: any[]) => sendWithGasPrice(...args)) as any);
 
-    return new BatchPublisher({
+    return new WithdrawalPublisher({
       store,
-      pool: { address: poolAddress } as any,
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
-      operationExecutor,
+      plainWithdrawalExecutor,
       priceOracle: { weiToUSD: (...args: any[]) => (weiToUSD as any)(...args) } as any,
       l1TxUtils,
       maxRetries: MAX_RETRIES,
@@ -143,15 +141,13 @@ describe('BatchPublisher', () => {
     });
   };
 
-  // Decode the `execute(target, data, payoutToken, minPayout)` calldata of a captured send request.
   const decodeExecute = (data: Hex) => {
-    const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data });
+    const { functionName, args } = decodeFunctionData({ abi: PlainWithdrawalExecutorAbi, data });
     expect(functionName).toBe('execute');
     return {
-      target: args![0] as Hex,
-      data: args![1] as Hex,
-      payoutToken: args![2] as Hex,
-      minPayout: args![3] as bigint,
+      portal: args![0] as Hex,
+      processData: args![1] as Hex,
+      minPayout: args![2] as bigint,
     };
   };
 
@@ -163,8 +159,7 @@ describe('BatchPublisher', () => {
       token: EthAddress.random(),
       subsidyManager: EthAddress.random(),
     };
-    operationExecutor = EthAddress.random();
-    poolAddress = EthAddress.random();
+    plainWithdrawalExecutor = EthAddress.random();
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
     estimateGas = jest.fn(() => Promise.resolve(MIN_PAYOUT_0_GAS_ESTIMATE));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: MAX_FEE_PER_GAS, maxPriorityFeePerGas: 5n }));
@@ -176,70 +171,63 @@ describe('BatchPublisher', () => {
     publisher = makePublisher();
   });
 
-  it('submits execute(pool, poolCalldata, portalToken, minPayout) to the executor', async () => {
+  it('submits the Portal request to the executor', async () => {
     weiToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
     const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
-    expect(request.to.toLowerCase()).toBe(operationExecutor.toString());
+    expect(request.to.toLowerCase()).toBe(plainWithdrawalExecutor.toString());
     const decoded = decodeExecute(request.data);
-    expect(decoded.target.toLowerCase()).toBe(poolAddress.toString());
-    expect(decoded.payoutToken.toLowerCase()).toBe(context.token.toString());
+    expect(decoded.portal.toLowerCase()).toBe(context.l1Portal.toString());
     expect(decoded.minPayout).toBe(123n);
-    // The wrapped calldata is the Pool batch call for this portal.
-    const inner = decodeFunctionData({ abi: PoolAbi, data: decoded.data });
-    expect(inner.functionName).toBe('processWithdrawals');
-    expect((inner.args![0] as string).toLowerCase()).toBe(context.l1Portal.toString());
+    expect(decoded.processData).toBe(job.processData);
   });
 
   it('quotes the payout through the executor with minPayout 0 before sending', async () => {
     weiToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     expect(simulateContract).toHaveBeenCalledTimes(1);
     const [call] = simulateContract.mock.calls[0] as [any];
-    expect(call.address.toLowerCase()).toBe(operationExecutor.toString());
+    expect(call.address.toLowerCase()).toBe(plainWithdrawalExecutor.toString());
     expect(call.functionName).toBe('execute');
-    expect(call.args[3]).toBe(0n);
+    expect(call.args[2]).toBe(0n);
   });
 
-  // The subsidy is a function of `tx.gasprice`: at the default zero price the quote would report tips only.
-  it('quotes and estimates at the max fee the tx carries, with the sender balance overridden', async () => {
+  it('quotes and estimates with the sender balance overridden', async () => {
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     const [quoteCall] = simulateContract.mock.calls[0] as [any];
-    expect(quoteCall.gasPrice).toBe(MAX_FEE_PER_GAS);
     expect(quoteCall.stateOverride).toEqual([{ address: quoteCall.account, balance: maxUint256 }]);
     const [estimateCall] = estimateGas.mock.calls[0] as [any];
-    expect(estimateCall.gasPrice).toBe(MAX_FEE_PER_GAS);
     expect(estimateCall.stateOverride).toEqual([{ address: estimateCall.account, balance: maxUint256 }]);
   });
 
   it('pins the buffered minPayout-0 gas estimate plus the minPayout calldata gas on the send', async () => {
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     // The estimate targets the executor with a `minPayout = 0` execute, so it covers the wrapper's overhead.
     const [estimateRequest] = estimateGas.mock.calls[0] as [{ to: string; data: Hex }];
-    expect(estimateRequest.to.toLowerCase()).toBe(operationExecutor.toString());
+    expect(estimateRequest.to.toLowerCase()).toBe(plainWithdrawalExecutor.toString());
     expect(decodeExecute(estimateRequest.data).minPayout).toBe(0n);
     const [, gasConfig] = sendWithGasPrice.mock.calls[0] as [unknown, { gasLimit: bigint }];
     expect(gasConfig.gasLimit).toBe(SENT_GAS_LIMIT);
   });
 
-  it('sends with minPayout 0 when the publisher allows unprofitable batches', async () => {
+  it('sends with minPayout 0 when the publisher allows unprofitable jobs', async () => {
     const permissivePublisher = makePublisher({ allowUnprofitable: true });
     const job = await seedCandidate(1n);
 
-    await publish([job], permissivePublisher);
+    await publish(job, permissivePublisher);
 
     expect(weiToUSD).not.toHaveBeenCalled();
     const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
@@ -252,7 +240,7 @@ describe('BatchPublisher', () => {
     getGasPrice.mockResolvedValue(network);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     expect(weiToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
@@ -265,11 +253,11 @@ describe('BatchPublisher', () => {
     return Promise.resolve({ txHash: '0x1', state: {}, settled });
   };
 
-  it('returns the batch to proven without burning a retry when the tx expires before it is included', async () => {
+  it('returns the job to proven without burning a retry when the tx expires before it is included', async () => {
     sendWithGasPrice.mockImplementationOnce(expiredSend);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     // An expired tx is dropped by the relay rather than landing at a loss, so it costs nothing and is not a failure.
     expect(onError).not.toHaveBeenCalled();
@@ -278,67 +266,57 @@ describe('BatchPublisher', () => {
     expect(deferred.retries).toBe(0);
   });
 
-  it('deletes the jobs of an expired batch whose messages were consumed after the timeout', async () => {
+  it('deletes an expired job whose message was consumed after the timeout', async () => {
     sendWithGasPrice.mockImplementationOnce(expiredSend);
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     // The tx can land between the timeout and reconciliation, so the consumed check still wins over the deferral.
     expect(await store.getJobs()).toHaveLength(0);
   });
 
-  it('returns the batch to proven without burning a retry when the quoted payout misses minPayout', async () => {
+  it('returns the job to proven without burning a retry when the quoted payout misses minPayout', async () => {
     simulateContract.mockResolvedValue({ result: 100n });
     weiToUSD.mockResolvedValue(200n);
     const job = await seedCandidate(1n);
 
-    await publish([job]);
+    await publish(job);
 
     expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
     // A payout below break-even is a price event: the job goes back to proven with its retry budget intact. The
-    // batch submitter sees an unchanged proven set and backs the Portal off, so it is not re-quoted every poll.
+    // job submitter sees an unchanged proven set and backs the Portal off, so it is not re-quoted every poll.
     const [deferred] = await store.getJobs();
     expect(deferred.status).toBe('proven');
     expect(deferred.retries).toBe(0);
   });
 
-  it('does nothing for an empty batch', async () => {
-    await publish([]);
-
-    // No store read either: an empty batch never reaches the staleness check.
-    expect(simulateContract).not.toHaveBeenCalled();
-    expect(estimateGas).not.toHaveBeenCalled();
-    expect(sendWithGasPrice).not.toHaveBeenCalled();
-    expect(onError).not.toHaveBeenCalled();
-  });
-
-  it('skips a stale batch before simulating or sending', async () => {
-    await publish([detachedCandidate(1n)]);
+  it('skips a stale job before simulating or sending', async () => {
+    await publish(detachedCandidate(1n));
 
     expect(simulateContract).not.toHaveBeenCalled();
     expect(sendWithGasPrice).not.toHaveBeenCalled();
   });
 
-  it('returns a stale batch survivor to proven, ready for the next poll', async () => {
-    const survivor = await seedCandidate(1n);
-    // The batch also carries a job no longer in the store (dropped by a re-org), so the batch reads as stale.
-    await publish([survivor, detachedCandidate(2n)]);
+  it('leaves a job that lost its candidate status alone', async () => {
+    const seeded = await seedCandidate(1n);
+    await store.updateJobs([{ ...seeded, status: 'proven' }]);
+
+    await publish(seeded);
 
     expect(simulateContract).not.toHaveBeenCalled();
     const [reconciled] = await store.getJobs();
     expect(reconciled.status).toBe('proven');
-    expect(reconciled.retries).toBe(0);
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('simulates and sends a current, profitable batch', async () => {
+  it('simulates and sends a current, profitable job', async () => {
     const job = await seedCandidate(1n);
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true); // the send consumed the message
 
-    await publish([job]);
+    await publish(job);
 
     expect(simulateContract).toHaveBeenCalledTimes(1);
     expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
@@ -350,7 +328,7 @@ describe('BatchPublisher', () => {
     const job = await seedCandidate(1n);
     simulateContract.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
 
-    await publish([job]);
+    await publish(job);
 
     expect(sendWithGasPrice).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
@@ -366,7 +344,7 @@ describe('BatchPublisher', () => {
     await store.updateJobs([job]);
     sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
 
-    await publish([job]);
+    await publish(job);
 
     // Reported twice: once for the send failure, once for the resulting tombstone.
     expect(onError).toHaveBeenCalledTimes(2);
@@ -382,7 +360,7 @@ describe('BatchPublisher', () => {
     await store.updateJobs([job]);
     sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
 
-    await publish([job]);
+    await publish(job);
 
     // Only the send failure is reported: the job is not tombstoned yet.
     expect(onError).toHaveBeenCalledTimes(1);
@@ -391,49 +369,34 @@ describe('BatchPublisher', () => {
     expect(reconciled.retries).toBe(MAX_RETRIES);
   });
 
-  it('reconciles a mixed batch: consumed jobs deleted, the rest marked retrying', async () => {
-    const consumed = await seedCandidate(1n);
-    const pending = await seedCandidate(2n);
-    const consumedByLeaf = new Set([1n]);
-    hasMessageBeenConsumedAtEpoch.mockImplementation((...args: any[]) => Promise.resolve(consumedByLeaf.has(args[1])));
-
-    await publish([consumed, pending]);
-
-    expect(sendWithGasPrice).toHaveBeenCalledTimes(1);
-    const remaining = await store.getJobs();
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].id).toBe(pending.id);
-    expect(remaining[0].status).toBe('retrying');
-  });
-
-  it('recovers from a failed send: reports the error, marks jobs retrying, and still publishes the next batch', async () => {
+  it('recovers from a failed send: reports the error, marks the job retrying, and still publishes the next job', async () => {
     const first = await seedCandidate(1n);
     sendWithGasPrice.mockRejectedValueOnce(new Error('tx failed'));
 
-    await publish([first]);
+    await publish(first);
 
     expect(onError).toHaveBeenCalledTimes(1);
     const afterFailure = await store.getJobs();
     expect(afterFailure).toHaveLength(1);
     expect(afterFailure[0].status).toBe('retrying');
 
-    // A later batch still publishes: the failure did not wedge the publisher.
+    // A later job still publishes: the failure did not wedge the publisher.
     const second = await seedCandidate(2n);
     hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
-    await publish([second]);
+    await publish(second);
 
     expect(sendWithGasPrice).toHaveBeenCalledTimes(2);
   });
 
-  it('a failing batch does not wedge the serial publish queue', async () => {
+  it('a failing job does not wedge the serial publish queue', async () => {
     publisher.start();
     sendWithGasPrice.mockRejectedValueOnce(new Error('boom'));
     const a = await seedCandidate(1n);
     const b = await seedCandidate(2n);
 
-    publisher.addBatch([a]);
-    publisher.addBatch([b]);
-    // Drain by enqueuing a trailing no-op behind both batches.
+    publisher.addJob(a);
+    publisher.addJob(b);
+    // Drain by enqueuing a trailing no-op behind both jobs.
     await (publisher as any).publishQueue.put(() => {});
 
     expect(sendWithGasPrice).toHaveBeenCalledTimes(2);

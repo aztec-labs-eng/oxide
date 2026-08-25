@@ -20,6 +20,7 @@ export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_veri
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
+export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 export { linkBytecode } from './link_bytecode.js';

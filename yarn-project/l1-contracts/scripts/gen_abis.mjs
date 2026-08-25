@@ -88,6 +88,7 @@ const TARGETS = {
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
+  PlainWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json' },
   // Test-only operation target — pays a fixed reward to its caller; e2e drives the executor with it.
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },

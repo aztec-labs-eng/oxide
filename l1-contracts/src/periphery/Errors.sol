@@ -11,6 +11,9 @@ library Errors {
   // ── OperationExecutor ──
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
+  error PlainWithdrawalExecutor__TipMismatch();
+  error PlainWithdrawalExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
+
   // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
@@ -119,9 +122,7 @@ library Errors {
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();
-  error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
-  error WithdrawalSubsidyManager__FeedWithoutCode();
 
   // ── FPCFunder ──
   error FPCFunder__ZeroBeneficiary();

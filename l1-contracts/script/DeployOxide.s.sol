@@ -8,6 +8,7 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
@@ -109,6 +110,7 @@ contract DeployOxide is Script {
     address frozenDeposit;
     address unprocessedDeposit;
     address operationExecutor;
+    address plainWithdrawalExecutor;
     address firstProverProofSubmitter;
     address fpcFunder;
   }
@@ -124,6 +126,7 @@ contract DeployOxide is Script {
     d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
+    d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
     d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
@@ -178,6 +181,7 @@ contract DeployOxide is Script {
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
     console.log("OperationExecutor                ", d.operationExecutor);
+    console.log("PlainWithdrawalExecutor         ", d.plainWithdrawalExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
     console.log("OxidePortal                        ", d.portal);
@@ -205,6 +209,7 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
+    vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
     string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);

@@ -28,6 +28,8 @@ export {
   ErrorsAbi,
   WithdrawalSubsidyManagerAbi,
   WithdrawalSubsidyManagerBytecode,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   TestCertManagerAbi,
@@ -45,6 +47,7 @@ export {
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
+  deployPlainWithdrawalExecutor,
   deployOxidePortal,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
@@ -55,7 +58,7 @@ export {
   type TEEKeys,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type ProverClaimWitness, PoolContract } from './pool.js';
+export { type ProverClaim, type ProverClaimWitness, PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

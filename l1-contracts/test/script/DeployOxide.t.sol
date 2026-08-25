@@ -55,6 +55,7 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(max, 0.25e18);
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
     assertTrue(d.operationExecutor.code.length > 0);
+    assertTrue(d.plainWithdrawalExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).POOL()), d.pool);
   }

@@ -17,12 +17,10 @@ contract DeployHarness is DeployWithdrawalSubsidyManager {
   }
 }
 
-/// Pins the pricing env-var wiring: a kick-in gas price per operation type plus the caps that bound each one. Also
-/// pins which account the configured manager ends up with.
+/// @notice Pins prover pricing and final ownership from deployment environment variables.
 contract DeployWithdrawalSubsidyManagerTest is Test {
   function setUp() public {
     vm.setEnv("OXIDE_PORTAL", vm.toString(address(0xdead)));
-    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(0xfeed)));
   }
 
   /// @dev One test for both halves: `vm.setEnv` writes the forge process's environment, which every test in
@@ -30,24 +28,12 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
   function test_GivenPricingEnv_ThenDefaultsApplyUntilOverridden() public {
     WithdrawalSubsidyManager.Pricing memory p = new DeployHarness().pricing();
 
-    assertEq(p.withdrawalSubsidyStartPriceWei, 0, "an unset kick-in price subsidizes from 0");
-    assertEq(p.refundSubsidyStartPriceWei, 0);
-    assertEq(p.maxSubsidyPerWithdrawal, 0, "an unset cap deploys withdrawals switched off");
-    assertEq(p.maxSubsidyPerRefund, 0, "an unset refund cap deploys refunds switched off");
     assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
 
-    vm.setEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");
-    vm.setEnv("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", "3000000000");
-    vm.setEnv("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", "60000000000000000000");
-    vm.setEnv("OXIDE_MAX_SUBSIDY_PER_REFUND", "90000000000000000000");
     vm.setEnv("OXIDE_SUBSIDY_PER_PROVER_CLAIM", "75000000000000000000");
 
     p = new DeployHarness().pricing();
 
-    assertEq(p.withdrawalSubsidyStartPriceWei, 2 gwei);
-    assertEq(p.refundSubsidyStartPriceWei, 3 gwei);
-    assertEq(p.maxSubsidyPerWithdrawal, 60 ether);
-    assertEq(p.maxSubsidyPerRefund, 90 ether);
     assertEq(p.subsidyPerProverClaim, 75 ether);
   }
 

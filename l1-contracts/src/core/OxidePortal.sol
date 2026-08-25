@@ -77,7 +77,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
-  bool public override $frozen;
+  bool public $frozen;
   uint256 public $freezeCheckpointNumber;
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;
@@ -594,30 +594,33 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     override(ITippedPortal)
     returns (uint256 processorTip)
   {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
     bytes4 selector = Decoder.selectorOf(_processData);
 
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
       _runWithdraw(args);
+      _releaseProcessorTip(args.content.processorTip);
       return args.content.processorTip;
     }
 
     if (selector == IOxidePortal.refundFrozenNotes.selector) {
       IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
       _runRefundFrozenNotes(args);
+      _releaseProcessorTip(args.processorTip);
       return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundFrozenDeposit.selector) {
       IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
       _runRefundFrozenDeposit(args);
+      _releaseProcessorTip(args.processorTip);
       return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
       IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
       _runRefundUnprocessedDeposit(args);
+      _releaseProcessorTip(args.processorTip);
       return args.processorTip;
     }
 
@@ -676,6 +679,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
     UNDERLYING.safeTransfer(_to, _amount);
     emit TipReleased(_to, _amount);
+  }
+
+  function _releaseProcessorTip(uint256 _amount) internal {
+    if (_amount > 0) {
+      UNDERLYING.safeTransfer(msg.sender, _amount);
+      emit TipReleased(msg.sender, _amount);
+    }
   }
 
   /// @dev Gate the direct calls. The Pool's only Portal route is `processWithdrawal`, so a direct

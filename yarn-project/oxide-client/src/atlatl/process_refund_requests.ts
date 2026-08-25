@@ -62,7 +62,7 @@ export async function buildProcessRefundFrozenNotesRequest(
 }
 
 /**
- * Build a `Pool.processWithdrawals` request for a single `refundFrozenDeposit` operation against
+ * Build a `Pool.processWithdrawal` request for a single `refundFrozenDeposit` operation against
  * the already-frozen portal.
  */
 export async function buildProcessRefundFrozenDepositRequest(
@@ -114,7 +114,7 @@ export async function buildProcessRefundFrozenDepositRequest(
 }
 
 /**
- * Build a `Pool.processWithdrawals` request for a single `refundUnprocessedDeposit` operation
+ * Build a `Pool.processWithdrawal` request for a single `refundUnprocessedDeposit` operation
  * against the already-frozen portal.
  */
 export async function buildProcessRefundUnprocessedDepositRequest(

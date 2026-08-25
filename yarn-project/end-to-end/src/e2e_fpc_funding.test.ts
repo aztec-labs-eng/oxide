@@ -242,6 +242,7 @@ async function writeRelayerDeploymentEnvManifest(
               enclaveUrl: '',
               l2SipaBroadcaster: AztecAddress.ZERO.toString(),
               operationExecutor: args.operationExecutor,
+              plainWithdrawalExecutor: args.operationExecutor,
               fpcFunder: args.fpcFunder,
             },
             history: [],

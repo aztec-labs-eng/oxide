@@ -253,7 +253,8 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     assertEq(processorTip, p.processorTip);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
+    assertEq(underlying.balanceOf(address(pool)), p.processorTip);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }

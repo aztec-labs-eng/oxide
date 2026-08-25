@@ -43,25 +43,21 @@ export interface PortalAdaptor {
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
 
-export interface BatchingPolicy {
-  // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
+export interface WithdrawalPolicy {
+  // Minimum per-withdrawal tip, denominated in the portal token. Default to config.WITHDRAWAL_POLICY__MIN_TIP.
   minWithdrawalTip: bigint;
   // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
+  // Default to config.WITHDRAWAL_POLICY__MIN_PROFIT.
   minWithdrawalProfit: bigint;
   // Minimum per-withdrawal profit margin in basis points, measured against reward value.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
+  // Default to config.WITHDRAWAL_POLICY__MIN_PROFIT_MARGIN_BPS.
   minWithdrawalProfitMarginBps: bigint;
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
-  minBatchProfit: bigint;
-  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
-  minBatchProfitMarginBps: bigint;
 }
 
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  policy?: Partial<BatchingPolicy>;
+  policy?: Partial<WithdrawalPolicy>;
 }
 
 export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'unqualified' | 'failed';

@@ -9,42 +9,41 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
-import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
-import { ProfitableJobBatchSubmitter, ProfitableJobBatchSubmitterOptions } from './profitable_job_batch_submitter.js';
+import { ProfitableJobSubmitter, ProfitableJobSubmitterOptions } from './profitable_job_submitter.js';
 import { resolveResumeCursor } from './restart_recovery.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
 import { Binding, PortalConfig } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
+import { WithdrawalPublisher, type WithdrawalPublisherOptions } from './withdrawal_publisher.js';
 
 export type TxSourceOptions = Partial<
   Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
 >;
-export type JobBatchSubmitterOptions = Partial<Pick<ProfitableJobBatchSubmitterOptions, 'intervalMs' | 'log'>>;
+export type JobSubmitterOptions = Partial<Pick<ProfitableJobSubmitterOptions, 'intervalMs' | 'log'>>;
 
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
   poolAddress: EthAddress;
-  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
-  operationExecutor: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1TxUtils: QueuedL1TxUtils;
-  // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
+  // Submit withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
-  jobBatchSubmitterOptions?: JobBatchSubmitterOptions;
+  jobSubmitterOptions?: JobSubmitterOptions;
   // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
   maxRetries?: number;
   // How long a Portal whose proven set did not change is left alone after a declined evaluation. Defaults to
-  // config.BATCH_SUBMITTER__DEFERRAL_BACKOFF_MS.
+  // config.JOB_SUBMITTER__DEFERRAL_BACKOFF_MS.
   deferralBackoffMs?: number;
   // Persistent job store. Defaults to an in-memory store, whose jobs and cursor are lost on restart.
   store?: WithdrawalJobStore;
   onError?: (error: unknown) => void | Promise<void>;
-  // Observability hook, invoked once per attempted batch after reconciliation (see BatchReconciliation).
-  onBatchReconciled?: BatchPublisherOptions['onBatchReconciled'];
+  // Observability hook, invoked once per attempted job after reconciliation (see JobReconciliation).
+  onJobReconciled?: WithdrawalPublisherOptions['onJobReconciled'];
 }
 
 export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOptions {
@@ -56,8 +55,8 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
 export class WithdrawalProcessor {
   readonly txSource: TxSource;
   readonly jobBuilder: PortalJobBuilder;
-  readonly submitter: ProfitableJobBatchSubmitter;
-  readonly publisher: BatchPublisher;
+  readonly submitter: ProfitableJobSubmitter;
+  readonly publisher: WithdrawalPublisher;
   private readonly log: Logger;
   private readonly userOnError?: (error: unknown) => void | Promise<void>;
   private stopped = false;
@@ -77,28 +76,28 @@ export class WithdrawalProcessor {
     const store = options.store ?? new InMemoryWithdrawalJobStore();
 
     const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
-    const deferralBackoffMs = options.deferralBackoffMs ?? config.BATCH_SUBMITTER__DEFERRAL_BACKOFF_MS;
+    const deferralBackoffMs = options.deferralBackoffMs ?? config.JOB_SUBMITTER__DEFERRAL_BACKOFF_MS;
 
-    this.publisher = new BatchPublisher({
+    this.publisher = new WithdrawalPublisher({
       store,
-      pool: options.pool,
       outbox: options.outbox,
-      operationExecutor: options.operationExecutor,
+      plainWithdrawalExecutor: options.plainWithdrawalExecutor,
       priceOracle: options.priceOracle,
       l1TxUtils: options.l1TxUtils,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,
-      onBatchReconciled: options.onBatchReconciled,
+      onJobReconciled: options.onJobReconciled,
     });
 
-    this.submitter = new ProfitableJobBatchSubmitter({
-      intervalMs: config.BATCH_SUBMITTER__POLLING_INTERVAL_MS,
-      ...options.jobBatchSubmitterOptions,
+    this.submitter = new ProfitableJobSubmitter({
+      intervalMs: config.JOB_SUBMITTER__POLLING_INTERVAL_MS,
+      ...options.jobSubmitterOptions,
       portals: options.portals,
       store,
       outbox: options.outbox,
-      pool: options.pool,
+      plainWithdrawalExecutor: options.plainWithdrawalExecutor,
+      client: options.l1TxUtils.client,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       priceOracle: options.priceOracle,
       // The max fee, not the network price: it is what the publisher's payout floor is denominated in.
@@ -108,12 +107,10 @@ export class WithdrawalProcessor {
       deferralBackoffMs,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
-      defaultBatchingPolicy: {
-        minWithdrawalTip: config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP,
-        minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
-        minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
-        minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
-        minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+      defaultWithdrawalPolicy: {
+        minWithdrawalTip: config.WITHDRAWAL_POLICY__MIN_TIP,
+        minWithdrawalProfit: config.WITHDRAWAL_POLICY__MIN_PROFIT,
+        minWithdrawalProfitMarginBps: config.WITHDRAWAL_POLICY__MIN_PROFIT_MARGIN_BPS,
       },
       publisher: this.publisher,
       onError: options.onError,
@@ -124,7 +121,7 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
-      retryIntervalMs: options.jobBatchSubmitterOptions?.intervalMs ?? config.BATCH_SUBMITTER__POLLING_INTERVAL_MS,
+      retryIntervalMs: options.jobSubmitterOptions?.intervalMs ?? config.JOB_SUBMITTER__POLLING_INTERVAL_MS,
       maxRetries,
       onError: options.onError,
     });

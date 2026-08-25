@@ -80,16 +80,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   ///         event to find the block their capture landed in.
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
-  struct ProcessWithdrawalRequest {
-    bytes processData;
-  }
-
-  /// @notice Per-entry outcome. `success == false` means the Portal call reverted and the entry was
-  ///         skipped without aborting the batch.
-  struct ProcessResult {
-    bool success;
-  }
-
   constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
@@ -206,27 +196,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 daiBefore = DAI.balanceOf(address(this));
     THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
     return DAI.balanceOf(address(this)) - daiBefore;
-  }
-
-  // ─── processor flow ───
-
-  /// @dev we return results as there is no way to get events or balance deltas from `eth_call`.
-  function processWithdrawals(address _portal, ProcessWithdrawalRequest[] calldata _withdrawals)
-    external
-    returns (ProcessResult[] memory results)
-  {
-    uint256 totalTip;
-    results = new ProcessResult[](_withdrawals.length);
-
-    for (uint256 i = 0; i < _withdrawals.length; i++) {
-      try ITippedPortal(_portal).processWithdrawal(_withdrawals[i].processData) returns (uint256 processorTip) {
-        results[i].success = true;
-        totalTip += processorTip;
-      } catch {}
-    }
-
-    _settleTo(ITippedPortal(_portal), msg.sender, totalTip);
-    return results;
   }
 
   // ─── prover flow ───

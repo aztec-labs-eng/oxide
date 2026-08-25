@@ -394,7 +394,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     assertEq(processorTip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
-    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - p.amount);
+    assertEq(underlying.balanceOf(address(pool)), p.processorTip);
   }
 }

@@ -31,8 +31,6 @@ const PROVER_TIP = 15n * 10n ** 18n;
 // The manager is configured and funded but the per-claim prover subsidy is zero, so the quoted subsidy is
 // identically zero and the reward is the prover tip alone. The starter still exercises the quoting path.
 const SUBSIDY_PRICING = {
-  withdrawalSubsidyStartPriceWei: 1_000n * 10n ** 9n,
-  maxSubsidyPerWithdrawal: 1_000n,
   subsidyPerProverClaim: 0n,
 };
 const SUBSIDY_BUDGET = 1_000_000n;

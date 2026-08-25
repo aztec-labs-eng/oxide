@@ -69,6 +69,7 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
+  plainWithdrawalExecutor: string;
   /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
@@ -269,6 +270,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
+    await state.setPlainWithdrawalExecutor(manifest.plainWithdrawalExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setFpcFunder(manifest.fpcFunder);
     await state.writeFpcBeneficiary(fpcBeneficiary, fpcSalt);
@@ -302,7 +304,8 @@ export async function run(opts?: StepOpts): Promise<void> {
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
-        `operationExecutor=${manifest.operationExecutor}`,
+        `operationExecutor=${manifest.operationExecutor} ` +
+        `plainWithdrawalExecutor=${manifest.plainWithdrawalExecutor}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
@@ -341,6 +344,7 @@ function readManifest(): DeployManifest {
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
+    'plainWithdrawalExecutor',
     'fpcFunder',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
@@ -379,6 +383,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
+    plainWithdrawalExecutor,
     firstProverProofSubmitter,
     fpcFunder,
     verifiers,
@@ -391,6 +396,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
+    state.getPlainWithdrawalExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
     state.getVerifiers(),
@@ -412,6 +418,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
+    plainWithdrawalExecutor,
     firstProverProofSubmitter,
     fpcFunder,
     ...verifiers,
@@ -427,6 +434,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
+    ['plainWithdrawalExecutor', 'src/periphery/PlainWithdrawalExecutor.sol:PlainWithdrawalExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
     // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.
     [

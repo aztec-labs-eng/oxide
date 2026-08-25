@@ -12,9 +12,6 @@ export interface ProverClaimWitness {
   epochNumber: EpochNumber;
   messageLeafIndex: bigint;
 }
-export interface ProcessWithdrawalRequest {
-  processData: Hex;
-}
 export interface ProverClaim {
   claimData: Hex;
   path: Hex[];
@@ -101,26 +98,6 @@ export class PoolContract {
     return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
-  /**
-   * Best-effort batch: a withdrawal whose Portal call reverts is skipped and the tx still succeeds.
-   *
-   * That makes `eth_estimateGas` unsound here. The node binary-searches for the smallest limit at which the tx
-   * succeeds, and a limit too small for the Portal call still "succeeds" — the inner call runs out of gas, the Pool
-   * catches it, and the batch settles nothing. Pass an explicit `options.gas` whenever the entries must actually
-   * land, sized for the real per-op cost rather than for whatever estimation returns.
-   */
-  async processWithdrawals(
-    portal: EthAddress,
-    withdrawals: ProcessWithdrawalRequest[],
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      (cw, txOptions) =>
-        cw.processWithdrawals([portal.toString(), withdrawals.map(toProcessWithdrawalRequestArgs)], txOptions),
-      options,
-    );
-  }
-
   async processProverClaims(
     portal: EthAddress,
     claims: ProverClaim[],
@@ -153,10 +130,6 @@ export class PoolContract {
     const txHash = await func(writeContract.write, { gas: options.gas });
     return maybeWaitForReceipt(client, txHash, options);
   }
-}
-
-function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
-  return { processData: w.processData };
 }
 
 export function toProverClaimArgs(c: ProverClaim) {

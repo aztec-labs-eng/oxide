@@ -23,9 +23,6 @@ interface ITippedPortal {
   ///         The Pool reads it when rebuilding the `L2ToL1Msg` envelope a prover claim is against.
   function L2_PORTAL() external view returns (bytes32);
 
-  /// @dev TODO(benesjan): Exposed just because of a hacky withdrawal subsidy
-  function $frozen() external view returns (bool);
-
   /// @notice Finalize a withdrawal-shaped operation and return its processor tip.
   function processWithdrawal(bytes calldata _processData) external returns (uint256 processorTip);
 

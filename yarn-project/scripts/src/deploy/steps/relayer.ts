@@ -49,6 +49,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
+    plainWithdrawalExecutor,
     relayerKey,
     aztecNodeUrl,
     portal,
@@ -57,12 +58,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     versionState.getDepositSubsidyManager(),
     versionState.getWithdrawalSubsidyManager(),
     versionState.getOperationExecutor(),
+    versionState.getPlainWithdrawalExecutor(),
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
     versionState.getPortal(),
     versionState.getDeploymentStartCheckpoint(),
   ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
+  if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor || !plainWithdrawalExecutor) {
     throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
   if (!portal) {
@@ -81,6 +83,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
+        `plainWithdrawalExecutor=${plainWithdrawalExecutor}, ` +
         `signer=${relayerAddress}). No service changes.`,
     );
     return;
@@ -110,6 +113,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
       `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
+      `plainWithdrawalExecutor=${plainWithdrawalExecutor} ` +
       `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {

@@ -14,7 +14,7 @@ import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } fro
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' });
 
-/** Build a `Pool.processWithdrawals` request for a single withdrawal published in `txHash`'s burn
+/** Build a `Pool.processWithdrawal` request for a single withdrawal published in `txHash`'s burn
  *  tx. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
  *  the burn, or the freeze archive for a freeze-epoch withdrawal on a frozen portal.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */

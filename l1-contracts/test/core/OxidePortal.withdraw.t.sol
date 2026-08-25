@@ -414,14 +414,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     portal.release(1 ether, payee);
   }
 
-  function test_GivenNonPoolCaller_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
-    // it should reject the call so only the Pool can route through the dispatcher
-    bytes memory processData = abi.encodePacked(IOxidePortal.withdraw.selector, bytes(""));
-    vm.expectRevert(Errors.OxidePortal__NotPool.selector);
-    vm.prank(USER);
-    portal.processWithdrawal(processData);
-  }
-
   function test_GivenEmptyProcessData_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should reject the call since there is no selector to dispatch on
     vm.expectRevert(Errors.Decoder__ProcessDataTooShort.selector);
@@ -476,7 +468,8 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(processorTip, p.processorTip);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
+    assertEq(underlying.balanceOf(address(pool)), p.processorTip);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }

@@ -12,7 +12,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
+import {
+  OxidePortalAbi,
+  PlainWithdrawalExecutorAbi,
+  type OxidePortalContract,
+  type PoolContract,
+  TestERC20Abi,
+} from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -28,7 +34,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType, decodeEventLog } from 'viem';
+import { type GetContractReturnType, decodeEventLog, getContract } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
@@ -85,6 +91,7 @@ export class Portal {
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
+  readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -115,6 +122,7 @@ export class Portal {
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
+    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
@@ -366,7 +374,7 @@ export class Portal {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.processWithdrawal(request);
   }
 
   /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
@@ -386,7 +394,7 @@ export class Portal {
       l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.processWithdrawal(request);
   }
 
   /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
@@ -407,23 +415,25 @@ export class Portal {
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.processWithdrawal(request);
   }
 
   /**
-   * Send a one-entry batch through the Pool and assert the entry actually landed. The Pool skips a withdrawal whose
-   * Portal call reverts and still succeeds, so the tx receipt alone says nothing about the entry's outcome.
-   *
-   * The gas limit is pinned rather than estimated: `eth_estimateGas` converges on the smallest limit at which the tx
-   * succeeds, and a best-effort batch succeeds even when the inner Portal call runs out of gas and is skipped. The
-   * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
+   * Send a single withdrawal through the Pool and assert it actually landed. The gas limit is pinned rather than
+   * estimated: the proof-verifying refunds cost a few million gas per op.
    */
-  private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    const { receipt } = await this.pool.processWithdrawals(this.portal.address, [request], {
-      waitForReceipt: true,
-      gas: REFUND_DISPATCH_GAS_LIMIT,
+  async processWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
+    const executor = getContract({
+      address: this.plainWithdrawalExecutorAddress.toString(),
+      abi: PlainWithdrawalExecutorAbi,
+      client: this.portal.client as ExtendedViemWalletClient,
     });
-    const processed = receipt!.logs
+    const hash = await executor.write.execute(
+      [this.portal.address.toString(), request.processData, 0n],
+      { gas: REFUND_DISPATCH_GAS_LIMIT },
+    );
+    const receipt = await (this.portal.client as ExtendedViemWalletClient).waitForTransactionReceipt({ hash });
+    const processed = receipt.logs
       .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
       .flatMap(log => {
         try {
@@ -434,7 +444,7 @@ export class Portal {
         }
       });
     if (processed.length !== 1) {
-      throw new Error(`Pool skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
+      throw new Error(`Executor skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
     }
   }
 

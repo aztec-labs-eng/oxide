@@ -5,15 +5,15 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { maxUint256, toHex } from 'viem';
+import { type Hex, maxUint256 } from 'viem';
 
 import { MAX_ITEMS_PER_BATCH } from '../batch_selection.js';
-import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
-import { ProfitableJobBatchSubmitter } from './profitable_job_batch_submitter.js';
-import { BatchingPolicy, CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob } from './types.js';
+import { ProfitableJobSubmitter } from './profitable_job_submitter.js';
+import { CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob, WithdrawalPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const DEFERRAL_BACKOFF_MS = 30_000;
+const processDataForTip = (tip: bigint): Hex => `0x${tip.toString(16)}`;
 
 /** Pin the clock past a Portal's backoff window so the next poll re-evaluates an unchanged set. */
 const advanceClockPastBackoff = () => {
@@ -21,36 +21,32 @@ const advanceClockPastBackoff = () => {
   jest.spyOn(Date, 'now').mockReturnValue(resumeAt);
 };
 
-describe('ProfitableJobBatchSubmitter', () => {
+describe('ProfitableJobSubmitter', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: PortalContext;
   let networkGasPriceWei: bigint;
   let estimateGas: jest.Mock<(args: any, options?: any) => Promise<bigint>>;
-  let simulateProcessWithdrawals: jest.Mock<(args: any, options?: any) => Promise<{ result: any }>>;
+  let simulateProcessWithdrawal: jest.Mock<(args: any, options?: any) => Promise<{ result: any }>>;
   let getEffectiveGasPriceWei: jest.Mock<() => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
-  let addBatch: jest.Mock<(jobs: CandidateWithdrawalJob[]) => void>;
+  let addJob: jest.Mock<(job: CandidateWithdrawalJob) => void>;
   let onError: jest.Mock<(error: unknown) => void>;
 
-  const defaultPolicy: BatchingPolicy = {
+  const defaultPolicy: WithdrawalPolicy = {
     minWithdrawalTip: 0n,
     minWithdrawalProfit: 0n,
     minWithdrawalProfitMarginBps: 0n,
-    minBatchProfit: 0n,
-    minBatchProfitMarginBps: 0n,
   };
 
-  /**
-   * A mini-Pool `processWithdrawals` simulation: `succeeds` decides each entry's fate, and the call returns the
-   * Pool's `results` array.
-   */
   const poolSimulation =
     (succeeds: (tip: bigint) => boolean) =>
     (args: any): Promise<{ result: any }> => {
-      const [, withdrawals] = args;
-      const results = withdrawals.map((w: any) => ({ success: succeeds(BigInt(w.processData)) }));
-      return Promise.resolve({ result: results });
+      const tip = BigInt(args[1]);
+      if (!succeeds(tip)) {
+        return Promise.reject(new Error('Portal call reverted'));
+      }
+      return Promise.resolve({ result: tip });
     };
 
   const provenJob = (id: string, opts: { tip?: bigint; leafId?: bigint } = {}): ProvenWithdrawalJob => ({
@@ -74,39 +70,38 @@ describe('ProfitableJobBatchSubmitter', () => {
       leafId: opts.leafId ?? 1n,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: toHex(opts.tip ?? 300_000n),
+    processData: processDataForTip(opts.tip ?? 300_000n),
     updatedAt: 0,
     retries: 0,
   });
 
-  const portalConfig = (policy: Partial<BatchingPolicy> = {}): PortalConfig => ({
+  const portalConfig = (policy: Partial<WithdrawalPolicy> = {}): PortalConfig => ({
     context,
     adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
     policy,
   });
 
   const makeSubmitter = (priceOracle?: object, opts: { maxRetries?: number; allowUnprofitable?: boolean } = {}) =>
-    new ProfitableJobBatchSubmitter({
+    new ProfitableJobSubmitter({
       portals: [],
       store,
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
-      pool: {
-        getContract: () => ({
-          estimateGas: { processWithdrawals: estimateGas },
-          simulate: { processWithdrawals: (...args: any[]) => (simulateProcessWithdrawals as any)(...args) },
-        }),
+      plainWithdrawalExecutor: EthAddress.random(),
+      client: {
+        simulateContract: ({ args, ...options }: any) => simulateProcessWithdrawal(args, options),
+        estimateContractGas: ({ args, ...options }: any) => estimateGas(args, options),
       } as any,
       senderAddress: EthAddress.random(),
       priceOracle: (priceOracle ?? { weiToUSD }) as any,
       getEffectiveGasPriceWei,
-      defaultBatchingPolicy: defaultPolicy,
+      defaultWithdrawalPolicy: defaultPolicy,
       allowUnprofitable: opts.allowUnprofitable ?? false,
       intervalMs: 1_000_000,
       deferralBackoffMs: DEFERRAL_BACKOFF_MS,
       maxRetries: opts.maxRetries ?? 50,
-      publisher: { addBatch },
+      publisher: { addJob },
       onError,
     });
 
@@ -134,7 +129,7 @@ describe('ProfitableJobBatchSubmitter', () => {
     const job = {
       ...discovered,
       status,
-      processData: toHex(opts.tip ?? 300_000n),
+      processData: processDataForTip(opts.tip ?? 300_000n),
       message: {
         ...discovered.message,
         leafId: opts.leafId ?? 1n,
@@ -155,12 +150,12 @@ describe('ProfitableJobBatchSubmitter', () => {
     };
     networkGasPriceWei = 1n;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
-    // Mini-Pool: every entry's Portal call succeeds unless a test overrides this.
-    simulateProcessWithdrawals = jest.fn(poolSimulation(() => true));
+    // Mini-Pool: every job's Portal call succeeds unless a test overrides this.
+    simulateProcessWithdrawal = jest.fn(poolSimulation(() => true));
     getEffectiveGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
     weiToUSD = jest.fn((wei: bigint) => Promise.resolve(wei));
     hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
-    addBatch = jest.fn();
+    addJob = jest.fn();
     onError = jest.fn();
   });
 
@@ -169,49 +164,45 @@ describe('ProfitableJobBatchSubmitter', () => {
   });
 
   describe('findProfitableJobs', () => {
-    it('quotes and prices at the network gas estimate', async () => {
+    it('quotes and prices each job at the network gas estimate', async () => {
       networkGasPriceWei = 10n;
       const submitter = makeSubmitter();
 
       await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
       expect((estimateGas.mock.calls[0][1] as any).gasPrice).toBe(10n);
-      expect(weiToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
+      expect(weiToUSD).toHaveBeenCalledWith(200_000n * 10n);
     });
 
-    it('adds the executor overhead to the quoted batch gas, pricing the tx the publisher actually sends', async () => {
+    it('prices the executor gas estimate directly', async () => {
       const submitter = makeSubmitter();
 
       await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
-      // estimateGas returns 200k for the bare Pool call; the profit check prices the executor-wrapped tx.
-      expect(weiToUSD).toHaveBeenCalledWith(200_000n + EXECUTOR_MAX_OVERHEAD_GAS);
+      expect(weiToUSD).toHaveBeenCalledWith(200_000n);
     });
 
-    it('drops a job whose own tip does not cover its own marginal gas', async () => {
-      // Gas that scales with the batch, so a job has a marginal cost to compare its tip against. Both jobs
-      // together profit 1.735M; the fat one alone profits 1.785M, so the dust job costs more than it brings.
-      estimateGas = jest.fn((args: any) => Promise.resolve(150_000n * BigInt(args[1].length)));
+    it('keeps a job that covers its gas and drops one that does not', async () => {
       const submitter = makeSubmitter();
 
-      const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [
+      const { profitable } = await (submitter as any).findProfitableJobs(portalConfig(), [
         provenJob('fat', { tip: 2_000_000n }),
         provenJob('dust', { tip: 100_000n, leafId: 2n }),
       ]);
 
-      expect(batch.map((job: any) => job.id)).toEqual(['fat']);
+      expect(profitable.map((job: any) => job.id)).toEqual(['fat']);
     });
 
     it('with allowUnprofitable, skips profit pricing but still prices the gas estimate', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
-      const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a')]);
+      const { profitable } = await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a')]);
 
-      expect(batch).toHaveLength(1);
+      expect(profitable).toHaveLength(1);
       expect(weiToUSD).not.toHaveBeenCalled();
       expect(estimateGas.mock.calls[0][1]).toMatchObject({ gasPrice: networkGasPriceWei });
     });
 
-    it('estimates gas at the batch gas price, with the sender balance overridden', async () => {
+    it('estimates gas at the job gas price, with the sender balance overridden', async () => {
       networkGasPriceWei = 10n;
       const submitter = makeSubmitter();
 
@@ -222,36 +213,34 @@ describe('ProfitableJobBatchSubmitter', () => {
       expect(options.stateOverride).toEqual([{ address: options.account, balance: maxUint256 }]);
     });
 
-    it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {
+    it('returns no profitable jobs when even the top candidate cannot cover gas', async () => {
       const submitter = makeSubmitter();
       // A lone 150k tip cannot cover the 200k gas cost.
-      const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [
+      const { profitable } = await (submitter as any).findProfitableJobs(portalConfig(), [
         provenJob('a', { tip: 150_000n }),
       ]);
 
-      expect(batch).toHaveLength(0);
-      // The pre-screen simulation always runs, to catch Portal-call reverts. It runs first and without a gas
-      // price; the quoting simulations that follow pin one.
-      expect((simulateProcessWithdrawals.mock.calls[0][1] as any)?.gasPrice).toBeUndefined();
+      expect(profitable).toHaveLength(0);
+      expect((simulateProcessWithdrawal.mock.calls[0][1] as any)?.gasPrice).toBe(networkGasPriceWei);
     });
 
     it('treats explicitly-undefined policy fields as unset, falling back to the defaults', async () => {
       const submitter = makeSubmitter();
-      const { batch } = await (submitter as any).findProfitableJobs(
+      const { profitable } = await (submitter as any).findProfitableJobs(
         portalConfig({
-          minBatchProfit: undefined,
-          minBatchProfitMarginBps: undefined,
+          minWithdrawalProfit: undefined,
+          minWithdrawalProfitMarginBps: undefined,
         }),
         [provenJob('a', { tip: 300_000n })],
       );
 
       // Identical to an empty policy: default zero thresholds, so the 300k tip clears the 200k gas cost.
-      expect(batch).toHaveLength(1);
+      expect(profitable).toHaveLength(1);
     });
   });
 
   describe('evaluatePortal', () => {
-    it('deletes already-consumed jobs and emits the rest as a candidate batch', async () => {
+    it('deletes already-consumed jobs and emits the rest as candidates', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const consumed = await seed('proven', { leafId: 1n });
       const pending = await seed('proven', { leafId: 2n });
@@ -263,10 +252,8 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).evaluatePortal(portalConfig(), [consumed, pending]);
 
-      expect(addBatch).toHaveBeenCalledTimes(1);
-      const emitted = addBatch.mock.calls[0][0];
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0].id).toBe(pending.id);
+      expect(addJob).toHaveBeenCalledTimes(1);
+      expect(addJob.mock.calls[0][0].id).toBe(pending.id);
 
       const remaining = await store.getJobs();
       expect(remaining).toHaveLength(1);
@@ -274,15 +261,15 @@ describe('ProfitableJobBatchSubmitter', () => {
       expect(remaining[0].status).toBe('candidate');
     });
 
-    it('leaves the evaluated jobs proven when no profitable batch can be formed', async () => {
+    it('leaves the evaluated jobs proven when none is profitable', async () => {
       const submitter = makeSubmitter();
-      // Gas cost dwarfs the tip, so even the highest-tip candidate misses the profit floor and the batch is empty.
+      // Gas cost dwarfs the tip, so even the highest-tip candidate misses the profit floor.
       networkGasPriceWei = 100n;
       const job = await seed('proven', { leafId: 1n, tip: 300_000n });
 
       await (submitter as any).evaluatePortal(portalConfig(), [job]);
 
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       // The job stays proven with its budget intact; pollPortal is what holds the unchanged set out of re-pricing.
       const [untouched] = await store.getJobs();
       expect(untouched.status).toBe('proven');
@@ -297,12 +284,9 @@ describe('ProfitableJobBatchSubmitter', () => {
       await (submitter as any).evaluatePortal(portalConfig({ minWithdrawalTip: 100n }), [healthy, underTipped]);
 
       // The tip is known off-chain, so the under-tipped job is dropped before the pre-screen ever sees it.
-      expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
-      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[1]).toHaveLength(1);
-      expect(addBatch).toHaveBeenCalledTimes(1);
-      const emitted = addBatch.mock.calls[0][0];
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0].id).toBe(healthy.id);
+      expect(simulateProcessWithdrawal).toHaveBeenCalledTimes(1);
+      expect(addJob).toHaveBeenCalledTimes(1);
+      expect(addJob.mock.calls[0][0].id).toBe(healthy.id);
       // The tip can never change, so the job is parked terminally rather than backed off — the poller's
       // proven/candidate query no longer sees it, and only a restart (which rebuilds durable jobs) re-screens it.
       const parked = (await store.getJobs()).find(job => job.id === underTipped.id)!;
@@ -317,13 +301,12 @@ describe('ProfitableJobBatchSubmitter', () => {
       const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
       // Mini-Pool where the 200k-tip entry's Portal call reverts.
-      simulateProcessWithdrawals.mockImplementation(poolSimulation(tip => tip !== 200_000n));
+      simulateProcessWithdrawal.mockImplementation(poolSimulation(tip => tip !== 200_000n));
 
       await (submitter as any).evaluatePortal(portalConfig(), [healthy, reverting]);
 
-      expect(addBatch).toHaveBeenCalledTimes(1);
-      expect(addBatch.mock.calls[0][0]).toHaveLength(1);
-      expect(addBatch.mock.calls[0][0][0].id).toBe(healthy.id);
+      expect(addJob).toHaveBeenCalledTimes(1);
+      expect(addJob.mock.calls[0][0].id).toBe(healthy.id);
       // No floor is configured, so the skip is provably a Portal-call failure: it burns a retry (bounded by the
       // budget) instead of deferring forever, and goes back through the builder for a rebuild.
       const retried = (await store.getJobs()).find(job => job.id === reverting.id)!;
@@ -334,7 +317,7 @@ describe('ProfitableJobBatchSubmitter', () => {
     it('tombstones a Portal-reverting withdrawal once its retry budget is exhausted', async () => {
       const submitter = makeSubmitter(undefined, { maxRetries: 0, allowUnprofitable: true });
       const reverting = await seed('proven', { leafId: 1n, tip: 200_000n });
-      simulateProcessWithdrawals.mockResolvedValue({ result: [[{ success: false }], 0n] });
+      simulateProcessWithdrawal.mockRejectedValue(new Error('Portal call reverted'));
 
       await (submitter as any).evaluatePortal(portalConfig(), [reverting]);
 
@@ -343,18 +326,18 @@ describe('ProfitableJobBatchSubmitter', () => {
       expect((failed as any).failureReason).toContain('pre-screen');
     });
 
-    it('retries a Portal-reverting withdrawal even when the remaining batch is unprofitable', async () => {
+    it('retries a Portal-reverting withdrawal even when the remaining jobs are unprofitable', async () => {
       const submitter = makeSubmitter();
-      // The healthy job alone cannot cover gas, so the batch comes back empty; the reverting job must still burn a
-      // retry rather than being left in the proven set to be re-selected forever.
+      // The healthy job cannot cover gas, so nothing is emitted; the reverting job must still burn a retry rather
+      // than being left in the proven set to be re-selected forever.
       networkGasPriceWei = 100n;
       const unprofitable = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
-      simulateProcessWithdrawals.mockImplementation(poolSimulation(tip => tip !== 200_000n));
+      simulateProcessWithdrawal.mockImplementation(poolSimulation(tip => tip !== 200_000n));
 
       await (submitter as any).evaluatePortal(portalConfig(), [unprofitable, reverting]);
 
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       const jobs = await store.getJobs();
       const retried = jobs.find(job => job.id === reverting.id)!;
       expect(retried.status).toBe('retrying');
@@ -362,9 +345,9 @@ describe('ProfitableJobBatchSubmitter', () => {
       expect(jobs.find(job => job.id === unprofitable.id)!.status).toBe('proven');
     });
 
-    it('bounds the pre-screen to the batch item cap, leaving overflow candidates for later rounds', async () => {
+    it('bounds the pre-screen to the item cap, leaving overflow candidates for later rounds', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
-      // One more candidate than a batch can hold, tips descending so the last one is the overflow.
+      // One more candidate than the cap holds, tips descending so the last one is the overflow.
       const candidates = [];
       for (let i = 0; i <= MAX_ITEMS_PER_BATCH; i++) {
         candidates.push(await seed('proven', { leafId: BigInt(i + 1), tip: BigInt(1_000_000 - i) }));
@@ -373,33 +356,32 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).evaluatePortal(portalConfig(), candidates);
 
-      // Only a batch's worth of the top tips is simulated; the overflow job stays proven for the next round.
-      expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
-      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[1]).toHaveLength(MAX_ITEMS_PER_BATCH);
-      expect(addBatch.mock.calls[0][0]).toHaveLength(MAX_ITEMS_PER_BATCH);
+      // Only a cap's worth of the top tips is screened; the overflow job stays proven for the next round.
+      expect(simulateProcessWithdrawal).toHaveBeenCalledTimes(MAX_ITEMS_PER_BATCH);
+      expect(addJob).toHaveBeenCalledTimes(MAX_ITEMS_PER_BATCH);
       expect((await store.getJobs()).find(job => job.id === overflow.id)!.status).toBe('proven');
     });
 
-    it('rolls candidates back to proven when handing the batch to the publisher fails, so the poller is not wedged', async () => {
+    it('rolls candidates back to proven when handing a job to the publisher fails, so the poller is not wedged', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const job = await seed('proven', { leafId: 1n, tip: 300_000n });
-      addBatch.mockImplementationOnce(() => {
-        throw new Error('publisher rejected batch');
+      addJob.mockImplementationOnce(() => {
+        throw new Error('publisher rejected job');
       });
 
       await (submitter as any).evaluatePortal(portalConfig(), [job]);
 
-      // An orphaned 'candidate' row would make pollPortal wait forever for a batch the publisher never got.
+      // An orphaned 'candidate' row would make pollPortal wait forever for a job the publisher never got.
       const [restored] = await store.getJobs();
       expect(restored.status).toBe('proven');
 
-      // The next round retries the same batch successfully.
+      // The next round retries the same job successfully.
       await (submitter as any).evaluatePortal(portalConfig(), [restored as any]);
-      expect(addBatch).toHaveBeenCalledTimes(2);
+      expect(addJob).toHaveBeenCalledTimes(2);
       expect((await store.getJobs())[0].status).toBe('candidate');
     });
 
-    it('recovers from a partial candidate write by rolling the whole batch back to proven', async () => {
+    it('recovers from a partial candidate write by rolling all staged jobs back to proven', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const a = await seed('proven', { leafId: 1n, tip: 300_000n });
       const b = await seed('proven', { leafId: 2n, tip: 250_000n });
@@ -412,22 +394,21 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).evaluatePortal(portalConfig(), [a, b]);
 
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       const statuses = (await store.getJobs()).map(job => job.status);
       expect(statuses).toEqual(['proven', 'proven']);
     });
 
-    it('surfaces a selection failure and leaves the candidate set proven', async () => {
+    it('surfaces a gas-estimation failure and leaves the candidate set proven', async () => {
       const submitter = makeSubmitter();
-      // A revert the per-op filter does not predict (e.g. a subsidy-submitter revert): selection fails as a whole.
-      estimateGas.mockRejectedValue(new Error('SubsidyManager__Reverted'));
+      // A failure past the pre-screen (e.g. a transient RPC error) fails the evaluation as a whole instead of
+      // burning the job's retry budget.
+      estimateGas.mockRejectedValue(new Error('rpc down'));
       const job = await seed('proven', { leafId: 1n, tip: 300_000n });
 
-      await expect((submitter as any).evaluatePortal(portalConfig(), [job])).rejects.toThrow(
-        'SubsidyManager__Reverted',
-      );
+      await expect((submitter as any).evaluatePortal(portalConfig(), [job])).rejects.toThrow('rpc down');
 
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       // The set is untouched, which is what lets pollPortal recognise it and back off instead of hot-looping.
       expect((await store.getJobs())[0].status).toBe('proven');
     });
@@ -440,7 +421,7 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).evaluatePortal(portalConfig(), [a, b]);
 
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       expect(await store.getJobs()).toHaveLength(0);
     });
   });
@@ -490,30 +471,10 @@ describe('ProfitableJobBatchSubmitter', () => {
       await (submitter as any).pollPortal(portalConfig());
 
       // A changed set is new input, so the backoff does not apply. The earlier job is priced alongside the fresh
-      // one, not filtered out: a set that clears the floor only in aggregate must never be split up.
+      // one, so a gas move since its own backoff still benefits it.
       expect(evalSpy).toHaveBeenCalledTimes(2);
       const evaluated = (evalSpy.mock.calls[1][1] as ProvenWithdrawalJob[]).map(j => j.id).sort();
       expect(evaluated).toEqual([backedOff.id, fresh.id].sort());
-    });
-
-    it('batches two jobs unprofitable alone but profitable together, across a deferral', async () => {
-      const submitter = makeSubmitter();
-      // Constant 200k per-batch gas: a lone 150k tip misses the floor, but two together clear it.
-      estimateGas.mockResolvedValue(200_000n);
-      await seed('proven', { leafId: 1n, tip: 150_000n });
-
-      // Poll 1: group 1 alone is unprofitable, so nothing is submitted and the Portal backs off.
-      await (submitter as any).pollPortal(portalConfig());
-      expect(addBatch).not.toHaveBeenCalled();
-
-      // Group 2 arrives while group 1 is still inside its backoff window.
-      await seed('proven', { leafId: 2n, tip: 150_000n });
-
-      // Poll 2: the fresh job re-prices the whole set, so the two combine into a profitable batch rather than
-      // leapfrogging on offset backoffs and starving forever.
-      await (submitter as any).pollPortal(portalConfig());
-      expect(addBatch).toHaveBeenCalledTimes(1);
-      expect(addBatch.mock.calls[0][0]).toHaveLength(2);
     });
 
     it('waits (skips evaluation) while any candidate is still in flight', async () => {
@@ -535,15 +496,15 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).pollPortal(portalConfig());
       expect(onError).toHaveBeenCalledTimes(1);
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
 
       // The failed poll still backed the set off, so a persistent failure cannot hot-loop. Once that lapses the
       // next poll succeeds: the submitter was not shut down by the earlier failure.
       await (submitter as any).pollPortal(portalConfig());
-      expect(addBatch).not.toHaveBeenCalled();
+      expect(addJob).not.toHaveBeenCalled();
       advanceClockPastBackoff();
       await (submitter as any).pollPortal(portalConfig());
-      expect(addBatch).toHaveBeenCalledTimes(1);
+      expect(addJob).toHaveBeenCalledTimes(1);
     });
   });
 });

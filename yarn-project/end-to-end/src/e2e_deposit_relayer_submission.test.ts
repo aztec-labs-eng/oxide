@@ -383,6 +383,7 @@ async function writeRelayerDeploymentEnvManifest(
               enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
               operationExecutor: '0x0000000000000000000000000000000000000001',
+              plainWithdrawalExecutor: '0x0000000000000000000000000000000000000001',
               fpcFunder: EthAddress.ZERO.toString(),
             },
             history: [],
