@@ -25,6 +25,9 @@ export const IMAGES: readonly ImageSpec[] = [
   { name: 'relayer', dockerfile: 'yarn-project/oxide-relayer/Dockerfile' },
 ];
 
+/** The enclave reproducibility contract clamps every layer timestamp to the Unix epoch. */
+export const ENCLAVE_SOURCE_DATE_EPOCH = '0';
+
 export function localImage(name: string, digest: string): string {
   return `oxide-${name}:${digest}`;
 }
@@ -134,7 +137,7 @@ export async function buildImages(repoRoot: string, digest: string, only?: reado
   if (warmBase) {
     // Always runs: the warm has no digest tag to check, and a warm cache makes it near-free.
     tasks.push({ label: 'tee-base', argv: ['bash', path.join(repoRoot, 'enclave', 'build.sh'), '--base-only'] });
-    env.SOURCE_DATE_EPOCH = epoch;
+    env.SOURCE_DATE_EPOCH = ENCLAVE_SOURCE_DATE_EPOCH;
   }
   for (const spec of selected) {
     if (imageExists(localImage(spec.name, digest))) {

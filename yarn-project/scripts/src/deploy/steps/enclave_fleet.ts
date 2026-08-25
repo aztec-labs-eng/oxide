@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../../lib/entrypoint.js';
+import { ENCLAVE_SOURCE_DATE_EPOCH } from '../build_images.js';
 import type { StepOpts } from '../cli_args.js';
 import { ensureImage } from '../ensure_image.js';
 import { requireOutput, runTerraform } from '../terraform.js';
@@ -85,6 +86,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     ROUTER_IMAGE: routerImage,
     REGISTRAR_IMAGE: registrarImage,
     BUILD_DIGEST: readBuildRecord(REPO_ROOT)!.digest,
+    SOURCE_DATE_EPOCH: ENCLAVE_SOURCE_DATE_EPOCH,
     EIF_BUCKET: shared.eifBucket,
     FORCE: force ? 'true' : 'false',
   };

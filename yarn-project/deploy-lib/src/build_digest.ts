@@ -16,16 +16,23 @@ function git(repoRoot: string, args: readonly string[]): string {
   return execFileSync('git', [...args], { cwd: repoRoot, encoding: 'utf8' }).trim();
 }
 
+function gitRaw(repoRoot: string, args: readonly string[]): string {
+  return execFileSync('git', [...args], { cwd: repoRoot, encoding: 'utf8' });
+}
+
 export function computeBuildDigest(repoRoot: string): { digest: string; commit: string; dirty: boolean } {
   const commit = git(repoRoot, ['rev-parse', 'HEAD']);
-  const status = git(repoRoot, ['status', '--porcelain', '--untracked-files=no']);
-  if (!status) {
+  const trackedDiff = gitRaw(repoRoot, ['diff', '--binary', 'HEAD', '--']);
+  const untracked = gitRaw(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'])
+    .split('\0')
+    .filter(Boolean)
+    .sort();
+  if (!trackedDiff && untracked.length === 0) {
     return { digest: commit, commit, dirty: false };
   }
-  const h = createHash('sha256').update(commit);
-  for (const line of status.split('\n')) {
-    const file = line.slice(3).trim();
-    h.update(line);
+  const h = createHash('sha256').update(commit).update(trackedDiff);
+  for (const file of untracked) {
+    h.update(file).update('\0');
     const abs = path.join(repoRoot, file);
     h.update(existsSync(abs) ? readFileSync(abs) : Buffer.alloc(0));
   }
