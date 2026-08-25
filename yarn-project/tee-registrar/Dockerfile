@@ -31,6 +31,7 @@ COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/packag
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
+COPY infra/environments.yaml /repo/infra/environments.yaml
 
 # Full source for the registrar's build graph.
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
