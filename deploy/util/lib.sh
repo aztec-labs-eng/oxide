@@ -153,7 +153,9 @@ oxide::ssm_run_shell() {
   local instance_id="$1" wrapper="$2" comment="$3"
 
   local params cmd_id
-  params="$(jq -n --arg c "$wrapper" '{commands:[$c]}')"
+  # AWS-RunShellScript launches command entries with /bin/sh. Invoke Bash explicitly because every
+  # shipped wrapper uses pipefail and Bash syntax; Ubuntu's /bin/sh is dash and rejects pipefail.
+  params="$(jq -n --arg c "$wrapper" '{commands:[("bash -c " + ($c | @sh))]}')"
   cmd_id="$(aws ssm send-command \
     --document-name AWS-RunShellScript \
     --instance-ids "$instance_id" \

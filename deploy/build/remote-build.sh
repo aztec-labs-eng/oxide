@@ -164,7 +164,7 @@ CMD_ID="$(aws ssm send-command \
   --cloud-watch-output-config CloudWatchOutputEnabled=true \
   --timeout-seconds 600 \
   --parameters "$(jq -n --arg c "$WRAPPER" --arg t "$((TIMEOUT_MINUTES * 60))" \
-    '{commands:[$c], executionTimeout:[$t]}')" \
+    '{commands:[("bash -c " + ($c | @sh))], executionTimeout:[$t]}')" \
   --query Command.CommandId --output text)"
 oxide::log "  command: ${CMD_ID}"
 
