@@ -22,7 +22,7 @@ export const IMAGES: readonly ImageSpec[] = [
   { name: 'tee-registrar', dockerfile: 'yarn-project/tee-registrar/Dockerfile' },
   { name: 'resolver-service', dockerfile: 'yarn-project/resolver-service/Dockerfile' },
   { name: 'account-service', dockerfile: 'yarn-project/account-service/Dockerfile' },
-  { name: 'oxide-relayer', dockerfile: 'yarn-project/oxide-relayer/Dockerfile' },
+  { name: 'relayer', dockerfile: 'yarn-project/oxide-relayer/Dockerfile' },
 ];
 
 export function localImage(name: string, digest: string): string {

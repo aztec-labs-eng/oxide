@@ -107,7 +107,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
       `node=${aztecNodeUrl} manifest=${envManifestUrl}`,
   );
-  const relayerImage = ensureImage({ name: 'oxide-relayer', remoteUri: relayerUri, force });
+  const relayerImage = ensureImage({ name: 'relayer', remoteUri: relayerUri, force });
 
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
