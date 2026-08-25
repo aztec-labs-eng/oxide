@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
-import {FeeWaiver} from "@periphery/interfaces/IRegistrationTerms.sol";
+import {FeeWaiver} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -210,7 +210,9 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationTerms__FeeTokenMismatch.selector, address(other), address(underlying))
+      abi.encodeWithSelector(
+        Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
+      )
     );
     sipa.sweep(
       address(other), relayer, address(depositSubsidyManager), registrationData, _regProofs(consent, auth, _noWaiver())
@@ -267,7 +269,9 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     // The registry's record-write only accepts the blessed terms contract; this test contract is not it.
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationTerms.selector, address(this)));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationController.selector, address(this))
+    );
     accountRegistry.writeRegistration(registrationData, consent, auth);
   }
 
@@ -283,7 +287,7 @@ contract RegisterTest is RegistrationTestBase {
 
     vm.expectRevert(
       abi.encodeWithSelector(
-        Errors.RegistrationTerms__BalanceBelowFloor.selector, amount, REGISTRATION_MIN + REGISTRATION_FEE
+        Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN + REGISTRATION_FEE
       )
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
@@ -319,7 +323,7 @@ contract RegisterTest is RegistrationTestBase {
     FeeWaiver memory waiver = _waiver(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationTerms__BalanceBelowFloor.selector, amount, REGISTRATION_MIN)
+      abi.encodeWithSelector(Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN)
     );
     _sweepRegistration(sipa, registrationData, consent, auth, waiver);
   }
@@ -332,7 +336,7 @@ contract RegisterTest is RegistrationTestBase {
     (, uint256 attackerKey) = makeAddrAndKey("waiverForger");
     FeeWaiver memory waiver = _waiverSignedBy(attackerKey, NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectRevert(Errors.RegistrationTerms__InvalidWaiverSignature.selector);
+    vm.expectRevert(Errors.RegistrationController__InvalidWaiverSignature.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, waiver);
   }
 
@@ -343,7 +347,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     FeeWaiver memory waiver = _waiver(NAME_HASH, defaultOwner, nextNonce++, block.timestamp - 1);
 
-    vm.expectRevert(Errors.RegistrationTerms__WaiverExpired.selector);
+    vm.expectRevert(Errors.RegistrationController__WaiverExpired.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, waiver);
   }
 
@@ -371,7 +375,7 @@ contract RegisterTest is RegistrationTestBase {
     SIPABase sipa2 = _deployAndFund(data2, DEPOSIT);
     FeeWaiver memory replayWaiver = _waiver(name2, owner2, waiverNonce, _deadline());
 
-    vm.expectRevert(Errors.RegistrationTerms__WaiverNonceAlreadyUsed.selector);
+    vm.expectRevert(Errors.RegistrationController__WaiverNonceAlreadyUsed.selector);
     _sweepRegistration(
       sipa2,
       data2,
@@ -424,7 +428,7 @@ contract RegisterTest is RegistrationTestBase {
     // The operator allowlists a second funder; a registration selecting it routes the fee there, not to id 0.
     address funder2 = makeAddr("funder2");
     vm.prank(regDomainOwner);
-    uint256 id = registrationTerms.addBeneficiary(funder2);
+    uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
@@ -448,7 +452,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationTerms__BeneficiaryNotAllowlisted.selector, badId));
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, badId));
     _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
   }
 
@@ -458,7 +462,7 @@ contract RegisterTest is RegistrationTestBase {
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
 
     vm.prank(regDomainOwner);
-    uint256 id2 = registrationTerms.addBeneficiary(makeAddr("funder2"));
+    uint256 id2 = registrationController.addBeneficiary(makeAddr("funder2"));
     bytes memory swapped = _registrationDataFull(
       NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id2
     );
@@ -471,7 +475,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_addBeneficiaryOnlyDomainOwner() external {
-    vm.expectRevert(Errors.RegistrationTerms__NotDomainOwner.selector);
-    registrationTerms.addBeneficiary(makeAddr("funder2"));
+    vm.expectRevert(Errors.RegistrationController__NotDomainOwner.selector);
+    registrationController.addBeneficiary(makeAddr("funder2"));
   }
 }

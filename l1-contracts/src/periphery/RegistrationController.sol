@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
-import {IRegistrationTerms, FeeWaiver} from "./interfaces/IRegistrationTerms.sol";
+import {IRegistrationController, FeeWaiver} from "./interfaces/IRegistrationController.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -12,18 +12,18 @@ import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The registration payment policy: fee token, floor, fee amount, the beneficiary allowlist, and the fee
 ///         waiver. Split out of `AccountRegistry` so the registry is payment-agnostic and the fee schedule is
-///         swappable without redeploying the registry or re-pinning names — the operator deploys a new terms contract
-///         and blesses it via `registry.setRegistrationTerms`.
+///         swappable without redeploying the registry or re-pinning names — the operator deploys a new controller
+///         and blesses it via `registry.setRegistrationController`.
 ///
-///         `RegistrationTerms` authenticates its caller as a genuine registration SIPA (so registration stays atomic
-///         with a real funded deposit and the operator's NameClaim is never consumed without payment), enforces the
-///         policy, then drives the registry's `writeRegistration`, which the registry gates on
-///         `msg.sender == registrationTerms`. It moves no tokens: it returns a `Routing` and the SIPA base transfers
-///         the fee and bridges the remainder. The domain owner (name-claim signer, waiver signer, allowlist curator)
-///         is read from the registry, so the two contracts share one operator.
-contract RegistrationTerms is IRegistrationTerms, EIP712 {
+///         `RegistrationController` authenticates its caller as a genuine registration SIPA (so registration stays
+///         atomic with a real funded deposit and the operator's NameClaim is never consumed without payment),
+///         enforces the policy, then drives the registry's `writeRegistration`, which the registry gates on
+///         `msg.sender == registrationController`. It moves no tokens: it returns a `Routing` and the SIPA base
+///         transfers the fee and bridges the remainder. The domain owner (name-claim signer, waiver signer,
+///         allowlist curator) is read from the registry, so the two contracts share one operator.
+contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice EIP-712 type hash for an operator fee waiver, bound to `(nameHash, owner)` and — through this contract's
-  ///         EIP-712 domain — to this terms contract and chain; single-use per `nonce`, live until `deadline`.
+  ///         EIP-712 domain — to this controller and chain; single-use per `nonce`, live until `deadline`.
   bytes32 private constant FEE_WAIVER_TYPEHASH =
     keccak256("FeeWaiver(bytes32 nameHash,address owner,uint256 nonce,uint256 deadline)");
 
@@ -75,9 +75,9 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     uint256 registrationMin,
     uint256 registrationFee,
     address initialBeneficiary
-  ) EIP712("Oxide RegistrationTerms", "1") {
-    require(address(registry) != address(0), Errors.RegistrationTerms__ZeroRegistry());
-    require(address(feeToken) != address(0), Errors.RegistrationTerms__ZeroFeeToken());
+  ) EIP712("Oxide RegistrationController", "1") {
+    require(address(registry) != address(0), Errors.RegistrationController__ZeroRegistry());
+    require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
     REGISTRY = registry;
     FEE_TOKEN = feeToken;
     REGISTRATION_MIN = registrationMin;
@@ -90,18 +90,18 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
   ///         owner and add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never
   ///         removed. On an FPC roll the operator adds the new funder here and new registrations select it.
   function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
-    require(msg.sender == REGISTRY.domainOwner(), Errors.RegistrationTerms__NotDomainOwner());
+    require(msg.sender == REGISTRY.domainOwner(), Errors.RegistrationController__NotDomainOwner());
     beneficiaryId = _addBeneficiary(beneficiary);
   }
 
   function _addBeneficiary(address beneficiary) internal returns (uint256 beneficiaryId) {
-    require(beneficiary != address(0), Errors.RegistrationTerms__ZeroBeneficiary());
+    require(beneficiary != address(0), Errors.RegistrationController__ZeroBeneficiary());
     beneficiaryId = nextBeneficiaryId++;
     beneficiaries[beneficiaryId] = beneficiary;
     emit BeneficiaryAdded(beneficiaryId, beneficiary);
   }
 
-  /// @inheritdoc IRegistrationTerms
+  /// @inheritdoc IRegistrationController
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs)
     external
     override
@@ -113,7 +113,7 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     _requireRegistrationSIPA(msg.sender, registrationData);
 
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
-    require(token == address(FEE_TOKEN), Errors.RegistrationTerms__FeeTokenMismatch(token, address(FEE_TOKEN)));
+    require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
     (bytes memory consentSig, DomainAuth memory domainAuth, FeeWaiver memory feeWaiver) =
       abi.decode(proofs, (bytes, DomainAuth, FeeWaiver));
@@ -124,14 +124,16 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     //    base performs the transfer from the returned routing; this only checks the floor and resolves the recipient.
     routing.fee = _consumeFeeWaiverIfPresent(r.nameHash, r.owner, feeWaiver) ? 0 : REGISTRATION_FEE;
     uint256 floor = REGISTRATION_MIN + routing.fee;
-    require(balance >= floor, Errors.RegistrationTerms__BalanceBelowFloor(balance, floor));
+    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
     if (routing.fee > 0) {
       routing.feeRecipient = beneficiaries[r.beneficiaryId];
-      require(routing.feeRecipient != address(0), Errors.RegistrationTerms__BeneficiaryNotAllowlisted(r.beneficiaryId));
+      require(
+        routing.feeRecipient != address(0), Errors.RegistrationController__BeneficiaryNotAllowlisted(r.beneficiaryId)
+      );
     }
 
     // 4. Persist the name. The registry verifies consent, consumes the NameClaim, writes the record, and deploys the
-    //    owner account. It authenticates this call by `msg.sender == registrationTerms`.
+    //    owner account. It authenticates this call by `msg.sender == registrationController`.
     REGISTRY.writeRegistration(registrationData, consentSig, domainAuth);
 
     // The base bridges the remainder to the owner's L2 recipient the payer committed to in the record.
@@ -145,17 +147,17 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
   ///      different address, so the caller cannot fake it.
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
     uint256 codeLength = caller.code.length;
-    require(codeLength >= 45 && codeLength <= 24_576, Errors.RegistrationTerms__CallerNotSIPA(caller));
+    require(codeLength >= 45 && codeLength <= 24_576, Errors.RegistrationController__CallerNotSIPA(caller));
     bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
     require(
       caller
         == Clones.predictDeterministicAddressWithImmutableArgs(
           REGISTRY.registrationSIPAImplementation(), cloneArgs, bytes32(0), address(REGISTRY)
         ),
-      Errors.RegistrationTerms__CallerNotSIPA(caller)
+      Errors.RegistrationController__CallerNotSIPA(caller)
     );
     SIPABase.Args memory args = abi.decode(cloneArgs, (SIPABase.Args));
-    require(args.intentHash == keccak256(registrationData), Errors.RegistrationTerms__RegistrationDataMismatch());
+    require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
   }
 
   /// @dev Verifies and consumes an operator fee waiver over `(nameHash, owner)` if one is present; an empty signature
@@ -165,12 +167,12 @@ contract RegistrationTerms is IRegistrationTerms, EIP712 {
     returns (bool)
   {
     if (waiver.signature.length == 0) return false;
-    if (block.timestamp > waiver.deadline) revert Errors.RegistrationTerms__WaiverExpired();
-    if (usedWaiverNonces[waiver.nonce]) revert Errors.RegistrationTerms__WaiverNonceAlreadyUsed();
+    if (block.timestamp > waiver.deadline) revert Errors.RegistrationController__WaiverExpired();
+    if (usedWaiverNonces[waiver.nonce]) revert Errors.RegistrationController__WaiverNonceAlreadyUsed();
 
     bytes32 structHash = keccak256(abi.encode(FEE_WAIVER_TYPEHASH, nameHash, owner, waiver.nonce, waiver.deadline));
     if (ECDSA.recover(_hashTypedDataV4(structHash), waiver.signature) != REGISTRY.domainOwner()) {
-      revert Errors.RegistrationTerms__InvalidWaiverSignature();
+      revert Errors.RegistrationController__InvalidWaiverSignature();
     }
 
     usedWaiverNonces[waiver.nonce] = true;

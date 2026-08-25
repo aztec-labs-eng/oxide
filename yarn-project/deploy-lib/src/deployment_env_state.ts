@@ -33,9 +33,9 @@ const DEFAULT_REGION = 'us-east-1';
 export interface DeploymentEnvContracts {
   accountRegistry: string;
   /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, waiver) blessed by the
-   *  registry via `setRegistrationTerms`. Optional: deployment envs deployed before the payment-policy split won't
+   *  registry via `setRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
    *  have it until re-deployed. */
-  registrationTerms?: string;
+  registrationController?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -316,7 +316,7 @@ export class DeploymentEnvState {
       entryPoint,
       sipaFactory,
       zkTranscriptLib,
-      registrationTerms,
+      registrationController,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('account-registry')),
       this.getOptional(this.sharedParam('paymaster')),
@@ -347,7 +347,7 @@ export class DeploymentEnvState {
       entryPoint,
       sipaFactory,
       zkTranscriptLib,
-      registrationTerms,
+      registrationController,
     };
   }
 
@@ -364,8 +364,8 @@ export class DeploymentEnvState {
     if (c.zkTranscriptLib) {
       await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
     }
-    if (c.registrationTerms) {
-      await this.put(this.sharedParam('registration-terms'), c.registrationTerms);
+    if (c.registrationController) {
+      await this.put(this.sharedParam('registration-terms'), c.registrationController);
     }
   }
 

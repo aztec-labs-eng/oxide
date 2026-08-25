@@ -14,10 +14,10 @@ struct FeeWaiver {
 }
 
 /// @notice The payment policy a registration SIPA settles against during its sweep. Declared as a standalone interface
-///         so `RegistrationSIPA` reaches `RegistrationTerms` without importing the concrete contract. The SIPA reads
-///         the terms address from the registry its pool trusts, so `register` only ever reaches the terms the pool
-///         blesses.
-interface IRegistrationTerms {
+///         so `RegistrationSIPA` reaches `RegistrationController` without importing the concrete contract. The SIPA
+///         reads the controller address from the registry its pool trusts, so `register` only ever reaches the
+///         controller the pool blesses.
+interface IRegistrationController {
   /// @notice Enforce the fee token and floor, resolve the beneficiary, persist the name through the registry, and
   ///         return the fund routing the SIPA base applies. Moves no tokens.
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs)

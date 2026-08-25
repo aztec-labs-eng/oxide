@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {RegistrationTerms} from "@periphery/RegistrationTerms.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
@@ -42,7 +42,7 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   AccountRegistry internal accountRegistry;
-  RegistrationTerms internal registrationTerms;
+  RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
@@ -157,7 +157,7 @@ abstract contract OxidePortalBase is Test {
     accountRegistry = new AccountRegistry(new MockVerifier(), OWNER, accountFactory);
     // Payment policy lives in a separate terms contract the registry's domain owner (OWNER) blesses. The terms
     // contract holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
-    registrationTerms = new RegistrationTerms(
+    registrationController = new RegistrationController(
       IAccountRegistry(address(accountRegistry)),
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
@@ -165,7 +165,7 @@ abstract contract OxidePortalBase is Test {
       FEE_BENEFICIARY
     );
     vm.prank(OWNER);
-    accountRegistry.setRegistrationTerms(address(registrationTerms));
+    accountRegistry.setRegistrationController(address(registrationController));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,

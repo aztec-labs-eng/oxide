@@ -191,7 +191,7 @@ export class RollupSetup {
       verifier,
       l1Client.account.address,
       // These e2e paths exercise resolution/deposit, not registration-by-deposit, so the 4337 factory is a
-      // placeholder (deployer address) and no RegistrationTerms is deployed or blessed.
+      // placeholder (deployer address) and no RegistrationController is deployed or blessed.
       l1Client.account.address,
     );
     return EthAddress.fromString(accountRegistry);

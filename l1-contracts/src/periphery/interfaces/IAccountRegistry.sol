@@ -11,13 +11,14 @@ struct DomainAuth {
 
 /// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract
 ///         (which would form a library-linking cycle: AccountRegistry -> SIPAFactory library -> SIPABase). A
-///         registration SIPA reads `registrationTerms` from the registry its deposit pool trusts; `RegistrationTerms`
-///         reads `domainOwner`/`registrationSIPAImplementation` and drives the gated `writeRegistration`.
+///         registration SIPA reads `registrationController` from the registry its deposit pool trusts;
+/// `RegistrationController` reads `domainOwner`/`registrationSIPAImplementation` and drives the gated
+/// `writeRegistration`.
 interface IAccountRegistry {
-  /// @notice The blessed `RegistrationTerms` — the only caller `writeRegistration` accepts.
-  function registrationTerms() external view returns (address);
+  /// @notice The blessed `RegistrationController` — the only caller `writeRegistration` accepts.
+  function registrationController() external view returns (address);
 
-  /// @notice The registration-intent logic contract; `RegistrationTerms` re-derives a caller SIPA's clone address
+  /// @notice The registration-intent logic contract; `RegistrationController` re-derives a caller SIPA's clone address
   ///         against it to authenticate a genuine registration SIPA.
   function registrationSIPAImplementation() external view returns (address);
 
@@ -25,8 +26,8 @@ interface IAccountRegistry {
   function domainOwner() external view returns (address);
 
   /// @notice Persist a registration: verify consent, consume the NameClaim, write the record, and deploy the owner's
-  ///         4337 account. Payment policy (fee token, floor, beneficiary, waiver) lives in `RegistrationTerms`, which
-  ///         is the only permitted caller. Moves no tokens.
+  ///         4337 account. Payment policy (fee token, floor, beneficiary, waiver) lives in `RegistrationController`,
+  /// which is the only permitted caller. Moves no tokens.
   function writeRegistration(
     bytes calldata registrationData,
     bytes calldata consentSig,

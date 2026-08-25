@@ -11,7 +11,7 @@ import {
   deployContract,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistrationTerms,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
 } from '@oxide/l1-contracts';
 
@@ -73,8 +73,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationTerms contract; the AccountRegistry
-  // immutable binds to it. Its hot key sends the `setRegistrationTerms` tx below (the same key the resolver-signup
+  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract; the AccountRegistry
+  // immutable binds to it. Its hot key sends the `setRegistrationController` tx below (the same key the resolver-signup
   // step later uses to hand ownership to the multisig).
   const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
   const domainOwner = domainOwnerAccount.address;
@@ -100,7 +100,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     accountFactory,
   );
 
-  // Registration-fee wiring. Payment policy lives in a separate RegistrationTerms contract the registry blesses, so
+  // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so
   // the fee schedule can roll without redeploying the registry or re-pinning names. The fee is paid in the shared
   // bridge underlying (the funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and
   // the operator adds the real FPC funder via `addBeneficiary` once the per-version funder exists. Floor/fee amounts
@@ -108,7 +108,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const feeToken = (await state.token()) as Address;
   const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
   const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
-  const registrationTerms = await deployRegistrationTerms(
+  const registrationController = await deployRegistrationController(
     wallet,
     publicClient,
     accountRegistry,
@@ -122,8 +122,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const setTermsHash = await domainOwnerWallet.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'setRegistrationTerms',
-    args: [registrationTerms],
+    functionName: 'setRegistrationController',
+    args: [registrationController],
   });
   await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
 
@@ -157,7 +157,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   await state.writeContracts({
     accountRegistry,
-    registrationTerms,
+    registrationController,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -168,7 +168,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.error(
-    `\nEnv contracts deployed: registry=${accountRegistry} registrationTerms=${registrationTerms} ` +
+    `\nEnv contracts deployed: registry=${accountRegistry} registrationController=${registrationController} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
       `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib}`,
@@ -208,11 +208,11 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
-  // AccountRegistry ctor: (verifier, domainOwner, factory) — payment terms moved to RegistrationTerms.
+  // AccountRegistry ctor: (verifier, domainOwner, factory) — payment terms moved to RegistrationController.
   const registryCtorArgs = (verifier: Address, owner: Address, factory: Address): Hex =>
     threeAddr(verifier, owner, factory);
-  // RegistrationTerms ctor: (registry, feeToken, registrationMin, registrationFee, initialBeneficiary).
-  const registrationTermsCtorArgs = (
+  // RegistrationController ctor: (registry, feeToken, registrationMin, registrationFee, initialBeneficiary).
+  const registrationControllerCtorArgs = (
     registry: Address,
     token: Address,
     min: bigint,
@@ -251,15 +251,15 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
-  // RegistrationTerms: a plain (un-linked) contract holding the registration payment policy.
-  if (contracts.registrationTerms) {
+  // RegistrationController: a plain (un-linked) contract holding the registration payment policy.
+  if (contracts.registrationController) {
     forgeVerify(
       forgeEnv,
       chainId,
-      contracts.registrationTerms,
-      'src/periphery/RegistrationTerms.sol:RegistrationTerms',
+      contracts.registrationController,
+      'src/periphery/RegistrationController.sol:RegistrationController',
       {
-        ctorArgs: registrationTermsCtorArgs(
+        ctorArgs: registrationControllerCtorArgs(
           contracts.accountRegistry as Address,
           feeToken,
           registrationMin,

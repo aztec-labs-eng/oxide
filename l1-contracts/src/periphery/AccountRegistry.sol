@@ -114,7 +114,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   }
 
   // `DomainAuth` is declared in `IAccountRegistry.sol` so the registration path can reference it without importing
-  // this contract (which would form a library-linking cycle). `FeeWaiver` lives in `IRegistrationTerms.sol`.
+  // this contract (which would form a library-linking cycle). `FeeWaiver` lives in `IRegistrationController.sol`.
 
   // ---------------------------------------------------------------------------
   // State
@@ -128,13 +128,14 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
   IVerifier public immutable verifier;
-  /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change); `RegistrationTerms`
+  /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change); the controller
   ///         reads it as the signer of fee waivers and the curator of the beneficiary allowlist.
   address public override domainOwner;
   /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
   address public immutable depositSIPAImplementation;
   /// @notice The registration-intent logic contract; a registration SIPA clones this and settles against
-  ///         `RegistrationTerms`, which re-derives the clone address against this implementation to authenticate it.
+  ///         `RegistrationController`, which re-derives the clone address against this implementation to
+  ///         authenticate it.
   address public immutable override registrationSIPAImplementation;
   /// @notice Intent implementations this registry blesses. Only a clone of a blessed implementation may be deployed
   ///         here or pass `isRegistrySIPA` — the gate the deposit-subsidy farm protection relies on, since an
@@ -150,9 +151,9 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   /// @notice The blessed payment-policy contract: the only caller `writeRegistration` accepts. Set post-deploy (the
   ///         terms contract binds this registry in its own constructor) and swappable by the domain owner to roll the
   ///         fee schedule without redeploying the registry or re-pinning names.
-  address public override registrationTerms;
+  address public override registrationController;
 
-  event RegistrationTermsSet(address indexed oldTerms, address indexed newTerms);
+  event RegistrationControllerSet(address indexed oldTerms, address indexed newTerms);
   event SIPAImplementationAdded(address indexed implementation);
 
   constructor(IVerifier _verifier, address _domainOwner, IOxideAccountFactory _factory)
@@ -177,14 +178,14 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     domainOwner = newDomainOwner;
   }
 
-  /// @notice Bless the `RegistrationTerms` whose `writeRegistration` calls this registry accepts. Domain-owner gated
-  ///         and settable: rolling the fee schedule is a new terms deploy plus a re-point here, and it is trusted
+  /// @notice Bless the `RegistrationController` whose `writeRegistration` calls this registry accepts. Domain-owner
+  /// gated and settable: rolling the fee schedule is a new terms deploy plus a re-point here, and it is trusted
   ///         operator config (a settable slot mirrors the SIPA-implementation bless).
-  function setRegistrationTerms(address terms) external {
+  function setRegistrationController(address terms) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
-    require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationTerms());
-    emit RegistrationTermsSet(registrationTerms, terms);
-    registrationTerms = terms;
+    require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationController());
+    emit RegistrationControllerSet(registrationController, terms);
+    registrationController = terms;
   }
 
   // ---------------------------------------------------------------------------
@@ -449,8 +450,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
   ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name
   ///      resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
-  ///      `recipientCommitment` are payment-routing fields `RegistrationTerms` reads (the fee beneficiary and the L2
-  ///      remainder recipient); the registry decodes the whole record for one shared layout but writes only the
+  ///      `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary and the
+  /// L2 remainder recipient); the registry decodes the whole record for one shared layout but writes only the
   ///      routing keys.
   struct RegistrationRecord {
     bytes32 nameHash;
@@ -463,12 +464,12 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     bytes32 recipientCommitment;
   }
 
-  /// @notice Persist a registration from the blessed `RegistrationTerms`. Verifies consent, consumes the NameClaim,
-  ///         writes the whole record so the name resolves immediately, and deploys the owner's 4337 account. Payment
-  ///         policy (fee token, floor, beneficiary, waiver) is enforced by `RegistrationTerms` before this call — and
-  ///         it authenticates the funded SIPA — so the only caller check here is `msg.sender == registrationTerms`.
-  ///         Moves no tokens: the SIPA base transfers the fee and bridges the remainder from the routing the terms
-  ///         contract returns.
+  /// @notice Persist a registration from the blessed `RegistrationController`. Verifies consent, consumes the
+  ///         NameClaim, writes the whole record so the name resolves immediately, and deploys the owner's 4337
+  ///         account. Payment policy (fee token, floor, beneficiary, waiver) is enforced by the controller before
+  ///         this call, and it authenticates the funded SIPA, so the only caller check here is
+  ///         `msg.sender == registrationController`. Moves no tokens: the SIPA base transfers the fee and bridges
+  ///         the remainder from the routing the controller returns.
   function writeRegistration(
     bytes calldata registrationData,
     bytes calldata consentSig,
@@ -476,7 +477,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   ) external override {
     // 1. Only the blessed terms contract may write a registration; it has already authenticated the funded SIPA and
     //    enforced the payment policy.
-    require(msg.sender == registrationTerms, Errors.AccountRegistry__CallerNotRegistrationTerms(msg.sender));
+    require(msg.sender == registrationController, Errors.AccountRegistry__CallerNotRegistrationController(msg.sender));
 
     RegistrationRecord memory r = abi.decode(registrationData, (RegistrationRecord));
     require(r.nameHash != bytes32(0), Errors.AccountRegistry__EmptyNameHash());

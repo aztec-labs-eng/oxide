@@ -46,7 +46,7 @@ export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositP
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
 export { AccountRegistryAbi, AccountRegistryBytecode, AccountRegistryLinkReferences } from './abis/AccountRegistry.js';
-export { RegistrationTermsAbi, RegistrationTermsBytecode } from './abis/RegistrationTerms.js';
+export { RegistrationControllerAbi, RegistrationControllerBytecode } from './abis/RegistrationController.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';

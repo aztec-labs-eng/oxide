@@ -457,7 +457,7 @@ async function deployDepositL1(
     verifier,
     l1Client.account.address,
     // Deposit-relayer e2e: registration-by-deposit is not exercised, so the 4337 factory is a placeholder (deployer
-    // address) and no RegistrationTerms is deployed or blessed.
+    // address) and no RegistrationController is deployed or blessed.
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);

@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
-import {FeeWaiver} from "@periphery/interfaces/IRegistrationTerms.sol";
+import {FeeWaiver} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -119,16 +119,16 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev The fee waiver is verified by `RegistrationTerms` against its own EIP-712 domain, distinct from the
+  /// @dev The fee waiver is verified by `RegistrationController` against its own EIP-712 domain, distinct from the
   ///      registry's NameClaim domain above.
   function _termsDomainSeparator() internal view returns (bytes32) {
     return keccak256(
       abi.encode(
         EIP712_DOMAIN_TYPEHASH,
-        keccak256(bytes("Oxide RegistrationTerms")),
+        keccak256(bytes("Oxide RegistrationController")),
         keccak256(bytes("1")),
         block.chainid,
-        address(registrationTerms)
+        address(registrationController)
       )
     );
   }

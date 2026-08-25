@@ -16,8 +16,8 @@ export async function deployAccountRegistryAndSIPAFactory(
   const accountRegistryBytecode = linkBytecode(AccountRegistryBytecode, AccountRegistryLinkReferences, {
     SIPAFactory: sipaFactory,
   });
-  // Payment policy (fee token, floor, fee, beneficiary allowlist) lives in a separate RegistrationTerms contract the
-  // caller deploys and blesses via `setRegistrationTerms`; the registry ctor is payment-agnostic.
+  // Payment policy (fee token, floor, fee, beneficiary allowlist) lives in a separate RegistrationController contract the
+  // caller deploys and blesses via `setRegistrationController`; the registry ctor is payment-agnostic.
   const accountRegistry = await deployContract(
     walletClient,
     publicClient,

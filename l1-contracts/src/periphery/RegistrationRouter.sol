@@ -7,7 +7,7 @@ import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
-import {FeeWaiver} from "./interfaces/IRegistrationTerms.sol";
+import {FeeWaiver} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
