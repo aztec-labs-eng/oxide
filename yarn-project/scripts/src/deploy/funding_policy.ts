@@ -19,12 +19,14 @@ export interface EnvironmentFundingPolicy {
   eth: Record<EthFundingRole, EthFundingPolicy>;
 }
 
+// The two deployers broadcast the heavy artifacts (each Honk verifier alone is ~4-5M gas), so they
+// carry extra headroom against Sepolia gas spikes; the other roles send small, infrequent txs.
 const TESTNET_ETH: Record<EthFundingRole, EthFundingPolicy> = {
-  'protocol-deployer': { minimumEth: '0.15', targetEth: '0.2' },
-  'resolver-deployer': { minimumEth: '0.15', targetEth: '0.2' },
+  'protocol-deployer': { minimumEth: '0.2', targetEth: '0.25' },
+  'resolver-deployer': { minimumEth: '0.2', targetEth: '0.25' },
   'tee-registrar': { minimumEth: '0.05', targetEth: '0.132' },
   'resolver-record-owner': { minimumEth: '0.05', targetEth: '0.1' },
-  relayer: { minimumEth: '0.25', targetEth: '0.1' },
+  relayer: { minimumEth: '0.05', targetEth: '0.1' },
   bundler: { minimumEth: '0.02', targetEth: '0.09' },
 };
 

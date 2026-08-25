@@ -10,11 +10,12 @@ describe('fundingPolicyFor', () => {
     expect(fundingPolicyFor('prod').automated).toBe(false);
   });
 
-  it('gives every role refill headroom and aligns the registrar trigger with its 1 ETH alarm', () => {
+  it('gives every role refill headroom and aligns the registrar trigger with its low-balance alarm', () => {
     const policy = fundingPolicyFor('staging');
     for (const role of Object.values(policy.eth)) {
       expect(parseEther(role.targetEth)).toBeGreaterThan(parseEther(role.minimumEth));
     }
-    expect(policy.eth['tee-registrar'].minimumEth).toBe('1');
+    // world post's registrar_eth_low_threshold default carries the same value.
+    expect(policy.eth['tee-registrar'].minimumEth).toBe('0.05');
   });
 });

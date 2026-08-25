@@ -24,9 +24,9 @@ module "account" {
 variable "env_name" { type = string }
 variable "environment_tier" { type = string }
 variable "registrar_eth_low_threshold" {
-  description = "Registrar ETH balance alarm threshold, in ETH."
+  description = "Registrar ETH balance alarm threshold, in ETH. Keep aligned with the funding policy's tee-registrar minimum, or the alarm sits permanently in ALARM."
   type        = number
-  default     = 1
+  default     = 0.05
 }
 variable "ephemeral" {
   type    = bool
