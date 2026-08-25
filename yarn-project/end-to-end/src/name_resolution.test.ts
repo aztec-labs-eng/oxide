@@ -1,7 +1,9 @@
 import {
   deployMockDepositPool,
+  encodeDepositIntentData,
   encodeResolve,
   predictSIPA,
+  readDepositSIPAImplementation,
   resolveWithProof,
   updateResolverDepositPool,
 } from '@oxide/l1-contracts';
@@ -19,6 +21,7 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   http,
+  keccak256,
   parseAbiParameters,
   toFunctionSelector,
 } from 'viem';
@@ -117,10 +120,13 @@ describe('name resolution', () => {
     expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
+    const implementation = await readDepositSIPAImplementation(publicClient, registryAddress);
+    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
     const predictedSipa = await predictSIPA(
       publicClient,
       registryAddress,
-      recipientCommitment,
+      implementation,
+      intentHash,
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,

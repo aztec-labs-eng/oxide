@@ -126,7 +126,8 @@ export async function getUser(
 
 /** Creation args that fix a SIPA's deterministic create2 address. */
 export interface SipaDeployArgs {
-  recipientCommitment: Hex;
+  implementation: Address;
+  intentHash: Hex;
   recoveryAddress: Address;
   rollupVersion: bigint;
   depositPool: Address;
@@ -139,7 +140,8 @@ export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
     abi: AccountRegistryAbi,
     functionName: 'deploySIPAContract',
     args: [
-      args.recipientCommitment,
+      args.implementation,
+      args.intentHash,
       args.recoveryAddress,
       args.rollupVersion,
       args.depositPool,
@@ -196,7 +198,8 @@ export async function resolveWithProof(
 export async function predictSIPA(
   publicClient: PublicClient,
   accountRegistry: Address,
-  recipientCommitment: Hex,
+  implementation: Address,
+  intentHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
   depositPool: Address,
@@ -207,7 +210,18 @@ export async function predictSIPA(
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
-    args: [recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+  } as any)) as Address;
+}
+
+export async function readDepositSIPAImplementation(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'depositSIPAImplementation',
   } as any)) as Address;
 }
 

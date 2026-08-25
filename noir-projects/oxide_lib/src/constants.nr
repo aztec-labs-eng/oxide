@@ -49,7 +49,7 @@ pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
 // a 6% band above this value. Update this value accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 161_000;
+pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 174_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
@@ -65,8 +65,6 @@ pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_by
 pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
     sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
-pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
-
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
@@ -87,3 +85,6 @@ pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
+
+pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
+pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 40;

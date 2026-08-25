@@ -1,7 +1,9 @@
 import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
@@ -9,7 +11,7 @@ import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
+import { extractSipaBroadcasts, sipaBroadcastEventSelector } from '@oxide/oxide-relayer/deposits/sipa_broadcast.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -26,6 +28,7 @@ import {
   decodeAbiParameters,
   encodeFunctionData,
   http,
+  keccak256,
   parseAbi,
   parseAbiParameters,
 } from 'viem';
@@ -203,43 +206,51 @@ describe('resolver service e2e', () => {
       });
       await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-      // A single SIPA is broadcast once, so the broadcast tag match is unique.
-      const [broadcast] = await retryUntil(
+      const selector = await sipaBroadcastEventSelector();
+      const { broadcast, txHash } = await retryUntil(
         async () => {
           const head = await node.getBlockNumber();
-          const referenceBlock = (await node.getBlock(head))?.hash;
-          if (head <= fromBlock || !referenceBlock) {
+          if (head <= fromBlock) {
             return undefined;
           }
-          const logs = await fetchSipaBroadcastLogs(node, {
-            sipaBroadcaster: broadcasterAddress,
-            fromBlock,
-            toBlock: head,
-            referenceBlock,
+          const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.SIPABroadcast, {
+            contractAddress: broadcasterAddress,
+            fromBlock: BlockNumber(fromBlock),
+            toBlock: BlockNumber(head + 1),
           });
-          return logs.length > 0 ? logs : undefined;
+          for (const event of events) {
+            const eventTxHash = event.metadata.txHash;
+            if (!eventTxHash) {
+              continue;
+            }
+            const tx = await node.getTxByHash(eventTxHash);
+            const [broadcast] = tx ? extractSipaBroadcasts(tx, selector) : [];
+            if (broadcast) {
+              return { broadcast, txHash: eventTxHash };
+            }
+          }
+          return undefined;
         },
         'SIPA broadcast to L2',
         120,
         1,
       );
 
-      // Recomputing the SIPA from the broadcast log's fields must reproduce the resolved SIPA, tying the L2 broadcast
-      // back to the CCIP resolution.
       const predicted = await predictSIPA(
         publicClient,
         registryAddress,
-        broadcast.recipientCommitment.toString(),
+        broadcast.implementation.toString(),
+        keccak256(broadcast.intentData),
         broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
         broadcast.depositPool.toString(),
-        depositFeeStoreAddress,
+        broadcast.depositFeeStore.toString(),
         broadcast.resweepable,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 
       // The recipient's SIPANote was inserted in the broadcasting tx.
-      const txEffect = await node.getTxEffect(broadcast.txHash);
+      const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
     },
     TIMEOUT,

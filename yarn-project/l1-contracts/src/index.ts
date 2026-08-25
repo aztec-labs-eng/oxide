@@ -119,6 +119,7 @@ export {
   encodeUserSignup,
   getUser,
   predictSIPA,
+  readDepositSIPAImplementation,
   readDomainOwner,
   readResolver,
   readUserAddress,
@@ -190,6 +191,7 @@ export {
   packPaymasterAndData,
 } from './paymaster.js';
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
+export { decodeIntentPayload, encodeDepositIntentData, encodeIntentPayload } from './intent.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
   MAINNET_DAI,

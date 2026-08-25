@@ -200,6 +200,8 @@ The second job of the resolver is to broadcast SIPAs. Broadcasting happens on an
 
 Whenever the resolver creates a recipient_commitment and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
 
+The broadcast is intent-generic. A deposit is the **deposit intent** (`intentData = abi.encode(recipientCommitment)`, empty `proofs`); a future intent rides the same broadcast with a larger payload. The payload is sized at `SIPA_INTENT_PAYLOAD_FIELDS` (40) fields and a deposit uses 6 of them; the headroom lets a future intent carry a full record and signed proofs without a change of the broadcast shape. Every SIPA commits to `intentHash = keccak256(intentData)` and a clone of a per-intent `implementation`; only the `intentHash` and the opaque payload travel on the broadcast. The deposit intent accepts exactly 32 bytes of `intentData`: `abi.decode` takes the first word of a longer buffer and drops the rest, so without the length check a clone committed to an overlong buffer's hash would bridge the funds to a truncated commitment that nobody can spend.
+
 ```rust
 
 contract SIPABroadcaster {
@@ -208,14 +210,24 @@ contract SIPABroadcaster {
     fn broadcast_sipa(
         recipient: AztecAddress,
         shared_secret_salt: Field,
+        intent_hash_hi: u128,       // keccak256(intentData), big-endian: high 16 bytes
+        intent_hash_lo: u128,       // ...low 16 bytes
+        implementation: EthAddress, // the intent type
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
         resweepable: bool,
+        intent_payload_bytes_len: u32,
+        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS], // abi.encode(intentData, proofs), 31 bytes/field
     ) {
-        create_sipa_note(recipient, shared_secret_salt, resweepable);
-        let recipient_commitment = compute_recipient_commitment(recipient, shared_secret_salt);
-        emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable]);
+        // The recipient's discovery note: carries the intentHash it re-derives the SIPA address from.
+        create_sipa_note(recipient, shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo);
+        // The relayer's intent: metadata plus the opaque payload, enqueued as a public call's arguments (short-lived DA
+        // held until the tx finalizes), signalled by the SIPABroadcast public log.
+        enqueue_sipa_broadcast_event(
+            [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len],
+            intent_payload,
+        );
     }
 
 }
@@ -279,22 +291,33 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA custody logic lives in one abstract `SIPABase` contract. Each intent is a small implementation of it (`DepositSIPA` for a plain deposit) that only supplies `_execute`, which does the intent's non-fund action and returns a `Routing` plan; the base owns all fund movement, so a new intent adds no custody audit surface. The registry blesses intent implementations through an add-only allowlist; only a clone of a blessed implementation may be deployed there or authenticate to the Pool. The registry authenticates a caller with `isRegistrySIPA`: it re-derives the caller's address from the caller's own clone args against each blessed implementation, with the registry as the create2 deployer. A byte-identical clone from a different deployer or an unblessed implementation lands at a different address, so a caller cannot fake the check. The allowlist protects the deposit subsidy: the subsidy models the gas cost of the audited sweep, and an unaudited implementation that sweeps below the modeled gas floor could farm the difference. Because SIPA addresses commit to their implementation, an allowlist entry is never removed. The Pool delegates the caller check to the registry, so a new intent changes no Pool code.
+
+Each SIPA is an ERC-1167 clone of an intent implementation with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to `(implementation, args)` exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.
 Non-resweepable SIPA are currently only used by zk.money for self-broadcast payment links.
 
 ```solidity
-contract SIPA {
-    // Embedded in each clone's bytecode as immutable args, read back from the clone's own code.
+abstract contract SIPABase {
+    // Embedded in each clone's bytecode as immutable args, read back from the clone's own code. `intentHash` is the
+    // single committed word: keccak256 of the abi-encoded intent record, revealed at sweep.
     struct Args {
-        bytes32 recipientCommitment;
+        bytes32 intentHash;
         address recoveryAddress;
         uint256 rollupVersion;
         IDepositPool depositPool;
         address depositFeeStore;
         bool resweepable;
+    }
+
+    // The fund-movement plan `_execute` returns: the base pays `fee` to `feeRecipient` (skipped at zero) and bridges
+    // the remainder to the L2 `remainderRecipient` commitment.
+    struct Routing {
+        address feeRecipient;
+        uint256 fee;
+        bytes32 remainderRecipient;
     }
 
     mapping(bytes32 => bool) usedNonces;
@@ -305,8 +328,9 @@ contract SIPA {
     // alone — see "Deposit spending" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    // The relayer picks the subsidy manager the pool draws the tip subsidy from.
-    function sweep(address token, address relayer, address subsidyManager) {
+    // The relayer picks the subsidy manager the pool draws the tip subsidy from. `intentData` must hash to the
+    // committed `intentHash`; `proofs` is extra non-committed data the intent consumes (empty for a deposit).
+    function sweep(address token, address relayer, address subsidyManager, bytes intentData, bytes proofs) {
         Args memory args = fetch_clone_args();
 
         // The pool must still target the rollup version the recipient registered for.
@@ -318,22 +342,34 @@ contract SIPA {
             swept = true;
         }
 
-        // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
+        // The revealed intent must be the one the SIPA address commits to.
+        assert(keccak256(intentData) == args.intentHash);
+
+        // The intent hook does its non-fund action and returns the routing; the base moves the funds.
+        Routing memory routing = _execute(token, intentData, proofs);
+
+        // Pay the fee (when nonzero), then deposit the remaining balance of the output token; the pool rejects
+        // tokens it has no portal for.
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
+        if (routing.fee > 0) ERC20(token).transfer(routing.feeRecipient, routing.fee);
+        balance -= routing.fee;
 
         ERC20(token).approve(address(args.depositPool), balance);
         (, uint256 index, uint256 creditedAmount) = args.depositPool.relayedDeposit(
             token,
             relayer,
             balance,
-            args.recipientCommitment,
+            routing.remainderRecipient,
             subsidyManager,
             args.depositFeeStore
         );
 
         emit Sweep(index, creditedAmount);
     }
+
+    // Implemented per intent. Never moves tokens; custody stays in the base.
+    function _execute(address token, bytes intentData, bytes proofs) internal virtual returns (Routing memory);
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {
         uint256 balance = ERC20(token).balanceOf(this);
@@ -347,38 +383,51 @@ contract SIPA {
     }
 }
 
+// The deposit intent: the record is the recipient commitment alone, the routing bridges the whole balance to it with
+// zero fee, so a deposit sweep is behaviorally the plain forward.
+contract DepositSIPA is SIPABase {
+    function _execute(address, bytes intentData, bytes) internal override returns (Routing memory) {
+        assert(intentData.length == 32);
+        return Routing({feeRecipient: address(0), fee: 0, remainderRecipient: abi.decode(intentData, (bytes32))});
+    }
+}
+
 ```
 
-The version check in `sweep` comes before the balance check. A sweep of a SIPA that is pinned to a superseded rollup fails with the version error, not the empty-balance error. A relayer retries an empty SIPA later, but must not retry a superseded one.
+The version check and the intent-data check in `sweep` come before the balance check. A sweep of a SIPA that is pinned to a superseded rollup fails with the version error, and a sweep with `intentData` that does not hash to the committed `intentHash` fails with the mismatch error — not the empty-balance error. Those two faults are permanent (the clone address commits the version and the hash), while an empty balance is retryable: a relayer retries an empty SIPA later, but must not retry a permanent fault.
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
+The relayer entity watches the L2 network for `SIPABroadcast` public logs of the SIPABroadcaster contract. The log is only a signal: the intent lives in the broadcast tx's public call arguments (short-lived DA the node holds until the tx finalizes). The relayer reads the metadata and the opaque payload from those arguments, decodes `(intentData, proofs)`, recomputes `intentHash = keccak256(intentData)`, predicts the SIPA address, and checks on L1 that it holds funds in one of the input tokens the Pool accepts (DAI, USDC or USDT). It is intent-agnostic: it never decodes the intent — the SIPA implementation does that on-chain. Everything the relayer reads from a broadcast is public and unconstrained, and the sweep re-verifies every field on-chain, so a forged broadcast only wastes the gas of whoever acts on it.
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+Because the payload is short-lived, the relayer scans through the pending L2 head to read it before the node prunes it, and commits its cursor only to the proven tip. The unproven window is re-scanned on each poll. A relayer that starts with a fresh store begins at the proven tip: older payloads are already pruned, so a historical scan cannot recover them.
+
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep(token, relayer, subsidyManager, intentData, proofs)` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note carries the shared secret salt and the SIPA's `resweepable` flag. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
+The note carries the shared secret salt, the SIPA's `resweepable` flag, and the committed intent hash as two u128 limbs. The other creation args are deployment-constant or derivable, so the note stays minimal:
 
 ```rust
 struct SIPANote {
     shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
     resweepable: bool,
+    intent_hash_hi: u128,      // keccak256(intentData) as two big-endian u128 limbs
+    intent_hash_lo: u128,
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
+The recipient recomputes the SIPA contract's create2 address from `(implementation, intentHash, plumbing)`:
 
-- `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `intentHash` — carried on the note as `(intent_hash_hi, intent_hash_lo)`. It is the single word the clone commits to, so the recipient re-derives the address without ever holding the `intentData`.
+- `implementation` — the intent type. A payment discovered through this note is the deposit intent, so the recipient uses the deployment-constant `DepositSIPA` implementation; the note therefore carries no implementation word. A self-initiated intent is tracked locally by the initiating wallet, which already knows the implementation it built the intent with.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
-- `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver's L1 registry entry for the deployment).
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
-These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the registry's `predictSIPA` performs during resolution).
 
 #### Deposit spending
 

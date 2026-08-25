@@ -5,11 +5,11 @@ import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {SIPA} from "./SIPA.sol";
+import {DepositSIPA} from "./DepositSIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -132,13 +132,17 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
   address public domainOwner;
-  /// @notice Logic contract every SIPA clone delegates to.
-  address public immutable sipaImplementation;
+  address public immutable depositSIPAImplementation;
+  mapping(address implementation => bool) public isSIPAImplementation;
+  address[] private sipaImplementations;
+
+  event SIPAImplementationAdded(address indexed implementation);
 
   constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide AccountRegistry", "1") {
     verifier = _verifier;
     domainOwner = _domainOwner;
-    sipaImplementation = address(new SIPA());
+    depositSIPAImplementation = address(new DepositSIPA());
+    _addSIPAImplementation(depositSIPAImplementation);
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -148,6 +152,37 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   function transferDomainOwnership(address newDomainOwner) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     domainOwner = newDomainOwner;
+  }
+
+  function addSIPAImplementation(address implementation) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    _addSIPAImplementation(implementation);
+  }
+
+  function _addSIPAImplementation(address implementation) internal {
+    require(implementation != address(0), Errors.AccountRegistry__ZeroSIPAImplementation());
+    if (isSIPAImplementation[implementation]) return;
+    isSIPAImplementation[implementation] = true;
+    sipaImplementations.push(implementation);
+    emit SIPAImplementationAdded(implementation);
+  }
+
+  function isRegistrySIPA(address caller) public view returns (bool) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < 45 || codeLength > 24_576) return false;
+    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
+    uint256 count = sipaImplementations.length;
+    for (uint256 i = 0; i < count; i++) {
+      if (
+        caller
+          == Clones.predictDeterministicAddressWithImmutableArgs(
+            sipaImplementations[i], cloneArgs, bytes32(0), address(this)
+          )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -228,9 +263,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.AccountRegistry__ResolverRecordMismatch();
     }
 
+    bytes32 depositIntentHash = keccak256(abi.encode(resolution.recipientCommitment));
     address sipa = SIPAFactory.computeSIPA(
-      sipaImplementation,
-      resolution.recipientCommitment,
+      depositSIPAImplementation,
+      depositIntentHash,
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
@@ -311,7 +347,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
 
   function predictSIPA(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -319,20 +356,22 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bool resweepable
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
   function deploySIPAContract(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore,
     bool resweepable
   ) external returns (address) {
+    require(isSIPAImplementation[implementation], Errors.AccountRegistry__NotSIPAImplementation(implementation));
     return SIPAFactory.deploy(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 

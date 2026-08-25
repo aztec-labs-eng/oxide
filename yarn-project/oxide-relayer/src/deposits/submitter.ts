@@ -4,9 +4,10 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+import { TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -395,13 +396,15 @@ export class DepositSweepSubmitter {
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+    const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
     return buildSweepCall({
       deployed,
       registry: this.deps.registry,
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
-        recipientCommitment: known.recipientCommitment.toString(),
+        implementation: known.implementation.toString(),
+        intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
@@ -412,6 +415,8 @@ export class DepositSweepSubmitter {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
         subsidyManager: this.deps.depositSubsidyManager.toString(),
+        intentData,
+        proofs,
       },
     });
   }

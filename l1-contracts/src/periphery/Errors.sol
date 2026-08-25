@@ -78,6 +78,8 @@ library Errors {
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__ZeroSIPAImplementation();
+  error AccountRegistry__NotSIPAImplementation(address implementation);
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -87,6 +89,8 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
+  error SIPA__IntentDataMismatch();
+  error DepositSIPA__InvalidIntentDataLength();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();

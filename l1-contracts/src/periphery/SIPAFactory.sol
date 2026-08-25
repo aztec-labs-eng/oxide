@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {SIPA} from "./SIPA.sol";
+import {SIPABase} from "./SIPABase.sol";
 
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the six per-SIPA values embedded in the
 /// proxy bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
@@ -12,7 +12,7 @@ import {SIPA} from "./SIPA.sol";
 library SIPAFactory {
   function computeSIPA(
     address implementation,
-    bytes32 recipientCommitment,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -21,14 +21,14 @@ library SIPAFactory {
   ) public view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
       implementation,
-      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
+      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
       bytes32(0)
     );
   }
 
   function deploy(
     address implementation,
-    bytes32 recipientCommitment,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -37,14 +37,13 @@ library SIPAFactory {
   ) public returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
       implementation,
-      _args(recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
+      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
       bytes32(0)
     );
   }
 
-  /// @dev Immutable-args blob appended to each clone's bytecode; `SIPA.Args` is the layout both sides share.
   function _args(
-    bytes32 recipientCommitment,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -52,8 +51,8 @@ library SIPAFactory {
     bool resweepable
   ) private pure returns (bytes memory) {
     return abi.encode(
-      SIPA.Args({
-        recipientCommitment: recipientCommitment,
+      SIPABase.Args({
+        intentHash: intentHash,
         recoveryAddress: recoveryAddress,
         rollupVersion: rollupVersion,
         depositPool: IDepositPool(depositPool),

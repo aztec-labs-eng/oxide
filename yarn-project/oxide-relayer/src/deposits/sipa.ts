@@ -1,12 +1,13 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
+import type { Buffer32 } from '@aztec/foundation/buffer';
 
 import { predictSIPA as predictSIPAFromRegistry } from '@oxide/l1-contracts';
 
 import type { PublicClient } from 'viem';
 
 export interface SIPAConstructorArgs {
-  recipientCommitment: Fr;
+  implementation: EthAddress;
+  intentHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
@@ -22,7 +23,8 @@ export async function predictSIPA(
   const address = await predictSIPAFromRegistry(
     publicClient,
     registry.toString(),
-    args.recipientCommitment.toString(),
+    args.implementation.toString(),
+    args.intentHash.toString(),
     args.recoveryAddress.toString(),
     args.rollupVersion,
     args.depositPool.toString(),

@@ -76,7 +76,9 @@ export interface KnownSIPA {
   sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
-  recipientCommitment: Buffer32;
+  implementation: EthAddress;
+  intentHash: Buffer32;
+  intentPayload: Buffer;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
