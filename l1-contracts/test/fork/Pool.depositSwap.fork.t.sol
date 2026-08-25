@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -16,23 +14,12 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
-import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @dev Quotes nothing so swap tests against a Portal the base subsidy manager is not pinned to stay independent
-///      of subsidy configuration.
-contract ZeroSubsidyManager is IDepositSubsidyManager {
-  function depositSubsidy(address, IERC20, uint256) external pure returns (uint256) {
-    return 0;
-  }
-
-  function release(IERC20, uint256, address) external {}
-}
-
 /// @notice Swap path of `Pool.relayedDeposit` on a mainnet fork: USDC/USDT without a Portal of their own are
 ///         swapped into DAI in a single hop through the real Curve 3pool the Pool hardcodes, then the
-///         fee/subsidy/deposit flow runs denominated in DAI. Pinned to `FORK_BLOCK` so liquidity is stable; state
+///         fee/deposit flow runs denominated in DAI. Pinned to `FORK_BLOCK` so liquidity is stable; state
 ///         is seeded from the vendored fixture (see `MainnetForkFixture`).
 contract PoolDepositSwapForkTest is MainnetForkFixture {
   using SafeERC20 for IERC20;
@@ -47,7 +34,6 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   bytes32 internal constant RECIPIENT = keccak256("swap-recipient");
 
   OxidePortal internal daiPortal;
-  ZeroSubsidyManager internal zeroSubsidy;
   DepositFeeStore internal feeStore;
   uint256 internal fee;
 
@@ -61,7 +47,6 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
-    zeroSubsidy = new ZeroSubsidyManager();
     feeStore = new DepositFeeStore();
     fee = feeStore.depositFee(DAI);
   }
@@ -69,7 +54,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   function test_GivenUsdc_WhenDeposited_ThenSwappedAmountMinusFeeForwarded() external {
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
 
-    _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
+    _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC);
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
     // Near-parity execution through the real liquidity.
@@ -84,7 +69,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenUsdt_WhenDeposited_ThenRoutesThroughThreePool() external {
-    _sweep(_sipa(address(pool), address(feeStore)), USDT, AMOUNT_6DEC, address(zeroSubsidy));
+    _sweep(_sipa(address(pool), address(feeStore)), USDT, AMOUNT_6DEC);
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
     assertGt(forwardedAmount + fee, 2450e18);
@@ -100,29 +85,12 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     uint256 donation = 1_000_000e18;
     deal(address(DAI), address(pool), donation);
 
-    _sweep(_sipa(address(pool), address(feeStore)), USDT, AMOUNT_6DEC, address(zeroSubsidy));
+    _sweep(_sipa(address(pool), address(feeStore)), USDT, AMOUNT_6DEC);
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
     assertGt(forwardedAmount + fee, 2450e18);
     assertLt(forwardedAmount + fee, 2550e18);
     assertEq(DAI.balanceOf(address(pool)), donation);
-  }
-
-  function test_GivenUsdc_WhenDeposited_ThenGasPricedSubsidyPaidInDai() external {
-    // Same pricing setup as the direct-path gas test; USDC draws the manager's hardcoded swap-route gas.
-    vm.fee(4e8);
-    MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
-    vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 224_000 * 1e12;
-    deal(address(DAI), address(sm), subsidy);
-
-    _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
-
-    assertEq(DAI.balanceOf(relayer), fee + subsidy);
-    assertEq(DAI.balanceOf(address(sm)), 0);
-    assertEq(USDC.balanceOf(relayer), 0);
   }
 
   function test_GivenSwapOutputBelowFee_WhenDeposited_ThenReverts() external {
@@ -131,7 +99,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     deal(address(USDC), address(sipa), 2e5);
 
     vm.expectPartialRevert(Errors.Pool__DepositBelowFee.selector);
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
+    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
   function test_GivenTokenOutsideRoute_WhenDeposited_ThenReverts() external {
@@ -140,7 +108,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     other.mint(address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
-    sipa.sweep(address(other), relayer, address(zeroSubsidy), _depositIntent(), "");
+    sipa.sweep(address(other), relayer, _depositIntent(), "");
   }
 
   function test_GivenNonMainnetChain_WhenUsdcDeposited_ThenReverts() external {
@@ -149,7 +117,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     vm.chainId(31_337);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
+    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
@@ -161,7 +129,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     ZeroFeeStore zeroFee = new ZeroFeeStore();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
 
-    _sweep(_sipa(address(pool), address(zeroFee)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
+    _sweep(_sipa(address(pool), address(zeroFee)), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
     assertEq(USDC.balanceOf(address(pool.THREE_POOL())), threePoolUsdcBefore);
@@ -174,7 +142,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(DAI)));
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
+    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
   function test_HardcodedCoinIndicesMatchMainnetPools() external view {
@@ -205,9 +173,9 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     );
   }
 
-  function _sweep(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager) internal {
+  function _sweep(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount) internal {
     deal(address(_token), address(_sipaContract), _amount);
-    _sipaContract.sweep(address(_token), relayer, _subsidyManager, _depositIntent(), "");
+    _sipaContract.sweep(address(_token), relayer, _depositIntent(), "");
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

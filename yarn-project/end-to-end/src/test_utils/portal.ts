@@ -419,12 +419,10 @@ export class Portal {
    * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
    */
   private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    const { receipt } = await this.pool.processWithdrawals(
-      this.portal.address,
-      this.withdrawalSubsidyManagerAddress,
-      [request],
-      { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
-    );
+    const { receipt } = await this.pool.processWithdrawals(this.portal.address, [request], {
+      waitForReceipt: true,
+      gas: REFUND_DISPATCH_GAS_LIMIT,
+    });
     const processed = receipt!.logs
       .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
       .flatMap(log => {

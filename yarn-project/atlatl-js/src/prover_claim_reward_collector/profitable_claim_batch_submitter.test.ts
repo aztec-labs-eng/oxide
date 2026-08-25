@@ -115,7 +115,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
     publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
-    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[2].length)));
+    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
   });
 
   it('drops a claim past its deadline and never submits it', async () => {
@@ -232,6 +232,6 @@ describe('ProfitableClaimBatchSubmitter', () => {
 
     await build().pollPortal(PORTAL_ID);
 
-    expect(estimateGas.mock.calls[0][1]).toEqual({ account: SENDER.toString() });
+    expect(estimateGas.mock.calls[0][1]).toMatchObject({ account: SENDER.toString() });
   });
 });

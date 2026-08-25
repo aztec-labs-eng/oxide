@@ -27,8 +27,6 @@ describe('ProfitableJobBatchSubmitter', () => {
   let networkGasPriceWei: bigint;
   let estimateGas: jest.Mock<(args: any, options?: any) => Promise<bigint>>;
   let simulateProcessWithdrawals: jest.Mock<(args: any, options?: any) => Promise<{ result: any }>>;
-  /** Subsidy the mini-Pool quotes for a batch. The submitter reads it out of the simulated Pool call. */
-  let simulatedSubsidy: bigint;
   let getEffectiveGasPriceWei: jest.Mock<() => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
   let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
@@ -45,22 +43,15 @@ describe('ProfitableJobBatchSubmitter', () => {
 
   /**
    * A mini-Pool `processWithdrawals` simulation: `succeeds` decides each entry's fate, and the call returns the
-   * Pool's `(results, totalSubsidy)` pair. Only the subsidy word is read as a quote.
+   * Pool's `results` array.
    */
   const poolSimulation =
     (succeeds: (tip: bigint) => boolean) =>
     (args: any): Promise<{ result: any }> => {
-      const [, , withdrawals] = args;
+      const [, withdrawals] = args;
       const results = withdrawals.map((w: any) => ({ success: succeeds(BigInt(w.subsidyContext.tip)) }));
-      return Promise.resolve({ result: [results, simulatedSubsidy] });
+      return Promise.resolve({ result: results });
     };
-
-  /** The gas price the last quoting simulation ran at, or undefined if none quoted. */
-  const lastQuotedGasPrice = (): bigint | undefined =>
-    simulateProcessWithdrawals.mock.calls
-      .map(call => (call[1] as any)?.gasPrice)
-      .filter((price): price is bigint => price !== undefined)
-      .at(-1);
 
   const provenJob = (id: string, opts: { tip?: bigint; leafId?: bigint } = {}): ProvenWithdrawalJob => ({
     status: 'proven',
@@ -168,7 +159,6 @@ describe('ProfitableJobBatchSubmitter', () => {
     };
     networkGasPriceWei = 1n;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
-    simulatedSubsidy = 0n;
     // Mini-Pool: every entry's Portal call succeeds unless a test overrides this.
     simulateProcessWithdrawals = jest.fn(poolSimulation(() => true));
     getEffectiveGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
@@ -189,7 +179,7 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a', { tip: 2_000_000n })]);
 
-      expect(lastQuotedGasPrice()).toBe(10n);
+      expect((estimateGas.mock.calls[0][1] as any).gasPrice).toBe(10n);
       expect(weiToUSD).toHaveBeenCalledWith((200_000n + EXECUTOR_MAX_OVERHEAD_GAS) * 10n);
     });
 
@@ -205,7 +195,7 @@ describe('ProfitableJobBatchSubmitter', () => {
     it('drops a job whose own tip does not cover its own marginal gas', async () => {
       // Gas that scales with the batch, so a job has a marginal cost to compare its tip against. Both jobs
       // together profit 1.735M; the fat one alone profits 1.785M, so the dust job costs more than it brings.
-      estimateGas = jest.fn((args: any) => Promise.resolve(150_000n * BigInt(args[2].length)));
+      estimateGas = jest.fn((args: any) => Promise.resolve(150_000n * BigInt(args[1].length)));
       const submitter = makeSubmitter();
 
       const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [
@@ -216,18 +206,15 @@ describe('ProfitableJobBatchSubmitter', () => {
       expect(batch.map((job: any) => job.id)).toEqual(['fat']);
     });
 
-    it('with allowUnprofitable, skips the subsidy quote but still prices the gas estimate', async () => {
+    it('with allowUnprofitable, skips profit pricing but still prices the gas estimate', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('a')]);
 
       expect(batch).toHaveLength(1);
-      expect(lastQuotedGasPrice()).toBeUndefined();
       expect(weiToUSD).not.toHaveBeenCalled();
-      // The subsidy-release branch is only taken at a real gas price, so the estimate needs one even here.
       expect(estimateGas.mock.calls[0][1]).toMatchObject({ gasPrice: networkGasPriceWei });
     });
 
-    // Without a gas price the Pool quotes no subsidy, so the branch that releases it never runs.
     it('estimates gas at the batch gas price, with the sender balance overridden', async () => {
       networkGasPriceWei = 10n;
       const submitter = makeSubmitter();
@@ -241,8 +228,7 @@ describe('ProfitableJobBatchSubmitter', () => {
 
     it('returns an empty batch (unprofitable) when even the top candidate cannot cover gas', async () => {
       const submitter = makeSubmitter();
-      // A lone 150k tip cannot cover the 200k gas cost without a subsidy.
-      simulatedSubsidy = 0n;
+      // A lone 150k tip cannot cover the 200k gas cost.
       const { batch } = await (submitter as any).findProfitableJobs(portalConfig(), [
         provenJob('a', { tip: 150_000n }),
       ]);
@@ -316,7 +302,7 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       // The tip is known off-chain, so the under-tipped job is dropped before the pre-screen ever sees it.
       expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
-      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[2]).toHaveLength(1);
+      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[1]).toHaveLength(1);
       expect(addBatch).toHaveBeenCalledTimes(1);
       const emitted = addBatch.mock.calls[0][0];
       expect(emitted).toHaveLength(1);
@@ -393,7 +379,7 @@ describe('ProfitableJobBatchSubmitter', () => {
 
       // Only a batch's worth of the top tips is simulated; the overflow job stays proven for the next round.
       expect(simulateProcessWithdrawals).toHaveBeenCalledTimes(1);
-      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[2]).toHaveLength(MAX_ITEMS_PER_BATCH);
+      expect((simulateProcessWithdrawals.mock.calls[0][0] as any)[1]).toHaveLength(MAX_ITEMS_PER_BATCH);
       expect(addBatch.mock.calls[0][0]).toHaveLength(MAX_ITEMS_PER_BATCH);
       expect((await store.getJobs()).find(job => job.id === overflow.id)!.status).toBe('proven');
     });

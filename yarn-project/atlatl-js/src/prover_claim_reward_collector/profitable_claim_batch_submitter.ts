@@ -221,8 +221,7 @@ export class ProfitableClaimBatchSubmitter {
   }
 
   /**
-   * Quote a batch the way the chain will price it: `estimateGas` for the tx gas, and a simulation at the same
-   * price for the subsidy the subsidy manager pays out.
+   * Quote a batch the way the chain will price it: `estimateGas` for the tx gas.
    */
   #quoteFor(
     portal: ProverClaimPortalConfig,
@@ -236,17 +235,15 @@ export class ProfitableClaimBatchSubmitter {
       }
       const args = [
         portal.context.l1Portal.toString(),
-        portal.context.subsidyManager.toString(),
         subset.map(claim => toProverClaimArgs(claim.assembled!)),
       ] as const;
-      const totalGas = await poolContract.estimateGas.processProverClaims(args, { account });
       // A non-zero gas price makes the node check the sender's balance, so override it.
-      const { result } = await poolContract.simulate.processProverClaims(args, {
+      const totalGas = await poolContract.estimateGas.processProverClaims(args, {
         account,
         gasPrice: effectiveGasPriceWei,
         stateOverride: [{ address: account, balance: maxUint256 }],
       });
-      return { totalGas, subsidy: result };
+      return { totalGas, subsidy: 0n };
     };
   }
 

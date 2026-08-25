@@ -8,8 +8,6 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
-import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
@@ -93,15 +91,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     bool success;
   }
 
-  struct BatchTotals {
-    uint256 tip;
-    uint256 subsidy;
-    uint256 successCount;
-    uint256 totalPathLength;
-    uint256 startGas;
-    uint256 failedAttemptGas;
-  }
-
   constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
@@ -148,29 +137,22 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address relayer,
     uint256 amount,
     bytes32 recipientCommitment,
-    address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
-    // for more details).
     _requireSIPACaller();
-    require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
-    IERC20 depositToken;
-    uint256 fee;
-    {
-      IOxidePortalDeposit portal;
-      uint256 depositAmount;
-      (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
+    (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount) =
+      _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-      fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
-      require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
+    uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
+    require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
-      (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
+    (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
+
+    if (fee > 0) {
+      depositToken.safeTransfer(relayer, fee);
     }
-
-    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
   }
 
   /**
@@ -227,77 +209,35 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     return DAI.balanceOf(address(this)) - daiBefore;
   }
 
-  /**
-   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. The subsidy
-   *         is quoted on the sent token so the manager can price the swap gas a route carries.
-   */
-  function _rewardRelayer(
-    address _subsidyManager,
-    IERC20 _sentToken,
-    IERC20 _depositToken,
-    uint256 _fee,
-    address _relayer
-  ) internal {
-    uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
-    if (_fee > 0) {
-      _depositToken.safeTransfer(_relayer, _fee);
-    }
-    if (subsidy > 0) {
-      IDepositSubsidyManager(_subsidyManager).release(_depositToken, subsidy, _relayer);
-    }
-  }
-
   // ─── processor flow ───
 
-  /// @dev we return results and totalSubsidy as there is no way to get events or balance deltas from `eth_call`.
-  function processWithdrawals(
-    address _portal,
-    IWithdrawalSubsidyManager _subsidyManager,
-    ProcessWithdrawalRequest[] calldata _withdrawals
-  ) external returns (ProcessResult[] memory results, uint256 totalSubsidy) {
-    BatchTotals memory t;
-    t.startGas = gasleft();
-    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
-
+  /// @dev we return results as there is no way to get events or balance deltas from `eth_call`.
+  function processWithdrawals(address _portal, ProcessWithdrawalRequest[] calldata _withdrawals)
+    external
+    returns (ProcessResult[] memory results)
+  {
+    uint256 totalTip;
     results = new ProcessResult[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
-      uint256 before = gasleft();
       try ITippedPortal(_portal)
         .processWithdrawal(_withdrawals[i].processData) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, _withdrawals[i].subsidyContext);
         results[i].success = true;
-        t.successCount++;
-        t.tip += portalContext.tip;
-        t.totalPathLength += portalContext.pathLength;
-      } catch {
-        // We don't subsidize gas of reverted withdrawals to prevent subsidy griefing
-        t.failedAttemptGas += before - gasleft();
-      }
+        totalTip += portalContext.tip;
+      } catch {}
     }
 
-    if (t.successCount > 0) {
-      t.subsidy = _subsidyManager.batchWithdrawalSubsidy(
-        _portal, t.successCount, t.totalPathLength, (t.startGas - gasleft()) - t.failedAttemptGas
-      );
-    }
-
-    _settleTo(ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, t.tip, t.subsidy);
-    return (results, t.subsidy);
+    _settleTo(ITippedPortal(_portal), msg.sender, totalTip);
+    return results;
   }
 
   // ─── prover flow ───
 
-  function processProverClaims(
-    ITippedPortal _portal,
-    IWithdrawalSubsidyManager _subsidyManager,
-    ProverClaimLib.ProverClaim[] calldata _claims
-  ) external returns (uint256 totalSubsidy) {
+  function processProverClaims(ITippedPortal _portal, ProverClaimLib.ProverClaim[] calldata _claims) external {
     uint256 totalTip;
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
 
@@ -311,9 +251,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       totalTip += portalContext.tip;
     }
 
-    totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
-
-    _settleTo(_portal, _subsidyManager, token, msg.sender, totalTip, totalSubsidy);
+    _settleTo(_portal, msg.sender, totalTip);
   }
 
   // ─── first-prover capture ───
@@ -389,19 +327,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     return keccak256(abi.encode("Pool.firstProverSlot", _checkpointNumber, _prover));
   }
 
-  function _settleTo(
-    ITippedPortal _portal,
-    IWithdrawalSubsidyManager _subsidyManager,
-    IERC20 _token,
-    address _recipient,
-    uint256 _totalTip,
-    uint256 _totalSubsidy
-  ) internal {
+  function _settleTo(ITippedPortal _portal, address _recipient, uint256 _totalTip) internal {
     if (_totalTip > 0) {
       _portal.release(_totalTip, _recipient);
-    }
-    if (_totalSubsidy > 0) {
-      _subsidyManager.release(_token, _totalSubsidy, _recipient);
     }
   }
 

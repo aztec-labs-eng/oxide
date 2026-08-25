@@ -437,7 +437,6 @@ export class DepositSweepSubmitter {
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.deps.depositSubsidyManager.toString(),
         intentData,
         proofs,
       },

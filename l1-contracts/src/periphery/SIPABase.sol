@@ -85,14 +85,13 @@ abstract contract SIPABase {
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
   ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
-  ///         paid the per-token fee from `depositFeeStore` plus whatever `subsidyManager` grants.
+  ///         paid the per-token fee from `depositFeeStore`.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
   function sweep(
     address token,
     address relayer,
-    address subsidyManager,
     bytes calldata intentData,
     bytes calldata proofs
   ) external {
@@ -107,14 +106,12 @@ abstract contract SIPABase {
     require(keccak256(intentData) == args.intentHash, Errors.SIPA__IntentDataMismatch());
 
     Routing memory routing = _execute(token, intentData, proofs);
-    _route(args, token, relayer, subsidyManager, routing);
+    _route(args, token, relayer, routing);
   }
 
   /// @dev Move the funds per `routing`: transfer the fee (when nonzero), then bridge the remainder to its L2 recipient
   ///      through the deposit pool. A private frame keeps `sweep` off the stack-too-deep edge.
-  function _route(Args memory args, address token, address relayer, address subsidyManager, Routing memory routing)
-    private
-  {
+  function _route(Args memory args, address token, address relayer, Routing memory routing) private {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
@@ -125,7 +122,7 @@ abstract contract SIPABase {
     balance -= routing.fee;
     IERC20(token).forceApprove(address(args.depositPool), balance);
     (, uint256 index, uint256 creditedAmount) = args.depositPool
-      .relayedDeposit(token, relayer, balance, routing.remainderRecipient, subsidyManager, args.depositFeeStore);
+      .relayedDeposit(token, relayer, balance, routing.remainderRecipient, args.depositFeeStore);
 
     emit Sweep(index, creditedAmount);
   }

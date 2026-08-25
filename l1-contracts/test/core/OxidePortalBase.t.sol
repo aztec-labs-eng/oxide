@@ -10,11 +10,6 @@ import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
-import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
-import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
-import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
-import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
@@ -31,7 +26,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 // The registry takes the OZ 5.6.1 IERC20, a distinct type from the Aztec-vendored `@oz` one above.
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
-import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
@@ -47,9 +41,6 @@ abstract contract OxidePortalBase is Test {
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
-  IDepositSubsidyManager internal depositSubsidyManager;
-  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
-  IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -199,11 +190,6 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
-
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
 

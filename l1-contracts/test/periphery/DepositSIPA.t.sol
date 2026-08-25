@@ -53,7 +53,6 @@ contract MockDepositPool is IDepositPool {
   uint256 internal immutable VERSION;
 
   address public lastRelayer;
-  address public lastSubsidyManager;
   address public lastFeeStore;
   address public lastToken;
 
@@ -71,11 +70,9 @@ contract MockDepositPool is IDepositPool {
     address relayer,
     uint256 amount,
     bytes32 recipientCommitment,
-    address subsidyManager,
     address feeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     lastRelayer = relayer;
-    lastSubsidyManager = subsidyManager;
     lastFeeStore = feeStore;
     lastToken = token;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
@@ -99,7 +96,6 @@ contract DepositSIPATest is Test {
   address internal feeStore = makeAddr("feeStore");
 
   address internal relayer = makeAddr("relayer");
-  address internal subsidyManager = makeAddr("subsidyManager");
 
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
@@ -139,7 +135,7 @@ contract DepositSIPATest is Test {
   }
 
   function _sweep(DepositSIPA deposit) internal {
-    deposit.sweep(address(token), relayer, subsidyManager, _intentData(RECIPIENT_HASH), "");
+    deposit.sweep(address(token), relayer, _intentData(RECIPIENT_HASH), "");
   }
 
   // ── equivalence gate: a deposit intent sweeps identically to the plain forward ──
@@ -157,9 +153,8 @@ contract DepositSIPATest is Test {
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
-    // Same passthrough of relayer / subsidy manager / fee store / token as a plain sweep.
+    // Same passthrough of relayer / fee store / token as a plain sweep.
     assertEq(pool.lastRelayer(), relayer);
-    assertEq(pool.lastSubsidyManager(), subsidyManager);
     assertEq(pool.lastFeeStore(), feeStore);
     assertEq(pool.lastToken(), address(token));
     // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
@@ -173,7 +168,7 @@ contract DepositSIPATest is Test {
 
     // intentData that does not hash to the committed intentHash is rejected before any funds move.
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
-    deposit.sweep(address(token), relayer, subsidyManager, _intentData(keccak256("other")), "");
+    deposit.sweep(address(token), relayer, _intentData(keccak256("other")), "");
   }
 
   function test_sweepRevertsOnEmptyBalance() public {
@@ -234,7 +229,7 @@ contract DepositSIPATest is Test {
   // The bare implementation has no immutable args and must stay inert.
   function test_implementationRevertsAsNotClone() public {
     vm.expectRevert(Errors.SIPA__NotClone.selector);
-    implementation.sweep(address(token), relayer, subsidyManager, _intentData(RECIPIENT_HASH), "");
+    implementation.sweep(address(token), relayer, _intentData(RECIPIENT_HASH), "");
 
     vm.expectRevert(Errors.SIPA__NotClone.selector);
     implementation.intentHash();

@@ -2,12 +2,11 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 
 import { SIPAAbi } from './artifacts.js';
 
-/** Inputs for `SIPA.sweep(token, relayer, subsidyManager, intentData, proofs)`. */
+/** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
   token: Address;
   /** Address credited the pool's tip. */
   relayer: Address;
-  subsidyManager: Address;
   /** The abi-encoded intent record; MUST hash to the SIPA's committed `intentHash`. */
   intentData: Hex;
   /** Extra non-committed data the intent's `_execute` consumes; empty (`0x`) for a plain deposit. */
@@ -19,7 +18,7 @@ export function encodeSweep(args: SweepArgs): Hex {
   return encodeFunctionData({
     abi: SIPAAbi,
     functionName: 'sweep',
-    args: [args.token, args.relayer, args.subsidyManager, args.intentData, args.proofs],
+    args: [args.token, args.relayer, args.intentData, args.proofs],
   });
 }
 

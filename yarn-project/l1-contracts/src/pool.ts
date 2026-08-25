@@ -116,28 +116,23 @@ export class PoolContract {
    */
   async processWithdrawals(
     portal: EthAddress,
-    subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       (cw, txOptions) =>
-        cw.processWithdrawals(
-          [portal.toString(), subsidyManager.toString(), withdrawals.map(toProcessWithdrawalRequestArgs)],
-          txOptions,
-        ),
+        cw.processWithdrawals([portal.toString(), withdrawals.map(toProcessWithdrawalRequestArgs)], txOptions),
       options,
     );
   }
 
   async processProverClaims(
     portal: EthAddress,
-    subsidyManager: EthAddress,
     claims: ProverClaim[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw => cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs)]),
+      cw => cw.processProverClaims([portal.toString(), claims.map(toProverClaimArgs)]),
       options,
     );
   }

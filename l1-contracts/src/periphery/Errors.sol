@@ -31,7 +31,6 @@ library Errors {
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);
   error Pool__MissingAccountRegistry();
-  error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);

@@ -51,8 +51,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    sm = DepositSubsidyManager(address(depositSubsidyManager));
     feed = new MockV3Aggregator(8, ETH_USD);
+    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
   }
 
   // ─── constructor ───

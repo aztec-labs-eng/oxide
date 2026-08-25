@@ -78,9 +78,9 @@ export class BatchPublisher {
       return;
     }
 
-    const { l1Portal, subsidyManager, token } = batch[0].portal;
+    const { l1Portal, token } = batch[0].portal;
     const withdrawals = batch.map(toWithdrawalRequest);
-    const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals] as const;
+    const args = [l1Portal.toString(), withdrawals] as const;
     const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
 
     let chargeRetry = true;

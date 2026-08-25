@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
 
-import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
@@ -34,7 +33,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), batch);
 
     assertEq(results.length, 2);
     assertTrue(results[0].success);
@@ -47,24 +46,12 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), 3 ether);
   }
 
-  function test_GivenMissingSubsidyManager_WhenProcess_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-nosm")
-  {
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
-
-    vm.expectRevert(PeripheryErrors.Pool__MissingSubsidyManager.selector);
-    vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), IWithdrawalSubsidyManager(address(0)), batch);
-  }
-
   function test_GivenEmptyBatch_WhenProcess_ThenNoopAndNoSettlement()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-empty")
   {
-    // No withdrawals → no portal/subsidy-manager release calls and no balance changes.
+    // No withdrawals → no portal release calls and no balance changes.
     underlying.mint(address(portal), 1 ether);
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
@@ -72,7 +59,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), batch);
 
     assertEq(results.length, 0);
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
@@ -98,14 +85,11 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    (Pool.ProcessResult[] memory results, uint256 totalSubsidy) =
-      pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), batch);
 
     assertEq(results.length, 2);
     assertTrue(results[0].success);
     assertFalse(results[1].success);
-    // The manager is unconfigured, so it quotes nothing.
-    assertEq(totalSubsidy, 0);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -118,8 +102,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-allfail")
   {
-    // The escrow cannot cover either withdrawal, so every Portal call reverts: the batch settles nothing
-    // and skips the batch subsidy quote.
+    // The escrow cannot cover either withdrawal, so every Portal call reverts: the batch settles nothing.
     underlying.mint(address(portal), 1 ether);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -128,7 +111,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xB1B)), 2);
 
     vm.prank(PROCESSOR);
-    (Pool.ProcessResult[] memory results,) = pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    Pool.ProcessResult[] memory results = pool.processWithdrawals(address(portal), batch);
 
     assertEq(results.length, 2);
     assertFalse(results[0].success);
@@ -162,7 +145,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), withdrawalSubsidyManager, batch);
+    pool.processWithdrawals(address(portal), batch);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);

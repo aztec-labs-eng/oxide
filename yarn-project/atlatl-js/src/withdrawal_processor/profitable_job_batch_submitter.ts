@@ -194,11 +194,10 @@ export class ProfitableJobBatchSubmitter {
     if (eligibleJobs.length > 0) {
       // Simulate to find the jobs whose Portal call the Pool would skip, and exclude them from the eligible jobs.
       const screened = sortByTipDescending(eligibleJobs, job => job.message.processorTip).slice(0, MAX_ITEMS_PER_BATCH);
-      const { result } = await poolContract.simulate.processWithdrawals(
-        [context.l1Portal.toString(), context.subsidyManager.toString(), screened.map(toWithdrawalRequest)],
+      const { result: results } = await poolContract.simulate.processWithdrawals(
+        [context.l1Portal.toString(), screened.map(toWithdrawalRequest)],
         { account },
       );
-      const [results] = result;
       eligibleJobs = screened.filter((_, i) => results[i].success);
       portalFailedJobs = screened.filter((_, i) => !results[i].success);
     }
@@ -214,29 +213,15 @@ export class ProfitableJobBatchSubmitter {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      const args = [
-        context.l1Portal.toString(),
-        context.subsidyManager.toString(),
-        jobs.map(toWithdrawalRequest),
-      ] as const;
-      // Priced, so the estimate covers the subsidy-release branch; at a zero gas price the subsidy quotes to 0 and
-      // that branch is never taken. The balance override keeps the priced call from being capped by the sender.
+      const args = [context.l1Portal.toString(), jobs.map(toWithdrawalRequest)] as const;
+      // The balance override keeps the priced call from being capped by the sender.
       const totalGas =
         (await poolContract.estimateGas.processWithdrawals(args, {
           account,
           gasPrice: effectiveGasPriceWei,
           stateOverride: [{ address: account, balance: maxUint256 }],
         })) + EXECUTOR_MAX_OVERHEAD_GAS;
-      // Skip the simulation when the relayer submits regardless of profit.
-      if (allowUnprofitable) {
-        return { totalGas, subsidy: 0n };
-      }
-      const { result } = await poolContract.simulate.processWithdrawals(args, {
-        account,
-        gasPrice: effectiveGasPriceWei,
-        stateOverride: [{ address: account, balance: maxUint256 }],
-      });
-      return { totalGas, subsidy: result[1] };
+      return { totalGas, subsidy: 0n };
     };
 
     // Needed even under allowUnprofitable: the gas estimate is only correct at the price the batch will pay.

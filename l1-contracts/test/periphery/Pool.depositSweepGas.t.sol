@@ -69,7 +69,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   ///      clears it the same way rather than compounding refunds.
   function _sweep() internal returns (uint256) {
     underlying.mint(address(sipa), SWEEP_AMOUNT);
-    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }
