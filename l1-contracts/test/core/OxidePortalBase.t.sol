@@ -155,15 +155,9 @@ abstract contract OxidePortalBase is Test {
 
     accountFactory = _deployAccountFactory();
     accountRegistry = new AccountRegistry(new MockVerifier(), OWNER, accountFactory);
-    // Payment policy lives in a separate terms contract the registry's domain owner (OWNER) blesses. The terms
-    // contract holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
-    registrationController = new RegistrationController(
-      IAccountRegistry(address(accountRegistry)),
-      IERC20OZ(address(underlying)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
-    );
+    // Payment policy lives in the controller the registry's domain owner (OWNER) blesses; this base wires the
+    // accept-anything stub, which charges nothing and routes the whole balance to the owner.
+    registrationController = new RegistrationController(IAccountRegistry(address(accountRegistry)));
     vm.prank(OWNER);
     accountRegistry.setRegistrationController(address(registrationController));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));

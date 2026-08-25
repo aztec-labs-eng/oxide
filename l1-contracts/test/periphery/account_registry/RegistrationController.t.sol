@@ -5,12 +5,12 @@ import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Unit tests for the payment-policy split: the terms contract owns the fee token, floor, beneficiary
-///         allowlist, and fee waiver and authenticates the funded SIPA; the registry's record-write only accepts the
-///         blessed terms address. The end-to-end registration behaviour lives in `Register.t.sol`.
+/// @notice Unit tests for the controller seam: the registry's record-write only accepts the blessed controller, and
+///         the stub controller accepts every caller and charges nothing. The payment policy (fee token, floor,
+///         beneficiary allowlist, operator-signed terms, funded-SIPA authentication) is the implementing
+///         controller's. The end-to-end registration behaviour lives in `Register.t.sol`.
 contract RegistrationControllerTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -26,17 +26,17 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
   }
 
-  // ── caller authentication ──
+  // ── the stub accepts any caller ──
 
-  /// @dev The terms contract registers only for a genuine registration SIPA, so a name is never claimed (and the
-  ///      NameClaim never consumed) without a real funded deposit. A direct caller is not one.
-  function test_registerRejectsNonSIPACaller() external {
+  /// @dev The stub does not authenticate the caller: a direct `register` still writes the record through the
+  ///      registry, whose consent + NameClaim verification is the remaining (and sufficient) forgery barrier.
+  function test_stubRegistersForAnyCaller() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, address(this)));
     registrationController.register(address(underlying), DEPOSIT, registrationData, _proofs(registrationData));
+    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
   }
 
-  /// @dev The registry's record-write is gated on the blessed terms address; nothing else may write a registration.
+  /// @dev The registry's record-write is gated on the blessed controller; nothing else may write a registration.
   function test_writeRegistrationRejectsNonTermsCaller() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -46,103 +46,5 @@ contract RegistrationControllerTest is RegistrationTestBase {
       abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationController.selector, address(this))
     );
     accountRegistry.writeRegistration(registrationData, consent, auth);
-  }
-
-  // ── fee token ──
-
-  function test_wrongFeeTokenReverts() external {
-    TestERC20 other = new TestERC20("Other", "OTH", address(this));
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase sipa = _deployRegistrationSIPA(registrationData);
-    other.mint(address(sipa), DEPOSIT);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
-      )
-    );
-    sipa.sweep(address(other), relayer, address(depositSubsidyManager), registrationData, _proofs(registrationData));
-  }
-
-  // ── floor ──
-
-  function test_belowFloorReverts() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE - 1; // one wei short of MIN + FEE
-    SIPABase sipa = _deployAndFund(registrationData, amount);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN + REGISTRATION_FEE
-      )
-    );
-    _sweepRegistration(
-      sipa,
-      registrationData,
-      _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
-      _noWaiver()
-    );
-  }
-
-  // ── beneficiary allowlist ──
-
-  function test_seedsInitialBeneficiaryAsIdZero() external view {
-    assertEq(registrationController.beneficiaries(0), FEE_BENEFICIARY);
-    assertEq(registrationController.nextBeneficiaryId(), 1);
-  }
-
-  function test_addBeneficiaryAssignsSequentialIds() external {
-    address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
-    uint256 id = registrationController.addBeneficiary(funder2);
-    assertEq(id, 1);
-    assertEq(registrationController.beneficiaries(1), funder2);
-    assertEq(registrationController.nextBeneficiaryId(), 2);
-  }
-
-  function test_addBeneficiaryRejectsZeroAddress() external {
-    vm.prank(regDomainOwner);
-    vm.expectRevert(Errors.RegistrationController__ZeroBeneficiary.selector);
-    registrationController.addBeneficiary(address(0));
-  }
-
-  function test_unallowlistedBeneficiaryReverts() external {
-    uint256 badId = 999; // never added
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
-    );
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, badId));
-    _sweepRegistration(
-      sipa,
-      registrationData,
-      _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
-      _noWaiver()
-    );
-  }
-
-  function test_feeRoutesToAllowlistedBeneficiary() external {
-    address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
-    uint256 id = registrationController.addBeneficiary(funder2);
-
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
-    );
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-    _sweepRegistration(
-      sipa,
-      registrationData,
-      _consentSig(bootstrapKey, registrationData),
-      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
-      _noWaiver()
-    );
-
-    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 }

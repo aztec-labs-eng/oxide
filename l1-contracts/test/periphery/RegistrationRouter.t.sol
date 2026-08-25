@@ -57,10 +57,9 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
     // Name registered to the owner from the signed record.
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    // The fee reached the beneficiary; the caller, as relayer, got the deposit fee back; the remainder bridged.
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
+    // The stub charges nothing: the caller, as relayer, got the deposit fee back; the remainder bridged.
     assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
     assertEq(underlying.balanceOf(sipa), 0);
   }
 

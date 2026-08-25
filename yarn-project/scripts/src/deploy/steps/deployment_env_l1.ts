@@ -100,24 +100,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     accountFactory,
   );
 
-  // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so
-  // the fee schedule can roll without redeploying the registry or re-pinning names. The fee is paid in the shared
-  // bridge underlying (the funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and
-  // the operator adds the real FPC funder via `addBeneficiary` once the per-version funder exists. Floor/fee amounts
-  // come from flags (default 0).
-  const feeToken = (await state.token()) as Address;
-  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
-  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
-  const registrationController = await deployRegistrationController(
-    wallet,
-    publicClient,
-    accountRegistry,
-    feeToken,
-    registrationMin,
-    registrationFee,
-    domainOwner,
-  );
-  // Bless the terms contract as the registry's sole registration writer (domain-owner gated).
+  // Registration-controller wiring. The registry gates `writeRegistration` on a blessed controller, so the payment
+  // policy can roll without redeploying the registry or re-pinning names. The stub controller deployed here accepts
+  // every caller and charges nothing; the policy-bearing controller replaces it by deploy + re-bless.
+  const registrationController = await deployRegistrationController(wallet, publicClient, accountRegistry);
+  // Bless the controller as the registry's sole registration writer (domain-owner gated).
   const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
   const setTermsHash = await domainOwnerWallet.writeContract({
     address: accountRegistry,
@@ -211,22 +198,10 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   // AccountRegistry ctor: (verifier, domainOwner, factory) — payment terms moved to RegistrationController.
   const registryCtorArgs = (verifier: Address, owner: Address, factory: Address): Hex =>
     threeAddr(verifier, owner, factory);
-  // RegistrationController ctor: (registry, feeToken, registrationMin, registrationFee, initialBeneficiary).
-  const registrationControllerCtorArgs = (
-    registry: Address,
-    token: Address,
-    min: bigint,
-    fee: bigint,
-    beneficiary: Address,
-  ): Hex =>
-    encodeAbiParameters(
-      [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }],
-      [registry, token, min, fee, beneficiary],
-    );
+  // RegistrationController ctor (the stub): (registry).
+  const registrationControllerCtorArgs = (registry: Address): Hex =>
+    encodeAbiParameters([{ type: 'address' }], [registry]);
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
-  const feeToken = (await state.token()) as Address;
-  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
-  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
 
   const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
@@ -251,22 +226,14 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
-  // RegistrationController: a plain (un-linked) contract holding the registration payment policy.
+  // RegistrationController: a plain (un-linked) contract — the registry's registration-writer seam.
   if (contracts.registrationController) {
     forgeVerify(
       forgeEnv,
       chainId,
       contracts.registrationController,
       'src/periphery/RegistrationController.sol:RegistrationController',
-      {
-        ctorArgs: registrationControllerCtorArgs(
-          contracts.accountRegistry as Address,
-          feeToken,
-          registrationMin,
-          registrationFee,
-          domainOwner,
-        ),
-      },
+      { ctorArgs: registrationControllerCtorArgs(contracts.accountRegistry as Address) },
     );
   }
 
