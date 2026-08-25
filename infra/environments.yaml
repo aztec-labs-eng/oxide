@@ -57,7 +57,7 @@ environments:
       zone_name: staging.flocker.aztec-labs.com
       delegation:
         mode: external
-        parent_zone_name: flocker.aztec-labs.com
+        parent_zone_name: aztec-labs.com
       certificate:
         region: us-east-1
         primary_domain: "*.staging.flocker.aztec-labs.com"
