@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 interface IDepositPool {
   // Deposits `amount` of `token` into the portal on behalf of `recipientCommitment` while charging a fee for `relayer`
   // and subsidizing the deposit with `subsidyManager`. Deposit fee is defined by resolver at resolution time
-  // by providing the `depositFeeStore` address. Callable only by a SIPA contract.
+  // by providing the `depositFeeStore` address. Permissionless: any caller that funds the deposit can use it.
   function relayedDeposit(
     address token,
     address relayer,

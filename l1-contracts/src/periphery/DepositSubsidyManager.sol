@@ -36,6 +36,11 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///      apart), so the shortfall on expensive sweeps is deliberately left to the fee. The fee is sized to cover a
 ///      deploy+sweep at typical basefees; when basefee spikes past what the fee covers, expensive sweeps go
 ///      unprofitable and relayers defer them until fees calm down.
+///
+///      The gas model prices the cheapest SIPA sweep, but `Pool.relayedDeposit` is permissionless: a direct caller
+///      (no SIPA hop) runs cheaper than the modeled cost and can farm the difference. Mitigation is operational —
+///      subsidy managers are operator-funded and stay unfunded or tightly capped while this holds.
+///      TODO(benesjan): re-gate `relayedDeposit` (allowlist of known callers) and restore condition 1.
 contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 

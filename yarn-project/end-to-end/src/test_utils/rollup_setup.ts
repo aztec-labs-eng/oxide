@@ -172,7 +172,7 @@ export class RollupSetup {
       5,
     );
     const accountRegistry = await RollupSetup.deployAccountRegistryFor(ctx);
-    const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
+    const pool = await RollupSetup.deployPoolFor(ctx);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
     const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, priceFeed);
     if (mode === 'prover') {
@@ -194,22 +194,21 @@ export class RollupSetup {
     return EthAddress.fromString(accountRegistry);
   }
 
-  private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {
+  private static async deployPoolFor(ctx: EndToEndContext): Promise<PoolContract> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const address = await deployPool(
       l1Client,
       EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       EthAddress.fromString(l1Client.account.address),
-      accountRegistry,
     );
     return new PoolContract(l1Client, address);
   }
 
   /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's AccountRegistry.
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account).
    */
   deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.accountRegistry);
+    return RollupSetup.deployPoolFor(this.context);
   }
 
   /**

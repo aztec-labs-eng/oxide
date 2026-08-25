@@ -7,9 +7,6 @@ import {SIPA} from "@periphery/SIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
-import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -43,27 +40,9 @@ contract ZeroFeeStore is IDepositFeeStore {
   }
 }
 
-/// @dev Stand-in for a hypothetical second create2 target embedded in the AccountRegistry: right deployer, but not
-///      a clone of the SIPA implementation.
-contract RegistryDeployedNonSIPA {
-  function deposit(
-    IDepositPool _pool,
-    IERC20 _token,
-    address _relayer,
-    uint256 _amount,
-    bytes32 _recipientCommitment,
-    address _subsidyManager,
-    address _feeStore
-  ) external {
-    _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _subsidyManager, _feeStore);
-  }
-}
-
-/// @notice Pool's deposit entrypoint: admits only SIPAs the AccountRegistry deployed, deducts the flat fee,
-///         forwards the remainder into the registered Portal, and pays the relayer the sender-funded fee plus a
-///         subsidy-manager-decided top-up — the Pool keeps nothing. Exercises the real `OxidePortal.deposit`
-///         rail end to end.
+/// @notice Pool's deposit entrypoint: permissionless, deducts the flat fee, forwards the remainder into the
+///         registered Portal, and pays the relayer the sender-funded fee plus a subsidy-manager-decided top-up —
+///         the Pool keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
 contract PoolDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
@@ -189,73 +168,22 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(other), relayer, address(depositSubsidyManager));
   }
 
-  // ─── only a registry-deployed SIPA may deposit ───
+  // ─── the deposit entrypoint is permissionless ───
 
-  function test_revertsForCallerThatIsNotASIPA() external {
+  /// @dev `relayedDeposit` accepts any caller, which is what lets contracts like the registration flow reuse it
+  ///      without a SIPA hop.
+  function test_directCallerCanDeposit() external {
     underlying.mint(address(this), DEPOSIT_AMOUNT);
     underlying.approve(address(pool), type(uint256).max);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
     pool.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
-  }
 
-  /// @dev An impostor picks its own code but not its own address: a byte-identical clone from another deployer
-  ///      lands somewhere else, which is why re-deriving the address from the caller's code cannot be faked.
-  function test_revertsForIdenticalCloneNotDeployedByTheRegistry() external {
-    bytes memory args = abi.encode(
-      SIPA.Args({
-        recipientCommitment: RECIPIENT_HASH,
-        recoveryAddress: makeAddr("recovery"),
-        rollupVersion: ROLLUP_VERSION,
-        depositPool: IDepositPool(address(pool)),
-        depositFeeStore: address(feeStore),
-        resweepable: true
-      })
-    );
-    SIPA impostor =
-      SIPA(Clones.cloneDeterministicWithImmutableArgs(accountRegistry.sipaImplementation(), args, bytes32(0)));
-    underlying.mint(address(impostor), DEPOSIT_AMOUNT);
-
-    assertEq(address(impostor).code, address(_sipa(address(feeStore))).code, "clone code must be identical");
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(impostor)));
-    impostor.sweep(address(underlying), relayer, address(depositSubsidyManager));
-  }
-
-  function test_revertsForEOACaller() external {
-    address eoa = makeAddr("eoa");
-    underlying.mint(eoa, DEPOSIT_AMOUNT);
-    vm.startPrank(eoa);
-    underlying.approve(address(pool), type(uint256).max);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
-    );
-    vm.stopPrank();
-  }
-
-  /// @dev The registry as deployer is not enough: the caller's address is re-derived from the SIPA implementation
-  ///      and the args in the caller's own code, so a registry create2 deployment of any other code is rejected.
-  function test_revertsForRegistryDeployedNonSIPAContract() external {
-    bytes memory code = type(RegistryDeployedNonSIPA).runtimeCode;
-    bytes memory initCode = abi.encodePacked(hex"61", uint16(code.length), hex"3d81600a3d39f3", code);
-    address caller = Create2.computeAddress(bytes32(0), keccak256(initCode), address(accountRegistry));
-    vm.etch(caller, code);
-    underlying.mint(caller, DEPOSIT_AMOUNT);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
-    RegistryDeployedNonSIPA(caller)
-      .deposit(
-        IDepositPool(address(pool)),
-        IERC20(address(underlying)),
-        relayer,
-        DEPOSIT_AMOUNT,
-        RECIPIENT_HASH,
-        address(depositSubsidyManager),
-        address(feeStore)
-      );
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
+    assertEq(underlying.balanceOf(relayer), fee);
+    assertEq(underlying.balanceOf(address(pool)), 0);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {

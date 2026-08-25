@@ -140,7 +140,7 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountRegistry = new AccountRegistry(new MockVerifier(), OWNER);
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new OxidePortal(
       OWNER,
       address(pool),

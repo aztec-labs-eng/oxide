@@ -8,12 +8,7 @@ export async function deployPool(
   client: ExtendedViemWalletClient,
   rollup: EthAddress,
   owner: EthAddress,
-  accountRegistry: EthAddress,
 ): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [
-    rollup.toString(),
-    owner.toString(),
-    accountRegistry.toString(),
-  ]);
+  const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [rollup.toString(), owner.toString()]);
   return address;
 }

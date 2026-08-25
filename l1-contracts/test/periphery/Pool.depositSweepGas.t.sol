@@ -19,7 +19,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
 
   /// @dev Re-measure and update when the deposit path legitimately changes; the band absorbs solc churn.
-  uint256 internal constant STEADY_SWEEP_GAS = 125_178;
+  uint256 internal constant STEADY_SWEEP_GAS = 123_524;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositFeeStore internal feeStore;

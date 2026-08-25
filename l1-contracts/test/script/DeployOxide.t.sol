@@ -28,7 +28,6 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
     vm.setEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
-    vm.setEnv("OXIDE_ACCOUNT_REGISTRY", vm.toString(address(accountRegistry)));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
