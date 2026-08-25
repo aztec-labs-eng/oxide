@@ -30,8 +30,8 @@ describe('SIPA intent payload codec', () => {
   });
 
   it('holds the worst-case registration intent payload with headroom', () => {
-    // abi.encode(bytes intentData=288B record, bytes proofs=672B (consentSig + domainAuth + feeWaiver)) ~= 1088 bytes.
-    expect(MAX_SIPA_INTENT_PAYLOAD_BYTES).toBeGreaterThanOrEqual(1088);
+    // abi.encode(bytes intentData=288B record, bytes proofs=736B (consentSig + domainAuth + signedTerms)) = 1152 bytes.
+    expect(MAX_SIPA_INTENT_PAYLOAD_BYTES).toBeGreaterThanOrEqual(1152);
   });
 
   it('round-trips through unpadded fields', () => {

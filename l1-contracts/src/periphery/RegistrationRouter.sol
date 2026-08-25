@@ -7,7 +7,7 @@ import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
-import {FeeWaiver} from "./interfaces/IRegistrationController.sol";
+import {SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
@@ -19,7 +19,7 @@ contract RegistrationRouter {
 
   /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
   ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
-  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`feeWaiver` are the sweep's
+  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
   struct RegisterParams {
     address recoveryAddress;
@@ -33,7 +33,7 @@ contract RegistrationRouter {
     bytes registrationData;
     bytes consentSig;
     DomainAuth domainAuth;
-    FeeWaiver feeWaiver;
+    SignedTerms signedTerms;
   }
 
   /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
@@ -56,7 +56,7 @@ contract RegistrationRouter {
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
     SIPABase(sipa)
       .sweep(
-        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.feeWaiver)
+        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
       );
   }
 }

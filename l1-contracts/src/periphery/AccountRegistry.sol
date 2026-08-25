@@ -114,7 +114,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   }
 
   // `DomainAuth` is declared in `IAccountRegistry.sol` so the registration path can reference it without importing
-  // this contract (which would form a library-linking cycle). `FeeWaiver` lives in `IRegistrationController.sol`.
+  // this contract (which would form a library-linking cycle). `SignedTerms` lives in `IRegistrationController.sol`.
 
   // ---------------------------------------------------------------------------
   // State
@@ -129,7 +129,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
 
   IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change); the controller
-  ///         reads it as the signer of fee waivers and the curator of the beneficiary allowlist.
+  ///         reads it as the signer of registration terms and the curator of the beneficiary allowlist.
   address public override domainOwner;
   /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
   address public immutable depositSIPAImplementation;
@@ -179,8 +179,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   }
 
   /// @notice Bless the `RegistrationController` whose `writeRegistration` calls this registry accepts. Domain-owner
-  /// gated and settable: rolling the fee schedule is a new terms deploy plus a re-point here, and it is trusted
-  ///         operator config (a settable slot mirrors the SIPA-implementation bless).
+  ///         gated and settable: rolling the fee schedule is a new controller deploy plus a re-point here, and it is
+  ///         trusted operator config (a settable slot mirrors the SIPA-implementation bless).
   function setRegistrationController(address terms) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationController());
@@ -466,8 +466,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
 
   /// @notice Persist a registration from the blessed `RegistrationController`. Verifies consent, consumes the
   ///         NameClaim, writes the whole record so the name resolves immediately, and deploys the owner's 4337
-  ///         account. Payment policy (fee token, floor, beneficiary, waiver) is enforced by the controller before
-  ///         this call, and it authenticates the funded SIPA, so the only caller check here is
+  ///         account. Payment policy (fee token, floor, beneficiary, signed terms) is enforced by the controller
+  ///         before this call, and it authenticates the funded SIPA, so the only caller check here is
   ///         `msg.sender == registrationController`. Moves no tokens: the SIPA base transfers the fee and bridges
   ///         the remainder from the routing the controller returns.
   function writeRegistration(

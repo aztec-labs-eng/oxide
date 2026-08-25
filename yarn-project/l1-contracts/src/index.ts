@@ -196,7 +196,7 @@ export {
 export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
-  EMPTY_FEE_WAIVER,
+  EMPTY_SIGNED_TERMS,
   encodeIntentPayload,
   decodeIntentPayload,
   encodeDepositIntentData,
@@ -205,7 +205,7 @@ export {
   encodeRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { RegistrationRecord, RegistrationProofs } from './intent.js';
+export type { RegistrationRecord, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,

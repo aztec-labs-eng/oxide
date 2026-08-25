@@ -41,7 +41,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     p.registrationData = registrationData;
     p.consentSig = _consentSig(bootstrapKey, registrationData);
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    p.feeWaiver = _noWaiver();
+    p.signedTerms = _noTerms();
   }
 
   function test_oneTxRegistrationRegistersAndReturnsRelayerFee() external {
@@ -57,9 +57,10 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
     // Name registered to the owner from the signed record.
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    // The stub charges nothing: the caller, as relayer, got the deposit fee back; the remainder bridged.
+    // The fee reached the beneficiary; the caller, as relayer, got the deposit fee back; the remainder bridged.
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
     assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
     assertEq(underlying.balanceOf(sipa), 0);
   }
 
