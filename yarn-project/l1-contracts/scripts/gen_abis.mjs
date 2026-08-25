@@ -79,6 +79,7 @@ const TARGETS = {
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
   AccountRegistry: { root: FOUNDRY_OUT, rel: 'AccountRegistry.sol/AccountRegistry.json' },
+  RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

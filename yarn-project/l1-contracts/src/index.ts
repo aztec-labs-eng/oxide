@@ -76,6 +76,8 @@ export {
   AccountRegistryAbi,
   AccountRegistryBytecode,
   AccountRegistryLinkReferences,
+  RegistrationControllerAbi,
+  RegistrationControllerBytecode,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
@@ -101,6 +103,7 @@ export {
   deployMockDepositPool,
   deployOxideAccountFactory,
   deployAccountRegistryAndSIPAFactory,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -122,9 +125,11 @@ export {
   readDomainOwner,
   readResolver,
   readUserAddress,
+  readRegistrationController,
   resolverSignup,
   resolveName,
   resolveWithProof,
+  setRegistrationController,
   transferDomainOwnership,
   updateResolverDepositPool,
   updateResolverL2Address,
@@ -140,6 +145,14 @@ export type {
   SipaDeployArgs,
   UserArg,
 } from './account_registry.js';
+// Registration by deposit: the controller in front of the AccountRegistry.
+export {
+  type RegistrationRecordArg,
+  type RegistrationTerms,
+  encodeErc20Approve,
+  encodeRegisterAndDeposit,
+  readRegistrationTerms,
+} from './registration_controller.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,

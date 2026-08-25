@@ -1,15 +1,24 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
+import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import {
+  DepositSubsidyManagerAbi,
+  DepositSubsidyManagerBytecode,
+  deployContract,
+  deployRegistrationController,
+  readDomainOwner,
+  setRegistrationController,
+} from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, http } from 'viem';
+import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
@@ -52,6 +61,10 @@ const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
+
+/** Registration-by-deposit terms (18-dec fee-token units); `--registration-min` / `--registration-fee` override. */
+const DEFAULT_REGISTRATION_MIN = 10n * 10n ** 18n;
+const DEFAULT_REGISTRATION_FEE = 1n * 10n ** 18n;
 /** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
@@ -264,6 +277,18 @@ export async function run(opts?: StepOpts): Promise<void> {
     // from here rather than re-resolving and risking mid-deploy drift.
     await state.setAztecDeployment(aztecDeployment);
 
+    console.error('== Deploy: registration controller ==');
+    const registrationController = await deployRegistrationByDeposit(state, {
+      chainId,
+      l1RpcUrl,
+      token: token as Address,
+      priceFeed: priceFeed as Address,
+      portal: manifest.portal as Address,
+      pool: manifest.pool as Address,
+      fpcFunder: manifest.fpcFunder as Address,
+    });
+    await state.setRegistrationController(registrationController);
+
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
     const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
@@ -276,7 +301,7 @@ export async function run(opts?: StepOpts): Promise<void> {
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
-        `operationExecutor=${manifest.operationExecutor}`,
+        `operationExecutor=${manifest.operationExecutor} registrationController=${registrationController}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
@@ -287,6 +312,71 @@ export async function run(opts?: StepOpts): Promise<void> {
   } finally {
     ks.cleanup();
   }
+}
+
+/**
+ * Registration by deposit: deploy the version's RegistrationController (plus its dedicated, never-funded
+ * DepositSubsidyManager — `relayedDeposit` requires a nonzero manager, and an unfunded one quotes a zero subsidy)
+ * and point `AccountRegistry.registrationController` at it. The pointer move is a domain-owner call: it is sent
+ * from the hot domain-owner EOA when that EOA still owns the registry, and printed as a manual instruction when
+ * ownership has moved (e.g. to a multisig).
+ */
+async function deployRegistrationByDeposit(
+  state: VersionState,
+  inputs: {
+    chainId: string;
+    l1RpcUrl: string;
+    token: Address;
+    priceFeed: Address;
+    portal: Address;
+    pool: Address;
+    fpcFunder: Address;
+  },
+): Promise<Address> {
+  const [accountRegistry, depositFeeStore, deployerKey] = await Promise.all([
+    state.accountRegistry(),
+    state.depositFeeStore(),
+    state.deployerKey(),
+  ]);
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? DEFAULT_REGISTRATION_MIN);
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? DEFAULT_REGISTRATION_FEE);
+
+  const chain = createEthereumChain([inputs.l1RpcUrl], Number(inputs.chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(inputs.l1RpcUrl), ccipRead: false });
+  const deployer = privateKeyToAccount(deployerKey as Hex);
+  const wallet = createWalletClient({ account: deployer, chain, transport: http(inputs.l1RpcUrl) });
+
+  const dedicatedSubsidyManager = await deployContract(
+    wallet,
+    publicClient,
+    DepositSubsidyManagerAbi as any,
+    DepositSubsidyManagerBytecode,
+    [deployer.address, inputs.portal, inputs.priceFeed],
+  );
+  const registrationController = await deployRegistrationController(wallet, publicClient, {
+    accountRegistry: accountRegistry as Address,
+    pool: inputs.pool,
+    feeToken: inputs.token,
+    registrationMin,
+    registrationFee,
+    subsidyManager: dedicatedSubsidyManager,
+    depositFeeStore: depositFeeStore as Address,
+    feeRecipient: inputs.fpcFunder,
+  });
+
+  const currentOwner = await readDomainOwner(publicClient, accountRegistry as Address);
+  const hotOwner = privateKeyToAccount((await state.domainOwnerKey()) as Hex);
+  if (currentOwner.toLowerCase() === hotOwner.address.toLowerCase()) {
+    console.error(`Pointing AccountRegistry.registrationController at ${registrationController}...`);
+    const ownerWallet = createWalletClient({ account: hotOwner, chain, transport: http(inputs.l1RpcUrl) });
+    await setRegistrationController(ownerWallet, publicClient, accountRegistry as Address, registrationController);
+  } else {
+    console.error(
+      `AccountRegistry.domainOwner is ${currentOwner}, not the hot signing EOA — have it call ` +
+        `setRegistrationController(${registrationController}) on ${accountRegistry} to activate the controller.`,
+    );
+  }
+  return registrationController;
 }
 
 function ensureBuilt(): void {

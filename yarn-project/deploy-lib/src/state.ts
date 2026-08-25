@@ -177,6 +177,9 @@ export interface VersionDeployment {
   firstProverProofSubmitter?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
+  /** The version's RegistrationController — registration by deposit rides it. The wallet's account-service gate
+   *  and op builder consume this. Absent on versions that predate it. */
+  registrationController?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
   fpcBeneficiary?: string;
 }
@@ -358,9 +361,13 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level AccountRegistry the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level AccountRegistry the version's RegistrationController writes into. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
+  }
+  /** The deployment-env-level DepositFeeStore the RegistrationController pins as the canonical store. */
+  depositFeeStore(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deposit-fee-store'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -622,6 +629,17 @@ export class VersionState {
     return value;
   }
 
+  /** The deployment env's domain-owner key — signs `AccountRegistry` NameClaims and administrative calls
+   *  (`setRegistrationController`). Same secret the deployment-env deploy reads. */
+  async domainOwnerKey(): Promise<string> {
+    const id = this.secretId('domain-owner-key');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 32-byte 0x-prefixed hex private key. Re-seed it.`);
+    }
+    return value;
+  }
+
   /** The dedicated fleet-registrar EOA key. Gas-only authority: registration is permissionless. */
   async registrarKey(): Promise<string> {
     const id = this.secretId('tee-registrar-key');
@@ -741,6 +759,13 @@ export class VersionState {
   }
   setFpcFunder(address: string): Promise<void> {
     return this.put(this.versionParam('fpc-funder'), address);
+  }
+  /** The RegistrationController — registration by deposit rides it. */
+  getRegistrationController(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('registration-controller'));
+  }
+  setRegistrationController(address: string): Promise<void> {
+    return this.put(this.versionParam('registration-controller'), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
@@ -864,6 +889,7 @@ export class VersionState {
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
+    const registrationController = await this.getRegistrationController();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -884,6 +910,7 @@ export class VersionState {
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
+      ...(registrationController ? { registrationController } : {}),
     };
   }
 }

@@ -328,6 +328,35 @@ export async function transferDomainOwnership(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Current `AccountRegistry.registrationController` — the only contract allowed to call `writeRegistration`.
+export async function readRegistrationController(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'registrationController',
+    args: [],
+  } as any)) as Address;
+}
+
+/// Re-point `AccountRegistry.registrationController`; `walletClient` must sign as the domain owner.
+export async function setRegistrationController(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  registrationController: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'setRegistrationController',
+    args: [registrationController],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
 /// Direct (non-account) signup. The AccountRegistry keys the record by `msg.sender`, so this registers
 /// whatever address `walletClient` signs with. Production users sign up through their account via a
 /// UserOp; this convenience path is for a wallet that is itself the identity.
