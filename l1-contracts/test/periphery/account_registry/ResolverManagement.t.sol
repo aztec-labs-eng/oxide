@@ -5,6 +5,7 @@ import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -43,7 +44,7 @@ contract ResolverManagementTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.ResolverDepositFeeStoreChange(resolverAddr, IDepositFeeStore(address(0)), depositFeeStore);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.ResolverPublicKeyChange(resolverAddr, AccountRegistry.K1Point(0, 0), resolver.publicKey);
+    emit AccountRegistry.ResolverPublicKeyChange(resolverAddr, IAccountRegistry.K1Point(0, 0), resolver.publicKey);
 
     vm.prank(resolverAddr);
     registry.resolverSignup(resolver);
@@ -100,7 +101,7 @@ contract ResolverManagementTest is AccountRegistryTestBase {
   // Full coverage of the public-key constraint lives in UserUpdates.t.sol; resolver records share the same validator.
   function test_resolverSignup_revertsOnOffCurvePublicKey() public {
     AccountRegistry.Resolver memory resolver = _resolverFixture();
-    resolver.publicKey = AccountRegistry.K1Point(5, G_Y);
+    resolver.publicKey = IAccountRegistry.K1Point(5, G_Y);
 
     vm.prank(resolverAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
@@ -243,8 +244,8 @@ contract ResolverManagementTest is AccountRegistryTestBase {
 
   function test_updatePublicKey_updatesStateAndEmits() public {
     _signupDefaultResolver();
-    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
-    AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
+    IAccountRegistry.K1Point memory oldKey = IAccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
+    IAccountRegistry.K1Point memory newKey = IAccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.ResolverPublicKeyChange(resolverAddr, oldKey, newKey);
@@ -260,12 +261,12 @@ contract ResolverManagementTest is AccountRegistryTestBase {
 
     vm.prank(resolverAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
-    registry.updateResolverPublicKey(AccountRegistry.K1Point(5, G_Y));
+    registry.updateResolverPublicKey(IAccountRegistry.K1Point(5, G_Y));
   }
 
   function test_updatePublicKey_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, resolverAddr));
-    registry.updateResolverPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+    registry.updateResolverPublicKey(IAccountRegistry.K1Point(G_X, G_Y));
   }
 }

@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
@@ -115,15 +116,15 @@ abstract contract AccountRegistryTestBase is Test {
     address userAddress,
     uint256 nonce,
     uint256 deadline
-  ) internal view returns (AccountRegistry.DomainAuth memory) {
+  ) internal view returns (IAccountRegistry.DomainAuth memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _nameClaimDigest(nameHash, userAddress, nonce, deadline));
-    return AccountRegistry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
+    return IAccountRegistry.DomainAuth({nonce: nonce, deadline: deadline, signature: abi.encodePacked(r, s, v)});
   }
 
   function _domainAuth(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)
     internal
     view
-    returns (AccountRegistry.DomainAuth memory)
+    returns (IAccountRegistry.DomainAuth memory)
   {
     return _domainAuthSignedBy(domainOwnerKey, nameHash, userAddress, nonce, deadline);
   }
@@ -136,7 +137,7 @@ abstract contract AccountRegistryTestBase is Test {
     user.nameHash = NAME_HASH;
     user.l2Address = USER_L2_ADDRESS;
     user.rollupVersion = ROLLUP_VERSION;
-    user.publicKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    user.publicKey = IAccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     user.resolver = resolverAddr;
   }
 
@@ -147,7 +148,7 @@ abstract contract AccountRegistryTestBase is Test {
   }
 
   function _signupUser(address account, AccountRegistry.User memory user) internal {
-    AccountRegistry.DomainAuth memory domainAuth =
+    IAccountRegistry.DomainAuth memory domainAuth =
       _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(account);
     registry.userSignup(user, domainAuth);
@@ -158,7 +159,7 @@ abstract contract AccountRegistryTestBase is Test {
   }
 
   function _resolverFixture() internal view returns (AccountRegistry.Resolver memory resolver) {
-    resolver.publicKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
+    resolver.publicKey = IAccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
     resolver.l2Address = RESOLVER_L2_ADDRESS;
     resolver.url = RESOLVER_URL;
     resolver.depositPool = depositPool;
@@ -170,7 +171,7 @@ abstract contract AccountRegistryTestBase is Test {
     registry.resolverSignup(_resolverFixture());
   }
 
-  function _emptyDomainAuth() internal view returns (AccountRegistry.DomainAuth memory domainAuth) {
+  function _emptyDomainAuth() internal view returns (IAccountRegistry.DomainAuth memory domainAuth) {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 }

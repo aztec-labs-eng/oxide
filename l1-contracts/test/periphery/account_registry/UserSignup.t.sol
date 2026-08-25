@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -28,7 +29,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   // per field.
   function test_signup_emitsAllCreationEvents() public {
     AccountRegistry.User memory user = _userFixture();
-    AccountRegistry.DomainAuth memory domainAuth =
+    IAccountRegistry.DomainAuth memory domainAuth =
       _domainAuth(NAME_HASH, userAddr, nextDomainNonce, block.timestamp + 1 days);
 
     vm.expectEmit(address(registry));
@@ -40,7 +41,7 @@ contract UserSignupTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserL2AddressChange(userAddr, 0, USER_L2_ADDRESS, 0, ROLLUP_VERSION);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserPublicKeyChange(userAddr, AccountRegistry.K1Point(0, 0), user.publicKey);
+    emit AccountRegistry.UserPublicKeyChange(userAddr, IAccountRegistry.K1Point(0, 0), user.publicKey);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserResolverChange(userAddr, address(0), resolverAddr);
 
@@ -74,7 +75,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   // Full coverage of the public-key constraint lives in UserUpdates.t.sol; signup shares the same validator.
   function test_signup_revertsOnOffCurvePublicKey() public {
     AccountRegistry.User memory user = _userFixture();
-    user.publicKey = AccountRegistry.K1Point(5, G_Y);
+    user.publicKey = IAccountRegistry.K1Point(5, G_Y);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
@@ -110,7 +111,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   function test_signup_revertsWhenAuthBoundToDifferentAddress() public {
     AccountRegistry.User memory user = _userFixture();
     // Authorization issued for userAddr, submitted by userAddr2.
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
+    IAccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);
@@ -118,7 +119,7 @@ contract UserSignupTest is AccountRegistryTestBase {
   }
 
   function test_signup_revertsOnExpiredDomainAuth() public {
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp - 1);
+    IAccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp - 1);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__DomainAuthExpired.selector);
@@ -139,7 +140,7 @@ contract UserSignupTest is AccountRegistryTestBase {
 
   function test_signup_revertsOnDomainAuthFromWrongSigner() public {
     (, uint256 malloryKey) = makeAddrAndKey("mallory");
-    AccountRegistry.DomainAuth memory domainAuth =
+    IAccountRegistry.DomainAuth memory domainAuth =
       _domainAuthSignedBy(malloryKey, NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
@@ -149,7 +150,7 @@ contract UserSignupTest is AccountRegistryTestBase {
 
   function test_signup_revertsOnDomainAuthForDifferentNameHash() public {
     // Domain auth is for NAME_HASH_2, but the record claims NAME_HASH.
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH_2, userAddr, 1, block.timestamp + 1 days);
+    IAccountRegistry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH_2, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);

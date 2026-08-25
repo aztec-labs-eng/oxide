@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
@@ -40,7 +41,7 @@ contract ResolutionTest is AccountRegistryTestBase {
   // Public-inputs serialization (mirrors the resolver circuit's layout)
   // ---------------------------------------------------------------------------
 
-  function _writeK1(bytes32[] memory inputs, uint256 offset, AccountRegistry.K1Point memory point) internal pure {
+  function _writeK1(bytes32[] memory inputs, uint256 offset, IAccountRegistry.K1Point memory point) internal pure {
     inputs[offset] = bytes32(point.x & type(uint128).max);
     inputs[offset + 1] = bytes32(point.x >> 128);
     inputs[offset + 2] = bytes32(point.y & type(uint128).max);
@@ -66,9 +67,9 @@ contract ResolutionTest is AccountRegistryTestBase {
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
     resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
-    resolution.userPublicKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    resolution.userPublicKey = IAccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     resolution.userL2Address = USER_L2_ADDRESS;
-    resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
+    resolution.resolverPublicKey = IAccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
     // The warped test timestamp keeps the day count well inside uint32.
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
@@ -319,11 +320,11 @@ contract ResolutionTest is AccountRegistryTestBase {
   // collapses to the well-known address of 2G.
   function test_recoveryAddressMatchesGeneratorMultiples() public {
     AccountRegistry.User memory user2 = _userFixture2();
-    user2.publicKey = AccountRegistry.K1Point(G_X, G_Y);
+    user2.publicKey = IAccountRegistry.K1Point(G_X, G_Y);
     _signupUser(userAddr2, user2);
 
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
-    resolution.userPublicKey = AccountRegistry.K1Point(G_X, G_Y);
+    resolution.userPublicKey = IAccountRegistry.K1Point(G_X, G_Y);
     resolution.userL2Address = user2.l2Address;
     resolution.sharedSecretSalt = bytes32(uint256(1));
 

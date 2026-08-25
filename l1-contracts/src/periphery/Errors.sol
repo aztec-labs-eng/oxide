@@ -76,6 +76,13 @@ library Errors {
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__CallerNotRegistrationController();
+
+  // ── RegistrationController ──
+  error RegistrationController__BelowFloor(uint256 amount, uint256 floor);
+  error RegistrationController__NotDomainOwner();
+  error RegistrationController__ZeroFeeRecipient();
+  error RegistrationController__ZeroAddress();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

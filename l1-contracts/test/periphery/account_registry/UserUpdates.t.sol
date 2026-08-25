@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -42,7 +43,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateNameHash_movesReverseMapping() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
+    IAccountRegistry.DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.NameClaimed(userAddr, newNameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
@@ -121,8 +122,8 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   // ---------------------------------------------------------------------------
 
   function test_updatePublicKey_updatesStateAndEmits() public {
-    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
-    AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
+    IAccountRegistry.K1Point memory oldKey = IAccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    IAccountRegistry.K1Point memory newKey = IAccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserPublicKeyChange(userAddr, oldKey, newKey);
@@ -136,7 +137,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   function test_updatePublicKey_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.updateUserPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+    registry.updateUserPublicKey(IAccountRegistry.K1Point(G_X, G_Y));
   }
 
   // ---------------------------------------------------------------------------
@@ -146,7 +147,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   function _expectInvalidKey(uint256 x, uint256 y) internal {
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
-    registry.updateUserPublicKey(AccountRegistry.K1Point(x, y));
+    registry.updateUserPublicKey(IAccountRegistry.K1Point(x, y));
   }
 
   function test_updatePublicKey_revertsOnZeroX() public {

@@ -7,6 +7,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {IAccountRegistry} from "./interfaces/IAccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
@@ -14,7 +15,7 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
+contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -44,6 +45,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   event UserPublicKeyChange(address indexed userAddress, K1Point oldPublicKey, K1Point newPublicKey);
   event UserResolverChange(address indexed userAddress, address oldResolver, address newResolver);
+
+  event RegistrationControllerChange(address oldRegistrationController, address newRegistrationController);
 
   // Resolver records are keyed by the resolver's own address (`msg.sender`); same granular,
   // field-level change convention as the user events above.
@@ -79,11 +82,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   bytes32 private constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
 
-  struct K1Point {
-    uint256 x;
-    uint256 y;
-  }
-
   struct User {
     bytes32 nameHash;
     bytes32 l2Address;
@@ -110,14 +108,6 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint32 day;
   }
 
-  /// @dev A domain-owner authorization to claim a name hash. `signature` is a secp256k1 EIP-712
-  ///      signature by `domainOwner` over a `NameClaim`; valid until `deadline`, single-use per `nonce`.
-  struct DomainAuth {
-    uint256 nonce;
-    uint256 deadline;
-    bytes signature;
-  }
-
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
@@ -131,7 +121,10 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
 
   IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
-  address public domainOwner;
+  address public override domainOwner;
+  /// @notice The only contract allowed to call `writeRegistration`. Swapping it (a `domainOwner` setter call) rolls
+  ///         the registration flow — fee, token support, deposit routing — without redeploying this registry.
+  address public override registrationController;
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
 
@@ -148,6 +141,14 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   function transferDomainOwnership(address newDomainOwner) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     domainOwner = newDomainOwner;
+  }
+
+  /// @notice Re-points the registration controller. Set after deployment (the controller binds this registry in its
+  ///         constructor, so the two cannot be wired in one transaction).
+  function setRegistrationController(address newRegistrationController) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    emit RegistrationControllerChange(registrationController, newRegistrationController);
+    registrationController = newRegistrationController;
   }
 
   // ---------------------------------------------------------------------------
@@ -375,6 +376,40 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     emit UserL2AddressChange(msg.sender, 0, user.l2Address, 0, user.rollupVersion);
     emit UserPublicKeyChange(msg.sender, K1Point(0, 0), user.publicKey);
     emit UserResolverChange(msg.sender, address(0), user.resolver);
+  }
+
+  /// @inheritdoc IAccountRegistry
+  /// @dev Same checks as `userSignup`, with the owner supplied by the controller instead of `msg.sender`: only the
+  ///      CURRENT controller registers, so a swapped-out controller is rejected the moment the pointer moves. The
+  ///      domain owner only signs claims for predicted `OxideAccount` addresses, so owner-binding rides the
+  ///      NameClaim itself; no account deploy step is needed here because the caller chain proves the account
+  ///      exists (it is the executing op's sender).
+  function writeRegistration(address owner, RegistrationRecord calldata record, DomainAuth calldata domainAuth)
+    external
+    override
+  {
+    if (msg.sender != registrationController) revert Errors.AccountRegistry__CallerNotRegistrationController();
+    if (record.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
+    if (users[owner].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
+    if (userByNameHash[record.nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
+    _isValidPublicKey(record.publicKey);
+
+    _consumeDomainAuth(record.nameHash, owner, domainAuth);
+
+    users[owner] = User({
+      nameHash: record.nameHash,
+      l2Address: record.l2Address,
+      rollupVersion: record.rollupVersion,
+      publicKey: record.publicKey,
+      resolver: record.resolver
+    });
+    userByNameHash[record.nameHash] = owner;
+
+    emit UserSignup(owner);
+    emit UserNameHashChange(owner, 0, record.nameHash);
+    emit UserL2AddressChange(owner, 0, record.l2Address, 0, record.rollupVersion);
+    emit UserPublicKeyChange(owner, K1Point(0, 0), record.publicKey);
+    emit UserResolverChange(owner, address(0), record.resolver);
   }
 
   function getUser(address userAddress) external view returns (User memory) {
