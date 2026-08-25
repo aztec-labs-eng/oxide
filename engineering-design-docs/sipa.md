@@ -349,6 +349,8 @@ contract SIPA {
 
 ```
 
+The version check in `sweep` comes before the balance check. A sweep of a SIPA that is pinned to a superseded rollup fails with the version error, not the empty-balance error. A relayer retries an empty SIPA later, but must not retry a superseded one.
+
 ### Relayer
 
 The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
