@@ -1,8 +1,10 @@
 locals {
   kms_alias       = "alias/oxide-${var.env_name}"
   secrets_prefix  = "oxide/${var.env_name}"
-  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy"
+  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy-${var.env_name}"
 
+  # Logical names. ECR repository names are account-global, so the physical repo is
+  # `<name>-<env>`; the SSM handle keeps the logical name so readers stay env-agnostic.
   repositories = {
     oxide-tee           = "Nitro EIF wrapper image. PCR0 appears in the tag suffix."
     oxide-tee-proxy     = "HTTP-to-VSOCK proxy bundle image."
@@ -16,7 +18,7 @@ data "aws_kms_alias" "oxide" { name = local.kms_alias }
 module "ecr" {
   source = "../../../../modules/oxide-ecr"
   repositories = {
-    for name, description in local.repositories : name => { description = description }
+    for name, description in local.repositories : "${name}-${var.env_name}" => { description = description }
   }
   kms_key_arn  = data.aws_kms_alias.oxide.target_key_arn
   force_delete = var.ephemeral
@@ -153,9 +155,9 @@ module "shared_config" {
   env_name = var.env_name
   parameters = merge(
     {
-      for name, repository in module.ecr.repository_urls : "shared/ecr/${name}-uri" => {
+      for name, _ in local.repositories : "shared/ecr/${name}-uri" => {
         description = "ECR repository URI for ${name}."
-        value       = repository
+        value       = module.ecr.repository_urls["${name}-${var.env_name}"]
       }
     },
     {

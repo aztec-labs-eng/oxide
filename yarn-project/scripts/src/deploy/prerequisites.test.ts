@@ -24,13 +24,13 @@ describe('cold prerequisite checker', () => {
 set -euo pipefail
 echo "$*" >>"$STUB_LOG"
 case "$1 $2" in
-  "sts get-caller-identity") printf '{"Account":"%s","Arn":"arn:aws:sts::%s:assumed-role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178/session","UserId":"x"}\\n' "\${STUB_ACCOUNT:-469938015483}" "\${STUB_ACCOUNT:-469938015483}" ;;
+  "sts get-caller-identity") printf '{"Account":"%s","Arn":"arn:aws:sts::%s:assumed-role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2/session","UserId":"x"}\\n' "\${STUB_ACCOUNT:-936303389581}" "\${STUB_ACCOUNT:-936303389581}" ;;
   "organizations describe-organization")
     [ "\${STUB_ORG_DENIED:-false}" != true ] || { echo 'AccessDeniedException' >&2; exit 254; }
-    printf '{"Organization":{"Id":"%s"}}\\n' "\${STUB_ORG:-o-ccp18nu0g2}" ;;
+    printf '{"Organization":{"Id":"%s"}}\\n' "\${STUB_ORG:-o-52h87hybly}" ;;
   "iam get-role")
     [ "\${STUB_ROLE_MISSING:-false}" != true ] || { echo 'NoSuchEntity' >&2; exit 254; }
-    printf '{"Role":{"Arn":"arn:aws:iam::469938015483:role/aws-reserved/sso.amazonaws.com/ap-southeast-2/AWSReservedSSO_AdministratorAccess_8f35e64f52458178"}}\\n' ;;
+    printf '{"Role":{"Arn":"arn:aws:iam::936303389581:role/aws-reserved/sso.amazonaws.com/eu-west-2/AWSReservedSSO_AdministratorAccess_4a2b506c8b2b35c2"}}\\n' ;;
   "iam get-open-id-connect-provider") printf '{"Url":"token.actions.githubusercontent.com","ClientIDList":["sts.amazonaws.com"],"ThumbprintList":["6938fd4d98bab03faadb97b34396831e3780aea1"]}\\n' ;;
   "ec2 describe-vpcs")
     if [ -n "\${STUB_VPCS_JSON:-}" ]; then printf '%s\\n' "$STUB_VPCS_JSON"; else printf '{"Vpcs":[{"VpcId":"vpc-123"}]}\\n'; fi ;;
@@ -39,10 +39,10 @@ case "$1 $2" in
   "s3api get-bucket-ownership-controls") printf '{"OwnershipControls":{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"}]}}\\n' ;;
   "s3api get-bucket-versioning") printf '{"Status":"Enabled"}\\n' ;;
   "s3api get-bucket-encryption") printf '{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}}\\n' ;;
-  "route53 list-hosted-zones-by-name") printf '{"HostedZones":[{"Id":"/hostedzone/ZCHILD","Name":"staging.oxide.zk.money.","Config":{"PrivateZone":%s}}]}\\n' "\${STUB_ZONE_PRIVATE:-false}" ;;
+  "route53 list-hosted-zones-by-name") printf '{"HostedZones":[{"Id":"/hostedzone/ZCHILD","Name":"staging.flocker.aztec-labs.com.","Config":{"PrivateZone":%s}}]}\\n' "\${STUB_ZONE_PRIVATE:-false}" ;;
   "route53 get-hosted-zone") printf '{"DelegationSet":{"NameServers":["ns-1.example.net.","ns-2.example.net."]}}\\n' ;;
-  "acm list-certificates") printf '{"CertificateSummaryList":[{"CertificateArn":"arn:aws:acm:us-east-1:469938015483:certificate/abc","DomainName":"*.staging.oxide.zk.money","Status":"ISSUED"}]}\\n' ;;
-  "acm describe-certificate") printf '{"Certificate":{"CertificateArn":"arn:aws:acm:us-east-1:469938015483:certificate/abc","DomainName":"*.staging.oxide.zk.money","SubjectAlternativeNames":["*.staging.oxide.zk.money"],"Status":"%s"}}\\n' "\${STUB_CERT_STATUS:-ISSUED}" ;;
+  "acm list-certificates") printf '{"CertificateSummaryList":[{"CertificateArn":"arn:aws:acm:us-east-1:936303389581:certificate/abc","DomainName":"*.staging.flocker.aztec-labs.com","Status":"ISSUED"}]}\\n' ;;
+  "acm describe-certificate") printf '{"Certificate":{"CertificateArn":"arn:aws:acm:us-east-1:936303389581:certificate/abc","DomainName":"*.staging.flocker.aztec-labs.com","SubjectAlternativeNames":["*.staging.flocker.aztec-labs.com"],"Status":"%s"}}\\n' "\${STUB_CERT_STATUS:-ISSUED}" ;;
   *) echo "unexpected aws call: $*" >&2; exit 99 ;;
 esac
 `,
@@ -83,7 +83,7 @@ esac
   });
 
   it('treats account mismatch as fatal and performs no cross-account inventory', () => {
-    const result = run({ STUB_ACCOUNT: '936303389581' });
+    const result = run({ STUB_ACCOUNT: '469938015483' });
     expect(result.status).toBe(3);
     const body = JSON.parse(result.stdout) as { ready: boolean; components: { id: string; status: string }[] };
     expect(body.ready).toBe(false);

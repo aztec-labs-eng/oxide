@@ -41,6 +41,8 @@ variable "roles" {
     by GitHub Actions runs that match the given subject filters.
 
     Keys are role *suffixes*; the actual role name is `oxide-<role_key>` to make grep-by-prefix easy.
+    IAM role names are account-global, so a key must embed the environment name (e.g.
+    `deploy-staging`) — two environments in one account otherwise fight over one role.
 
     `subject_patterns` is a list of glob-style strings matched against the OIDC `sub` claim
     (StringLike). Use one of:

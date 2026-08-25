@@ -6,8 +6,8 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { deployerAddress, signingAddress } from '@oxide/deploy-lib/deployer_account.js';
-import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import { type ClaimStore, DEFAULT_FEE_JUICE_MIN_BALANCE, feeJuiceBridgeAmount } from '@oxide/deploy-lib/fee_juice.js';
 import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { type Env, type L2AccountRole, type L2AccountStore, ProtocolVersionState } from '@oxide/deploy-lib/state.js';
@@ -337,24 +337,38 @@ async function assertFunderCapacity(
       throw new Error(`funder ${funder} holds ${held} of ${token}, but aggregate transfers need ${amount}.`);
     }
   }
+  // Balance first: estimateGas on a transfer the funder cannot cover surfaces as a raw RPC revert,
+  // not a shortfall message.
+  const held = await publicClient.getBalance({ address: funder });
+  if (held < plan.nativeTransferTotal) {
+    throw new Error(
+      `funder ${funder} holds ${held} wei, but the ETH transfers alone need ${plan.nativeTransferTotal} wei.`,
+    );
+  }
   const gasPrice = await publicClient.getGasPrice();
   let gas = 0n;
   for (const line of plan.transfers) {
-    gas +=
-      line.asset.kind === 'native'
-        ? await publicClient.estimateGas({ account: funder, to: line.address, value: line.shortfall })
-        : await publicClient.estimateGas({
-            account: funder,
-            to: line.asset.address,
-            data: encodeFunctionData({
-              abi: ERC20_ABI,
-              functionName: 'transfer',
-              args: [line.address, line.shortfall],
-            }),
-          });
+    try {
+      gas +=
+        line.asset.kind === 'native'
+          ? await publicClient.estimateGas({ account: funder, to: line.address, value: line.shortfall })
+          : await publicClient.estimateGas({
+              account: funder,
+              to: line.asset.address,
+              data: encodeFunctionData({
+                abi: ERC20_ABI,
+                functionName: 'transfer',
+                args: [line.address, line.shortfall],
+              }),
+            });
+    } catch (err) {
+      throw new Error(
+        `gas estimate for the ${line.role} transfer failed — the funder likely cannot cover the full plan: ` +
+          `${(err as Error).message.split('\n')[0]}`,
+      );
+    }
   }
   const gasReserve = (gas * gasPrice * GAS_BUFFER_NUMERATOR) / GAS_BUFFER_DENOMINATOR;
-  const held = await publicClient.getBalance({ address: funder });
   const needed = plan.nativeTransferTotal + gasReserve;
   console.log(
     `\nfunder ${funder}: ${formatEther(held)} ETH; transfers=${formatEther(plan.nativeTransferTotal)} ` +

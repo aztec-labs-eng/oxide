@@ -1,7 +1,6 @@
 variable "role_name" {
-  description = "Existing deploy role name. The role and boundary are owned by the bootstrap core state."
+  description = "Existing deploy role name (env-bound, e.g. oxide-deploy-staging). The role and boundary are owned by the bootstrap core state."
   type        = string
-  default     = "oxide-deploy"
 }
 
 variable "account_id" {

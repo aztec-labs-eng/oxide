@@ -22,6 +22,7 @@ module "account" {
   env_name   = var.env_name
 }
 variable "env_name" { type = string }
+variable "environment_tier" { type = string }
 variable "registrar_eth_low_threshold" {
   description = "Registrar ETH balance alarm threshold, in ETH."
   type        = number

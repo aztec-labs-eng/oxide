@@ -45,7 +45,7 @@ data "aws_iam_openid_connect_provider" "github" {
 
 module "deploy_boundary" {
   source     = "../../../../modules/deploy-boundary"
-  name       = "oxide-deploy-boundary"
+  name       = "oxide-deploy-boundary-${var.env_name}"
   deployable = "oxide protocol"
 
   ceiling_actions = [
@@ -92,7 +92,7 @@ module "deploy_oidc" {
   provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
   roles = {
-    deploy = {
+    ("deploy-${var.env_name}") = {
       description          = "Scoped per-version deploy role for ${var.env_name}. Policies are attached by the 30-access stack."
       subject_patterns     = local.deploy_subjects
       max_session_seconds  = 21600
@@ -112,7 +112,7 @@ module "shared_config" {
     }
     "shared/deploy-role-arn" = {
       description = "Scoped deploy role ARN."
-      value       = module.deploy_oidc.role_arns["deploy"]
+      value       = module.deploy_oidc.role_arns["deploy-${var.env_name}"]
     }
   }
 }
@@ -157,7 +157,7 @@ variable "oxide_repo" {
 }
 
 output "deploy_role_arn" {
-  value = module.deploy_oidc.role_arns["deploy"]
+  value = module.deploy_oidc.role_arns["deploy-${var.env_name}"]
 }
 
 output "deploy_boundary_policy_arn" {

@@ -39,10 +39,11 @@ Order, and what repeats:
 
   account prerequisite: state provision          (one bucket per AWS account; selected through --env)
   before deployment:    build                    (artifacts are a function of the source, not of an env)
-  once per account:      world bootstrap --only pre → protocol/relayer/resolver bootstrap
-                         → world bootstrap --only post → group-owned secrets → protocol contracts
-  once per environment:  resolver seed → resolver contracts → resolver apply
-  per release:           protocol/relayer seed → env fund → protocol deploy → env uniswap-pool → relayer apply
+  once per environment:  world bootstrap --only pre → protocol/relayer/resolver bootstrap
+                         → world bootstrap --only post → group-owned secrets → resolver seed
+  funding gate:          protocol/relayer seed → env fund   (every deployer needs ETH before any broadcast)
+  after funding, once:   protocol contracts → resolver contracts → resolver apply
+  per release:           protocol deploy → env uniswap-pool → relayer apply
                          → env fund-fpc
                          → resolver cutover
 

@@ -16,7 +16,7 @@ keys:
       name: oxide-dev-deployer
       description: Oxide dev L1 deployer — forge --aws signer for the protocol
       byok: false
-      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-deploy-dev"]
       two_person_rule: >-
         accepted-risk: testnet. This key exists to prove the forge --aws path works before the
         mainnet deployer runs once, from a laptop, with no second party.

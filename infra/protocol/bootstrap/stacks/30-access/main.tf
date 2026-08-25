@@ -16,12 +16,13 @@ locals {
   ]
 
   ecr_names = toset([
-    "oxide-tee", "oxide-tee-proxy", "oxide-tee-router", "oxide-tee-registrar",
+    for name in ["oxide-tee", "oxide-tee-proxy", "oxide-tee-router", "oxide-tee-registrar"] :
+    "${name}-${var.env_name}"
   ])
 }
 
 data "aws_kms_alias" "oxide" { name = "alias/oxide-${var.env_name}" }
-data "aws_iam_role" "deploy" { name = "oxide-deploy" }
+data "aws_iam_role" "deploy" { name = "oxide-deploy-${var.env_name}" }
 data "aws_ssm_parameter" "manifest_cf" { name = "${local.prefix}/env-manifest-cloudfront-id" }
 data "aws_ssm_parameter" "fleet_bucket" { name = "${local.prefix}/fleet/eif-bucket" }
 data "aws_ssm_parameter" "router_task_role" { name = "${local.prefix}/fleet/router-task-role-arn" }

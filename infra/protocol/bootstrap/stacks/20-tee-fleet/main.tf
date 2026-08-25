@@ -1,5 +1,5 @@
 locals {
-  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy"
+  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-deploy-${var.env_name}"
   effective_tee_fleet_container_insights = coalesce(
     var.tee_fleet_container_insights,
     var.environment_tier == "production",

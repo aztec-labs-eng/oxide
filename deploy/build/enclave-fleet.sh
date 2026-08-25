@@ -4,6 +4,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+# shellcheck source=../util/lib.sh
+source "${REPO_ROOT}/deploy/util/lib.sh"
 
 FORCE="${FORCE:-false}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
@@ -53,7 +55,7 @@ done
 export PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION
 
 PORTAL_HASH="$(printf '%s' "${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}" | sha256sum | cut -c1-12)"
-TAG="${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)-${PORTAL_HASH}"
+TAG="${VERSION}-$(oxide::git_build_tag "$REPO_ROOT")-${PORTAL_HASH}"
 
 ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
 
@@ -91,6 +93,8 @@ if all_present; then
   PCR0="$(aws s3 cp "s3://${EIF_BUCKET}/${MEASUREMENTS_S3_KEY}" - | jq -r '.Measurements.PCR0')"
   EIF_SHA="$(aws s3api head-object --bucket "$EIF_BUCKET" --key "$EIF_S3_KEY" --query 'Metadata.sha256' --output text)"
   [ -n "$PCR0" ] && [ "$PCR0" != null ] || die "measurements for ${TAG} missing PCR0."
+  [[ "$EIF_SHA" =~ ^[0-9a-f]{64}$ ]] \
+    || die "s3://${EIF_BUCKET}/${EIF_S3_KEY} has no sha256 metadata (got '${EIF_SHA}'); rebuild with FORCE=true rather than reusing an unverifiable EIF."
 else
   log "== Build enclave image =="
   "${REPO_ROOT}/enclave/build.sh"

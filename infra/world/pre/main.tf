@@ -50,7 +50,7 @@ module "github_oidc" {
   provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
   roles = {
-    "ci-readonly" = {
+    ("ci-readonly-${var.env_name}") = {
       description      = "Read-only access for plan-only infra CI."
       subject_patterns = local.ci_subjects
       managed_policy_arns = [
@@ -151,6 +151,8 @@ variable "env_name" {
   }
 }
 
+variable "environment_tier" { type = string }
+
 variable "ephemeral" {
   type    = bool
   default = false
@@ -167,5 +169,5 @@ variable "oxide_repo" {
 }
 
 output "ci_role_arn" {
-  value = module.github_oidc.role_arns["ci-readonly"]
+  value = module.github_oidc.role_arns["ci-readonly-${var.env_name}"]
 }

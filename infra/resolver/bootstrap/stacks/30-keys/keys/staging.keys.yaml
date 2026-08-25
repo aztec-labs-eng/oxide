@@ -23,7 +23,7 @@ keys:
       name: oxide-staging-resolver-deployer
       description: Oxide staging resolver deployer — forge --aws signer for resolver contracts
       byok: false
-      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy-staging"]
       two_person_rule: >-
         accepted-risk: testnet. It deploys contracts holding no mainnet value and owns a staging
         testnet name; mainnet's one-shot deployer must not copy this workload grant.
@@ -42,7 +42,7 @@ keys:
       description: Oxide staging resolver record owner — signs resolverSignup and cutover repoints
       byok: false
       human_signers: [ops]
-      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-resolver-deploy-staging"]
       two_person_rule: >-
         accepted-risk: testnet, and not enforced here. The workload grant keeps staging rebuilds
         unattended; the ops signer remains a rehearsal path and must not be copied to mainnet.

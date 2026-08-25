@@ -30,6 +30,28 @@ oxide::ecr_tag_exists() {
   aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1
 }
 
+oxide::sha256_12() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12
+}
+
+# The commit-keyed image-tag fragment. ECR tags are immutable and pushes are skipped when the tag
+# exists, so a dirty tree must not reuse the clean commit's tag — it gets a content-hash suffix.
+oxide::git_build_tag() {
+  local root="$1" short
+  short="$(git -C "$root" rev-parse --short HEAD)"
+  if [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
+    printf '%s' "$short"
+    return
+  fi
+  printf '%s-dirty-%s' "$short" "$(
+    {
+      git -C "$root" rev-parse HEAD
+      git -C "$root" status --porcelain --untracked-files=no
+      git -C "$root" diff HEAD
+    } | oxide::sha256_12
+  )"
+}
+
 : "${OXIDE_IMAGE_PLATFORM:=linux/amd64}"
 
 oxide::require_packages_token() {

@@ -5,14 +5,12 @@ import { resolverSeedPlan, seedResolver } from './seed_resolver.js';
 const REGISTRY = '0x1111111111111111111111111111111111111111';
 
 describe('resolverSeedPlan', () => {
-  it('requires and validates the complete staging configuration on first seed', () => {
+  it('seeds staging without ENS configuration', () => {
     expect(
       resolverSeedPlan(
         {
           env: 'staging',
           aztecNodeUrl: 'https://aztec.example',
-          ensDomain: 'oxide.eth',
-          ensRegistry: REGISTRY,
           force: false,
           plan: false,
         },
@@ -21,10 +19,9 @@ describe('resolverSeedPlan', () => {
     ).toEqual({
       values: {
         aztecNodeUrl: 'https://aztec.example',
-        ens: { domain: 'oxide.eth', registry: REGISTRY, version: 'v1' },
       },
       writeAztecNode: true,
-      writeEns: true,
+      writeEns: false,
     });
   });
 
@@ -32,7 +29,7 @@ describe('resolverSeedPlan', () => {
     expect(() =>
       resolverSeedPlan(
         {
-          env: 'staging',
+          env: 'dev',
           aztecNodeUrl: 'https://aztec.example',
           ensDomain: 'oxide.eth',
           force: false,
@@ -49,9 +46,6 @@ describe('resolverSeedPlan', () => {
         { env: 'staging', force: false, plan: false },
         {
           aztecNodeUrl: 'https://aztec.example',
-          ensDomain: 'oxide.eth',
-          ensRegistry: REGISTRY,
-          ensVersion: 'v1',
         },
       ),
     ).toMatchObject({ writeAztecNode: false, writeEns: false });
@@ -75,7 +69,7 @@ describe('resolverSeedPlan', () => {
     expect(
       resolverSeedPlan(
         {
-          env: 'staging',
+          env: 'dev',
           ensDomain: 'oxide.eth',
           ensRegistry: REGISTRY,
           force: true,
@@ -95,7 +89,7 @@ describe('resolverSeedPlan', () => {
     expect(() =>
       resolverSeedPlan(
         {
-          env: 'prod',
+          env: 'staging',
           aztecNodeUrl: 'https://aztec.example',
           ensDomain: 'oxide.eth',
           ensRegistry: REGISTRY,
@@ -117,10 +111,6 @@ describe('seedResolver', () => {
         'staging',
         '--aztec-node-url',
         'https://aztec.example',
-        '--ens-domain',
-        'oxide.eth',
-        '--ens-registry',
-        REGISTRY,
         '--plan',
       ],
       {

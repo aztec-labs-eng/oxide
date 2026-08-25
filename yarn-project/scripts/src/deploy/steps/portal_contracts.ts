@@ -391,6 +391,7 @@ function readManifest(): DeployManifest {
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
+    'firstProverProofSubmitter',
     'fpcFunder',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {

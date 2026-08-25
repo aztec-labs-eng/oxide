@@ -20,7 +20,7 @@ describe('profileFor', () => {
         l1Token: 'deploy-test',
         domainOwner: env === 'dev' ? 'generated' : 'supplied',
         deploysAccountAbstraction: true,
-        doesEns: true,
+        doesEns: env === 'dev',
         requiresRelayer: true,
         fpcFundingCut: '250000000000000000',
         teeFleet: {
@@ -86,5 +86,9 @@ describe('profileFor', () => {
 
   it('keeps exactly one env able to sign its own name claims', () => {
     expect(ALL_ENVS.filter(env => profileFor(env).domainOwner === 'generated')).toEqual(['dev']);
+  });
+
+  it('only configures ENS in development', () => {
+    expect(ALL_ENVS.filter(env => profileFor(env).doesEns)).toEqual(['dev']);
   });
 });

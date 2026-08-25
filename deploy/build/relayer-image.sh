@@ -26,7 +26,7 @@ for artifact in \
   [ -f "${REPO_ROOT}/${artifact}" ] || oxide::die "relayer image requires ${artifact}; run deploy/build/repo.sh first."
 done
 
-TAG="${ENV_NAME}-${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+TAG="${ENV_NAME}-${VERSION}-$(oxide::git_build_tag "$REPO_ROOT")"
 if [ "$FORCE" = true ] && oxide::ecr_tag_exists "${RELAYER_SERVICE_URI##*/}" "$TAG"; then
   TAG="${TAG}-$(date +%s)"
   oxide::log "Relayer image for the commit is already in ECR; --force rebuild under fresh tag ${TAG}."

@@ -1,12 +1,12 @@
 
 locals {
-  role_name                    = "oxide-resolver-deploy"
+  role_name                    = "oxide-resolver-deploy-${var.env_name}"
   ssm_prefix                   = "/oxide/${var.env_name}/resolver"
   secrets_prefix               = "oxide/${var.env_name}/resolver"
   state_bucket                 = "oxide-infra-tfstate-${local.account_id}"
   protocol_manifest_policy_arn = "arn:aws:iam::${local.account_id}:policy/oxide-resolver-manifest-publisher-${var.env_name}"
 
-  ecr_repositories = ["oxide-account-service", "oxide-resolver-service"]
+  ecr_repositories = ["oxide-account-service-${var.env_name}", "oxide-resolver-service-${var.env_name}"]
 
   protocol_version_reads = [
     "pool",

@@ -21,7 +21,7 @@ for t in aws docker jq git; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
 
-TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+TAG="${ENV_NAME}-$(oxide::git_build_tag "$REPO_ROOT")"
 if [ "$FORCE" = true ]; then
   present=false
   oxide::ecr_tag_exists "${RESOLVER_SERVICE_URI##*/}" "$TAG" && present=true

@@ -44,7 +44,7 @@ const TIER_PROFILES: Record<EnvironmentTier, TierProfile> = {
     l1Token: 'deploy-test',
     domainOwner: 'supplied',
     deploysAccountAbstraction: true,
-    doesEns: true,
+    doesEns: false,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
     teeFleet: {

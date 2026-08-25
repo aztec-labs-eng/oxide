@@ -130,7 +130,7 @@ describe('the environment graph', () => {
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
     expect(byId.get('resolver:seed')!.commandFor('staging', 'v1')).toBe(
-      'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
+      'oxide resolver seed --env staging --aztec-node-url …',
     );
     expect(byId.get('relayer:bootstrap')!.commandFor('dev')).toBe('oxide relayer bootstrap --env dev');
     expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide protocol contracts --env dev');

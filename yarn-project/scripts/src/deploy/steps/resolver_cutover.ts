@@ -76,7 +76,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const record = await readResolver(publicClient, registry as Address, owner.address);
   if (!record.url) {
-    throw new Error(`no resolver record for ${owner.address} — run the env 03-resolver-signup step first.`);
+    throw new Error(
+      `no resolver record for ${owner.address} — run \`oxide resolver apply --only resolver-record\` first.`,
+    );
   }
 
   const aztecNodeUrl = await versionState.aztecNodeUrl();

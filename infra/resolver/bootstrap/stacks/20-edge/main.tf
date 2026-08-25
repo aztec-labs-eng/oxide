@@ -7,7 +7,7 @@ locals {
   account_service_port  = 8082
   resolver_service_port = 8081
 
-  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-resolver-deploy"
+  deploy_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-resolver-deploy-${var.env_name}"
 
   secrets = {
     domain-owner                  = "AccountRegistry domainOwner address, on envs whose owner is external. NOT secret — it is here because it is a seeded input; the deployed value is published at the SSM domain-owner param."

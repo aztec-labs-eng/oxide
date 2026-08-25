@@ -220,9 +220,18 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "$only" in ''|state|oidc|dns|certificate) ;; *) prereq_die "--only must be state, oidc, dns, or certificate." ;; esac
   command -v aws >/dev/null 2>&1 || prereq_die "aws CLI not found on PATH."
   command -v jq >/dev/null 2>&1 || prereq_die "jq not found on PATH."
+  # Pin the region from the environment contract, exactly as every deploy entrypoint does — the
+  # region check then validates the contract value instead of whatever the operator's profile defaults to.
+  region="$(oxide::environment_json "$ENV_NAME" | jq -er '.aws.region')" \
+    || prereq_die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+  export AWS_REGION="$region" AWS_DEFAULT_REGION="$region"
   if [ "$action" = provision ]; then
     [ "$json_requested" = false ] || prereq_die "--json is supported only by prerequisites check."
-    oxide::prerequisites_provision "$only" || true
+    # 3 = a deliberate gate (delegation pending, cert not issued); anything else is a real failure
+    # the trailing check table must not paper over.
+    provision_rc=0
+    oxide::prerequisites_provision "$only" || provision_rc=$?
+    case "$provision_rc" in 0 | 3) ;; *) prereq_die "provision failed (exit ${provision_rc}) before the recheck." ;; esac
   elif [ "$action" = check ]; then
     [ -z "$only" ] || prereq_die "--only is supported only by prerequisites provision."
   else

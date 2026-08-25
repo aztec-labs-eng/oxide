@@ -18,7 +18,7 @@ keys:
       name: oxide-staging-deployer
       description: Oxide staging L1 deployer — forge --aws signer for the protocol
       byok: false
-      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-deploy"]
+      workload_role_arns: ["arn:aws:iam::936303389581:role/oxide-deploy-staging"]
       two_person_rule: >-
         accepted-risk: testnet. The unattended staging rebuild needs this workload grant; mainnet's
         deployer is a one-shot laptop run and must not copy it.

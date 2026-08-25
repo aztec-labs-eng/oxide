@@ -1,5 +1,6 @@
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
+import { profileFor } from '@oxide/deploy-lib/env_profile.js';
 
 import type { ChildApproval } from './child_command.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
@@ -255,7 +256,11 @@ export interface GraphNode {
 }
 
 function render(command: string, id: string, env: Env, version?: string): string {
-  const words = command.split(' ');
+  const rendered =
+    id === 'resolver:seed' && !profileFor(env).doesEns
+      ? command.replace(' --ens-domain … --ens-registry …', '')
+      : command;
+  const words = rendered.split(' ');
   const verb = words.filter((w, i) => !w.startsWith('--') && (i === 0 || !words[i - 1].startsWith('--')));
   const flags = words.slice(verb.length);
   const scoped = PER_VERSION.test(command) ? [`--env ${env}`, `--version ${version ?? '<v>'}`] : [`--env ${env}`];

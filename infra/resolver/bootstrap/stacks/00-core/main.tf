@@ -2,6 +2,8 @@ locals {
   kms_alias = "alias/oxide-resolver-${var.env_name}"
   repo_full = "${var.github_owner}/${var.oxide_repo}"
 
+  # Logical names. ECR repository names are account-global, so the physical repo is
+  # `<name>-<env>`; the SSM handle keeps the logical name so readers stay env-agnostic.
   repositories = {
     oxide-account-service  = "account-service image: bundler + paymaster + domain signer."
     oxide-resolver-service = "resolver-service image: ENS CCIP gateway + SIPA watcher."
@@ -45,7 +47,7 @@ module "kms" {
 module "ecr" {
   source = "../../../../modules/oxide-ecr"
   repositories = {
-    for name, description in local.repositories : name => { description = description }
+    for name, description in local.repositories : "${name}-${var.env_name}" => { description = description }
   }
   kms_key_arn  = module.kms.arn
   force_delete = var.ephemeral
@@ -57,7 +59,7 @@ data "aws_iam_openid_connect_provider" "github" {
 
 module "deploy_boundary" {
   source     = "../../../../modules/deploy-boundary"
-  name       = "oxide-resolver-deploy-boundary"
+  name       = "oxide-resolver-deploy-boundary-${var.env_name}"
   deployable = "oxide resolver"
 
   ceiling_actions = [
@@ -95,7 +97,7 @@ module "deploy_oidc" {
   provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
   roles = {
-    resolver-deploy = {
+    ("resolver-deploy-${var.env_name}") = {
       description          = "Scoped resolver deploy role for ${var.env_name}. Policies are attached by the resolver access stack."
       subject_patterns     = ["repo:${local.repo_full}:environment:${var.env_name}"]
       max_session_seconds  = 21600
@@ -109,15 +111,15 @@ module "shared_config" {
   env_name = var.env_name
   parameters = merge(
     {
-      for name, repository in module.ecr.repository_urls : "resolver/ecr/${name}-uri" => {
+      for name, _ in local.repositories : "resolver/ecr/${name}-uri" => {
         description = "ECR repository URI for ${name}."
-        value       = repository
+        value       = module.ecr.repository_urls["${name}-${var.env_name}"]
       }
     },
     {
       "resolver/kms-key-arn"     = { description = "App-layer CMK ARN.", value = module.kms.arn }
       "resolver/kms-alias"       = { description = "App-layer CMK alias.", value = module.kms.alias_name }
-      "resolver/deploy-role-arn" = { description = "App-layer deploy role ARN.", value = module.deploy_oidc.role_arns["resolver-deploy"] }
+      "resolver/deploy-role-arn" = { description = "App-layer deploy role ARN.", value = module.deploy_oidc.role_arns["resolver-deploy-${var.env_name}"] }
     }
   )
 }
@@ -137,7 +139,7 @@ output "kms_key_arn" {
 }
 
 output "deploy_role_arn" {
-  value = module.deploy_oidc.role_arns["resolver-deploy"]
+  value = module.deploy_oidc.role_arns["resolver-deploy-${var.env_name}"]
 }
 
 output "deploy_boundary_policy_arn" {

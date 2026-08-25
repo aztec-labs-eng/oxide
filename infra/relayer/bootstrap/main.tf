@@ -1,9 +1,11 @@
 
 locals {
-  kms_alias    = "alias/oxide-relayer-${var.env_name}"
-  repo_full    = "${var.github_owner}/${var.oxide_repo}"
-  host_name    = "relayer-${var.env_name}"
-  ecr_repo     = "oxide-relayer"
+  kms_alias = "alias/oxide-relayer-${var.env_name}"
+  repo_full = "${var.github_owner}/${var.oxide_repo}"
+  host_name = "relayer-${var.env_name}"
+  # ECR repository names are account-global, so the physical repo is env-bound; the SSM
+  # handle keeps the logical `oxide-relayer` name so readers stay env-agnostic.
+  ecr_repo     = "oxide-relayer-${var.env_name}"
   state_bucket = "oxide-infra-tfstate-${local.account_id}"
 
   ssm_prefix     = "/oxide/${var.env_name}/relayer"
@@ -44,7 +46,7 @@ module "prover_node_url" {
   name                    = "${local.secrets_prefix}/prover-node-url"
   description             = "Optional ProverNode RPC endpoint, for the relayer's early withdrawal proofs. Populated out of band."
   kms_key_arn             = module.kms.arn
-  allowed_reader_arns     = [module.deploy_oidc.role_arns["relayer-deploy"]]
+  allowed_reader_arns     = [module.deploy_oidc.role_arns["relayer-deploy-${var.env_name}"]]
   recovery_window_in_days = var.ephemeral ? 0 : 30
 }
 
@@ -59,7 +61,7 @@ module "host" {
 
 module "deploy_boundary" {
   source     = "../../modules/deploy-boundary"
-  name       = "oxide-relayer-deploy-boundary"
+  name       = "oxide-relayer-deploy-boundary-${var.env_name}"
   deployable = "oxide relayer"
 
   ceiling_actions = [
@@ -309,7 +311,7 @@ module "deploy_oidc" {
   provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
   roles = {
-    relayer-deploy = {
+    ("relayer-deploy-${var.env_name}") = {
       description          = "Scoped relayer deploy role for ${var.env_name}."
       subject_patterns     = ["repo:${local.repo_full}:environment:${var.env_name}"]
       max_session_seconds  = 21600
@@ -327,10 +329,10 @@ module "relayer_config" {
   source   = "../../modules/ssm-params"
   env_name = var.env_name
   parameters = {
-    "relayer/ecr/${local.ecr_repo}-uri" = { description = "ECR repository URI for ${local.ecr_repo}.", value = module.ecr.repository_urls[local.ecr_repo] }
+    "relayer/ecr/oxide-relayer-uri"     = { description = "ECR repository URI for oxide-relayer.", value = module.ecr.repository_urls[local.ecr_repo] }
     "relayer/kms-key-arn"               = { description = "Relayer CMK ARN.", value = module.kms.arn }
     "relayer/kms-alias"                 = { description = "Relayer CMK alias.", value = module.kms.alias_name }
-    "relayer/deploy-role-arn"           = { description = "Relayer deploy role ARN.", value = module.deploy_oidc.role_arns["relayer-deploy"] }
+    "relayer/deploy-role-arn"           = { description = "Relayer deploy role ARN.", value = module.deploy_oidc.role_arns["relayer-deploy-${var.env_name}"] }
     "relayer/host/launch-template-id"   = { description = "Relayer launch template.", value = module.host.launch_template_id }
     "relayer/host/security-group-id"    = { description = "Relayer security group.", value = module.host.security_group_id }
     "relayer/host/instance-profile-arn" = { description = "Relayer instance profile.", value = module.host.instance_profile_arn }
@@ -343,7 +345,7 @@ output "relayer_kms_key_arn" {
 }
 
 output "relayer_deploy_role_arn" {
-  value = module.deploy_oidc.role_arns["relayer-deploy"]
+  value = module.deploy_oidc.role_arns["relayer-deploy-${var.env_name}"]
 }
 
 output "relayer_launch_template_id" {
