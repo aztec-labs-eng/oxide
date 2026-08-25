@@ -8,43 +8,6 @@ completed successfully.
 
 ## Open
 
-### Deregister Cloud Map instances before destroying a version stack
-
-The first `protocol teardown --complete` partially destroyed the v1 stack, then Terraform failed to
-delete its Cloud Map service with `ResourceInUse: Service contains registered instances`. Teardown
-discovers tagged EC2 hosts but does not remove the corresponding Cloud Map records before asking
-Terraform to delete the service. Before stack destruction it should enumerate and deregister every
-instance from the recorded service, wait for those operations, and remain idempotent when a preceding
-attempt already removed some infrastructure.
-
-### Unpublish a version before or during complete teardown
-
-`oxide protocol teardown --complete` destroys the version stack and clears its state, but leaves the
-version in the public environment manifest. A successfully torn-down version can therefore remain
-advertised to clients. Teardown should remove the version with a conditional manifest write before
-destroying its serving infrastructure, or refuse until an explicit unpublish has succeeded. It should
-also invalidate CloudFront and prove the public manifest no longer names the version.
-
-Evidence: `protocol:publish-version` declares no inverse in `env_graph.ts`, with the current note that a
-torn-down version stays advertised.
-
-### Refuse or reverse teardown of the resolver's active version
-
-After v1 teardown, `/oxide/staging/resolver/live-version` still named `v1`, and the shared resolver
-services/on-chain record still represented the cutover even though the version fleet and relayer were
-gone. A version teardown should either require a prior cutover to another standing version, provide an
-explicit last-version retirement path that stops the watcher and removes the live marker, or refuse
-before changing infrastructure. Silently leaving the control-plane pointer on a retired version is not
-a complete inverse.
-
-### Define and enforce complete-teardown state retention
-
-`protocol teardown --complete` cleared the L1/L2 outputs and ledger but retained
-`/oxide/staging/versions/v1/deployment-start-checkpoint`. This does not make the version count as staged
-because `listStagedVersions` keys only on `/fleet`, but it conflicts with the command's claim that all
-host-independent outputs are cleared. Either classify the checkpoint as a documented seed input or add
-it to `L1_L2_OUTPUT_KEYS` and test its removal.
-
 ### Drain launch-hook-held instances deterministically
 
 `fleet-launch` lowers an ASG to zero and waits 20 minutes, but an instance already held in
@@ -116,25 +79,6 @@ This should be a deliberate migration operation rather than an unrestricted full
 some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
 not be rerun merely to prepare teardown.
 
-### Reclaim Lambda VPC ENIs before destroying resolver networking
-
-AWS removed the resolver gateway Lambda before releasing its four VPC ENIs, leaving the resolver
-security group in use. The destroy runner should wait visibly for Lambda ENI reclamation and, when an
-ENI is `available` and unambiguously belongs to the deleted staging function, delete it before retrying
-the security group. It must resolve exact IDs and tags/descriptions so unrelated workloads such as
-Gantry are never touched.
-
-### Make environment destroy resumable
-
-Every retry after a late failure reran all earlier, already-empty roots because `env destroy` has no
-resume/`--from` mechanism. Add per-root checkpointing or a destroy-side `--from`, and avoid passing the
-full environment tfvars object to roots that do not declare those variables; the resulting warning
-flood hides the useful progress and failure lines.
-
-The final retry also failed before reaching the remaining `world pre` root because the already-destroyed
-resolver step required `/oxide/staging/l1/chain-id`. A destroy step must treat absent state/handles as
-already complete; otherwise recovery requires invoking the remaining Terraform root directly.
-
 ## Manual requirements observed during the 2026-08-25 teardown
 
 These were recovery actions required for this particular first staging deployment. They are not meant
@@ -199,6 +143,35 @@ on the overhaul branch.
 
 Commit `6bb975ab` removes the doubled prefix from the relayer's local image name. Carry it with the build
 layer integration.
+
+## Implemented on `rq/protocol-retirement` (awaiting live validation)
+
+- Inactive version teardown retains its manifest record and append-only deployment history. The
+  active last-version path in `env destroy` conditionally removes only that version, preserves other
+  versions and the shared block, waits for its CloudFront invalidation, and proves the public manifest
+  no longer advertises it before destroying runtime resources.
+- Teardown paginates through and deregisters all recorded Cloud Map instances before Terraform runs;
+  missing services or instances are idempotent, and the Terraform service has `force_destroy` as a
+  lost-handle backstop.
+- Standalone teardown refuses versions referenced by the resolver's completed or pending cutover
+  state before confirmation or mutation. Cutover writes durable version/deployment intent before its
+  first on-chain mutation and clears it only after both live pointers persist. The
+  explicit last-version path belongs to ephemeral `env destroy`: it stops and disables the shared
+  watcher, removes its container, clears all resolver liveness markers, and then continues the
+  complete teardown and higher environment destroy.
+- Complete teardown now classifies `deployment-start-checkpoint` with the derived L1/L2 outputs and
+  tests that it is removed. Seed inputs remain retained by design.
+- Destroying the resolver services stack reclaims the gateway's Lambda interfaces, where the function
+  was just removed and the wait costs nothing. It waits for AWS to release them, deletes only a
+  `lambda` interface that is attached to nothing and names that function, and refuses with the exact
+  identifiers when anything else holds the security group. An unrelated workload is never deleted.
+- `env destroy` steps have stable ids, and a failed step names the `--from <step>` that resumes at it.
+  A retry no longer replays the roots it already emptied.
+- Destroying the resolver services stack no longer requires the shared L1 handles. Terraform still
+  needs a value for each declared variable, so absent inputs become placeholders rather than a refusal
+  that leaves the last root reachable only by direct Terraform invocation.
+- Each Terraform root now receives only the tree inputs it declares. The undeclared-variable warning
+  block no longer buries the progress and failure lines of a long destroy.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 

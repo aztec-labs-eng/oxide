@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "4",
+  "releaseId": "oxide-v2",
+  "chainId": "11155111",
+  "network": "sepolia",
+  "deployedAt": "2026-10-01T10:00:00.000Z",
+  "gitSha": "c33ff40db012cc23c18e2c1991c1e7282ae368d9",
+  "buildDigest": "3030303030303030303030303030303030303030303030303030303030303030",
+  "registry": "0x2222222222222222222222222222222222222222",
+  "rollupVersion": "1821665231",
+  "token": "0x83f1c5e17201015c936129fb493fe61cf69a6581",
+  "certManager": "0x61e34f5c0851b40571286d32918bdc109189e8d7",
+  "nitroValidator": "0x0abbc9d402a501a3ac9df986437cd1959093eeb7",
+  "resolver": {
+    "ensDomain": "oxide.eth",
+    "ensNode": "",
+    "accountRegistry": "0xff3a3185d895b47cb3b57df3882f83f06e3c5aed",
+    "paymaster": "0xbbe67418942f3a9d0ef1001902aaa86eecb3f303",
+    "accountFactory": "0x6b5dabbead32f83382cf763ada489520e5c462fc",
+    "resolverProofVerifier": "0x9df924c6eedf22706eceb20b4e301266f7dd4779",
+    "depositFeeStore": "0xd03d87298bd455166913aea969e48231863b7d20",
+    "entryPoint": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+    "sipaFactory": "0x0a4013a65b598791e489830de6f110bc5d5de3c8",
+    "zkTranscriptLib": "0x6466e6a4fa3fc0bae7304b0f85b0e7550e17ee28",
+    "sipaBroadcaster": "0x2bba0fd42fa63e2dd8a5a4049f599f48d24274a83f270808a456833b9300b3f4",
+    "claimFpc": {
+      "classId": "0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69",
+      "salt": "0x00251cb15bfa83c0634e780d72aea3845d688eea8bcf80ad9c440ec784bcb71a",
+      "beneficiary": "0x19e22b8b7edb946f69f41e8daa0508c822a2e5896708c9cf9909f05f7cc50667",
+      "epoch": 0,
+      "bindingFingerprint": "0x3f7c58e2bf49d641a6650fc73dbeedbca486e1645238c33d46d42428d0b1dd62",
+      "domainOwner": "0x9b224B8f24AB76170771A361C68A3a470d9DB059",
+      "accountFactoryImplementation": "0x710ff49d170aAC97471342C032B4807d8FD7e042"
+    },
+    "gatewayUrl": "https://d3zhg7emm7jfv.cloudfront.net/{sender}/{data}.json",
+    "accountServiceUrl": "http://44.217.223.163:8082"
+  },
+  "l1Contracts": {
+    "portal": "0x2222222222222222222222222222222222222222",
+    "pool": "0x3333333333333333333333333333333333333333",
+    "depositSubsidyManager": "0x4444444444444444444444444444444444444444",
+    "withdrawalSubsidyManager": "0x5555555555555555555555555555555555555555",
+    "operationExecutor": "0x6666666666666666666666666666666666666666",
+    "firstProverProofSubmitter": "0x7777777777777777777777777777777777777777",
+    "fpcFunder": "0x8888888888888888888888888888888888888888",
+    "fpcBeneficiary": "0x19e22b8b7edb946f69f41e8daa0508c822a2e5896708c9cf9909f05f7cc50667",
+    "refundVerifiers": {
+      "frozenNotes": "0x9999999999999999999999999999999999999999",
+      "frozenDeposit": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "unprocessedDeposit": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "l2Contracts": {
+    "oxideToken": "0x2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "tee": {
+    "pcr0": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "eifSha256": "3131313131313131313131313131313131313131313131313131313131313131",
+    "rpcUrl": "https://v2.staging.flocker.aztec-labs.com/rpc"
+  },
+  "relayer": {
+    "address": "0xcccccccccccccccccccccccccccccccccccccccc"
+  }
+}

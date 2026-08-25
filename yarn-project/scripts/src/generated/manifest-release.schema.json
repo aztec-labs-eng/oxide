@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxide.aztec-labs/manifest-release.schema.json",
+  "title": "Oxide protocol release",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "releaseId", "createdAt", "gitSha", "artifacts"],
+  "properties": {
+    "schemaVersion": { "const": "4" },
+    "releaseId": { "type": "string", "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "gitSha": { "$ref": "#/$defs/gitSha" },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["l1CreationCodeSha256", "l2", "refundCircuits", "teeApplicationSha256"],
+      "properties": {
+        "l1CreationCodeSha256": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "portal",
+            "pool",
+            "depositSubsidyManager",
+            "withdrawalSubsidyManager",
+            "operationExecutor",
+            "firstProverProofSubmitter",
+            "fpcFunder"
+          ],
+          "properties": {
+            "portal": { "$ref": "#/$defs/sha256" },
+            "pool": { "$ref": "#/$defs/sha256" },
+            "depositSubsidyManager": { "$ref": "#/$defs/sha256" },
+            "withdrawalSubsidyManager": { "$ref": "#/$defs/sha256" },
+            "operationExecutor": { "$ref": "#/$defs/sha256" },
+            "firstProverProofSubmitter": { "$ref": "#/$defs/sha256" },
+            "fpcFunder": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "l2": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["oxideTokenClassId", "oxideTokenArtifactSha256"],
+          "properties": {
+            "oxideTokenClassId": { "$ref": "#/$defs/bytes32" },
+            "oxideTokenArtifactSha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "refundCircuits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["frozenNotesVkSha256", "frozenDepositVkSha256", "unprocessedDepositVkSha256"],
+          "properties": {
+            "frozenNotesVkSha256": { "$ref": "#/$defs/sha256" },
+            "frozenDepositVkSha256": { "$ref": "#/$defs/sha256" },
+            "unprocessedDepositVkSha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "teeApplicationSha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "bytes32": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "gitSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+  }
+}

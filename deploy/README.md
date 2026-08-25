@@ -11,13 +11,13 @@ Environment commands require `--env <e>`. The canonical allow-list and AWS place
 | Command                                                                 | Purpose                                                       |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `oxide prerequisites check`                                             | Read-only validation of account prerequisites                 |
-| `oxide prerequisites provision`                                         | Additively converge state, OIDC, DNS, and certificate inputs |
+| `oxide prerequisites provision`                                         | Additively converge state, OIDC, DNS, and certificate inputs  |
 | `oxide state provision`                                                 | Provision the out-of-band, per-account Terraform state bucket |
 | `oxide <world\|protocol\|resolver\|relayer> bootstrap [apply\|destroy]` | Manage one group’s bootstrap stacks                           |
 | `oxide <world\|protocol\|resolver\|relayer> secrets`                    | Seed one group’s out-of-band secrets or manifest object       |
 | `oxide protocol contracts`                                              | Deploy environment-level protocol contracts                   |
 | `oxide build`                                                           | Build and record repository artifacts and container images    |
-| `oxide env plan\|apply\|destroy`                                        | Coordinate an environment graph                               |
+| `oxide env plan\|apply\|publish\|destroy`                             | Coordinate an environment graph and publish its snapshot      |
 | `oxide env fund`                                                        | Fund live signer shortfalls on testnets                       |
 | `oxide resolver contracts\|apply\|cutover`                              | Manage the resolver layer                                     |
 | `oxide relayer seed\|apply`                                             | Seed and deploy a version relayer                             |
@@ -25,6 +25,14 @@ Environment commands require `--env <e>`. The canonical allow-list and AWS place
 
 Run `oxide --help` or a command group’s `--help` for flags and subcommands. CI invokes the same
 entrypoint.
+
+`oxide protocol teardown` is a version reset: it drains and destroys its runtime, retains the inactive
+version's manifest record as deployment history, and retains its host-independent deployment tuple
+unless `--complete` is supplied. It refuses the resolver's active version. For the last active version,
+`oxide env destroy --version <v>` owns the larger retirement sequence: it withdraws that version from
+the public manifest, stops the shared watcher, clears the live marker, performs a complete version
+teardown, and then removes the environment-wide layers. Seed inputs, signing keys, and on-chain
+contracts remain intentionally.
 
 ## Layout
 

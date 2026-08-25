@@ -203,6 +203,16 @@ data "aws_iam_policy_document" "compute" {
     resources = ["*"] # EC2 Describe* APIs do not support resource-level scoping.
   }
 
+  # Lambda releases VPC ENIs asynchronously after the gateway function is destroyed. The resolver
+  # teardown waits for Lambda to detach them, then removes only detached ENIs whose description names
+  # that gateway function so the resolver bootstrap security group can be deleted deterministically.
+  statement {
+    sid       = "Ec2DeleteResolverGatewayEnis"
+    effect    = "Allow"
+    actions   = ["ec2:DeleteNetworkInterface"]
+    resources = ["arn:aws:ec2:${local.region}:${local.account_id}:network-interface/*"]
+  }
+
   statement {
     sid     = "Ec2TagOnCreate"
     effect  = "Allow"

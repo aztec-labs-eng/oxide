@@ -103,6 +103,14 @@ describe('the environment graph', () => {
     expect(ENV_GRAPH.find(n => n.id === 'resolver:cutover')!.needs).toContain('resolver:apply');
   });
 
+  it('publishes one complete deployment only after protocol, resolver, and relayer identity exist', () => {
+    const publish = ENV_GRAPH.find(n => n.id === 'env:publish-deployment')!;
+    expect(publish.commandFor('staging', 'v4')).toBe('oxide env publish --env staging --version v4');
+    expect(publish.needs).toEqual(['protocol:smoke', 'resolver:apply', 'relayer:seed']);
+    expect(ENV_GRAPH.find(n => n.id === 'relayer:apply')!.needs).toContain('env:publish-deployment');
+    expect(ENV_GRAPH.find(n => n.id === 'resolver:cutover')!.needs).toContain('env:publish-deployment');
+  });
+
   it('serializes protocol steps that sign with the deployer', () => {
     const fundSubsidies = ENV_GRAPH.find(n => n.id === 'protocol:fund-subsidies')!;
     expect(fundSubsidies.needs).toContain('protocol:l2-contracts');
@@ -162,7 +170,7 @@ describe('the environment graph', () => {
       'protocol:fund-subsidies',
       'env:uniswap-pool',
       'protocol:smoke',
-      'protocol:publish-version',
+      'env:publish-deployment',
       'relayer:seed',
       'relayer:apply',
       'env:fund-fpc',
@@ -186,7 +194,7 @@ describe('the environment graph', () => {
       'protocol:fund-subsidies',
       'env:uniswap-pool',
       'protocol:smoke',
-      'protocol:publish-version',
+      'env:publish-deployment',
     ]);
     expect(ENV_GRAPH.filter(n => n.id.endsWith(':secrets')).every(n => n.childApproval === 'none')).toBe(true);
   });
@@ -278,14 +286,14 @@ describe('the destroy inverses', () => {
     }
   });
 
-  it('holds the known-uncovered nodes to the seeded slots and the manifest', () => {
+  it('holds the known-uncovered nodes to the seeded slots', () => {
     const missing = ENV_GRAPH.filter(n => typeof n.inverse === 'object' && 'missing' in n.inverse).map(n => n.id);
     expect(missing).toEqual([
       'world:secrets',
       'protocol:secrets',
       'resolver:secrets',
       'relayer:secrets',
-      'protocol:publish-version',
+      'env:publish-deployment',
     ]);
   });
 });

@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxide.aztec-labs/manifest-deployment.schema.json",
+  "title": "Oxide concrete deployment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "releaseId",
+    "chainId",
+    "network",
+    "deployedAt",
+    "gitSha",
+    "buildDigest",
+    "registry",
+    "rollupVersion",
+    "token",
+    "certManager",
+    "nitroValidator",
+    "resolver",
+    "l1Contracts",
+    "l2Contracts",
+    "tee",
+    "relayer"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "4" },
+    "releaseId": { "type": "string", "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+    "chainId": { "$ref": "#/$defs/uint" },
+    "network": { "type": "string", "minLength": 1 },
+    "deployedAt": { "type": "string", "format": "date-time" },
+    "gitSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "buildDigest": { "type": "string", "pattern": "^[0-9a-f]+(?:-[0-9a-f]+)?$" },
+    "registry": { "$ref": "#/$defs/address" },
+    "rollupVersion": { "$ref": "#/$defs/uint" },
+    "token": { "$ref": "#/$defs/address" },
+    "certManager": { "$ref": "#/$defs/address" },
+    "nitroValidator": { "$ref": "#/$defs/address" },
+    "resolver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ensDomain",
+        "ensNode",
+        "accountRegistry",
+        "paymaster",
+        "accountFactory",
+        "resolverProofVerifier",
+        "depositFeeStore",
+        "entryPoint",
+        "sipaFactory",
+        "zkTranscriptLib",
+        "sipaBroadcaster",
+        "claimFpc",
+        "gatewayUrl",
+        "accountServiceUrl"
+      ],
+      "properties": {
+        "ensDomain": { "type": "string" },
+        "ensNode": { "oneOf": [{ "const": "" }, { "$ref": "#/$defs/bytes32" }] },
+        "accountRegistry": { "$ref": "#/$defs/address" },
+        "paymaster": { "$ref": "#/$defs/address" },
+        "accountFactory": { "$ref": "#/$defs/address" },
+        "resolverProofVerifier": { "$ref": "#/$defs/address" },
+        "depositFeeStore": { "$ref": "#/$defs/address" },
+        "entryPoint": { "$ref": "#/$defs/address" },
+        "sipaFactory": { "$ref": "#/$defs/address" },
+        "zkTranscriptLib": { "$ref": "#/$defs/address" },
+        "sipaBroadcaster": { "$ref": "#/$defs/bytes32" },
+        "claimFpc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "classId",
+            "salt",
+            "beneficiary",
+            "epoch",
+            "bindingFingerprint",
+            "domainOwner",
+            "accountFactoryImplementation"
+          ],
+          "properties": {
+            "classId": { "$ref": "#/$defs/bytes32" },
+            "salt": { "$ref": "#/$defs/bytes32" },
+            "beneficiary": { "$ref": "#/$defs/bytes32" },
+            "epoch": { "type": "integer", "minimum": 0 },
+            "bindingFingerprint": { "$ref": "#/$defs/bytes32" },
+            "domainOwner": { "$ref": "#/$defs/address" },
+            "accountFactoryImplementation": { "$ref": "#/$defs/address" }
+          }
+        },
+        "gatewayUrl": { "type": "string" },
+        "accountServiceUrl": { "type": "string" }
+      }
+    },
+    "l1Contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "portal",
+        "pool",
+        "depositSubsidyManager",
+        "withdrawalSubsidyManager",
+        "operationExecutor",
+        "firstProverProofSubmitter",
+        "fpcFunder",
+        "fpcBeneficiary",
+        "refundVerifiers"
+      ],
+      "properties": {
+        "portal": { "$ref": "#/$defs/address" },
+        "pool": { "$ref": "#/$defs/address" },
+        "depositSubsidyManager": { "$ref": "#/$defs/address" },
+        "withdrawalSubsidyManager": { "$ref": "#/$defs/address" },
+        "operationExecutor": { "$ref": "#/$defs/address" },
+        "firstProverProofSubmitter": { "$ref": "#/$defs/address" },
+        "fpcFunder": { "$ref": "#/$defs/address" },
+        "fpcBeneficiary": { "$ref": "#/$defs/bytes32" },
+        "refundVerifiers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["frozenNotes", "frozenDeposit", "unprocessedDeposit"],
+          "properties": {
+            "frozenNotes": { "$ref": "#/$defs/address" },
+            "frozenDeposit": { "$ref": "#/$defs/address" },
+            "unprocessedDeposit": { "$ref": "#/$defs/address" }
+          }
+        }
+      }
+    },
+    "l2Contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oxideToken"],
+      "properties": { "oxideToken": { "$ref": "#/$defs/bytes32" } }
+    },
+    "tee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pcr0", "eifSha256", "rpcUrl"],
+      "properties": {
+        "pcr0": { "type": "string", "pattern": "^(?:0x)?[0-9a-fA-F]{96}$" },
+        "eifSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "rpcUrl": { "type": "string", "minLength": 1 }
+      }
+    },
+    "relayer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address"],
+      "properties": { "address": { "$ref": "#/$defs/address" } }
+    }
+  },
+  "$defs": {
+    "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+    "bytes32": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "uint": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" }
+  }
+}

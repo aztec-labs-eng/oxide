@@ -69,7 +69,6 @@ describe('stepsFor', () => {
       'enclave-fleet',
       'fleet-launch',
       'smoke',
-      'publish-version',
     ]);
   });
 
@@ -81,9 +80,12 @@ describe('stepsFor', () => {
     }
   });
 
-  it('smoke-tests the version before publishing it', () => {
-    const steps = stepsFor(profileFor('prod'));
-    expect(steps.indexOf('smoke')).toBeLessThan(steps.indexOf('publish-version'));
+  it('leaves manifest publication to the environment coordinator', () => {
+    for (const env of ['dev', 'staging', 'prod'] as const) {
+      const steps = stepsFor(profileFor(env)) as readonly string[];
+      expect(steps).not.toContain('publish-version');
+      expect(steps.at(-1)).toBe('smoke');
+    }
   });
 });
 
@@ -152,13 +154,26 @@ describe('parseImportArgs', () => {
 
 describe('parseTeardownArgs', () => {
   it('defaults complete/yes to false', () => {
-    expect(parseTeardownArgs(['--version', 'v4'])).toEqual({ version: 'v4', complete: false, yes: false });
+    expect(parseTeardownArgs(['--version', 'v4'])).toEqual({
+      version: 'v4',
+      complete: false,
+      environmentDestroy: false,
+      yes: false,
+    });
   });
   it('parses --complete and --yes', () => {
     expect(parseTeardownArgs(['--version', 'v4', '--complete', '--yes'])).toEqual({
       version: 'v4',
       complete: true,
+      environmentDestroy: false,
       yes: true,
+    });
+  });
+  it('reserves --environment-destroy for complete environment retirement', () => {
+    expect(() => parseTeardownArgs(['--version', 'v4', '--environment-destroy'])).toThrow(/requires --complete/);
+    expect(parseTeardownArgs(['--version', 'v4', '--complete', '--environment-destroy'])).toMatchObject({
+      complete: true,
+      environmentDestroy: true,
     });
   });
 });

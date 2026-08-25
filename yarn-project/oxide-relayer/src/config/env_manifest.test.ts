@@ -1,127 +1,101 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/foundation/eth-address';
-
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import { resolveEnvManifest } from './env_manifest.js';
 
-const PORTAL = '0x0000000000000000000000000000000000000001';
-const L2_TOKEN = '0x' + '11'.repeat(32);
-const REGISTRY = '0x0000000000000000000000000000000000000003';
-const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
-const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
-const ENCLAVE_URL = 'https://enclave.example/rpc';
-const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
-const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
-const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
-const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const ENVIRONMENT_URL = 'https://manifest.example/environments/staging/environment.json';
+const DEPLOYMENT_ID = 'staging-oxide-v4-20260825t040735068z';
+const ACCOUNT_REGISTRY = '0x1111111111111111111111111111111111111111';
+const AZTEC_REGISTRY = '0x2222222222222222222222222222222222222222';
 
-const CURRENT = {
-  version: 'v4',
-  portal: PORTAL,
-  l2Token: L2_TOKEN,
-  rollupVersion: '4',
-  enclaveUrl: ENCLAVE_URL,
-  depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
-  withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
-  operationExecutor: OPERATION_EXECUTOR,
-  fpcFunder: FPC_FUNDER,
+const ENVIRONMENT = {
+  schemaVersion: '4',
+  current: { 'oxide-v4': DEPLOYMENT_ID },
+  history: { 'oxide-v4': [] },
 };
 
-function document(): string {
-  return JSON.stringify({
-    schemaVersion: '3',
-    shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-    versions: { v4: { current: CURRENT, history: [] } },
-  });
-}
+const DEPLOYMENT = {
+  schemaVersion: '4',
+  releaseId: 'oxide-v4',
+  chainId: '11155111',
+  registry: AZTEC_REGISTRY,
+  rollupVersion: '42',
+  resolver: {
+    accountRegistry: ACCOUNT_REGISTRY,
+    sipaBroadcaster: `0x${'03'.repeat(32)}`,
+  },
+  l1Contracts: {
+    portal: '0x4444444444444444444444444444444444444444',
+    depositSubsidyManager: '0x5555555555555555555555555555555555555555',
+    withdrawalSubsidyManager: '0x6666666666666666666666666666666666666666',
+    operationExecutor: '0x7777777777777777777777777777777777777777',
+    fpcFunder: '0x8888888888888888888888888888888888888888',
+  },
+  l2Contracts: { oxideToken: `0x${'09'.repeat(32)}` },
+  tee: { rpcUrl: 'https://v4.staging.example/rpc' },
+};
 
-function resolve(body: string) {
-  const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
-  return resolveEnvManifest({
-    envManifestUrl: 'https://manifest.example/prod.json',
-    version: 'v4',
-    fetch: fetchImpl as typeof fetch,
-  });
+function fetchDocuments(environment: unknown = ENVIRONMENT, deployment: unknown = DEPLOYMENT) {
+  return jest.fn((input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const body = url.endsWith('/environment.json') ? environment : deployment;
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+  }) as typeof fetch;
 }
 
 describe('resolveEnvManifest', () => {
-  it('reads the fields the relayer uses for the selected version', async () => {
-    const { selectedVersion, publicConfig } = await resolve(document());
+  it('resolves environment current to one immutable deployment', async () => {
+    const fetchFn = fetchDocuments();
+    const manifest = await resolveEnvManifest({ envManifestUrl: ENVIRONMENT_URL, version: 'v4', fetch: fetchFn });
 
-    expect(selectedVersion).toBe('v4');
-    expect(publicConfig.portal).toBeInstanceOf(EthAddress);
-    expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
-    expect(publicConfig.rollupVersion).toBe(4n);
-    expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
-    expect(publicConfig.portal.toString()).toBe(PORTAL);
-    expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
-    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER);
-    expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
-    expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
-    expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
-    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+    expect(manifest.selectedReleaseId).toBe('oxide-v4');
+    expect(manifest.deploymentId).toBe(DEPLOYMENT_ID);
+    expect(manifest.publicConfig.chainId).toBe(11155111n);
+    expect(manifest.publicConfig.rollupVersion).toBe(42n);
+    expect(manifest.publicConfig.aztecRegistry.toString()).toBe(AZTEC_REGISTRY);
+    expect(manifest.publicConfig.registry.toString()).toBe(ACCOUNT_REGISTRY);
+    expect(manifest.publicConfig.portal.toString()).toBe(DEPLOYMENT.l1Contracts.portal);
+    expect(fetchFn).toHaveBeenNthCalledWith(
+      2,
+      `https://manifest.example/environments/staging/deployments/${DEPLOYMENT_ID}.json`,
+    );
   });
 
-  it('reads an unprovisioned subsidy manager as the zero address', async () => {
-    const body = JSON.stringify({
-      schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-      versions: {
-        v4: {
-          current: { ...CURRENT, depositSubsidyManager: ZERO_ADDRESS, withdrawalSubsidyManager: ZERO_ADDRESS },
-          history: [],
-        },
-      },
+  it('accepts an already-normalized release ID', async () => {
+    const manifest = await resolveEnvManifest({
+      envManifestUrl: ENVIRONMENT_URL,
+      version: 'oxide-v4',
+      fetch: fetchDocuments(),
     });
-    const { publicConfig } = await resolve(body);
-    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
-    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
+    expect(manifest.selectedReleaseId).toBe('oxide-v4');
   });
 
-  it('defaults a missing subsidy manager field to the zero address', async () => {
-    const {
-      depositSubsidyManager: _deposit,
-      withdrawalSubsidyManager: _withdrawal,
-      ...currentWithoutSubsidy
-    } = CURRENT;
-    const body = JSON.stringify({
-      schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-      versions: { v4: { current: currentWithoutSubsidy, history: [] } },
-    });
-    const { publicConfig } = await resolve(body);
-    expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
-    expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
+  it('rejects a release with no current deployment', async () => {
+    await expect(
+      resolveEnvManifest({
+        envManifestUrl: ENVIRONMENT_URL,
+        version: 'v3',
+        fetch: fetchDocuments(),
+      }),
+    ).rejects.toThrow(/no current\.oxide-v3/);
   });
 
-  it('throws when the requested version is absent', async () => {
-    const body = JSON.stringify({
-      schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-      versions: { v3: { current: CURRENT, history: [] } },
-    });
-    await expect(resolve(body)).rejects.toThrow(/no versions\.v4/);
+  it('rejects a deployment belonging to another release', async () => {
+    await expect(
+      resolveEnvManifest({
+        envManifestUrl: ENVIRONMENT_URL,
+        version: 'v4',
+        fetch: fetchDocuments(ENVIRONMENT, { ...DEPLOYMENT, releaseId: 'oxide-v5' }),
+      }),
+    ).rejects.toThrow(/expected oxide-v4/);
   });
 
-  it('reads only the selected version, ignoring unrelated records', async () => {
-    const body = JSON.stringify({
-      schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-      versions: {
-        v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read
-        v4: { current: CURRENT, history: [] },
-      },
-    });
-    await expect(resolve(body)).resolves.toBeDefined();
-  });
-
-  it('rejects an unsupported schemaVersion', async () => {
-    const body = JSON.stringify({
-      schemaVersion: '1',
-      shared: { accountRegistry: REGISTRY, sipaBroadcaster: SIPA_BROADCASTER },
-      versions: { v4: { current: CURRENT, history: [] } },
-    });
-    await expect(resolve(body)).rejects.toThrow(/schemaVersion/);
+  it('rejects the legacy schema before reading a deployment', async () => {
+    await expect(
+      resolveEnvManifest({
+        envManifestUrl: ENVIRONMENT_URL,
+        version: 'v4',
+        fetch: fetchDocuments({ schemaVersion: '3', versions: {} }),
+      }),
+    ).rejects.toThrow(/want "4"/);
   });
 });

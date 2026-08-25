@@ -19,7 +19,6 @@ export const STEPS = [
   'fleet-launch',
   'fund-subsidies',
   'smoke',
-  'publish-version',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
@@ -137,15 +136,22 @@ export function parseImportArgs(args: readonly string[]): ImportArgs {
 export interface TeardownArgs {
   version: string;
   complete: boolean;
+  /** Internal mode used by `env destroy`: permits the active last version after quiescing its watcher. */
+  environmentDestroy: boolean;
   yes: boolean;
 }
 
 export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
-  return {
+  const parsed = {
     version: requireVersionLabel(requireFlag(args, 'version')),
     complete: args.includes('--complete'),
+    environmentDestroy: args.includes('--environment-destroy'),
     yes: args.includes('--yes'),
   };
+  if (parsed.environmentDestroy && !parsed.complete) {
+    throw new Error('--environment-destroy is internal to `oxide env destroy` and requires --complete.');
+  }
+  return parsed;
 }
 
 // ── shared step invocation shape ──────────────────────────────────────────────

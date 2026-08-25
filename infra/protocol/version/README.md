@@ -32,8 +32,15 @@ State uses S3 conditional-write locking. Each version has an independent state k
 
 ## Teardown
 
-`oxide protocol teardown` destroys this root, terminates stragglers, removes version SSM state, and
-resets the L2 operator. The ASG skips drain hooks during full-version retirement.
+`oxide protocol teardown` retains the inactive version's public manifest record as deployment history,
+then deregisters its Cloud Map instances, destroys this root, terminates stragglers, removes
+host-derived version state, and resets the L2 accounts. It refuses the resolver's active version; cut
+over first. `--complete` additionally removes the deployment tuple and ledger while retaining seed
+inputs and on-chain contracts. The ASG skips drain hooks during full-version retirement.
+
+The last active version can only be included in `oxide env destroy --version <v>`, which conditionally
+withdraws it from the manifest and verifies the CloudFront view, stops the shared resolver watcher, and
+clears the live marker before continuing with the environment-wide layers.
 
 Use the deploy wrapper. A manual `terraform init` must set bucket, region, and the exact version key
 together.

@@ -1,10 +1,14 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
-import type { VersionDeployment } from '@oxide/deploy-lib/state.js';
 
-import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  CloudFrontClient,
+  CreateInvalidationCommand,
+  waitUntilInvalidationCompleted,
+} from '@aws-sdk/client-cloudfront';
+import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import AjvDefault, { type ValidateFunction } from 'ajv';
 import addFormatsDefault from 'ajv-formats';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,9 +20,10 @@ const Ajv: AjvCtor = ((AjvDefault as { default?: unknown }).default ?? AjvDefaul
 const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: unknown }).default ??
   addFormatsDefault) as (ajv: unknown) => void;
 
+export const MANIFEST_SCHEMA_VERSION = '4' as const;
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-export interface SharedClaimFpc {
+export interface ClaimFpcManifest {
   classId: string;
   salt: string;
   beneficiary: string;
@@ -28,134 +33,278 @@ export interface SharedClaimFpc {
   accountFactoryImplementation: string;
 }
 
-export interface SharedConfig {
+export interface ReleaseArtifacts {
+  l1CreationCodeSha256: {
+    portal: string;
+    pool: string;
+    depositSubsidyManager: string;
+    withdrawalSubsidyManager: string;
+    operationExecutor: string;
+    firstProverProofSubmitter: string;
+    fpcFunder: string;
+  };
+  l2: {
+    oxideTokenClassId: string;
+    oxideTokenArtifactSha256: string;
+  };
+  refundCircuits: {
+    frozenNotesVkSha256: string;
+    frozenDepositVkSha256: string;
+    unprocessedDepositVkSha256: string;
+  };
+  teeApplicationSha256: string;
+}
+
+export interface ReleaseDocument {
+  schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
+  releaseId: string;
+  createdAt: string;
+  gitSha: string;
+  artifacts: ReleaseArtifacts;
+}
+
+export interface DeploymentDocument {
+  schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
+  releaseId: string;
   chainId: string;
-  accountRegistry: string;
-  paymaster: string;
-  accountFactory: string;
-  resolverProofVerifier: string;
-  depositFeeStore: string;
-  entryPoint: string;
-  sipaFactory: string;
-  zkTranscriptLib: string;
+  network: string;
+  deployedAt: string;
+  gitSha: string;
+  buildDigest: string;
+  /** The Aztec Registry reported by getNodeInfo(), not Oxide's AccountRegistry. */
+  registry: string;
+  rollupVersion: string;
   token: string;
   certManager: string;
   nitroValidator: string;
-  ensDomain: string;
-  ensNode: string;
-  resolverGatewayUrl: string;
-  accountServiceUrl: string;
-  sipaBroadcaster: string;
-  claimFpc?: SharedClaimFpc;
-}
-
-export type DeploymentEntry = VersionDeployment & {
-  version: string;
-  gitSha: string;
-  timestamp: string;
-  /** The shared broadcaster, dual-published in its legacy per-version position for readers that predate
-   *  `shared.sipaBroadcaster`. */
-  l2SipaBroadcaster: string;
-  frozenNotesRefundVkSha256: string;
-  frozenDepositRefundVkSha256: string;
-  unprocessedDepositRefundVkSha256: string;
-};
-
-export interface VersionRecord {
-  current: DeploymentEntry;
-  history: DeploymentEntry[];
-}
-
-export interface EnvManifest {
-  schemaVersion: '3';
-  shared: SharedConfig;
-  versions: Record<string, VersionRecord>;
-}
-
-export type SharedPatch = Partial<SharedConfig>;
-
-export function applySharedPatch(existing: SharedConfig, patch: SharedPatch): SharedConfig {
-  return { ...existing, ...patch };
-}
-
-export function zeroShared(): SharedConfig {
-  return {
-    chainId: '0',
-    accountRegistry: ZERO_ADDRESS,
-    paymaster: ZERO_ADDRESS,
-    accountFactory: ZERO_ADDRESS,
-    resolverProofVerifier: ZERO_ADDRESS,
-    depositFeeStore: ZERO_ADDRESS,
-    entryPoint: ZERO_ADDRESS,
-    sipaFactory: ZERO_ADDRESS,
-    zkTranscriptLib: ZERO_ADDRESS,
-    token: ZERO_ADDRESS,
-    certManager: ZERO_ADDRESS,
-    nitroValidator: ZERO_ADDRESS,
-    ensDomain: '',
-    ensNode: '',
-    resolverGatewayUrl: '',
-    accountServiceUrl: '',
-    sipaBroadcaster: '',
+  resolver: {
+    ensDomain: string;
+    ensNode: string;
+    accountRegistry: string;
+    paymaster: string;
+    accountFactory: string;
+    resolverProofVerifier: string;
+    depositFeeStore: string;
+    entryPoint: string;
+    sipaFactory: string;
+    zkTranscriptLib: string;
+    sipaBroadcaster: string;
+    claimFpc: ClaimFpcManifest;
+    gatewayUrl: string;
+    accountServiceUrl: string;
   };
+  l1Contracts: {
+    portal: string;
+    pool: string;
+    depositSubsidyManager: string;
+    withdrawalSubsidyManager: string;
+    operationExecutor: string;
+    firstProverProofSubmitter: string;
+    fpcFunder: string;
+    fpcBeneficiary: string;
+    refundVerifiers: {
+      frozenNotes: string;
+      frozenDeposit: string;
+      unprocessedDeposit: string;
+    };
+  };
+  l2Contracts: { oxideToken: string };
+  tee: {
+    pcr0: string;
+    eifSha256: string;
+    rpcUrl: string;
+  };
+  relayer: { address: string };
 }
 
-const SCHEMA_RELATIVE_PATHS = ['../generated/env-manifest.schema.json'];
+export interface EnvironmentDocument {
+  schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
+  environmentId: string;
+  displayName: string;
+  tier: 'development' | 'testnet' | 'production';
+  createdAt: string;
+  updatedAt: string;
+  current: Record<string, string>;
+  history: Record<string, string[]>;
+}
 
-export function loadValidator(): ValidateFunction {
+export interface ManifestKeys {
+  release: string;
+  deployment: string;
+  environment: string;
+}
+
+export interface ManifestTarget {
+  bucket: string;
+  distributionId: string;
+  region: string;
+  publicEnvironmentUrl?: string;
+  environmentKey?: string;
+}
+
+export interface PublishDocumentsOptions extends ManifestTarget {
+  environmentId: string;
+  displayName: string;
+  tier: EnvironmentDocument['tier'];
+  deploymentId: string;
+  release: ReleaseDocument;
+  deployment: DeploymentDocument;
+}
+
+export interface PublishDocumentsResult {
+  releaseCreated: boolean;
+  deploymentCreated: boolean;
+  environmentChanged: boolean;
+}
+
+export interface PublishedManifestDocuments {
+  release: ReleaseDocument;
+  deployment: DeploymentDocument;
+}
+
+const SCHEMAS = {
+  release: '../generated/manifest-release.schema.json',
+  deployment: '../generated/manifest-deployment.schema.json',
+  environment: '../generated/manifest-environment.schema.json',
+} as const;
+
+type DocumentKind = keyof typeof SCHEMAS;
+
+export function loadValidator(kind: DocumentKind): ValidateFunction {
   const ajv = new Ajv({ allErrors: true, strict: false });
   addFormats(ajv);
   const base = path.dirname(fileURLToPath(import.meta.url));
-  for (const rel of SCHEMA_RELATIVE_PATHS) {
-    try {
-      return ajv.compile(JSON.parse(readFileSync(path.resolve(base, rel), 'utf8')));
-    } catch {
-      continue;
-    }
+  const schemaPath = path.resolve(base, SCHEMAS[kind]);
+  try {
+    return ajv.compile(JSON.parse(readFileSync(schemaPath, 'utf8')));
+  } catch (err) {
+    throw new Error(`could not load ${kind} manifest schema at ${schemaPath}: ${(err as Error).message}`);
   }
-  throw new Error(`env-manifest.schema.json not found relative to ${base}.`);
 }
 
 function formatErrors(validate: ValidateFunction): string {
-  return (validate.errors ?? []).map(e => `  - ${e.instancePath} ${e.message}`).join('\n');
+  return (validate.errors ?? []).map(e => `  - ${e.instancePath || '/'} ${e.message}`).join('\n');
 }
 
-export function validateDeploymentEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
-  const wrapped: EnvManifest = {
-    schemaVersion: '3',
-    shared: zeroShared(),
-    versions: { [entry.version]: { current: entry, history: [] } },
+export function validateDocument(kind: DocumentKind, document: unknown): void {
+  const validate = loadValidator(kind);
+  if (!validate(document)) {
+    throw new Error(`${kind} manifest schema validation failed:\n${formatErrors(validate)}`);
+  }
+}
+
+export function releaseIdForVersion(version: string): string {
+  return version.startsWith('oxide-') ? version : `oxide-${version}`;
+}
+
+export function manifestKeys(
+  environmentId: string,
+  releaseId: string,
+  deploymentId: string,
+  environmentKey = `environments/${environmentId}/environment.json`,
+): ManifestKeys {
+  return {
+    release: `releases/${releaseId}.json`,
+    deployment: `environments/${environmentId}/deployments/${deploymentId}.json`,
+    environment: environmentKey,
   };
-  if (!validate(wrapped)) {
-    throw new Error(`Input entry failed schema validation:\n${formatErrors(validate)}`);
-  }
 }
 
-/** The manifest plus the ETag its content was read at; etag is undefined only when no object exists. */
-async function fetchManifest(
-  s3: S3Client,
-  bucket: string,
-  key: string,
-): Promise<{ manifest: EnvManifest; etag?: string }> {
-  try {
-    const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<EnvManifest>;
-    if (parsed && parsed.schemaVersion === '3' && parsed.versions) {
-      return { manifest: parsed as EnvManifest, etag: res.ETag };
-    }
-    console.log('  existing object is not a v3 manifest — seeding a fresh one.');
-    return { manifest: { schemaVersion: '3', shared: zeroShared(), versions: {} }, etag: res.ETag };
-  } catch (err: unknown) {
-    if (!(err instanceof NoSuchKey)) {
-      throw err;
-    }
-    console.log('  no existing object — seeding a fresh manifest.');
-  }
-  return { manifest: { schemaVersion: '3', shared: zeroShared(), versions: {} } };
+export function deploymentIdFor(environmentId: string, releaseId: string, deployedAt: string): string {
+  const stamp = deployedAt.replace(/[-:.]/g, '').toLowerCase();
+  return `${environmentId}-${releaseId}-${stamp}`;
 }
 
-/** A conditional put lost to a concurrent writer: IfMatch/IfNoneMatch failed (412) or two conditional
- *  writes collided in flight (409). Anything else is a real error. */
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalValue);
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, canonicalValue(entry)]),
+    );
+  }
+  return value;
+}
+
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalValue(value));
+}
+
+export function releaseFingerprint(artifacts: ReleaseArtifacts): string {
+  return createHash('sha256').update(canonicalJson(artifacts)).digest('hex');
+}
+
+export function emptyEnvironment(opts: {
+  environmentId: string;
+  displayName: string;
+  tier: EnvironmentDocument['tier'];
+  now: string;
+}): EnvironmentDocument {
+  return {
+    schemaVersion: MANIFEST_SCHEMA_VERSION,
+    environmentId: opts.environmentId,
+    displayName: opts.displayName,
+    tier: opts.tier,
+    createdAt: opts.now,
+    updatedAt: opts.now,
+    current: {},
+    history: {},
+  };
+}
+
+export function advanceEnvironment(
+  existing: EnvironmentDocument,
+  releaseId: string,
+  deploymentId: string,
+  now: string,
+): EnvironmentDocument {
+  if (existing.current[releaseId] === deploymentId) {
+    return existing;
+  }
+  const prior = existing.current[releaseId];
+  const priorHistory = existing.history[releaseId] ?? [];
+  const history = prior ? [prior, ...priorHistory.filter(id => id !== prior)] : priorHistory;
+  return {
+    ...existing,
+    updatedAt: now,
+    current: { ...existing.current, [releaseId]: deploymentId },
+    history: { ...existing.history, [releaseId]: history.filter(id => id !== deploymentId) },
+  };
+}
+
+export function retireEnvironmentRelease(
+  existing: EnvironmentDocument,
+  releaseId: string,
+  now: string,
+): EnvironmentDocument {
+  const retired = existing.current[releaseId];
+  if (!retired) {
+    return existing;
+  }
+  const current = { ...existing.current };
+  delete current[releaseId];
+  const priorHistory = existing.history[releaseId] ?? [];
+  return {
+    ...existing,
+    updatedAt: now,
+    current,
+    history: { ...existing.history, [releaseId]: [retired, ...priorHistory.filter(id => id !== retired)] },
+  };
+}
+
+interface Stored<T> {
+  document: T;
+  etag?: string;
+}
+
+function isMissingObject(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e.name === 'NoSuchKey' || e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404;
+}
+
 function isLostConditionalWrite(err: unknown): boolean {
   const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
   return (
@@ -166,83 +315,355 @@ function isLostConditionalWrite(err: unknown): boolean {
   );
 }
 
-export function renderManifest(existing: EnvManifest, shared: SharedConfig, entry?: DeploymentEntry): EnvManifest {
-  const versions: Record<string, VersionRecord> = { ...existing.versions };
-  if (entry) {
-    const prior = versions[entry.version];
-    versions[entry.version] = {
-      current: entry,
-      history:
-        prior && prior.current.timestamp !== entry.timestamp
-          ? [prior.current, ...prior.history]
-          : (prior?.history ?? []),
-    };
+async function getDocument<T>(s3: S3Client, bucket: string, key: string): Promise<Stored<T> | undefined> {
+  try {
+    const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const raw = await response.Body!.transformToString('utf8');
+    return { document: JSON.parse(raw) as T, etag: response.ETag };
+  } catch (err) {
+    if (isMissingObject(err)) {
+      return undefined;
+    }
+    throw err;
   }
-  return { schemaVersion: '3', shared, versions };
 }
 
-export type SharedWrite = { shared: SharedConfig } | { sharedPatch: SharedPatch };
+/** Load the exact immutable documents selected by operational state. This deliberately does not
+ * resolve through environment.current: publication history and live traffic have separate owners. */
+export async function readPublishedManifestDocuments(opts: {
+  bucket: string;
+  region: string;
+  environmentId: string;
+  deploymentId: string;
+  releaseId: string;
+}): Promise<PublishedManifestDocuments> {
+  const s3 = new S3Client({ region: opts.region, credentials: cliCredentialProvider() });
+  const keys = manifestKeys(opts.environmentId, opts.releaseId, opts.deploymentId);
+  const [storedRelease, storedDeployment] = await Promise.all([
+    getDocument<ReleaseDocument>(s3, opts.bucket, keys.release),
+    getDocument<DeploymentDocument>(s3, opts.bucket, keys.deployment),
+  ]);
+  if (!storedRelease) {
+    throw new Error(`published release is missing at s3://${opts.bucket}/${keys.release}`);
+  }
+  if (!storedDeployment) {
+    throw new Error(`published deployment is missing at s3://${opts.bucket}/${keys.deployment}`);
+  }
+  validateDocument('release', storedRelease.document);
+  validateDocument('deployment', storedDeployment.document);
+  if (storedRelease.document.releaseId !== opts.releaseId) {
+    throw new Error(
+      `published release at ${keys.release} names '${storedRelease.document.releaseId}', expected '${opts.releaseId}'`,
+    );
+  }
+  if (storedDeployment.document.releaseId !== opts.releaseId) {
+    throw new Error(
+      `published deployment ${opts.deploymentId} names '${storedDeployment.document.releaseId}', ` +
+        `expected '${opts.releaseId}'`,
+    );
+  }
+  return { release: storedRelease.document, deployment: storedDeployment.document };
+}
 
-export async function publishEnvManifest(
+function objectBody(document: unknown): string {
+  return `${JSON.stringify(document, null, 2)}\n`;
+}
+
+async function putImmutable(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+  document: unknown,
+  equivalent: (existing: unknown) => boolean,
+): Promise<boolean> {
+  try {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: objectBody(document),
+        ContentType: 'application/json',
+        CacheControl: 'public, max-age=31536000, immutable',
+        ServerSideEncryption: 'aws:kms',
+        IfNoneMatch: '*',
+      }),
+    );
+    return true;
+  } catch (err) {
+    if (!isLostConditionalWrite(err)) {
+      throw err;
+    }
+  }
+  const existing = await getDocument<unknown>(s3, bucket, key);
+  if (!existing || !equivalent(existing.document)) {
+    throw new Error(`immutable manifest conflict at s3://${bucket}/${key}`);
+  }
+  return false;
+}
+
+async function listReleaseDocuments(s3: S3Client, bucket: string): Promise<ReleaseDocument[]> {
+  const releases: ReleaseDocument[] = [];
+  let continuationToken: string | undefined;
+  do {
+    const page = await s3.send(
+      new ListObjectsV2Command({ Bucket: bucket, Prefix: 'releases/', ContinuationToken: continuationToken }),
+    );
+    for (const object of page.Contents ?? []) {
+      if (!object.Key?.endsWith('.json')) {
+        continue;
+      }
+      const stored = await getDocument<ReleaseDocument>(s3, bucket, object.Key);
+      if (stored) {
+        validateDocument('release', stored.document);
+        releases.push(stored.document);
+      }
+    }
+    continuationToken = page.NextContinuationToken;
+  } while (continuationToken);
+  return releases;
+}
+
+async function ensureRelease(s3: S3Client, bucket: string, key: string, release: ReleaseDocument): Promise<boolean> {
+  const wantedFingerprint = releaseFingerprint(release.artifacts);
+  const existing = await getDocument<ReleaseDocument>(s3, bucket, key);
+  if (existing) {
+    validateDocument('release', existing.document);
+    const actual = releaseFingerprint(existing.document.artifacts);
+    if (actual !== wantedFingerprint) {
+      throw new Error(
+        `release '${release.releaseId}' already exists with artifact fingerprint ${actual}; ` +
+          `the assembled deployment has ${wantedFingerprint}. Use a new version.`,
+      );
+    }
+    return false;
+  }
+
+  const alias = (await listReleaseDocuments(s3, bucket)).find(
+    candidate =>
+      candidate.releaseId !== release.releaseId && releaseFingerprint(candidate.artifacts) === wantedFingerprint,
+  );
+  if (alias) {
+    throw new Error(
+      `release artifacts already belong to '${alias.releaseId}'; refusing alias '${release.releaseId}'. ` +
+        `Deploy the existing release label instead.`,
+    );
+  }
+
+  return putImmutable(
+    s3,
+    bucket,
+    key,
+    release,
+    candidate =>
+      (candidate as Partial<ReleaseDocument>).releaseId === release.releaseId &&
+      releaseFingerprint((candidate as ReleaseDocument).artifacts) === wantedFingerprint,
+  );
+}
+
+async function updateEnvironment(
+  s3: S3Client,
   opts: {
     bucket: string;
-    distributionId: string;
     key: string;
-    region?: string;
-    label?: string;
-    entry?: DeploymentEntry;
-  } & SharedWrite,
-): Promise<void> {
-  const region = opts.region ?? 'us-east-1';
-  const credentials = cliCredentialProvider();
-  const s3 = new S3Client({ region, credentials });
-  const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
-
-  // Read-merge-write against a shared object: the put is conditional on the ETag the merge read (or on
-  // the key being absent), so a concurrent publish loses cleanly and re-merges instead of being dropped.
-  const attempts = 3;
-  for (let attempt = 1; ; attempt++) {
-    console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
-    const { manifest: existing, etag } = await fetchManifest(s3, opts.bucket, opts.key);
-    const shared = 'shared' in opts ? opts.shared : applySharedPatch(existing.shared, opts.sharedPatch);
-    const manifest = renderManifest(existing, shared, opts.entry);
-
-    console.log('Validating full manifest payload against schema...');
-    const validate = loadValidator();
-    if (!validate(manifest)) {
-      throw new Error(`Schema validation failed:\n${formatErrors(validate)}`);
+    environmentId: string;
+    displayName: string;
+    tier: EnvironmentDocument['tier'];
+    releaseId: string;
+    now: string;
+    mutate: (existing: EnvironmentDocument) => EnvironmentDocument;
+  },
+): Promise<boolean> {
+  let observedReleaseCurrent: string | undefined;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const stored = await getDocument<EnvironmentDocument>(s3, opts.bucket, opts.key);
+    const existing =
+      stored?.document ??
+      emptyEnvironment({
+        environmentId: opts.environmentId,
+        displayName: opts.displayName,
+        tier: opts.tier,
+        now: opts.now,
+      });
+    if (stored) {
+      validateDocument('environment', existing);
+      if (existing.environmentId !== opts.environmentId) {
+        throw new Error(
+          `environment manifest ${opts.key} names '${existing.environmentId}', expected '${opts.environmentId}'`,
+        );
+      }
     }
 
-    const body = JSON.stringify(manifest, null, 2) + '\n';
-    console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
+    if (attempt === 1) {
+      observedReleaseCurrent = existing.current[opts.releaseId];
+    } else if (existing.current[opts.releaseId] !== observedReleaseCurrent) {
+      throw new Error(
+        `concurrent manifest update changed current.${opts.releaseId} from ` +
+          `${observedReleaseCurrent ?? '(absent)'} to ${existing.current[opts.releaseId] ?? '(absent)'}`,
+      );
+    }
+
+    const next = opts.mutate(existing);
+    if (next === existing) {
+      return false;
+    }
+    validateDocument('environment', next);
     try {
       await s3.send(
         new PutObjectCommand({
           Bucket: opts.bucket,
           Key: opts.key,
-          Body: body,
+          Body: objectBody(next),
           ContentType: 'application/json',
-          CacheControl: 'public, max-age=60',
-          ...(etag ? { IfMatch: etag } : { IfNoneMatch: '*' }),
+          CacheControl: 'no-cache, max-age=0, must-revalidate',
+          ServerSideEncryption: 'aws:kms',
+          ...(stored?.etag ? { IfMatch: stored.etag } : { IfNoneMatch: '*' }),
         }),
       );
-      break;
-    } catch (err: unknown) {
-      if (!isLostConditionalWrite(err) || attempt >= attempts) {
+      return true;
+    } catch (err) {
+      if (!isLostConditionalWrite(err) || attempt === 4) {
         throw err;
       }
-      console.log(`  a concurrent publish moved the manifest — re-reading (attempt ${attempt + 1}/${attempts}).`);
+      console.log(`  environment index moved concurrently; re-reading (${attempt + 1}/4).`);
     }
   }
+  return false;
+}
 
-  console.log(`Invalidating /${opts.key} on CloudFront distribution ${opts.distributionId}...`);
-  await cloudfront.send(
+async function invalidateEnvironment(
+  cloudfront: CloudFrontClient,
+  distributionId: string,
+  key: string,
+  label: string,
+): Promise<void> {
+  const response = await cloudfront.send(
     new CreateInvalidationCommand({
-      DistributionId: opts.distributionId,
+      DistributionId: distributionId,
       InvalidationBatch: {
-        CallerReference: `${opts.label ?? 'publish'}-${Date.now()}`,
-        Paths: { Quantity: 1, Items: [`/${opts.key}`] },
+        CallerReference: `${label}-${Date.now()}`,
+        Paths: { Quantity: 1, Items: [`/${key}`] },
       },
     }),
   );
+  const id = response.Invalidation?.Id;
+  if (!id) {
+    throw new Error(`CloudFront returned no invalidation id for /${key}`);
+  }
+  await waitUntilInvalidationCompleted(
+    { client: cloudfront, maxWaitTime: 600 },
+    { DistributionId: distributionId, Id: id },
+  );
+}
+
+async function verifyPublicEnvironment(
+  url: string,
+  releaseId: string,
+  expectedDeploymentId: string | undefined,
+  allowMissingDocument = false,
+): Promise<void> {
+  let last = '';
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      const separator = url.includes('?') ? '&' : '?';
+      const response = await fetch(`${url}${separator}oxide-manifest=${Date.now()}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+      last = `HTTP ${response.status}`;
+      if (response.status === 404 && expectedDeploymentId === undefined && allowMissingDocument) {
+        return;
+      }
+      if (response.ok) {
+        const document = (await response.json()) as EnvironmentDocument;
+        const actual = document.current?.[releaseId];
+        if (actual === expectedDeploymentId) {
+          return;
+        }
+        last = `current.${releaseId} is ${actual ?? '(absent)'}, expected ${expectedDeploymentId ?? '(absent)'}`;
+      }
+    } catch (err) {
+      last = (err as Error).message;
+    }
+    if (attempt < 6) {
+      await new Promise(resolve => setTimeout(resolve, 5_000));
+    }
+  }
+  throw new Error(`public environment verification failed at ${url}: ${last}`);
+}
+
+export async function publishManifestDocuments(opts: PublishDocumentsOptions): Promise<PublishDocumentsResult> {
+  if (opts.release.releaseId !== opts.deployment.releaseId) {
+    throw new Error(
+      `release document is '${opts.release.releaseId}' but deployment names '${opts.deployment.releaseId}'`,
+    );
+  }
+  validateDocument('release', opts.release);
+  validateDocument('deployment', opts.deployment);
+  const keys = manifestKeys(opts.environmentId, opts.release.releaseId, opts.deploymentId, opts.environmentKey);
+  const credentials = cliCredentialProvider();
+  const s3 = new S3Client({ region: opts.region, credentials });
+  const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
+
+  const releaseCreated = await ensureRelease(s3, opts.bucket, keys.release, opts.release);
+  const deploymentCreated = await putImmutable(
+    s3,
+    opts.bucket,
+    keys.deployment,
+    opts.deployment,
+    candidate => canonicalJson(candidate) === canonicalJson(opts.deployment),
+  );
+  const environmentChanged = await updateEnvironment(s3, {
+    bucket: opts.bucket,
+    key: keys.environment,
+    environmentId: opts.environmentId,
+    displayName: opts.displayName,
+    tier: opts.tier,
+    releaseId: opts.release.releaseId,
+    now: opts.deployment.deployedAt,
+    mutate: existing =>
+      advanceEnvironment(existing, opts.release.releaseId, opts.deploymentId, opts.deployment.deployedAt),
+  });
+
+  if (environmentChanged) {
+    await invalidateEnvironment(cloudfront, opts.distributionId, keys.environment, opts.deploymentId);
+  }
+  if (opts.publicEnvironmentUrl) {
+    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.release.releaseId, opts.deploymentId);
+  }
+  return { releaseCreated, deploymentCreated, environmentChanged };
+}
+
+export async function retirePublishedRelease(
+  opts: ManifestTarget & {
+    environmentId: string;
+    displayName: string;
+    tier: EnvironmentDocument['tier'];
+    releaseId: string;
+    now?: string;
+  },
+): Promise<boolean> {
+  const credentials = cliCredentialProvider();
+  const s3 = new S3Client({ region: opts.region, credentials });
+  const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
+  const key = opts.environmentKey ?? `environments/${opts.environmentId}/environment.json`;
+  const now = opts.now ?? new Date().toISOString();
+  const changed = await updateEnvironment(s3, {
+    bucket: opts.bucket,
+    key,
+    environmentId: opts.environmentId,
+    displayName: opts.displayName,
+    tier: opts.tier,
+    releaseId: opts.releaseId,
+    now,
+    mutate: existing => retireEnvironmentRelease(existing, opts.releaseId, now),
+  });
+  if (changed) {
+    await invalidateEnvironment(cloudfront, opts.distributionId, key, `retire-${opts.releaseId}`);
+  }
+  if (opts.publicEnvironmentUrl) {
+    // A no-op retirement may legitimately target an environment document that was never published.
+    // Once S3 changed, however, a CDN 404 is not proof of retirement: it could hide every other release.
+    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.releaseId, undefined, !changed);
+  }
+  return changed;
 }

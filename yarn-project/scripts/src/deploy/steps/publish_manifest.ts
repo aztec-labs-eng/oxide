@@ -1,138 +1,312 @@
+import { buildStaleness, readBuildRecord } from '@oxide/deploy-lib/build_digest.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import type { ResolverLayerConfig } from '@oxide/deploy-lib/resolver_layer_config.js';
 import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
+import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
+
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { runAsScript } from '../../lib/entrypoint.js';
-import { type DeploymentEntry, type SharedConfig, ZERO_ADDRESS, publishEnvManifest } from '../../lib/env_manifest.js';
-import { mintOrCheckClaimFpc, sharedClaimFpc } from '../claim_fpc_env.js';
+import {
+  type DeploymentDocument,
+  MANIFEST_SCHEMA_VERSION,
+  type ReleaseDocument,
+  ZERO_ADDRESS,
+  deploymentIdFor,
+  publishManifestDocuments,
+  releaseIdForVersion,
+  retirePublishedRelease,
+} from '../../lib/env_manifest.js';
+import { readReleaseArtifacts } from '../../lib/release_artifacts.js';
+import { sharedClaimFpc } from '../claim_fpc_env.js';
 import type { StepOpts } from '../cli_args.js';
 
-export interface ResolverEndpoints {
-  resolverGatewayUrl: string;
-  accountServiceUrl: string;
-  sipaBroadcaster: string;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
+
+interface TargetOverrides {
+  environmentKey?: string;
+  bucket?: string;
+  distributionId?: string;
+  publicEnvironmentUrl?: string;
+  config?: ResolverLayerConfig;
 }
 
-export async function readResolverEndpoints(state: ResolverState): Promise<ResolverEndpoints> {
-  const [resolverBase, accountUrl, sipaBroadcaster] = await Promise.all([
-    state.getResolverServiceUrl(),
-    state.accountServiceUrl(),
-    state.getSipaBroadcaster(),
+interface PendingDeployment {
+  deploymentId: string;
+  deployedAt: string;
+  releaseId: string;
+  buildDigest: string;
+}
+
+function required(value: string | undefined, name: string): string {
+  if (!value) {
+    throw new Error(`cannot publish deployment: '${name}' is missing`);
+  }
+  return value;
+}
+
+function networkForChain(chainId: string): string {
+  return (
+    ({ '1': 'mainnet', '11155111': 'sepolia', '31337': 'anvil' } as Record<string, string>)[chainId] ??
+    `chain-${chainId}`
+  );
+}
+
+async function pendingDeployment(
+  state: ProtocolVersionState,
+  releaseId: string,
+  buildDigest: string,
+): Promise<PendingDeployment> {
+  const raw = await state.getParam('pending-manifest-deployment');
+  if (raw) {
+    let pending: PendingDeployment;
+    try {
+      pending = JSON.parse(raw) as PendingDeployment;
+    } catch {
+      throw new Error(
+        `${state.versionParam('pending-manifest-deployment')} is not valid JSON; remove it deliberately.`,
+      );
+    }
+    if (pending.releaseId !== releaseId || pending.buildDigest !== buildDigest) {
+      throw new Error(
+        `pending manifest deployment ${pending.deploymentId} belongs to ${pending.releaseId}/${pending.buildDigest}, ` +
+          `not ${releaseId}/${buildDigest}. Resolve that interrupted publication before deploying another build.`,
+      );
+    }
+    return pending;
+  }
+  const deployedAt = new Date().toISOString();
+  const pending = {
+    deploymentId: deploymentIdFor(state.env, releaseId, deployedAt),
+    deployedAt,
+    releaseId,
+    buildDigest,
+  };
+  await state.putParam('pending-manifest-deployment', JSON.stringify(pending));
+  return pending;
+}
+
+async function targetFor(state: ResolverState, overrides: TargetOverrides) {
+  const [bucket, distributionId, publicEnvironmentUrl] = await Promise.all([
+    overrides.bucket ?? state.envManifestBucket(),
+    overrides.distributionId ?? state.envManifestCloudfrontId(),
+    overrides.publicEnvironmentUrl ?? state.envManifestUrl(),
   ]);
   return {
-    resolverGatewayUrl: resolverBase ? ccipGatewayUrl(resolverBase) : '',
-    accountServiceUrl: accountUrl ?? '',
-    sipaBroadcaster: sipaBroadcaster ?? '',
+    bucket,
+    distributionId,
+    publicEnvironmentUrl,
+    environmentKey: overrides.environmentKey ?? state.config.manifest.key,
+    region: state.config.region,
   };
 }
 
-export async function buildSharedConfig(state: ResolverState): Promise<SharedConfig> {
-  const contracts = await state.getContracts();
-  if (!contracts) {
-    throw new Error('no env contracts recorded — run the env contracts step first.');
+export async function buildManifestDocuments(opts: {
+  env: Env;
+  version: string;
+  deployedAt: string;
+  config?: ResolverLayerConfig;
+}): Promise<{ release: ReleaseDocument; deployment: DeploymentDocument }> {
+  const versionState = ProtocolVersionState.forEnv(opts.env, opts.version);
+  const resolverState = ResolverState.forEnv(opts.env, { config: opts.config });
+  const build = readBuildRecord(REPO_ROOT);
+  if (!build) {
+    throw new Error('no recorded build — run `oxide build` before publishing a deployment');
   }
-  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, endpoints, claimFpc] = await Promise.all([
-    state.chainId(),
-    state.token(),
-    state.certManager(),
-    state.nitroValidator(),
-    state.getEnsDomain(),
-    state.getEnsNode(),
-    readResolverEndpoints(state),
-    state.getClaimFpc(),
-  ]);
-  return {
+
+  const [
+    tuple,
+    fleet,
+    aztecDeployment,
     chainId,
-    accountRegistry: contracts.accountRegistry,
-    paymaster: contracts.paymaster,
-    accountFactory: contracts.accountFactory,
-    resolverProofVerifier: contracts.resolverProofVerifier,
-    depositFeeStore: contracts.depositFeeStore,
-    entryPoint: contracts.entryPoint,
-    sipaFactory: contracts.sipaFactory ?? ZERO_ADDRESS,
-    zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
     token,
     certManager,
     nitroValidator,
-    ensDomain: ensDomain ?? '',
-    ensNode: ensNode ?? '',
-    ...endpoints,
-    ...(claimFpc ? { claimFpc: sharedClaimFpc(claimFpc) } : {}),
+    resolverContracts,
+    ensDomain,
+    ensNode,
+    resolverBaseUrl,
+    accountServiceUrl,
+    sipaBroadcaster,
+    claimFpc,
+  ] = await Promise.all([
+    versionState.readDeployment(),
+    versionState.getFleet(),
+    versionState.getAztecDeployment(),
+    resolverState.chainId(),
+    resolverState.token(),
+    resolverState.certManager(),
+    resolverState.nitroValidator(),
+    resolverState.getContracts(),
+    resolverState.getEnsDomain(),
+    resolverState.getEnsNode(),
+    resolverState.getResolverServiceUrl(),
+    resolverState.accountServiceUrl(),
+    resolverState.getSipaBroadcaster(),
+    resolverState.getClaimFpc(),
+  ]);
+  if (!resolverContracts) {
+    throw new Error('cannot publish deployment: resolver contracts are missing');
+  }
+  const releaseId = releaseIdForVersion(opts.version);
+  const artifacts = await readReleaseArtifacts(REPO_ROOT, chainId);
+  const release: ReleaseDocument = {
+    schemaVersion: MANIFEST_SCHEMA_VERSION,
+    releaseId,
+    createdAt: opts.deployedAt,
+    gitSha: build.commit,
+    artifacts,
+  };
+  const operationExecutor = required(tuple.operationExecutor, 'operationExecutor');
+  const firstProverProofSubmitter = required(tuple.firstProverProofSubmitter, 'firstProverProofSubmitter');
+  const fpcFunder = required(tuple.fpcFunder, 'fpcFunder');
+  const fpcBeneficiary = required(tuple.fpcBeneficiary, 'fpcBeneficiary');
+
+  return {
+    release,
+    deployment: {
+      schemaVersion: MANIFEST_SCHEMA_VERSION,
+      releaseId,
+      chainId,
+      network: networkForChain(chainId),
+      deployedAt: opts.deployedAt,
+      gitSha: build.commit,
+      buildDigest: build.digest,
+      registry: required(aztecDeployment?.registry, 'registry'),
+      rollupVersion: required(aztecDeployment?.rollupVersion, 'rollupVersion'),
+      token,
+      certManager,
+      nitroValidator,
+      resolver: {
+        ensDomain: ensDomain ?? '',
+        ensNode: ensNode ?? '',
+        accountRegistry: resolverContracts.accountRegistry,
+        paymaster: resolverContracts.paymaster,
+        accountFactory: resolverContracts.accountFactory,
+        resolverProofVerifier: resolverContracts.resolverProofVerifier,
+        depositFeeStore: resolverContracts.depositFeeStore,
+        entryPoint: resolverContracts.entryPoint,
+        sipaFactory: resolverContracts.sipaFactory ?? ZERO_ADDRESS,
+        zkTranscriptLib: resolverContracts.zkTranscriptLib ?? ZERO_ADDRESS,
+        sipaBroadcaster: required(sipaBroadcaster, 'resolver.sipaBroadcaster'),
+        claimFpc: sharedClaimFpc(requiredClaimFpc(claimFpc)),
+        gatewayUrl: ccipGatewayUrl(required(resolverBaseUrl, 'resolver.gatewayUrl')),
+        accountServiceUrl: required(accountServiceUrl, 'resolver.accountServiceUrl'),
+      },
+      l1Contracts: {
+        portal: tuple.portal,
+        pool: tuple.pool,
+        depositSubsidyManager: tuple.depositSubsidyManager,
+        withdrawalSubsidyManager: tuple.withdrawalSubsidyManager,
+        operationExecutor,
+        firstProverProofSubmitter,
+        fpcFunder,
+        fpcBeneficiary,
+        refundVerifiers: {
+          frozenNotes: tuple.frozenNotesRefundVerifier,
+          frozenDeposit: tuple.frozenDepositRefundVerifier,
+          unprocessedDeposit: tuple.unprocessedDepositRefundVerifier,
+        },
+      },
+      l2Contracts: { oxideToken: tuple.l2Token },
+      tee: {
+        pcr0: tuple.pcr0,
+        eifSha256: required(fleet?.eifSha256, 'tee.eifSha256'),
+        rpcUrl: tuple.enclaveUrl,
+      },
+      relayer: { address: required(tuple.relayerAddress, 'relayer.address') },
+    },
   };
 }
 
-interface TargetOverrides {
-  key?: string;
-  bucket?: string;
-  distributionId?: string;
+function requiredClaimFpc<T>(value: T | undefined): T {
+  if (!value) {
+    throw new Error('cannot publish deployment: resolver.claimFpc is missing; run `oxide resolver contracts`');
+  }
+  return value;
 }
 
-async function resolveTarget(
-  state: ResolverState,
-  overrides: TargetOverrides,
-): Promise<{ key: string; bucket: string; distributionId: string }> {
-  const [bucket, distributionId] = await Promise.all([
-    overrides.bucket ?? state.envManifestBucket(),
-    overrides.distributionId ?? state.envManifestCloudfrontId(),
+export async function publishDeployment(
+  opts: TargetOverrides & { env: Env; version: string },
+): Promise<{ deploymentId: string; releaseId: string }> {
+  const stale = buildStaleness(REPO_ROOT);
+  if (stale) {
+    throw new Error(stale);
+  }
+  const versionState = ProtocolVersionState.forEnv(opts.env, opts.version);
+  const resolverState = ResolverState.forEnv(opts.env, { config: opts.config });
+  const build = readBuildRecord(REPO_ROOT);
+  if (!build) {
+    throw new Error('no recorded build — run `oxide build` before publishing a deployment');
+  }
+  const releaseId = releaseIdForVersion(opts.version);
+  const pending = await pendingDeployment(versionState, releaseId, build.digest);
+  const [{ release, deployment }, target] = await Promise.all([
+    buildManifestDocuments({
+      env: opts.env,
+      version: opts.version,
+      deployedAt: pending.deployedAt,
+      config: opts.config,
+    }),
+    targetFor(resolverState, opts),
   ]);
-  return { key: overrides.key ?? state.config.manifest.key, bucket, distributionId };
-}
-
-export async function publishManifest(
-  opts: TargetOverrides & {
-    env: Env;
-    entry?: DeploymentEntry;
-    config?: ResolverLayerConfig;
-  },
-): Promise<void> {
-  const state = ResolverState.forEnv(opts.env, { config: opts.config });
-  const [{ key, bucket, distributionId }, shared] = await Promise.all([
-    resolveTarget(state, opts),
-    buildSharedConfig(state),
-  ]);
-
-  await publishEnvManifest({
-    bucket,
-    distributionId,
-    key,
-    region: state.config.region,
-    label: opts.entry?.version ?? 'shared',
-    shared,
-    entry: opts.entry,
+  const environment = environmentFor(opts.env);
+  const result = await publishManifestDocuments({
+    ...target,
+    environmentId: opts.env,
+    displayName: `Oxide ${opts.env}`,
+    tier: environment.tier,
+    deploymentId: pending.deploymentId,
+    release,
+    deployment,
   });
-
-  const what = opts.entry ? `shared + versions.${opts.entry.version}.current` : 'shared block';
-  console.log(`\nPublished ${what} to s3://${bucket}/${key}.`);
+  await versionState.putParam('published-manifest-deployment', pending.deploymentId);
+  await versionState.deleteParam('pending-manifest-deployment');
+  console.log(
+    `Published ${pending.deploymentId}: release=${result.releaseCreated ? 'created' : 'reused'} ` +
+      `deployment=${result.deploymentCreated ? 'created' : 'verified'} ` +
+      `environment=${result.environmentChanged ? 'advanced' : 'already-current'}`,
+  );
+  return { deploymentId: pending.deploymentId, releaseId };
 }
 
-export async function publishResolverEndpoints(
-  opts: TargetOverrides & { env: Env; config?: ResolverLayerConfig },
-): Promise<void> {
+export async function retireVersionPublication(
+  opts: TargetOverrides & { env: Env; version: string },
+): Promise<boolean> {
   const state = ResolverState.forEnv(opts.env, { config: opts.config });
-  const [{ key, bucket, distributionId }, endpoints] = await Promise.all([
-    resolveTarget(state, opts),
-    readResolverEndpoints(state),
-  ]);
-
-  await publishEnvManifest({
-    bucket,
-    distributionId,
-    key,
-    region: state.config.region,
-    label: 'app-endpoints',
-    sharedPatch: endpoints,
+  const target = await targetFor(state, opts);
+  const environment = environmentFor(opts.env);
+  const releaseId = releaseIdForVersion(opts.version);
+  const changed = await retirePublishedRelease({
+    ...target,
+    environmentId: opts.env,
+    displayName: `Oxide ${opts.env}`,
+    tier: environment.tier,
+    releaseId,
   });
-
-  console.log(`\nPublished the app endpoints to s3://${bucket}/${key}:`);
-  console.log(`  resolverGatewayUrl = ${endpoints.resolverGatewayUrl || '(unprovisioned)'}`);
-  console.log(`  accountServiceUrl  = ${endpoints.accountServiceUrl || '(unprovisioned)'}`);
-  console.log(`  sipaBroadcaster    = ${endpoints.sipaBroadcaster || '(unprovisioned)'}`);
+  console.log(
+    changed
+      ? `Retired current.${releaseId}; its deployment remains in history.`
+      : `${releaseId} has no current deployment; manifest retirement is already complete.`,
+  );
+  return changed;
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  await mintOrCheckClaimFpc(ResolverState.forEnv(env), process.argv.includes('--rotate-claim-fpc'));
-  await publishManifest({ env, key: parseStringFlag(process.argv, 'key') });
+  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
+  if (!version) {
+    throw new Error('--version is required');
+  }
+  await publishDeployment({
+    env,
+    version,
+    environmentKey: parseStringFlag(process.argv, 'key'),
+    bucket: parseStringFlag(process.argv, 'bucket'),
+    distributionId: parseStringFlag(process.argv, 'cloudfront-distribution-id'),
+  });
 }
 
 runAsScript(import.meta.url, run);

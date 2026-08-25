@@ -1,10 +1,11 @@
 import { approve, confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import {
+  type PreconditionResult,
   evaluatePreconditions,
   formatPreconditionResults,
-  type PreconditionResult,
 } from '@oxide/deploy-lib/preconditions.js';
+import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 import { listStagedVersions } from '@oxide/deploy-lib/state.js';
 
 import { spawn } from 'node:child_process';
@@ -15,10 +16,15 @@ import { childArgs } from './child_command.js';
 import { requireVersionLabel } from './cli_args.js';
 import { clearLoadedEnvironment, loadDeploymentEnvFile } from './env_file.js';
 import { DESTROY_SEQUENCE, ENV_GRAPH, type GraphNode, topologicalOrder, wavesOf } from './env_graph.js';
-import { assertEnvironmentDestroyAllowed } from './environment_destroy.js';
+import {
+  assertEnvironmentDestroyAllowed,
+  assertEnvironmentVersionsCovered,
+  selectDestroySteps,
+} from './environment_destroy.js';
 import { fundEnvironment } from './funding.js';
 import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
+import { publishDeployment } from './steps/publish_manifest.js';
 import { ensureUniswapPool } from './steps/uniswap_pool.js';
 import { parseLiquidityTokens } from './uniswap_pool_config.js';
 import { prefixedLineWriter, walkWaves } from './wave_runner.js';
@@ -73,6 +79,17 @@ async function uniswapPoolCommand(argv: readonly string[]): Promise<void> {
     positionManager: parseStringFlag(argv, 'position-manager'),
     stateView: parseStringFlag(argv, 'state-view'),
   });
+}
+
+async function publishCommand(argv: readonly string[]): Promise<void> {
+  const env = parseEnvFlag(argv);
+  const version = requireVersionLabel(parseStringFlag(argv, 'version') ?? '');
+  await approve(env, {
+    yes: argv.includes('--yes'),
+    question: `Publish a concrete deployment of '${version}' to '${env}'?`,
+    phrase: version,
+  });
+  await publishDeployment({ env, version });
 }
 
 async function plan(argv: readonly string[]): Promise<void> {
@@ -347,20 +364,23 @@ async function destroy(argv: readonly string[]): Promise<void> {
 
   // A tree destroy under a standing version orphans its fleet and relayer host, so versions this
   // destroy will not tear down must not exist.
-  const staged = await listStagedVersions(env);
-  const leftover = staged.filter(v => v !== version);
-  if (leftover.length > 0) {
-    throw new Error(
-      `'${env}' still has staged version${leftover.length === 1 ? '' : 's'} ${leftover.join(', ')} — destroying ` +
-        `the trees underneath would orphan their fleets. Run \`oxide protocol teardown --env ${env} ` +
-        `--version <v> --complete\` for each first${version ? '' : ', or pass --version to include one here'}.`,
-    );
-  }
+  const resolverState = ResolverState.forEnv(env);
+  const [staged, liveVersion, pendingCutover] = await Promise.all([
+    listStagedVersions(env),
+    resolverState.getLiveVersion(),
+    resolverState.getPendingCutover(),
+  ]);
+  assertEnvironmentVersionsCovered(env, staged, liveVersion, pendingCutover?.version, version);
 
-  const steps = DESTROY_SEQUENCE.filter(s => !s.perVersion || version);
-  const skipped = DESTROY_SEQUENCE.filter(s => s.perVersion && !version);
+  const { steps, done, skipped } = selectDestroySteps(DESTROY_SEQUENCE, {
+    version,
+    from: parseStringFlag(argv, 'from'),
+  });
 
   log(`\noxide env destroy: env=${env}${version ? ` version=${version}` : ''}`);
+  for (const s of done) {
+    log(`  RESUMED PAST ${s.what}`);
+  }
   for (const s of steps) {
     log(`  will destroy ${s.what}`);
   }
@@ -373,13 +393,21 @@ async function destroy(argv: readonly string[]): Promise<void> {
   }
 
   for (const [i, s] of steps.entries()) {
-    const command = `oxide ${s.command} --env ${env}${s.perVersion ? ` --version ${version!}` : ''}`;
+    const command =
+      `oxide ${s.command} --env ${env}` + (s.perVersion ? ` --version ${version!} --environment-destroy` : '');
     log(`\n════════ ${i + 1}/${steps.length}  ${s.command} ════════\n${command}`);
     const code = await new Promise<number>(resolve =>
-      spawn(OXIDE, [...command.split(' ').slice(1), '--yes'], { stdio: 'inherit' }).on('close', c => resolve(c ?? 1)),
+      spawn(OXIDE, [...command.split(' ').slice(1), '--yes'], {
+        stdio: 'inherit',
+        env: s.perVersion ? { ...process.env, OXIDE_ENV_DESTROY_CHILD: '1' } : process.env,
+      }).on('close', c => resolve(c ?? 1)),
     );
     if (code !== 0) {
-      throw new Error(`${s.command} failed (exit ${code}). Later steps were not run; earlier ones stay destroyed.`);
+      throw new Error(
+        `${s.command} failed (exit ${code}). Later steps were not run; earlier ones stay destroyed. ` +
+          `Fix the cause, then resume with:\n  oxide env destroy --env ${env}` +
+          `${version ? ` --version ${version}` : ''} --from ${s.id}`,
+      );
     }
   }
   log(`\nDestroyed ${steps.length} things on '${env}'. Signing keys and on-chain contracts remain, on purpose.`);
@@ -388,6 +416,7 @@ async function destroy(argv: readonly string[]): Promise<void> {
 export const verbs = {
   plan,
   apply,
+  publish: publishCommand,
   destroy,
   fund: fundEnvironmentCommand,
   'uniswap-pool': uniswapPoolCommand,
