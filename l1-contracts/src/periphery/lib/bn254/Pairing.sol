@@ -42,8 +42,7 @@ library Pairing {
   error InvalidG2Point();
   /// @dev The G2 point is on the twist curve but outside the order-`R` subgroup.
   error G2PointOutsideSubgroup();
-
-  /// @notice Compute the pairing of `p` and `q`, and return the twelve limbs of the Fp12 result.
+  
   /// @dev Reverts unless both points are on their curve and neither is the point at infinity.
   function pairing(uint256[2] memory p, uint256[4] memory q) public view returns (uint256[12] memory) {
     requireG1(p);
@@ -51,18 +50,20 @@ library Pairing {
     return finalExponentiate(millerLoop(p, q));
   }
 
-  /// @notice Compute the pairing and return the 384 serialized bytes that the salt derivation hashes.
   function pairingSerialized(uint256[2] memory p, uint256[4] memory q) public view returns (bytes memory) {
     return serialize(pairing(p, q));
   }
 
-  /// @notice Write the twelve limbs of `s`, `c0` first, as 32-byte big-endian words.
+  /// @notice Write `s` as the 384 bytes both scalar derivations hash: the six Fp2 coefficients c00, c01, c02, c10, c11
+  /// and c12, each as the imaginary limb then the real limb, which is the Fp2 order EIP-197 uses.
   function serialize(uint256[12] memory s) internal pure returns (bytes memory out) {
     out = new bytes(384);
-    for (uint256 i = 0; i < 12; i++) {
-      uint256 limb = s[i];
+    for (uint256 i = 0; i < 12; i += 2) {
+      (uint256 re, uint256 im) = (s[i], s[i + 1]);
       assembly ("memory-safe") {
-        mstore(add(add(out, 32), mul(i, 32)), limb)
+        let ptr := add(add(out, 32), mul(i, 32))
+        mstore(ptr, im)
+        mstore(add(ptr, 32), re)
       }
     }
   }

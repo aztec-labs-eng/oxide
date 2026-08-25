@@ -25,7 +25,7 @@ export const R = bn254.fields.Fr.ORDER;
 
 /**
  * Flattens `c0 + c1*w` to twelve limbs: the six of `c0` then the six of `c1`, each Fp6 as
- * [c0.c0, c0.c1, c1.c0, c1.c1, c2.c0, c2.c1]. `Pairing.serialize` writes the same order.
+ * [c0.c0, c0.c1, c1.c0, c1.c1, c2.c0, c2.c1]. The Solidity `uint256[12]` buffers use the same order.
  */
 export function fp12ToLimbs(s: Fp12): bigint[] {
   return [
@@ -55,12 +55,25 @@ export function fp12FromLimbs(limbs: bigint[]): Fp12 {
 }
 
 /**
- * Serializes an Fp12 element to the 384 bytes that `salt = sha256_to_field(ser(S))` hashes. `Pairing.serialize` must
- * produce the same bytes: a mismatch is accepted on chain and leaves the recipient unable to rederive the salt.
+ * Reorders the twelve limbs into the six Fp2 coefficients c00, c01, c02, c10, c11 and c12, each as the imaginary limb
+ * then the real limb, which is the Fp2 order EIP-197 uses.
+ */
+export function serGtLimbs(s: Fp12): bigint[] {
+  const limbs = fp12ToLimbs(s);
+  const out: bigint[] = [];
+  for (let i = 0; i < 12; i += 2) {
+    out.push(limbs[i + 1], limbs[i]);
+  }
+  return out;
+}
+
+/**
+ * Serializes an Fp12 element to the 384 bytes that the two scalar derivations hash. `Pairing.serialize` must produce
+ * the same bytes: a mismatch is accepted on chain and leaves the recipient unable to rederive the scalars.
  */
 export function serializeFp12(s: Fp12): Buffer {
   const out = Buffer.alloc(FP12_SER_BYTES);
-  fp12ToLimbs(s).forEach((limb, i) => {
+  serGtLimbs(s).forEach((limb, i) => {
     if (limb < 0n || limb >= P) {
       throw new Error(`limb ${i} out of range`);
     }

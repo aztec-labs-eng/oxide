@@ -6,6 +6,8 @@ import {Fp, P} from "./Fp.sol";
 /// @title Fp2 = Fp[u] / (u^2 + 1).
 /// @dev An element c0 + c1*u is the pair (c0, c1). Values stay on the stack, because Solidity never frees memory,
 /// so a buffer per intermediate costs more in memory expansion than the arithmetic it holds.
+/// Fully copied from noble-curves _Field2
+/// https://github.com/paulmillr/noble-curves/blob/d5b95e489a418b1deb7862755dda5ef0db342acb/src/abstract/tower.ts#L305
 library Fp2 {
   function add(uint256 a0, uint256 a1, uint256 b0, uint256 b1) internal pure returns (uint256, uint256) {
     return (addmod(a0, b0, P), addmod(a1, b1, P));

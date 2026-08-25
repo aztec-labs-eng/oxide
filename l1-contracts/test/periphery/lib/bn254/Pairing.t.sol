@@ -163,6 +163,17 @@ contract PairingTest is Test {
     }
   }
 
+  /// @dev `ser_gt` emits the imaginary limb of each Fp2 first, while the Fp12 buffer holds the real limb first.
+  function test_serializePutsTheImaginaryLimbOfEachFp2First() public view {
+    uint256[12] memory s = _read12(_key(0, "full"));
+    bytes memory got = Pairing.serialize(s);
+    assertEq(got.length, 384, "ser length");
+    for (uint256 i = 0; i < 12; i += 2) {
+      assertEq(_word(got, i), s[i + 1], "imaginary limb first");
+      assertEq(_word(got, i + 1), s[i], "real limb second");
+    }
+  }
+
   function test_serializeMatchesVectors() public view {
     uint256 count = _pairingCount();
     for (uint256 i = 0; i < count; i++) {
@@ -293,6 +304,13 @@ contract PairingTest is Test {
 
   function _pairingCount() private view returns (uint256) {
     return vm.parseJsonUint(json, ".pairingCount");
+  }
+
+  /// @dev The 32-byte word at index `i` of `b`.
+  function _word(bytes memory b, uint256 i) private pure returns (uint256 out) {
+    assembly ("memory-safe") {
+      out := mload(add(add(b, 32), mul(i, 32)))
+    }
   }
 
   function _read(string memory key) private view returns (uint256[] memory out) {
