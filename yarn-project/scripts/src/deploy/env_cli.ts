@@ -1,6 +1,10 @@
 import { approve, confirmPhrase } from '@oxide/deploy-lib/approval.js';
 import { type Env, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
-import { evaluatePreconditions, formatPreconditionResults } from '@oxide/deploy-lib/preconditions.js';
+import {
+  evaluatePreconditions,
+  formatPreconditionResults,
+  type PreconditionResult,
+} from '@oxide/deploy-lib/preconditions.js';
 import { listStagedVersions } from '@oxide/deploy-lib/state.js';
 
 import { spawn } from 'node:child_process';
@@ -17,7 +21,7 @@ import { preflight } from './preflight.js';
 import { fundFpc } from './steps/fund_fpc.js';
 import { ensureUniswapPool } from './steps/uniswap_pool.js';
 import { parseLiquidityTokens } from './uniswap_pool_config.js';
-import { walkWaves } from './wave_runner.js';
+import { prefixedLineWriter, walkWaves } from './wave_runner.js';
 
 const DEFAULT_WAIT_MINUTES = 10;
 
@@ -77,24 +81,30 @@ async function plan(argv: readonly string[]): Promise<void> {
   const ordered = topologicalOrder(ENV_GRAPH);
   process.stderr.write(`\noxide env plan: env=${env}${version ? ` version=${version}` : ' (no --version)'}\n`);
 
-  const entries = ordered.flatMap(({ node }) =>
-    node.preconditions && (!node.perVersion || version)
-      ? [{ step: node.id, preconditions: node.preconditions({ env, version }) }]
-      : [],
-  );
-  const results = await evaluatePreconditions(entries, selectionOf(ordered.map(o => o.node)));
-  const byNode = new Map<string, typeof results>();
-  for (const r of results) {
-    byNode.set(r.step, [...(byNode.get(r.step) ?? []), r]);
+  const selected = selectionOf(ordered.map(o => o.node));
+  const pendingByNode = new Map<string, Promise<PreconditionResult[]>>();
+  for (const { node } of ordered) {
+    if (node.preconditions && (!node.perVersion || version)) {
+      pendingByNode.set(
+        node.id,
+        evaluatePreconditions([{ step: node.id, preconditions: node.preconditions({ env, version }) }], selected),
+      );
+    }
   }
 
+  const results: PreconditionResult[] = [];
   let depth = -1;
   for (const { node, depth: d } of ordered) {
     if (d !== depth) {
       depth = d;
       process.stdout.write(`\n── wave ${d} ──\n`);
     }
-    const checks = byNode.get(node.id);
+    const pending = pendingByNode.get(node.id);
+    if (pending) {
+      process.stdout.write(`  checking  ${node.id}\n`);
+    }
+    const checks = pending ? await pending : undefined;
+    results.push(...(checks ?? []));
     const state = checks
       ? checks.some(c => c.status === 'failed')
         ? 'BLOCKED'
@@ -180,7 +190,9 @@ async function runWave(
 
   if (wave.length === 1) {
     log(started(wave[0], 0));
+    const startedAt = Date.now();
     const code = await runNode(wave[0], env, version, suppliedManualInputs, 'inherit');
+    log(`──── ${wave[0].id} finished (exit ${code}, ${((Date.now() - startedAt) / 1000).toFixed(1)}s) ────`);
     return code === 0 ? [] : [{ id: wave[0].id, code: String(code) }];
   }
 
@@ -188,15 +200,25 @@ async function runWave(
   log(wave.map(n => `  ${n.commandFor(env, version)}`).join('\n'));
   const results = await Promise.all(
     wave.map(async node => {
-      const chunks: Buffer[] = [];
-      const code = await runNode(node, env, version, suppliedManualInputs, 'pipe', c => chunks.push(c));
-      return { node, code, output: Buffer.concat(chunks).toString() };
+      const stdout = prefixedLineWriter(`[${node.id}] `);
+      const stderr = prefixedLineWriter(`[${node.id}] `);
+      const startedAt = Date.now();
+      log(`[${node.id}] started`);
+      const code = await runNode(
+        node,
+        env,
+        version,
+        suppliedManualInputs,
+        'pipe',
+        chunk => stdout.write(chunk),
+        chunk => stderr.write(chunk),
+      );
+      stdout.end();
+      stderr.end();
+      log(`[${node.id}] finished (exit ${code}, ${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
+      return { node, code };
     }),
   );
-  for (const { node, code, output } of results) {
-    log(`\n──── ${node.id} (exit ${code}) ────`);
-    process.stderr.write(output);
-  }
   return results.filter(r => r.code !== 0).map(r => ({ id: r.node.id, code: String(r.code) }));
 }
 
@@ -206,7 +228,8 @@ function runNode(
   version: string | undefined,
   suppliedManualInputs: boolean,
   stdio: 'inherit' | 'pipe',
-  onChunk?: (chunk: Buffer) => void,
+  onStdout?: (chunk: Buffer) => void,
+  onStderr?: (chunk: Buffer) => void,
 ): Promise<number> {
   const command =
     suppliedManualInputs && node.id === 'resolver:seed'
@@ -216,8 +239,8 @@ function runNode(
         : node.commandFor(env, version);
   const args = childArgs(command, node.childApproval);
   const child = spawn(OXIDE, args, { stdio: stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
-  child.stdout?.on('data', c => onChunk?.(c as Buffer));
-  child.stderr?.on('data', c => onChunk?.(c as Buffer));
+  child.stdout?.on('data', c => onStdout?.(c as Buffer));
+  child.stderr?.on('data', c => onStderr?.(c as Buffer));
   return new Promise(resolve =>
     child.on('close', code => {
       clearConsumedInputs(node.id);

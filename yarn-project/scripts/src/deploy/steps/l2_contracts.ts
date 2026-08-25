@@ -121,6 +121,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'deployer-holds-fee-asset',
+      producedBy: 'env:fund',
       severity: 'advisory',
       check: async () => {
         const [nodeUrl, rpcUrl, deployer, bridgeAmount] = await Promise.all([
@@ -140,6 +141,7 @@ export function preconditions(opts: StepOpts): Precondition[] {
     },
     {
       name: 'rollup-version-pin',
+      producedBy: 'resolver:seed',
       check: async () => {
         const [nodeUrl, pin] = await Promise.all([state.aztecNodeUrl(), state.rollupVersionPin()]);
         await resolveAztecDeployment(nodeUrl, pin || undefined);

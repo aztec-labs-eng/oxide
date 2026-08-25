@@ -49,7 +49,10 @@ esac
     );
     chmodSync(aws, 0o755);
     const dig = path.join(bin, 'dig');
-    writeFileSync(dig, '#!/usr/bin/env bash\nprintf "ns-2.example.net.\\nns-1.example.net.\\n"\n');
+    writeFileSync(
+      dig,
+      '#!/usr/bin/env bash\necho "dig $*" >>"$STUB_LOG"\nprintf "ns-2.example.net.\\nns-1.example.net.\\n"\n',
+    );
     chmodSync(dig, 0o755);
   });
 
@@ -80,6 +83,9 @@ esac
     expect(body.ready).toBe(true);
     expect(body.components.every(component => component.status === 'OK')).toBe(true);
     expect(readFileSync(log, 'utf8')).not.toMatch(/\b(create|put|delete|change|update)-/);
+    expect(readFileSync(log, 'utf8')).toContain(
+      'dig @1.1.1.1 +short NS staging.flocker.aztec-labs.com',
+    );
   });
 
   it('treats account mismatch as fatal and performs no cross-account inventory', () => {

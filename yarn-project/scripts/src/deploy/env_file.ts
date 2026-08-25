@@ -78,11 +78,7 @@ export function loadDeploymentEnvFile(file: string): Set<string> {
   }
   validateDeploymentEnv(values);
   for (const [key, value] of values) {
-    if (value) {
-      process.env[key] = value;
-    } else {
-      delete process.env[key];
-    }
+    process.env[key] = value;
   }
   return new Set(values.keys());
 }

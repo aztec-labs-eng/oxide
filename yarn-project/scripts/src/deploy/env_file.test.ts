@@ -30,6 +30,7 @@ describe('strict env-file parser', () => {
     run('# comment\nAWS_PROFILE=oxide-staging\nDEPLOY_VERSION="v7"\nFUNDER_KEY=\n');
     expect(process.env.AWS_PROFILE).toBe('oxide-staging');
     expect(process.env.DEPLOY_VERSION).toBe('v7');
+    expect(process.env.FUNDER_KEY).toBe('');
   });
 
   it.each([

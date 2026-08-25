@@ -88,7 +88,7 @@ oxide::dns_check_into_results() {
       return
     fi
     local public_ns
-    public_ns="$(dig +short NS "$OXIDE_ZONE_NAME" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed 's/\.$//' | jq -Rsc 'split("\n") | map(select(length > 0)) | sort')"
+    public_ns="$(dig @1.1.1.1 +short NS "$OXIDE_ZONE_NAME" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed 's/\.$//' | jq -Rsc 'split("\n") | map(select(length > 0)) | sort')"
     if [ "$public_ns" = "$nameservers" ]; then
       oxide::result dns.delegation OK "external parent delegates to the child zone"
     else

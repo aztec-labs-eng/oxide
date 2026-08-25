@@ -1,6 +1,20 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { walkWaves } from './wave_runner.js';
+import { prefixedLineWriter, walkWaves } from './wave_runner.js';
+
+describe('prefixedLineWriter', () => {
+  it('streams complete lines and flushes a final partial line across chunk boundaries', () => {
+    const output: string[] = [];
+    const writer = prefixedLineWriter('[resolver] ', text => output.push(text));
+
+    writer.write(Buffer.from('first\npar'));
+    writer.write(Buffer.from('tial\r\nlast'));
+    expect(output.join('')).toBe('[resolver] first\n[resolver] partial\n');
+
+    writer.end();
+    expect(output.join('')).toBe('[resolver] first\n[resolver] partial\n[resolver] last\n');
+  });
+});
 
 describe('walkWaves', () => {
   it('checks each wave after its dependencies have run and before its own nodes run', async () => {

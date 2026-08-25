@@ -81,6 +81,13 @@ describe('the environment graph', () => {
     expect(byId.get('protocol:root-contracts')!.needs).toContain('env:fund');
   });
 
+  it('defers the live Aztec rollup check until resolver seeding has run', () => {
+    const l2 = ENV_GRAPH.find(n => n.id === 'protocol:l2-contracts')!;
+    const checks = l2.preconditions!({ env: 'staging', version: 'v1' });
+    expect(checks.find(check => check.name === 'rollup-version-pin')?.producedBy).toBe('resolver:seed');
+    expect(checks.find(check => check.name === 'deployer-holds-fee-asset')?.producedBy).toBe('env:fund');
+  });
+
   it('seeds world-owned inputs after world pre and before the protocol version', () => {
     const byId = new Map(ENV_GRAPH.map(n => [n.id, n]));
     const secrets = byId.get('world:secrets')!;
@@ -134,6 +141,13 @@ describe('the environment graph', () => {
     );
     expect(byId.get('relayer:bootstrap')!.commandFor('dev')).toBe('oxide relayer bootstrap --env dev');
     expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide protocol contracts --env dev');
+  });
+
+  it('checks ENS for dev resolver apply, but not for staging', () => {
+    const resolverApply = ENV_GRAPH.find(n => n.id === 'resolver:apply')!;
+    const names = (env: 'dev' | 'staging') => resolverApply.preconditions!({ env }).map(check => check.name);
+    expect(names('dev')).toContain('ens-domain-seeded');
+    expect(names('staging')).not.toContain('ens-domain-seeded');
   });
 
   it('marks exactly the per-release nodes as needing a version', () => {

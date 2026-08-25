@@ -68,11 +68,12 @@ has_value() {
 
 prompt() {
   local slot="$1" label="$2" pattern="$3" requirement="${4:-required}" echoing="${5:-hidden}"
-  local var value
+  local var value supplied=false
   var="OXIDE_SECRET_$(printf '%s' "$slot" | tr 'a-z/-' 'A-Z__')"
+  [ "${!var+x}" = x ] && supplied=true
   value="${!var-}"
 
-  if [ -z "$value" ] && [ -t 0 ]; then
+  if [ "$supplied" = false ] && [ -z "$value" ] && [ -t 0 ]; then
     if [ "$echoing" = visible ]; then
       read -rp "$label → $slot (blank skips): " value
     else

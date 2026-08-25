@@ -18,7 +18,7 @@ import { preconditions as broadcasterPreconditions } from './steps/sipa_broadcas
 export type Preconditions = (opts: { env: Env; version?: string }) => Precondition[];
 
 const resolverApply: Preconditions = ({ env }) => [
-  ...ensPreconditions({ env }),
+  ...(profileFor(env).doesEns ? ensPreconditions({ env }) : []),
   ...broadcasterPreconditions({ env }),
   ...signupPreconditions({ env }),
 ];
